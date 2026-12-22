@@ -395,6 +395,159 @@ fn delegated_commands_attach_the_skill_and_respect_the_hop_limit() {
     ));
 }
 
+// ------------------------------------------------------------------ gates and subtrees
+
+fn quarantine_stats(s: &mut MemStore, path: &str) {
+    let mut stats = SkillStats::new(path, 1);
+    stats.health = HealthStatus::Quarantined;
+    s.put(&format!("stats/{path}.json"), &stats.encode().unwrap())
+        .unwrap();
+}
+
+#[test]
+fn delegation_passes_the_same_gate_as_run() {
+    let base = [("tools/fmt", SkillKind::Script)];
+    let raw = "/git#/tools/fmt";
+
+    let mut s = store(&base);
+    let mut local = rec("local/tools/fmt", SkillKind::Script);
+    local.status = SkillStatus::Quarantined;
+    put(&mut s, local);
+    invalid(dispatch(&mut s, raw), "quarantined");
+
+    let mut s = store(&base);
+    quarantine_stats(&mut s, "tools/fmt");
+    invalid(dispatch(&mut s, raw), "quarantined");
+
+    let mut s = MemStore::new();
+    let mut scoped = rec("tools/fmt", SkillKind::Script);
+    scoped.scope.required_capabilities = vec!["net".into()];
+    put(&mut s, scoped);
+    invalid(dispatch(&mut s, raw), "caller scope");
+}
+
+#[test]
+fn dependencies_are_gated_without_falling_back() {
+    let with_dep = |dep: SkillRecord| {
+        let mut s = MemStore::new();
+        put(&mut s, dep);
+        let mut root = rec("git/pr", SkillKind::Script);
+        root.deps = vec!["tools/fmt".into()];
+        put(&mut s, root);
+        s
+    };
+    let dep = || rec("tools/fmt", SkillKind::Script);
+    let raws = ["/git/pr#!", "/git#/git/pr"];
+
+    let mut overridden = with_dep(dep());
+    let mut local = rec("local/tools/fmt", SkillKind::Script);
+    local.status = SkillStatus::Quarantined;
+    put(&mut overridden, local);
+    let mut by_stats = with_dep(dep());
+    quarantine_stats(&mut by_stats, "tools/fmt");
+    let mut scoped_dep = dep();
+    scoped_dep.scope.required_capabilities = vec!["net".into()];
+    let mut scoped = with_dep(scoped_dep);
+    for raw in raws {
+        invalid(dispatch(&mut overridden, raw), "quarantined");
+        invalid(dispatch(&mut by_stats, raw), "quarantined");
+        invalid(dispatch(&mut scoped, raw), "caller scope");
+    }
+}
+
+#[test]
+fn help_reports_the_quarantined_record_run_would_act_on() {
+    let mut s = store(&[("git/pr", SkillKind::Script)]);
+    quarantine_stats(&mut s, "git/pr");
+    let mut only_local = MemStore::new();
+    let mut local = rec("local/git/pr", SkillKind::Script);
+    local.status = SkillStatus::Quarantined;
+    put(&mut only_local, local.clone());
+    let mut overridden = store(&[("git/pr", SkillKind::Script)]);
+    put(&mut overridden, local);
+    for s in [&mut s, &mut only_local, &mut overridden] {
+        let Ok(UriReply::Help(help)) = dispatch(s, "/git/pr#?") else {
+            panic!("expected help");
+        };
+        let NodeHelp::Leaf {
+            health, commands, ..
+        } = *help
+        else {
+            panic!("expected a leaf");
+        };
+        assert_eq!(health, HealthStatus::Quarantined);
+        assert_eq!(commands, ["#~", "#/", "#?"]);
+    }
+}
+
+#[test]
+fn a_deprecated_leaf_stays_a_leaf_and_match_still_searches_below_it() {
+    let mut s = store(&[
+        ("git/pr", SkillKind::Recipe),
+        ("git/pr/open", SkillKind::Recipe),
+    ]);
+    SkillsEngine::new()
+        .deprecate_skill(&mut s, "git/pr")
+        .unwrap();
+    for raw in ["/git/pr", "/git/pr#?"] {
+        assert!(
+            matches!(dispatch(&mut s, raw), Err(EngineError::NotFound(_))),
+            "{raw}"
+        );
+    }
+    match dispatch(&mut s, "/git/pr#~") {
+        Ok(UriReply::Match(hits)) => assert_eq!(hits[0].entry.path, "git/pr/open"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn local_subtrees_list_overrides_only() {
+    let mut s = store(&[
+        ("local/git/pr/open", SkillKind::Recipe),
+        ("git/pr/close", SkillKind::Recipe),
+    ]);
+    for raw in ["/local/git/pr", "/local/git/pr#~", "/local/git/pr#~things"] {
+        let hits = match dispatch(&mut s, raw) {
+            Ok(UriReply::Browse { hits, .. } | UriReply::Match(hits)) => hits,
+            other => panic!("{raw}: {other:?}"),
+        };
+        let paths: Vec<_> = hits.iter().map(|h| h.entry.path.as_str()).collect();
+        assert_eq!(paths, ["local/git/pr/open"], "{raw}");
+    }
+    let Ok(UriReply::Help(help)) = dispatch(&mut s, "/local/git/pr#?") else {
+        panic!("expected help");
+    };
+    let NodeHelp::Tree {
+        skills, children, ..
+    } = *help
+    else {
+        panic!("expected a tree");
+    };
+    assert_eq!(skills, 1);
+    assert_eq!(children[0].node, "/local/git/pr/open");
+    match dispatch(&mut s, "/local/git/pr/close#~") {
+        Ok(UriReply::Match(hits)) => assert!(hits.is_empty()),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn browsing_reports_truncation_and_records_no_search_hits() {
+    let mut s = MemStore::new();
+    for i in 0..18 {
+        put(&mut s, rec(&format!("git/s{i:02}"), SkillKind::Recipe));
+    }
+    let (reply, delta) = SkillsEngine::new()
+        .dispatch_uri(&mut s, "/git", None, 0)
+        .unwrap();
+    let UriReply::Browse { hits, total } = reply else {
+        panic!("expected browse");
+    };
+    assert_eq!((hits.len(), total), (16, 18));
+    assert!(delta.search_hits.is_empty() && delta.miss.is_none());
+}
+
 // ------------------------------------------------------------------ coglet
 
 #[test]
