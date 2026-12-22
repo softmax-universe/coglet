@@ -130,7 +130,7 @@ text answer is blank, exceeds 64 bytes, contains a control character, or is
 changed by `face_prose`
 ([grounding.rs:58-65](../../coglets/face/src/grounding.rs),
 [lib.rs:705-725](../../sdk/fast-loop/src/lib.rs)). That excludes leading,
-trailing or repeated whitespace; any of `_ ` / \ { } < > [ ]`; a colon inside a
+trailing or repeated whitespace; any of ``_ ` / \ { } < > [ ]``; a colon inside a
 word (`10:30`, a URL); and letter, dot, letter (`example.com`, `notes.txt`). These
 can be ordinary replies to a `missing` text slot. The App must apply the whole
 rule before it closes the slot, without rewriting the value, and leave the slot
