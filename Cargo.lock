@@ -662,6 +662,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-group"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+]
+
+[[package]]
 name = "coglet-guest-macros"
 version = "0.1.0"
 dependencies = [

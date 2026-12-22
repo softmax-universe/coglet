@@ -6,10 +6,12 @@
 //! * [`step`]: the base every coglet here is written against: saved state, one
 //!   input at a time, and effects that commit together with the state.
 //! * [`manage`]: what an owner can ask its host to do to another coglet.
+//! * [`group`]: Group of T, which speaks T's messages and keeps its members alive.
 //!
-//! Everything that decides (routing, restart, rollback, retry) belongs in guest
-//! code or in a file of its code tree, so an owner can change it while it runs.
+//! Everything that decides (routing, restart, rollback, retry) is guest code or
+//! a file in the coglet's code tree, so an owner can change it while it runs.
 pub mod contract;
+pub mod group;
 pub mod manage;
 pub mod step;
 
