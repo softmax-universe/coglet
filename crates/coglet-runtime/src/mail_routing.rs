@@ -642,11 +642,6 @@ impl CogletMailRouter {
         self.pending_hub_table = None;
     }
 
-    pub fn sync_hub_routing_shadow(&mut self, committed_table: ErlangMailTable) {
-        self.hub_table_shadow = committed_table;
-        self.pending_hub_table = None;
-    }
-
     fn validate_hub_candidate(&self, table: &ErlangMailTable) -> Result<(), String> {
         for clause in table.clauses() {
             let RouteTarget::Worker(worker_id) = &clause.target else {

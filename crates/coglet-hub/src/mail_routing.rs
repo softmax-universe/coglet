@@ -853,27 +853,6 @@ impl Store {
         Ok(removed)
     }
 
-    pub fn revoke_all_worker_capabilities_for(&mut self, coglet: &str) -> Result<usize> {
-        if !valid_coglet_id(coglet) {
-            return Err(Error::Invalid);
-        }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let removed = revoke_all_for_coglet_in(&tx, coglet)?;
-        tx.commit()?;
-        Ok(removed)
-    }
-
-    pub fn revoke_all_worker_capabilities_for_peer(&mut self, peer_str: &str) -> Result<usize> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let removed = revoke_all_for_peer_in(&tx, peer_str)?;
-        tx.commit()?;
-        Ok(removed)
-    }
-
     pub fn worker_capabilities(&self, supervisor: &str) -> Result<Vec<HubWorkerCapability>> {
         let mut q = self.db.prepare(
             "SELECT worker, generation, prefixes_json

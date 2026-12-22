@@ -411,21 +411,6 @@ impl SpawnProvisioner {
         Ok(outcomes)
     }
 
-    /// End-to-end compile -> ABI/smoke-test -> mint key -> live `coglet.register`
-    /// -> live `coglet.provision` -> `manage.patch` -> `hub.install` -> `hub.start`
-    /// -> `hub.status == "running"`.
-    pub async fn provision_proposal(
-        &self,
-        proposal: &SpawnProposal,
-        sessions: &BTreeMap<String, Session>,
-        now: u64,
-    ) -> Result<SpawnOutcome> {
-        match self.provision_step(proposal, sessions, now).await {
-            ProvisionStep::Terminal(outcome) => Ok(outcome),
-            ProvisionStep::RetryLater | ProvisionStep::Uncertain => Err(Error::Unavailable),
-        }
-    }
-
     async fn provision_step(
         &self,
         proposal: &SpawnProposal,

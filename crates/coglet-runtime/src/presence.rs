@@ -84,16 +84,8 @@ impl PresenceTracker {
         &self.check_ins
     }
 
-    pub fn drain_check_ins(&mut self) -> Vec<DeliveredCheckIn> {
-        std::mem::take(&mut self.check_ins)
-    }
-
     pub fn forwarded_requests(&self) -> &[ForwardedPresenceRequest] {
         &self.forwarded_requests
-    }
-
-    pub fn drain_forwarded_requests(&mut self) -> Vec<ForwardedPresenceRequest> {
-        std::mem::take(&mut self.forwarded_requests)
     }
 
     fn check_router_and_dedup(&mut self, sender_hub: &str, request: &Value) -> Result<bool> {

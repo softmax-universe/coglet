@@ -17,14 +17,6 @@ impl DeviceHandler {
             .map_or(true, |p| p.should_forward_to_router(sender, target))
     }
 
-    pub fn received_check_ins(&self) -> Vec<crate::presence::DeliveredCheckIn> {
-        self.inner
-            .presence
-            .lock()
-            .map(|p| p.check_ins().to_vec())
-            .unwrap_or_default()
-    }
-
     pub fn received_presence_requests(&self) -> Vec<crate::presence::ForwardedPresenceRequest> {
         self.inner
             .presence

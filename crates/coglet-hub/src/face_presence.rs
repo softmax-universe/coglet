@@ -437,10 +437,6 @@ impl FaceHandle {
     pub fn pairing(&self) -> FacePairing {
         self.shared.pairing.clone()
     }
-    pub fn inbound_closed(&self) -> bool {
-        self.shared.inbound.is_closed()
-    }
-
     fn session(&self) -> Option<(u32, mpsc::Sender<Message>)> {
         let s = self.shared.session.lock().ok()?;
         s.as_ref().map(|s| (s.version, s.writer.clone()))
