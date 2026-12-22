@@ -25,6 +25,11 @@ const COMPUTER_TURN: Duration = Duration::from_secs(300);
 const DOMAIN_TURN: Duration = Duration::from_secs(120);
 /// The app gives one browser request 30 seconds, plus task setup and cleanup.
 const BROWSER_REPLY: Duration = Duration::from_secs(75);
+/// The same, plus the two minutes a person has to answer the app's card.
+const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
+/// Kept free so a turn whose card nobody answers still ends with an answer.
+/// Shorter than the planner's own wrap-up time, so it takes no further step.
+const AFTER_CARD: Duration = Duration::from_secs(50);
 
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
@@ -415,8 +420,27 @@ async fn run_turn(
                                     // The app ties the browser task to its own live turn.
                                     call["turn_id"] = json!(app_turn);
                                 }
+                                let asks = coglet_llm::computer::browser::may_ask(cap);
+                                let left = deadline
+                                    .saturating_duration_since(std::time::Instant::now())
+                                    .saturating_sub(AFTER_CARD);
+                                if asks && left.is_zero() {
+                                    return Ok(json!({"error":"deadline_exceeded"}));
+                                }
                                 let mut reply = bridge.request("computer", call).await?;
-                                let value = if browser {
+                                let value = if asks {
+                                    // The app withdraws an unanswered card when the turn ends.
+                                    let limit = BROWSER_CARD_REPLY.min(left);
+                                    match tokio::time::timeout(
+                                        limit,
+                                        reply.next_within(COMPUTER_TURN),
+                                    )
+                                    .await
+                                    {
+                                        Ok(value) => value?,
+                                        Err(_) => return Ok(json!({"error":"deadline_exceeded"})),
+                                    }
+                                } else if browser {
                                     reply.next_within(BROWSER_REPLY).await?
                                 } else {
                                     reply.next().await?

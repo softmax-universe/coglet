@@ -9,9 +9,18 @@ import SoftmaxBrowser
 /// The paired router's Chrome calls, run against a scripted extension.
 @MainActor
 final class BrowserTurnToolsTests: XCTestCase {
-    private struct NoConsent: BrowserConsentPresenting {
-        func requestConsent(_ request: BrowserConsentRequest) async -> Bool { false }
-        func cancelAll() async {}
+    /// The person: answers each card with `answer`, or leaves it open while that is nil.
+    private actor Person: BrowserConsentPresenting {
+        private(set) var cards: [BrowserConsentRequest] = []
+        private var answer: Bool?
+        private var open: [CheckedContinuation<Bool, Never>] = []
+        init(_ answer: Bool?) { self.answer = answer }
+        func requestConsent(_ request: BrowserConsentRequest) async -> Bool {
+            cards.append(request)
+            if let answer { return answer }
+            return await withCheckedContinuation { open.append($0) }
+        }
+        func cancelAll() { open.forEach { $0.resume(returning: false) }; open = [] }
     }
     private actor Inbox {
         var adapter: BrowserBridgeAdapter?
@@ -25,6 +34,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         let log = LockedBox<[String]>([])
         let silent = LockedBox<Set<String>>([])
         let lostTab = LockedBox(false)
+        let sent = LockedBox<[BrowserJSON]>([])
+        /// `permission_denied` with this text, by operation.
+        let refused = LockedBox<[String: String]>([:])
         func send(_ data: Data) throws {
             let message = try BrowserJSON.parse(data, maxBytes: 1_000_000)
             guard let id = message["id"]?.stringValue, let operation = message["operation"]?.stringValue else {
@@ -32,12 +44,32 @@ final class BrowserTurnToolsTests: XCTestCase {
                 return
             }
             log.mutate { $0.append(operation) }
+            sent.mutate { $0.append(message) }
             guard !silent.value.contains(operation) else { return }
+            if let reason = refused.value[operation] {
+                return answer(["id": .string(id), "error": .object(["code": .string("permission_denied"), "message": .string(reason)])])
+            }
+            if let result = result(operation, message) { return answer(["id": .string(id), "result": .object(result)]) }
             let page = BrowserJSON.object(["tab_id": .int(7), "nav_seq": .int(1), "title": .string("Lamps")])
             let lost = lostTab.value && operation == "browser.snapshot"
             let error = BrowserJSON.object(["code": .string("cancelled"), "message": .string("browser ownership changed")])
-            let reply = try BrowserJSON.object(lost ? ["id": .string(id), "error": error] : ["id": .string(id), "result": page]).serialized()
-            Task { await inbox.deliver(reply) }
+            answer(lost ? ["id": .string(id), "error": error] : ["id": .string(id), "result": page])
+        }
+        private func answer(_ reply: [String: BrowserJSON]) {
+            guard let data = try? BrowserJSON.object(reply).serialized() else { return }
+            Task { await inbox.deliver(data) }
+        }
+        private func result(_ operation: String, _ message: BrowserJSON) -> [String: BrowserJSON]? {
+            switch operation {
+            case "browser.prepare_commit":
+                return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
+                        "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
+            case "browser.commit":
+                return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
+            case "browser.history": return ["visits": .array([]), "truncated": .bool(false)]
+            case "browser.cookies": return ["cookies": .array([]), "truncated": .bool(false)]
+            default: return nil
+            }
         }
         func close() {}
     }
@@ -45,10 +77,15 @@ final class BrowserTurnToolsTests: XCTestCase {
     private var turn: String?
     private var lamp: [String: Any] { ["url": "https://shop.example/lamps"] }
 
-    private func rig(connected: Bool = true) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
+    private var receipt: [String: Any] {
+        ["tab_id": 7, "nav_seq": 1, "url": "https://shop.example/receipt.pdf", "summary": "Save the receipt"]
+    }
+
+    private func rig(connected: Bool = true, person: Person = Person(false),
+                     allowed: [String] = ["https://shop.example"]) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allowedOrigins: ["https://shop.example"], blockedOrigins: ["https://blocked.example"]) },
-            consent: NoConsent(), requestTimeoutNs: 5_000_000_000)
+            policy: { BrowserPolicySnapshot(allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
+            consent: person, requestTimeoutNs: 5_000_000_000)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
         return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn }), adapter, chrome)
@@ -83,7 +120,9 @@ final class BrowserTurnToolsTests: XCTestCase {
             ("browser.open", lamp, "b", "cancelled"),
             ("browser.open", lamp, nil, "cancelled"),
             ("browser.commit", ["tab_id": 7], "a", "unsupported"),
-            ("browser.history", [:], "a", "unsupported"), ("browser.cookies", ["origin": "https://shop.example"], "a", "unsupported")
+            ("browser.start_download", ["url": "https://elsewhere.example/a.pdf"], "a", "site_not_allowed"),
+            ("browser.cookies", ["origin": "https://elsewhere.example"], "a", "site_not_allowed"),
+            ("browser.history", [:], "b", "cancelled")
         ]
         for (operation, arguments, turn, expected) in cases {
             let result = await tools.perform(operation, arguments, turn: turn)
@@ -161,8 +200,126 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(chrome.log.value, ["task.begin", "browser.open", "kill", "task.end", "task.begin", "browser.open"])
     }
 
+    func testEachCommitOperationSendsItsOwnStepAndAsksEveryTime() async {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        let calls: [(String, [String: Any], BrowserJSON)] = [
+            ("browser.start_download", receipt,
+             .object(["kind": .string("download"), "url": .string("https://shop.example/receipt.pdf")])),
+            ("browser.start_download", receipt,
+             .object(["kind": .string("download"), "url": .string("https://shop.example/receipt.pdf")])),
+            ("browser.add_bookmark", receipt.merging(["title": "Receipt"]) { $1 },
+             .object(["kind": .string("bookmark"), "url": .string("https://shop.example/receipt.pdf"), "title": .string("Receipt")])),
+            ("browser.delete_cookies",
+             ["tab_id": 7, "nav_seq": 1, "origin": "https://shop.example", "names": ["sid"], "summary": "Sign out"],
+             .object(["kind": .string("delete_cookies"), "origin": .string("https://shop.example"), "names": .array([.string("sid")])]))
+        ]
+        for (index, (operation, arguments, step)) in calls.enumerated() {
+            let result = await tools.perform(operation, arguments, turn: "a")
+            XCTAssertNil(code(result), operation)
+            let commit = chrome.sent.value.last
+            XCTAssertEqual(commit?["operation"]?.stringValue, "browser.commit")
+            XCTAssertEqual(commit?["args"]?["step"], step)
+            let cards = await person.cards
+            XCTAssertEqual(cards.count, index + 1)
+            XCTAssertEqual(cards.last?.coversTask, false)
+        }
+    }
+
+    func testTheRouterCannotChooseTheStep() async {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        let submit: [String: Any] = ["kind": "submit", "ref": "e1"]
+        for extra in [["step": submit], ["kind": "submit"], ["ref": "e1"], ["authorization_nonce": "nonce-0123456789abcdef"]] as [[String: Any]] {
+            let result = await tools.perform("browser.start_download", receipt.merging(extra) { $1 }, turn: "a")
+            XCTAssertEqual(code(result), "invalid_argument", "\(extra)")
+        }
+        let cards = await person.cards
+        XCTAssertTrue(cards.isEmpty)
+        XCTAssertEqual(chrome.log.value, ["task.begin"])
+    }
+
+    func testReadingAsksOncePerTurnAndKindOfData() async {
+        let person = Person(true)
+        let (tools, _, _) = await rig(person: person)
+        turn = "a"
+        for _ in 0..<2 {
+            let history = await tools.perform("browser.history", [:], turn: "a")
+            XCTAssertNil(code(history))
+        }
+        var cards = await person.cards
+        XCTAssertEqual(cards.map(\.coversTask), [true])
+        let cookies = await tools.perform("browser.cookies", ["origin": "https://shop.example"], turn: "a")
+        XCTAssertNil(code(cookies))
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
+        turn = "b"
+        tools.turnChanged()
+        _ = await tools.perform("browser.history", [:], turn: "b")
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 3, "the next turn asks again")
+    }
+
+    func testANoLastsForTheTurn() async {
+        let person = Person(false)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        for operation in ["browser.start_download", "browser.start_download", "browser.history", "browser.history"] {
+            let result = await tools.perform(operation, operation == "browser.history" ? [:] : receipt, turn: "a")
+            XCTAssertEqual(code(result), "declined", operation)
+        }
+        var cards = await person.cards
+        XCTAssertEqual(cards.count, 2, "one card for each kind of request")
+        XCTAssertFalse(chrome.log.value.contains("browser.commit"))
+        XCTAssertFalse(chrome.log.value.contains("browser.history"))
+        turn = "b"
+        tools.turnChanged()
+        _ = await tools.perform("browser.start_download", receipt, turn: "b")
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 3)
+    }
+
+    func testSaysWhatIsOffAndShowsNoCard() async {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person)
+        chrome.refused.mutate { $0 = ["browser.prepare_read": "history is turned off in the extension", "browser.commit": "native consent required"] }
+        turn = "a"
+        let history = await tools.perform("browser.history", [:], turn: "a")
+        XCTAssertEqual(code(history), "turned_off")
+        let cards = await person.cards
+        XCTAssertTrue(cards.isEmpty)
+        let other = await tools.perform("browser.start_download", receipt, turn: "a")
+        XCTAssertEqual(code(other), "permission_denied")
+        let (empty, _, _) = await rig(person: person, allowed: [])
+        let nothing = await empty.perform("browser.history", [:], turn: "a")
+        XCTAssertEqual(code(nothing), "site_not_allowed")
+    }
+
+    func testANewTurnWithdrawsAnOpenCard() async throws {
+        let person = Person(nil)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        let asked = Task { self.code(await tools.perform("browser.start_download", self.receipt, turn: "a")) }
+        for _ in 0..<400 {
+            if await !person.cards.isEmpty { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        turn = "b"
+        tools.turnChanged()
+        let answer = await asked.value
+        XCTAssertEqual(answer, "cancelled")
+        try await wait(for: chrome) { $0.last == "task.end" }
+        XCTAssertFalse(chrome.log.value.contains("browser.commit"))
+    }
+
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
-        XCTAssertEqual(names, ["browser.batch", "browser.close", "browser.extract", "browser.keep", "browser.open", "browser.snapshot"])
+        XCTAssertEqual(names, [
+            "browser.add_bookmark", "browser.batch", "browser.bookmarks", "browser.close", "browser.cookies",
+            "browser.delete_cookies", "browser.downloads", "browser.extract", "browser.history", "browser.keep",
+            "browser.open", "browser.snapshot", "browser.start_download"
+        ])
     }
 }

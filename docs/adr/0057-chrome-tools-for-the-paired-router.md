@@ -22,8 +22,22 @@ person could connect Chrome and still have nothing that could use it.
 - A conversation turn is one browser task. A call must carry the id of the
   app's current turn. The task ends when the turn does; Stop, a disconnect or a
   timeout ends browsing for the rest of that turn.
-- `browser.commit` is not offered. On this route Softmax cannot send, buy,
-  submit or delete. It leaves the page ready and names the button to press.
+- `browser.commit` is not offered. On this route Softmax cannot send, buy or
+  submit, or delete anything on a page. It leaves the page ready and names the
+  button to press.
+- The app also adds `browser.downloads`, `bookmarks`, `history` and `cookies`,
+  and three names that exist only on this route: `browser.start_download`,
+  `browser.add_bookmark` and `browser.delete_cookies`. The app turns each of the
+  three into a `browser.commit` with one fixed kind of step. The router never
+  sends a step, so it cannot ask for a submit, an upload or a dialog.
+- Approval stays as the [browser capability](../../spec/capabilities/browser-mcp-macos.md)
+  sets it, and stays in the app. The three show a card every time. History and
+  cookies each show one card per task, which here is one turn. Bookmarks, history
+  and cookies stay off until the person turns them on in the extension.
+- After the person says no, or does not answer, the app refuses that operation
+  for the rest of the turn without another card.
+- The router waits for a card for as long as the turn allows, less the time it
+  needs to answer. An open card closes when the turn ends.
 - After a page has been read, the planner may use only browser tools and text
   cards for the rest of the turn, so page text cannot steer files, screens or
   plugins.
@@ -37,6 +51,12 @@ person could connect Chrome and still have nothing that could use it.
 
 ## Consequences
 
+- History, bookmark, download and cookie lists hold text that sites wrote, so
+  reading one limits the rest of the turn as reading a page does. Like page
+  text, they reach the model provider. Cookie values never leave Chrome.
+- A page that misleads the planner could make it put what it read, including
+  approved history, into an address on another allowed site. The site list is
+  the limit, as it is for page text.
 - Text from pages on allowed sites reaches the router process on the same Mac,
   and the model provider that already plans Computer turns. It goes nowhere
   else. The app answers these calls only for the router it manages itself.

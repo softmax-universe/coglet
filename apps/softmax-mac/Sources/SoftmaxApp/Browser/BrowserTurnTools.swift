@@ -6,7 +6,8 @@ import SoftmaxBrowserKit
 /// Runs the paired router's Chrome calls through `BrowserBridgeAdapter`, which keeps the
 /// site list, task tabs and Stop. Each conversation turn is one browser task: its calls
 /// work only while that turn is current, and Stop, a disconnect or a timeout ends
-/// browsing for the rest of the turn. `browser.commit` is not offered on this route.
+/// browsing for the rest of the turn. `browser.commit` is not offered on this route: three
+/// operations below each stand for one kind of commit step, which asks the person every time.
 @MainActor
 public final class BrowserTurnTools {
     public nonisolated static let owner = "softmax-router"
@@ -17,7 +18,25 @@ public final class BrowserTurnTools {
         "browser.extract": "Read a task tab's content in full",
         "browser.batch": "Run steps in a task tab",
         "browser.keep": "Leave a task tab open after the task",
-        "browser.close": "Close a task tab"
+        "browser.close": "Close a task tab",
+        "browser.downloads": "List this task's downloads",
+        "browser.bookmarks": "Search bookmarks on allowed sites",
+        "browser.history": "Search history on allowed sites, approved once per task",
+        "browser.cookies": "List a site's cookies without values, approved once per task",
+        "browser.start_download": "Download a file, approved each time",
+        "browser.add_bookmark": "Add a bookmark, approved each time",
+        "browser.delete_cookies": "Delete a site's cookies by name, approved each time"
+    ]
+    /// The commit step each of these stands for, and the arguments that belong to the step.
+    private nonisolated static let commitSteps: [String: (kind: String, fields: [String])] = [
+        "browser.start_download": ("download", ["url"]),
+        "browser.add_bookmark": ("bookmark", ["url", "title"]),
+        "browser.delete_cookies": ("delete_cookies", ["origin", "names"])
+    ]
+    /// The argument that names a site the person may still have to allow.
+    private nonisolated static let siteArgument = [
+        "browser.open": "url", "browser.start_download": "url", "browser.add_bookmark": "url",
+        "browser.cookies": "origin", "browser.delete_cookies": "origin"
     ]
     public nonisolated static var catalog: [[String: Any]] {
         operations.sorted { $0.key < $1.key }.map {
@@ -38,6 +57,8 @@ public final class BrowserTurnTools {
         /// Set once the extension has accepted the task.
         var generation: UInt64?
         var callsInFlight = 0
+        /// What the person said no to. Asking again would only wear them down.
+        var declined: Set<String> = []
         init(turn: String) { self.turn = turn }
     }
 
@@ -75,7 +96,7 @@ public final class BrowserTurnTools {
         }
         let adapter = adapter()
         guard await adapter.isConnected else { return Self.failure("not_connected") }
-        if operation == "browser.open", await adapter.needsAllowing(url: args["url"]?.stringValue ?? "") {
+        if let site = Self.siteArgument[operation], await adapter.needsAllowing(url: args[site]?.stringValue ?? "") {
             return Self.failure("site_not_allowed")
         }
         await closing?.value
@@ -83,6 +104,7 @@ public final class BrowserTurnTools {
         let task: ActiveTask
         if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
+        guard !task.declined.contains(operation) else { return Self.failure("declined") }
         task.callsInFlight += 1
         defer { task.callsInFlight -= 1 }
         do {
@@ -92,7 +114,8 @@ public final class BrowserTurnTools {
                 task.generation = generation
             }
             let fence = task.fence
-            let result = try await adapter.perform(operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
+            let call = try Self.adapterCall(operation, args)
+            let result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             // A page read for a finished turn must not reach the router.
@@ -102,7 +125,8 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = (error as? BrowserBridgeError)?.code ?? "internal"
+            let code = Self.code(error)
+            if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
                 // Nobody stopped: the extension gave up this tab after a failed load.
@@ -112,6 +136,26 @@ public final class BrowserTurnTools {
             task.fence.close()
             return Self.failure(code)
         }
+    }
+
+    /// The adapter still checks every argument. The step's kind never comes from the router.
+    private static func adapterCall(_ operation: String, _ args: BrowserJSON) throws -> (operation: String, args: BrowserJSON) {
+        guard let commit = commitSteps[operation] else { return (operation, args) }
+        guard case .object(var fields) = args, fields["step"] == nil else { throw BrowserBridgeError.invalidArgument("args") }
+        var step: [String: BrowserJSON] = ["kind": .string(commit.kind)]
+        for name in commit.fields { step[name] = fields.removeValue(forKey: name) }
+        fields["step"] = .object(step)
+        return ("browser.commit", .object(fields))
+    }
+
+    /// The adapter's code, with the refusals told apart that the person can do something about.
+    /// The texts are the adapter's and the extension's own. An unknown one stays `permission_denied`.
+    private static func code(_ error: Swift.Error) -> String {
+        guard let error = error as? BrowserBridgeError else { return "internal" }
+        guard case .permissionDenied(let reason) = error else { return error.code }
+        if reason.hasPrefix("the person declined") { return "declined" }
+        if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
+        return reason == "no site is allowed" ? "site_not_allowed" : error.code
     }
 
     private static func failure(_ code: String) -> [String: Any] { ["error": code] }
