@@ -21,7 +21,7 @@ use coglet_skills::{
     SkillsOut, StoreError, Summary, TOMBSTONE_BYTES, TreeChange,
 };
 
-use crate::guard::{atomic_write, check_rel, io, read_opt, resolve, walk};
+use crate::guard::{atomic_write, io, read_opt, resolve, walk};
 
 const CATEGORIES_PATH: &str = "index/categories.json";
 
@@ -46,7 +46,7 @@ impl CaosTreeStore {
     /// Every regular file under `prefix` (relative paths, UTF-8 byte order).
     fn files_under(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         let mut out = Vec::new();
-        walk(&self.root, &self.root.join(prefix), &mut out)?;
+        walk(&self.root, &resolve(&self.root, prefix)?, &mut out)?;
         Ok(out)
     }
 
@@ -326,10 +326,10 @@ impl CaosTreeStore {
             return Ok(false);
         }
         for c in &delta.upserted {
-            check_rel(&c.path)?;
+            resolve(&self.root, &c.path)?;
         }
         for p in &delta.removed {
-            check_rel(p)?;
+            resolve(&self.root, p)?;
         }
         for c in &delta.upserted {
             self.put(&c.path, &c.bytes)?;
