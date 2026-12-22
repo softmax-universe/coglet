@@ -1,0 +1,84 @@
+name: CI cache
+# Seeds the Rust caches that pull request and merge queue checks restore.
+# GitHub lets those runs read caches saved on main, never each other's, so
+# without this workflow every required Rust job compiles its dependencies again.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ci-cache.yml'
+      - '.cargo/config.toml'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'rust-toolchain.toml'
+  schedule:
+    # GitHub evicts unused or old caches; refresh them daily.
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-cache-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install only the pinned toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf ~/.rustup/toolchains ~/.rustup/update-hashes
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin
+  rust:
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # These values are part of the cache key; keep them equal to rust.yml.
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pr-rust
+      - name: Compile the dependencies of the rust check
+        run: |
+          cargo test --no-run --locked -p coglet-types --lib
+          cargo test --no-run --locked -p coglet-fs --test filesystem
+          cargo test --no-run --locked -p coglet-actors
+  apple-check:
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pr-apple-check
+      - name: Compile the dependencies of apple-check
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo check --locked -p coglet-fs -p coglet-types -p coglet-actors --target aarch64-apple-darwin
