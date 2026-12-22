@@ -505,8 +505,10 @@ impl RuntimeService {
                 external_reservations.insert(event["seq"].as_u64().unwrap());
             }
         }
-        let mut next = 0;
-        for seq in sequences {
+        // Wakes a checkpoint carried over were reserved in the journal before it.
+        let base = state.checkpoint.as_ref().map_or(0, |b| b.source_seq);
+        let mut next = base;
+        for seq in sequences.into_iter().filter(|seq| *seq >= base) {
             if seq != next && !external_reservations.contains(&seq) {
                 return Err("recovered source reservations have a gap".into());
             }

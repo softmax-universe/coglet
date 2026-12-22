@@ -269,6 +269,33 @@ redispatches: the dispatch is retained and the host reconciles by id with
 `deliver_outcome`. A crash before the commit leaves the action pending, so the
 next `take_dispatches` returns it once.
 
+### Checkpoints
+
+`checkpoint(change)` returns a setup that continues the service in a new, empty
+journal. It changes nothing in the old one. The host stores the setup, opens it
+at an empty path and passes the same setup on every later open, as it does with
+an ordinary first setup. This serves three purposes:
+
+- **Compaction.** The old journal and its step records are no longer needed to
+  open the coglet. Keep them elsewhere if you need the history.
+- **Changing code.** A journal replays only with the code that wrote it. With
+  `code`, the new journal starts with another manifest and other `/code/` files
+  on the current state. Going back is a further checkpoint with the old code; it
+  does not undo state, because outside effects have already happened.
+- **Leaving out an event** that the guest can't handle, with `without`.
+
+Files, other queued events, timers, open dispatches, used effect ids, the clock and
+event numbers carry over. Answered dispatches do not: a repeated answer to one
+is refused as unknown. Steps count from zero again, so use a new `trace_id`.
+Replacement code must keep the coglet id and ABI version and subscribe to every
+queued event. The first frame of the new journal must equal what its setup
+produces, so a journal opens only with its own checkpoint. State that hosted
+delivery never creates, such as managed installs or surface epochs, is refused.
+
+The runtime does not decide when to take a checkpoint or which code to run. The
+set of used effect ids and `/data/inbox.jsonl` still grow for the life of the
+coglet; a checkpoint keeps both.
+
 Every refusal is an explicit `Err` that leaves durable state byte-identical.
 Replay is deterministic: identical setup, catalog and calls yield an identical
 committed state hash. Named tests: `cargo test --locked -p coglet-runtime --lib
