@@ -66,6 +66,16 @@ impl Bridge {
             .map(|p| p.catalog.clone())
             .ok_or_else(|| "Computer disconnected".into())
     }
+    /// Whether the app offers Chrome control on its `computer` registration.
+    pub fn offers_browser(&self) -> bool {
+        self.catalog().is_ok_and(|catalog| {
+            catalog.iter().any(|entry| {
+                entry["name"]
+                    .as_str()
+                    .is_some_and(coglet_llm::computer::browser::is_browser)
+            })
+        })
+    }
     pub async fn request(&self, domain: &str, mut request: Value) -> Result<Reply, String> {
         let peer = self
             .peers
@@ -244,7 +254,10 @@ pub struct Reply {
 }
 impl Reply {
     pub async fn next(&mut self) -> Result<Value, String> {
-        tokio::time::timeout(Duration::from_secs(30), self.rx.recv())
+        self.next_within(Duration::from_secs(30)).await
+    }
+    pub async fn next_within(&mut self, limit: Duration) -> Result<Value, String> {
+        tokio::time::timeout(limit, self.rx.recv())
             .await
             .map_err(|_| "domain reply timeout")?
             .ok_or_else(|| "domain disconnected".into())

@@ -65,6 +65,7 @@ final class FaceHost: ObservableObject {
             return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
                 && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
         }
+        hubConversation.onTurnChanged = { [weak shell] in shell?.browserTurnTools.turnChanged() }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
         hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }

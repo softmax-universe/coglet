@@ -144,7 +144,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard connected == 0, current(ticket) else { throw WireError.invalid }
         let plugin = Self.admissiblePluginTools(pluginCatalog().value)
         try Self.write(["kind": "register", "domain": "computer", "device": device,
-                        "match_rules": [], "catalog": Self.catalog + plugin], fd: fd)
+                        "match_rules": [], "catalog": Self.catalog + BrowserTurnTools.catalog + plugin], fd: fd)
         lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }

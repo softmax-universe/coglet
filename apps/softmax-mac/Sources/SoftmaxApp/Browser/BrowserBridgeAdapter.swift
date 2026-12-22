@@ -242,6 +242,15 @@ public actor BrowserBridgeAdapter {
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
     }
 
+    /// Begins a task that a later Stop, disconnect or timeout ends for good. Pass the
+    /// result to `perform(…unlessStoppedSince:)`, which refuses once any of them happened.
+    func beginStoppableTask(cogletID: String, label: String?, taskID: String) async throws -> UInt64 {
+        let generation = killGeneration
+        try await beginTask(cogletID: cogletID, label: label, taskID: taskID)
+        guard generation == killGeneration else { throw BrowserBridgeError.cancelled }
+        return generation
+    }
+
     @discardableResult
     public func endTask(cogletID: String, taskID: String? = nil, observationScope: String? = nil) async -> Bool {
         let token = taskID ?? localTaskIDs[cogletID] ?? ""
@@ -288,6 +297,14 @@ public actor BrowserBridgeAdapter {
             let result = try await request(operation, args: validated, context: context)
             return try sanitize(operation, result)
         }
+    }
+
+    func stopped(since generation: UInt64) -> Bool { generation != killGeneration }
+
+    func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
+                 unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration else { throw BrowserBridgeError.cancelled }
+        return try await perform(operation, args: args, cogletID: cogletID, taskLabel: taskLabel, taskID: taskID, authorized: authorized)
     }
 
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
@@ -398,6 +415,13 @@ public actor BrowserBridgeAdapter {
     func checkOriginAllowed(_ origin: String, _ snapshot: BrowserPolicySnapshot) throws {
         guard !snapshot.blockedOrigins.contains(origin) else { throw BrowserBridgeError.permissionDenied("origin is blocked") }
         guard snapshot.allowedOrigins.contains(origin) else { throw BrowserBridgeError.permissionDenied("origin is not on the allowlist") }
+    }
+
+    /// True for a site the person could add in Settings: a web address on neither list.
+    func needsAllowing(url: String) -> Bool {
+        guard let origin = BrowserOrigin.canonical(url: url) else { return false }
+        let snapshot = policy()
+        return !snapshot.allowedOrigins.contains(origin) && !snapshot.blockedOrigins.contains(origin)
     }
 
     func checkNavigable(url: String, _ snapshot: BrowserPolicySnapshot) throws {
