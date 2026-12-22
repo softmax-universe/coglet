@@ -71,7 +71,7 @@ fn invalid<T>(_: T) -> HostError {
 
 fn config() -> SkillsConfig {
     // Only used as the source label of alarms.
-    SkillsConfig::new("skills".into())
+    SkillsConfig::new(CogAddr::new("cog://skills"))
 }
 
 fn load_cursor<H: Host>(ctx: &mut Context<'_, H>) -> Result<Cursor, HostError> {
