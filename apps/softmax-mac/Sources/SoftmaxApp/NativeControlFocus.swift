@@ -51,9 +51,9 @@ struct NativeFieldProbe: NSViewRepresentable {
     /// responder, and only one field may report focus.
     static func isTextFocus(_ bound: Bool, field anchor: NSView?, in window: NSWindow?,
                             keyWindow: NSWindow? = NSApp.keyWindow,
-                            ordered: @autoclosure () -> [NSWindow] = frontToBack()) -> Bool {
+                            ordered: [NSWindow]? = nil) -> Bool {
         guard bound, let window,
-              window === (keyWindow ?? ordered().first { $0.firstResponder is NSTextView }),
+              window === (keyWindow ?? (ordered ?? frontToBack()).first(where: { $0.firstResponder is NSTextView })),
               let anchor, anchor.window === window,
               let editor = window.firstResponder as? NSTextView,
               let control = editor.delegate as? NSView, control.window === window else { return false }
