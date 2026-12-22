@@ -896,7 +896,10 @@ recorded in the owner's WAL. It does not mean processed or delivered. Retrying
 the same operation ID returns that receipt without a second admission. A queued
 event that no step has attempted is discarded when the host stops or restarts,
 the source session disconnects, a newer grant epoch is installed for the source,
-or the grant expires. The grant lasts 365 days; restart the host before then. A
+or the grant expires. The runtime drops an expired event when a step is next
+offered. The grant lasts 365 days; restart the host before then. The host's
+heartbeat runs a queued event only if the owner is started and its pin has a
+`native_schedule`; otherwise the event stays queued until it is discarded. A
 restart does not re-send a discarded event: send it again under a new operation
 ID.
 
