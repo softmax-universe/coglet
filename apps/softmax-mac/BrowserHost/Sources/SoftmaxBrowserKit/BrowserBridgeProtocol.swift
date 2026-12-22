@@ -166,7 +166,7 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history"
+        "browser.bookmarks", "browser.history", "browser.cookies"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
@@ -180,7 +180,7 @@ public enum BrowserOperationPolicy {
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
         "dismiss_banner", "click_at", "drag_at"
     ]
-    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark"]
+    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark", "delete_cookies"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
     public static let keepReasons: Set<String> = ["result", "waiting"]
 
@@ -207,6 +207,9 @@ public enum BrowserOperationPolicy {
             for key in ["start_ms", "end_ms"] where fields[key] != nil {
                 _ = try range(fields, key, 0...9_007_199_254_740_991)
             }
+        case "browser.cookies":
+            try closed(fields, required: ["origin"], optional: [])
+            try origin(fields["origin"])
         case "browser.open":
             try closed(fields, required: ["url"], optional: ["tab_id", "task_label"])
             try url(fields["url"])
@@ -311,6 +314,16 @@ public enum BrowserOperationPolicy {
             try closed(fields, required: ["kind", "url", "title"], optional: [])
             try url(fields["url"])
             _ = try text(fields["title"], min: 1, max: 96, name: "title")
+        case "delete_cookies":
+            guard sensitive else { throw BrowserBridgeError.permissionDenied("sensitive step is not allowed in a batch") }
+            try closed(fields, required: ["kind", "origin", "names"], optional: [])
+            try origin(fields["origin"])
+            // The card shows every name in full, so together they must fit on it.
+            guard let names = fields["names"]?.arrayValue, (1...8).contains(names.count),
+                  names.allSatisfy({ isCookieName($0.stringValue ?? "") }),
+                  names.reduce(0, { $0 + ($1.stringValue ?? "").utf8.count + 2 }) <= 215 else {
+                throw BrowserBridgeError.invalidArgument("names")
+            }
         default:
             throw BrowserBridgeError.invalidArgument("unknown step kind")
         }
@@ -343,6 +356,18 @@ public enum BrowserOperationPolicy {
             throw BrowserBridgeError.invalidArgument(name)
         }
         return string
+    }
+
+    /// Visible ASCII without separators, so no name can disguise itself in a list on the card.
+    public static func isCookieName(_ name: String) -> Bool {
+        (1...128).contains(name.utf8.count) &&
+            name.utf8.allSatisfy { $0 > 0x20 && $0 < 0x7f && !"\",;=\\".utf8.contains($0) }
+    }
+
+    /// An exact origin such as `https://example.com`, not a longer address.
+    static func origin(_ value: BrowserJSON?) throws {
+        let string = try text(value, min: 1, max: BrowserLimits.maxURLBytes, name: "origin")
+        guard BrowserOrigin.canonical(url: string) == string else { throw BrowserBridgeError.invalidArgument("origin") }
     }
 
     static func ref(_ value: BrowserJSON?) throws -> String { try text(value, min: 1, max: 32, name: "ref") }

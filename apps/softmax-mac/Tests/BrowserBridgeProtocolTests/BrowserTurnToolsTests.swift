@@ -83,7 +83,7 @@ final class BrowserTurnToolsTests: XCTestCase {
             ("browser.open", lamp, "b", "cancelled"),
             ("browser.open", lamp, nil, "cancelled"),
             ("browser.commit", ["tab_id": 7], "a", "unsupported"),
-            ("browser.history", [:], "a", "unsupported")
+            ("browser.history", [:], "a", "unsupported"), ("browser.cookies", ["origin": "https://shop.example"], "a", "unsupported")
         ]
         for (operation, arguments, turn, expected) in cases {
             let result = await tools.perform(operation, arguments, turn: turn)

@@ -378,8 +378,8 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
-- `browser.history` asks with one card per task. The app sends the private `browser.prepare_read` first, so
-  nobody is asked while history is off in the extension. The answer, yes or no, is held here until the task
+- `browser.history` and `browser.cookies` each ask with one card per task. The app sends the private `browser.prepare_read` first, so
+  nobody is asked while that data is off in the extension. The answer, yes or no, is held here until the task
   ends or Stop, because the extension cannot know it.
 - Setup: at launch, and when it becomes active, a team-signed app pairs with Google Chrome by itself if
   Chrome is installed and the person has never turned it off (ADR-0056). That installs the native host

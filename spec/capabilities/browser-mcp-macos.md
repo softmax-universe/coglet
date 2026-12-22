@@ -20,7 +20,7 @@ deterministic CBOR profile with closed records and bounded lengths. Frozen
 
 ---
 
-## 1. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive` / `browser.history`)
+## 1. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive` / `browser.history` / `browser.cookies`)
 
 ### Architecture and trust boundary
 
@@ -56,16 +56,19 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
-- **Three capability entries (in `browser.catalog.v1.json`):**
+- **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
     form filling, and scrolling.
   - `browser.sensitive`: separate grant required for irreversible or
     authenticated external side effects — submitting forms that send, post,
     purchase, book, delete, or transfer funds, accepting page dialogs,
-    uploading local files, or downloading files.
+    uploading local files, downloading files, creating bookmarks, or deleting
+    cookies.
   - `browser.history`: searching the person's browsing history, under the History
     rules below.
+  - `browser.cookies`: listing cookies without their values, under the Cookies rules
+    below.
 - **No arbitrary JavaScript evaluation under `browser.control`:** Guest-supplied
   arbitrary JS (`browser.eval`) is **disallowed** under `browser.control`. A
   `read_only: true` wire flag cannot prevent arbitrary page JS from mutating the
@@ -189,6 +192,36 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      The last visit can be later than `end_ms`. The adapter drops any row that breaks
      these limits. Chrome may include visits from the person's other signed-in devices.
   6. No operation adds or deletes history.
+- **Cookies (`browser.cookies` and the `delete_cookies` step):** A session cookie is a
+  credential, so no operation ever returns a cookie's value, and none sets a cookie.
+  Listing has its own catalog entry, like history. The rules are:
+  1. Both are off until the person turns cookies on in the extension. While off, they
+     fail with `permission_denied` and no card.
+  2. Listing needs a native card once per task. History rules 2, 3 and 4 apply to it.
+     A yes for history does not cover cookies, nor the other way round.
+  3. A list covers one allowed origin, given exactly, such as `https://example.com`. It
+     returns only name, domain, expiry time, `secure` and `http_only`. The adapter copies
+     only those fields.
+  4. A list covers only cookies whose domain is the origin's own host, on any path. It
+     leaves out a cookie that a parent domain set, because other sites get it too.
+     Cookies ignore ports, so a list covers the host on every port. An `http` origin
+     never shows `Secure` cookies.
+  5. Deleting is a `browser.commit` step with the same unconditional card, each time.
+     The card shows the origin and every name in full. A step takes 1 to 8 names, and
+     fails with `invalid_argument` when they do not fit on the card together. The card
+     says that subdomains can be affected, because a cookie that the host shares with
+     its subdomains goes too.
+  6. Deleting covers the same cookies as a list of that origin. A success does not
+     say whether a name existed. When Chromium keeps a named cookie, the step deletes the
+     others and fails with `unavailable`, which shows that one of the names exists.
+  7. A cookie name with spaces, separators or characters outside visible ASCII is left
+     out of a list and cannot be deleted. `truncated` is then true.
+  8. Chromium shows the extension a cookie without the `Secure` flag only when the person
+     has allowed the site's `http` address there too. Cookies partitioned by top-level
+     site are not covered. A list does not report either as missing, and a delete
+     succeeds although such a cookie stays.
+  9. An allowed origin with a port also needs the host's address without the port
+     allowed in the extension, because Chromium ignores ports for cookies.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
@@ -229,10 +262,11 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
-| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, `download {url: BrowserUrl}`, or `bookmark {url: BrowserUrl, title: str(1..96)}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, `download {url: BrowserUrl}`, `bookmark {url: BrowserUrl, title: str(1..96)}`, or `delete_cookies {origin: BrowserUrl, names: [1*8 str(1..128)]}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
 | `browser.downloads` | `browser.control` | action | `{}` → `{downloads: [0*32 {download_id: u64, url: BrowserUrl, filename: str(0..256), state: "in_progress" \| "complete" \| "interrupted", bytes_received: u64, total_bytes?: u64, needs_person: bool}]}` | Lists up to the 32 most recent downloads this task started through `browser.commit`. Omits entries whose origin is no longer allowed. |
 | `browser.bookmarks` | `browser.control` | action | `{query: str(1..128)}` → `{bookmarks: [0*50 {url: BrowserUrl, title: str(0..256)}], truncated: bool}` | Searches the person's bookmarks on allowed origins. `truncated` means more than 50 matched. |
 | `browser.history` | `browser.history` | action | `{query?: str(1..128), start_ms?: 0..2^53-1, end_ms?: 0..2^53-1}` → `{visits: [0*50 {url: BrowserUrl, title: str(0..256), last_visit_ms: 0..2^53-1}], truncated: bool}` | Searches the person's history on allowed origins, newest first. Times are Unix milliseconds. Needs a native card once per task. `truncated` means there may be older matches. |
+| `browser.cookies` | `browser.cookies` | action | `{origin: BrowserUrl}` → `{cookies: [0*100 {name: str(1..128), domain: str(1..254), expires_ms?: 0..2^53-1, secure: bool, http_only: bool}], truncated: bool}` | Lists one allowed origin's cookies without their values. No `expires_ms` means a session cookie. Needs a native card once per task. `truncated` means some were left out. |
 | `browser.navigated` | `browser.control` | event | `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}` | Emitted when a watched/waiting tab reaches a new URL (enables zero-polling resume after user sign-in or checkout). |
 | `browser.stopped` | `browser.control` | event | `{reason: "user_toolbar_stop" \| "extension_disconnected" \| "browser_closed"}` | Emitted when the user stops automation from the toolbar or the bridge disconnects. |
 

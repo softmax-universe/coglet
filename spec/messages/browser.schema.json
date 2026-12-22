@@ -63,6 +63,12 @@
           "$ref": "#/$defs/browser-history-result"
         },
         {
+          "$ref": "#/$defs/browser-cookies-args"
+        },
+        {
+          "$ref": "#/$defs/browser-cookies-result"
+        },
+        {
           "$ref": "#/$defs/browser-navigated"
         },
         {
@@ -246,6 +252,87 @@
         "tab_id",
         "nav_seq",
         "url"
+      ],
+      "type": "object"
+    },
+    "browser-cookie": {
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 254,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "expires_ms": {
+          "$ref": "#/$defs/browser-time-ms"
+        },
+        "http_only": {
+          "type": "boolean"
+        },
+        "name": {
+          "$ref": "#/$defs/browser-cookie-name"
+        },
+        "secure": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "domain",
+        "secure",
+        "http_only"
+      ],
+      "type": "object"
+    },
+    "browser-cookie-name": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "browser-cookies-args": {
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "origin"
+      ],
+      "type": "object"
+    },
+    "browser-cookies-result": {
+      "additionalProperties": false,
+      "properties": {
+        "cookies": {
+          "items": {
+            "$ref": "#/$defs/browser-cookie"
+          },
+          "maxItems": 100,
+          "minItems": 0,
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cookies",
+        "truncated"
       ],
       "type": "object"
     },
@@ -765,6 +852,31 @@
             "kind",
             "url",
             "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "delete_cookies"
+            },
+            "names": {
+              "items": {
+                "$ref": "#/$defs/browser-cookie-name"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "origin": {
+              "$ref": "#/$defs/browser-url"
+            }
+          },
+          "required": [
+            "kind",
+            "origin",
+            "names"
           ],
           "type": "object"
         }
