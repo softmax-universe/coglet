@@ -913,7 +913,9 @@ lifetime, and `operator_operations` holds at most 4096 records.
 `conversation.reply.get` takes `request_id` and returns at most 16
 `messaging.chat_receipt` payloads recorded from the mapped source, newest first.
 It returns no reply text. This host emits no `chat_receipt` and no production
-producer exists, so the list is empty until one is approved.
+producer exists. The host also holds the only session for the mapped source and
+grants it no `chat_receipt`, so the list stays empty until an approved producer
+and its admission path are added.
 
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,
