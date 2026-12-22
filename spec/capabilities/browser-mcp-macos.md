@@ -139,12 +139,13 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      may produce one file for 30 seconds, unless a later unapproved step other than
      `wait_for` runs in that tab. The next batch in that tab stops with `error` when
      a file was refused.
-  8. Chromium does not report which tab started a download, so rule 7 can also
-     refuse the person's own download from a site a task tab has shown, during the
-     task and for a minute after. A download their own tab navigated to is kept.
-     Rule 7 does not recognise a page that hides its referrer and saves from a site
-     no task tab has shown without navigating to it, or a file that starts more than
-     a minute after the tab was released or while the extension restarts.
+  8. Chromium does not report which tab started a download, so rule 7 also refuses
+     the person's own download from a site a task tab has shown, in any tab, during
+     the task and for 30 seconds after. Rule 7 does not recognise a page that hides
+     its referrer and saves from a site no task tab has shown, unless a task tab or
+     a tab its page opened during the task navigated to the file. Nor does it
+     recognise a file that starts more than 30 seconds after the tab was released,
+     while the extension restarts, or when saved tab ownership cannot be read.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
