@@ -875,6 +875,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-optimizer"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+]
+
+[[package]]
 name = "coglet-proto"
 version = "0.1.0"
 dependencies = [

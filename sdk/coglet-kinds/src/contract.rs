@@ -103,6 +103,11 @@ impl Contract {
             .find(|(k, _)| *k == kind)
             .map(|(_, r)| *r)
     }
+    /// Whether a second coglet cannot stand in for one that ran for a while: it
+    /// keeps data between requests, or holds a connection to the outside.
+    pub fn has_history(&self) -> bool {
+        matches!(self.name, "store" | "aggregator" | "interface")
+    }
     /// The closing message for a request nobody could complete.
     pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
         let (kind, _) = self

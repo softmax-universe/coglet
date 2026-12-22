@@ -5,20 +5,30 @@
 //! [`Group`] keeps the books. Every choice is made by a [`Policy`], and the
 //! settings of both come from `/code/group.json`. To change a decision, install
 //! new code or a new file on the running group.
+//!
+//! A group can also guard a coglet that is no member: the one that owns the
+//! group. The host reports the faults of that coglet to the group, and the group
+//! brings it back by the same policy, so neither of the two is a single point of
+//! failure. It never replaces a guarded coglet, which would lose its address, and
+//! it leaves one alone that somebody stopped.
 use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, Role};
 use crate::manage::{Fault, Info, Manage};
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod policy;
+pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
 pub const CONFIG_PATH: &str = "/code/group.json";
 /// Longest wait between two tries to bring a member back.
 const MAX_BACKOFF: u64 = 64 * SECOND;
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
+/// Where the guarded coglet is kept among the members.
+const GUARDED: &str = "(guarded)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,12 +44,16 @@ pub struct Config<P> {
     /// bytes of them, new ones are refused.
     #[serde(default = "a_mebibyte")]
     pub max_bytes: usize,
+    /// Path of a coglet to bring back when it fails. The host must have made this
+    /// group its owner.
+    #[serde(default)]
+    pub guards: Option<String>,
     pub policy: P,
 }
-fn a_mebibyte() -> usize {
+pub(crate) fn a_mebibyte() -> usize {
     1024 * 1024
 }
-fn a_minute() -> u64 {
+pub(crate) fn a_minute() -> u64 {
     60 * SECOND
 }
 
@@ -48,127 +62,6 @@ fn a_minute() -> u64 {
 pub struct Wanted {
     pub name: String,
     pub revision: String,
-}
-
-/// The decisions of a group.
-pub trait Policy: DeserializeOwned {
-    /// The member that gets a request, or `None` to keep it waiting.
-    fn pick(&self, members: &[Candidate<'_>], body: &Value) -> Option<usize>;
-    /// The member that keeps a stream. The answer must not change while the
-    /// members stay the same, because the stream's running state lives there.
-    /// This one moves as few streams as possible when members come and go.
-    fn keep(&self, members: &[&str], stream: &str) -> Option<usize> {
-        (0..members.len()).max_by_key(|i| Sha256::digest([members[*i], stream].join("\0")))
-    }
-    fn recover(&self, failure: &Trouble<'_>) -> Recovery;
-    /// Requests a member must complete before its code counts as good.
-    fn proof(&self) -> u32;
-    /// Members that may be given one request before the caller hears it failed.
-    fn attempts(&self) -> u32;
-    /// How long a member may keep a request before it counts as an attempt.
-    fn patience(&self) -> u64;
-}
-
-pub struct Candidate<'a> {
-    pub name: &'a str,
-    pub open_requests: usize,
-}
-
-pub struct Trouble<'a> {
-    pub fault: &'a Fault,
-    /// The last code this member proved, if it is not the code that failed.
-    pub good: Option<&'a str>,
-    /// Failures of this very event so far, this one included.
-    pub event_failures: usize,
-    /// Failures and replacements of this member, this one included, by time.
-    pub failures: &'a [u64],
-    pub replacements: &'a [u64],
-    pub now: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recovery {
-    /// Same code, same event.
-    Restart,
-    /// The last good code on the current state, same event.
-    RollBack,
-    /// Same code, without the event that fails.
-    DropEvent,
-    /// A new member with fresh state.
-    Replace,
-    /// Leave it stopped and tell the listener.
-    GiveUp,
-}
-
-/// The policy a group starts with.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Simple {
-    /// Requests one member may work on at a time. Above 1, dropping an event
-    /// costs every request of that member an attempt: the host does not say
-    /// which of them the event was about.
-    pub capacity: usize,
-    pub proof: u32,
-    pub attempts: u32,
-    /// An event that fails this often is dropped.
-    pub event_failures: usize,
-    /// A member that fails more often than this within the window is replaced.
-    pub failures: usize,
-    /// A member replaced this often within the window is given up.
-    pub replacements: usize,
-    pub window_us: u64,
-    pub patience_us: u64,
-}
-impl Default for Simple {
-    fn default() -> Self {
-        Self {
-            capacity: 1,
-            proof: 1,
-            attempts: 3,
-            event_failures: 2,
-            failures: 8,
-            replacements: 2,
-            window_us: 600 * SECOND,
-            patience_us: 24 * 3600 * SECOND,
-        }
-    }
-}
-impl Policy for Simple {
-    fn pick(&self, members: &[Candidate<'_>], _: &Value) -> Option<usize> {
-        (0..members.len())
-            .filter(|i| members[*i].open_requests < self.capacity)
-            .min_by_key(|i| members[*i].open_requests)
-    }
-    fn recover(&self, t: &Trouble<'_>) -> Recovery {
-        let recent = |times: &[u64]| {
-            times
-                .iter()
-                .filter(|at| t.now - **at < self.window_us)
-                .count()
-        };
-        if t.good.is_some() {
-            Recovery::RollBack
-        } else if recent(t.failures) > self.failures {
-            if recent(t.replacements) < self.replacements {
-                Recovery::Replace
-            } else {
-                Recovery::GiveUp
-            }
-        } else if t.event_failures >= self.event_failures {
-            Recovery::DropEvent
-        } else {
-            Recovery::Restart
-        }
-    }
-    fn proof(&self) -> u32 {
-        self.proof
-    }
-    fn attempts(&self) -> u32 {
-        self.attempts
-    }
-    fn patience(&self) -> u64 {
-        self.patience_us
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +94,8 @@ pub struct Member {
     fault: Option<(String, String, usize)>,
     /// What to do with the event of that fault, until the member runs again.
     owed: Option<Owed>,
+    /// The code that failed last, and when. A replacement keeps it.
+    pub(crate) failed: Option<(String, u64)>,
     failures: Vec<u64>,
     replacements: Vec<u64>,
 }
@@ -233,6 +128,9 @@ struct Request {
     /// Member working on it, and the code that member had.
     member: Option<(String, String)>,
     attempts: u32,
+    /// Attempts the policy does not count.
+    #[serde(default)]
+    free: u32,
     given_at: u64,
 }
 
@@ -259,9 +157,36 @@ pub struct State {
     /// Coglets that are no longer members, until the host has stopped them.
     stopping: BTreeSet<String>,
     next_beat: u64,
+    /// What members did with requests in this step.
+    #[serde(skip)]
+    pub(crate) served: Vec<Served>,
+}
+
+/// A request a member answered or lost.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Served {
+    /// The code it had when it got the request. If that changed since, an answer
+    /// says nothing about either code and is left out.
+    pub code: String,
+    pub given_at: u64,
+    pub request: Value,
+    pub answer: Option<Value>,
 }
 
 impl State {
+    pub(crate) fn is_busy(&self, name: &str) -> bool {
+        self.requests.values().any(|r| r.is_with(name))
+    }
+    /// Has the requests this member got since then handed out once more. A member
+    /// that still works on one ignores the repetition.
+    pub(crate) fn repeat(&mut self, name: &str, since: u64) {
+        for r in self.requests.values_mut() {
+            if r.is_with(name) && r.given_at >= since {
+                r.member = None;
+                r.attempts = r.attempts.saturating_sub(1);
+            }
+        }
+    }
     fn bytes(&self) -> usize {
         let items = self.items.iter().map(|(_, body)| bytes(body));
         self.requests.values().map(Request::bytes).sum::<usize>() + items.sum::<usize>()
@@ -269,11 +194,11 @@ impl State {
 }
 
 pub struct Group<P> {
-    contract: &'static Contract,
-    config: Config<P>,
+    pub(crate) contract: &'static Contract,
+    pub(crate) config: Config<P>,
 }
 
-impl<P: Policy> Coglet for Group<P> {
+impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
     type State = State;
 
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
@@ -285,11 +210,14 @@ impl<P: Policy> Coglet for Group<P> {
     }
 
     fn handle(&self, state: &mut State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+        self.take(state, input, cx);
+        Ok(())
+    }
+}
+
+impl<P: Policy> Group<P> {
+    pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
         self.follow_config(state, cx);
-        // Also when the wake for the last beat was lost with a dropped event.
-        if state.next_beat == 0 || cx.now >= state.next_beat + self.config.heartbeat_us {
-            self.next_beat(state, cx);
-        }
         match input {
             Input::Message(m) => self.message(state, m, cx),
             Input::Fault(fault) => self.fault(state, fault, cx),
@@ -326,18 +254,29 @@ impl<P: Policy> Coglet for Group<P> {
             }
         }
         self.hand_out(state, cx);
-        Ok(())
     }
-}
 
-impl<P: Policy> Group<P> {
+    /// Applies a configuration that changed since the last input.
+    pub(crate) fn refresh(&self, state: &mut State, cx: &mut Cx) {
+        self.follow_config(state, cx);
+        self.hand_out(state, cx);
+    }
+
     /// Brings the members in line with the installed configuration.
     fn follow_config(&self, state: &mut State, cx: &mut Cx) {
+        // Also when the wake for the last beat was lost with a dropped event.
+        if state.next_beat == 0 || cx.now >= state.next_beat + self.config.heartbeat_us {
+            self.next_beat(state, cx);
+        }
+        let guarded = state.members.get(GUARDED).map(|m| &m.path);
+        if guarded.is_some_and(|path| self.config.guards.as_ref() != Some(path)) {
+            state.members.remove(GUARDED);
+        }
         let wanted: BTreeSet<_> = self.config.members.iter().map(|w| &w.name).collect();
         let gone: Vec<_> = state
             .members
             .keys()
-            .filter(|n| !wanted.contains(n))
+            .filter(|n| !wanted.contains(n) && *n != GUARDED)
             .cloned()
             .collect();
         for name in gone {
@@ -376,13 +315,26 @@ impl<P: Policy> Group<P> {
     }
 
     fn message(&self, state: &mut State, m: Message, cx: &mut Cx) {
+        if self.config.guards.as_ref() == Some(&m.from) {
+            self.guard(state, m.from_id.clone());
+        }
         let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
         if m.kind == PONG {
-            if let Some((_, member)) = member {
+            if let Some((name, member)) = member {
                 member.unanswered = 0;
+                // It answers no requests of this group, so living has to prove its
+                // code. The first pong can still be from the code before.
+                if name == GUARDED {
+                    member.proved += 1;
+                    if member.proved > self.config.policy.proof() {
+                        member.good = Some(member.have.clone());
+                    }
+                }
             }
             return;
         }
+        // The guarded coglet may ask for work like any other caller.
+        let member = member.filter(|(name, _)| *name != GUARDED);
         let role = self.contract.role(&m.kind);
         let Some(id) = m.body["id"].as_str().map(str::to_owned) else {
             return cx.log(format!("{} from {} has no id", m.kind, m.from));
@@ -404,10 +356,18 @@ impl<P: Policy> Group<P> {
             };
             let mut body = m.body;
             body["id"] = request.id.as_str().into();
+            let answer = (role == Some(Role::Close)).then(|| body.clone());
             cx.send(&request.from, &m.kind, body);
             if role == Some(Role::Close) {
                 let request = state.requests.remove(&key).expect("found above");
-                if request.member.is_some_and(|(_, code)| code == member.have) {
+                let code = request.member.map(|(_, code)| code);
+                if let Some(code) = code.filter(|code| *code == member.have) {
+                    state.served.push(Served {
+                        code,
+                        given_at: request.given_at,
+                        request: request.body,
+                        answer,
+                    });
                     member.proved += 1;
                     if member.proved >= self.config.policy.proof() {
                         member.good = Some(member.have.clone());
@@ -441,6 +401,7 @@ impl<P: Policy> Group<P> {
                     follows: Vec::new(),
                     member: None,
                     attempts: 0,
+                    free: 0,
                     given_at: 0,
                 };
                 state.requests.insert(state.next, request);
@@ -463,11 +424,25 @@ impl<P: Policy> Group<P> {
         }
     }
 
+    /// Starts to guard the coglet with this id, unless it already does.
+    fn guard(&self, state: &mut State, coglet: String) {
+        let known = state.members.get(GUARDED);
+        if known.is_none_or(|m| m.coglet != coglet) {
+            let member = Member {
+                status: Status::Up,
+                path: self.config.guards.clone().unwrap_or_default(),
+                coglet,
+                ..Member::default()
+            };
+            state.members.insert(GUARDED.into(), member);
+        }
+    }
+
     /// The member that keeps the stream a message is about, if it is about one.
     fn keeper(&self, members: &BTreeMap<String, Member>, body: &Value) -> Option<String> {
         let names: Vec<_> = members
             .iter()
-            .filter(|(_, m)| m.status != Status::GivenUp)
+            .filter(|(name, m)| m.status != Status::GivenUp && *name != GUARDED)
             .map(|(name, _)| name.as_str())
             .collect();
         let i = self.config.policy.keep(&names, body["stream"].as_str()?)?;
@@ -492,7 +467,7 @@ impl<P: Policy> Group<P> {
         let mut candidates: Vec<_> = state
             .members
             .iter()
-            .filter(|(_, m)| m.status == Status::Up)
+            .filter(|(name, m)| m.status == Status::Up && *name != GUARDED)
             .map(|(name, _)| Candidate {
                 name,
                 open_requests: load.get(name.as_str()).copied().unwrap_or(0),
@@ -509,7 +484,9 @@ impl<P: Policy> Group<P> {
                     .iter()
                     .position(|c| keeper.as_deref() == Some(c.name))
             } else {
-                self.config.policy.pick(&candidates, &request.body)
+                self.config
+                    .policy
+                    .pick(&candidates, &request.body, request.attempts)
             };
             let Some(i) = chosen else {
                 continue;
@@ -530,12 +507,25 @@ impl<P: Policy> Group<P> {
 
     /// Frees requests their member lost; answers those tried too often.
     fn take_back(&self, state: &mut State, lost: impl Fn(u64, &Request) -> bool, cx: &mut Cx) {
+        let (served, members) = (&mut state.served, &state.members);
         state.requests.retain(|key, request| {
             if !lost(*key, request) {
                 return true;
             }
-            request.member = None;
-            if request.attempts < self.config.policy.attempts() {
+            if let Some((name, code)) = request.member.take() {
+                request.free += u32::from(!self.config.policy.counts(&name));
+                // As for answers. A replacement has no code yet.
+                let member = members.get(&name).filter(|m| !m.have.is_empty());
+                if member.is_none_or(|m| m.have == code) {
+                    served.push(Served {
+                        code,
+                        given_at: request.given_at,
+                        request: request.body.clone(),
+                        answer: None,
+                    });
+                }
+            }
+            if request.attempts < self.config.policy.attempts() + request.free {
                 return true;
             }
             let failure = Failure {
@@ -550,6 +540,13 @@ impl<P: Policy> Group<P> {
     }
 
     fn fault(&self, state: &mut State, fault: Fault, cx: &mut Cx) {
+        // The coglet to guard can fail before it ever sent anything.
+        let unknown = !state.members.contains_key(GUARDED)
+            && !state.members.values().any(|m| m.coglet == fault.coglet)
+            && !state.stopping.contains(&fault.coglet);
+        if self.config.guards.is_some() && unknown {
+            self.guard(state, fault.coglet.clone());
+        }
         let found = state
             .members
             .iter_mut()
@@ -569,10 +566,16 @@ impl<P: Policy> Group<P> {
             event_failures,
         ));
         member.failures.push(cx.now);
+        member.failed = Some((fault.revision.clone(), cx.now));
         let excess = member.failures.len().saturating_sub(32);
         member.failures.drain(..excess);
         member.have.clone_from(&fault.revision);
         member.proved = 0;
+        let guarded = name == GUARDED;
+        if guarded {
+            // Its code is its owner's business until that code fails.
+            member.want.clone_from(&fault.revision);
+        }
         let recovery = self.config.policy.recover(&Trouble {
             fault: &fault,
             good: member.good.as_deref().filter(|g| *g != fault.revision),
@@ -586,22 +589,28 @@ impl<P: Policy> Group<P> {
             coglet, event_id, ..
         } = fault;
         member.status = Status::Starting;
+        // Somebody may have stopped or repaired the guarded coglet since.
+        let bring_back = if guarded { read } else { resume };
         match recovery {
+            Recovery::Replace | Recovery::GiveUp if guarded => {
+                // There is no other one to turn to. Try once every heartbeat.
+                member.owed = Some(Owed::new(event_id, false));
+            }
             Recovery::RollBack => {
                 if let Some(good) = member.good.clone() {
                     state.rejected.insert(fault.revision);
                     member.want = good;
                 }
                 member.owed = Some(Owed::new(event_id, true));
-                resume(&name, member, cx);
+                bring_back(&name, member, cx);
             }
             Recovery::Restart => {
                 member.owed = Some(Owed::new(event_id, true));
-                resume(&name, member, cx);
+                bring_back(&name, member, cx);
             }
             Recovery::DropEvent => {
                 member.owed = Some(Owed::new(event_id, false));
-                resume(&name, member, cx);
+                bring_back(&name, member, cx);
                 self.take_back(state, |_, r| r.is_with(&name), cx);
             }
             Recovery::Replace => {
@@ -611,6 +620,7 @@ impl<P: Policy> Group<P> {
                     host_name: format!("{name}-{}", state.next),
                     want: member.good.clone().unwrap_or_else(|| member.want.clone()),
                     good: member.good.take(),
+                    failed: member.failed.take(),
                     replacements: std::mem::take(&mut member.replacements),
                     ..Member::default()
                 };
@@ -666,6 +676,25 @@ impl<P: Policy> Group<P> {
                 let Some(info) = info(&v).filter(|i| i.coglet == member.coglet) else {
                     return;
                 };
+                if name == GUARDED {
+                    if info.path != member.path {
+                        // The late report of a former member led here.
+                        state.members.remove(GUARDED);
+                        return;
+                    }
+                    member.status = Status::Starting;
+                    if info.state != "faulted" {
+                        member.status = Status::Up;
+                        member.owed = None;
+                    }
+                    let changed = member.have != info.revision;
+                    if changed {
+                        member.proved = 0;
+                    }
+                    if changed || member.owed.is_none() {
+                        member.want.clone_from(&info.revision);
+                    }
+                }
                 member.have = info.revision;
                 if member.status != Status::Starting {
                     return;
@@ -705,8 +734,15 @@ impl<P: Policy> Group<P> {
                     read(name, member, cx);
                 }
             }
+            // Somebody else owns it. Every beat asks again.
+            ("read", Err(f)) if name == GUARDED && refused(&f) => {
+                member.status = Status::GivenUp;
+            }
             ("create" | "start" | "code" | "read" | "keep", Err(f)) => {
                 cx.log(format!("{step} {name}: {}", f.message));
+                if step == "create" && refused(&f) {
+                    state.rejected.insert(member.want.clone());
+                }
                 if step == "keep" && refused(&f) {
                     settle(member, about); // The host no longer holds the event.
                 }
@@ -755,6 +791,9 @@ impl<P: Policy> Group<P> {
                 stuck.push(name.clone());
             } else if member.status == Status::Up {
                 cx.send(&member.path, PING, serde_json::json!({"id": BEAT}));
+            }
+            if name == GUARDED {
+                read(name, member, cx);
             }
         }
         for name in stuck {

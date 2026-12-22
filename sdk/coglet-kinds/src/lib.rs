@@ -7,12 +7,15 @@
 //!   input at a time, and effects that commit together with the state.
 //! * [`manage`]: what an owner can ask its host to do to another coglet.
 //! * [`group`]: Group of T, which speaks T's messages and keeps its members alive.
+//! * [`optimizer`]: Optimizer of T, which speaks T's messages and replaces the code
+//!   behind them when other code proves better.
 //!
 //! Everything that decides (routing, restart, rollback, retry) is guest code or
 //! a file in the coglet's code tree, so an owner can change it while it runs.
 pub mod contract;
 pub mod group;
 pub mod manage;
+pub mod optimizer;
 pub mod step;
 
 pub use contract::{Contract, Failure, Outcome};

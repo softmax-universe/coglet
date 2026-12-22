@@ -127,6 +127,8 @@ struct Slot {
     dir: PathBuf,
     queue: VecDeque<Work>,
     held: Option<(String, Work)>,
+    /// Files from before a delivery whose step failed.
+    undo: Option<BTreeMap<String, String>>,
     open: BTreeMap<String, Value>,
     used: [BTreeSet<String>; 2],
     seq: u64,
@@ -198,9 +200,9 @@ impl Host {
         let mut timers = Vec::new();
         if let Some(old) = old {
             let snapshot = old.service.state_snapshot();
+            let committed = old.undo.clone().unwrap_or(snapshot.files);
             files.extend(
-                snapshot
-                    .files
+                committed
                     .into_iter()
                     .filter(|(p, _)| p.starts_with("/data/")),
             );
@@ -257,6 +259,7 @@ impl Host {
                 dir,
                 queue: VecDeque::new(),
                 held: None,
+                undo: None,
                 open: BTreeMap::new(),
                 used: Default::default(),
                 seq: 0,
@@ -271,6 +274,11 @@ impl Host {
     }
     pub fn set_code(&mut self, id: &str, revision: &str) {
         self.reopen(id, revision);
+    }
+    /// Makes one coglet the owner of another.
+    #[allow(dead_code)]
+    pub fn give(&mut self, id: &str, owner: &str) {
+        self.slots.get_mut(id).unwrap().owner = Some(owner.into());
     }
     /// The state a coglet built on `step::run` saved.
     pub fn state(&self, path: &str) -> Value {
@@ -340,6 +348,7 @@ impl Host {
         } else {
             None
         };
+        let before = slot.service.state_snapshot().files;
         match &work {
             Some(Work::Event { kind, payload }) => {
                 let source = format!(
@@ -387,7 +396,9 @@ impl Host {
                 "event_id": slot.held.as_ref().unwrap().0, "fault_id": format!("fault-{count}")});
             self.faults.push((slot.path.clone(), slot.revision.clone()));
             let (owner, revision) = (slot.owner.clone(), slot.revision.clone());
+            self.slots.get_mut(id).unwrap().undo = Some(before);
             self.reopen(id, &revision);
+            self.slots.get_mut(id).unwrap().undo = None;
             // Reports repeat until consumed, so an owner can see one twice.
             if let Some(owner) = owner.and_then(|o| self.slots.get_mut(&o)) {
                 for _ in 0..2 {

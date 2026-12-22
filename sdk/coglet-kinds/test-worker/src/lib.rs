@@ -1,7 +1,7 @@
-//! Guest for the runtime tests: a Worker and an Aggregator in one, told by
+//! Guest for the runtime tests: a Worker, an Aggregator and a Judge in one, told by
 //! `/code/worker.json` what to do. Two revisions differ in that file only.
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
-use coglet_kinds::contract::{Aggregator, Condensed, Worker};
+use coglet_kinds::contract::{Aggregator, Condensed, Judge, Score, Worker};
 use coglet_kinds::step::{ReadCode, code_json};
 use coglet_kinds::{Coglet, Cx, Input, Outcome, run};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,9 @@ struct Behaviour {
     reply: String,
     /// A job with this spec, or an item like it, traps.
     crash_on: Value,
+    /// As a judge: the score of an answer, by the `reply` that made it.
+    #[serde(default)]
+    scores: BTreeMap<String, u32>,
 }
 
 /// Lasts for the life of the coglet, whatever code it has.
@@ -39,6 +42,13 @@ impl Coglet for Behaviour {
             let answer = json!({"by": self.reply, "done": state.done, "spec": spec});
             let result = Outcome::Ok(answer);
             return cx.tell(&m.from, &Worker::Done { id, result });
+        }
+        if let Ok(Judge::Evidence { id, evidence }) = serde_json::from_value(message.clone()) {
+            let by = evidence["result"]["ok"]["by"].as_str().unwrap_or_default();
+            let score = self.scores.get(by).copied().unwrap_or(0);
+            let reason = format!("made by {by}");
+            let result = Outcome::Ok(Score { score, reason });
+            return cx.tell(&m.from, &Judge::Score { id, result });
         }
         match serde_json::from_value(message) {
             Ok(Aggregator::Item { id, stream, item }) => {
