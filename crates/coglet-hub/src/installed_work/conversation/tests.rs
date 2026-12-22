@@ -52,7 +52,7 @@ fn handler(root: &Path) -> DeviceHandler {
         CATALOG_SHA256.trim(),
     )
     .unwrap();
-    let mut service = RuntimeService::open_with_catalog(&wal, &setup, 128, catalog).unwrap();
+    let mut service = RuntimeService::open_with_catalog(&scratch, &setup, 128, catalog).unwrap();
     let files: BTreeMap<String, String> = setup["initial_files"]
         .as_object()
         .unwrap()
