@@ -24,8 +24,7 @@ use std::{
 };
 use tokio::{sync::oneshot, task::JoinHandle};
 
-const CATALOG: &str =
-    include_str!("../../../../spec/products/babybear/messaging.catalog.v1.json");
+const CATALOG: &str = include_str!("../../../../spec/products/babybear/messaging.catalog.v1.json");
 const CATALOG_SHA256: &str =
     include_str!("../../../../spec/products/babybear/messaging.catalog.v1.sha256");
 const RECEIPT: &str = "messaging.chat_receipt";
@@ -313,7 +312,11 @@ impl Owner {
 
 type Job = (PeerIdentity, Request, oneshot::Sender<Value>);
 
-async fn serve(mut stream: tokio::net::UnixStream, peer: PeerIdentity, jobs: mpsc::SyncSender<Job>) {
+async fn serve(
+    mut stream: tokio::net::UnixStream,
+    peer: PeerIdentity,
+    jobs: mpsc::SyncSender<Job>,
+) {
     let Ok(bytes) = read_frame(&mut stream).await else {
         return;
     };
@@ -359,7 +362,11 @@ impl Server {
         peers: &BTreeSet<iroh::EndpointId>,
     ) -> Result<Self, String> {
         let device = handler.config();
-        if !device.targets.get(&config.owner).is_some_and(pins_messaging) {
+        if !device
+            .targets
+            .get(&config.owner)
+            .is_some_and(pins_messaging)
+        {
             return Err("conversation owner lacks the pinned messaging catalog".into());
         }
         if [device.device, device.hub]

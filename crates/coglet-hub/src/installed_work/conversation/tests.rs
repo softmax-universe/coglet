@@ -68,7 +68,8 @@ fn handler(root: &Path) -> DeviceHandler {
     let statement = json!({"purpose":"delegation","hub":hub.public().to_string(),
         "device":device.public().to_string(),"coglet":owner,"generation":1,"expires":1000,
         "methods":["manage.read"]});
-    let signature = target.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
+    let signature =
+        target.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
     let proof = json!({"statement":statement,"signer":target.public().to_string(),
         "signature":hex::encode(signature.to_bytes())});
     service
