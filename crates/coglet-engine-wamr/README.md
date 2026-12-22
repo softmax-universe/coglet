@@ -23,7 +23,8 @@ Each `load` call returns an independent module, even for equal bytes.
 - **Separate pools.** WAMR has one process-wide allocator hook. The bridge points
   it, per thread, at the pool of the module being used, so one module cannot use
   another's memory. WAMR's own global state is created once and kept for the life
-  of the process. Module loading takes a short process-wide lock; execution does not.
+  of the process. No process-wide lock is held while a guest or its host callbacks run.
+  Loading, and WAMR's own bookkeeping around an execution, take short ones.
 - **Import policy.** The native import registry holds every import, so a module
   that imports `db` or `read` is refused at instantiation unless the engine's
   policy allows it, in addition to the admission check.
@@ -46,7 +47,7 @@ re-extracted before each rebuild so stale local patches cannot accumulate.
 
 Compute mode: **`wamr-2.4.3-fast-cumulative-v1`**.
 Build ID: **`0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1`**.
-This pinned policy contains FOUR explicit source changes:
+This pinned policy contains FIVE explicit source changes:
 
 1. Fast-interpreter accounting decrements `exec_env->instructions_to_execute`
    directly, rejects nonpositive remaining counts, and retains the exact remaining
@@ -69,6 +70,8 @@ This pinned policy contains FOUR explicit source changes:
 4. Creating and destroying an allocator pool does not write all of it. The bridge
    supplies zeroed pools, so a loaded module costs the pages it uses rather than
    its whole `runtime_bytes`.
+5. An execution environment leaves its cluster under the cluster's lock. Upstream
+   omits the lock, but other threads search every cluster.
 
 These are build-specific fast-interpreter units, NOT portable Wasm opcode fuel.
 FFI budgets are strictly positive signed i32 and never truncated. Exhaustion
