@@ -39,5 +39,9 @@ person could connect Chrome and still have nothing that could use it.
   how to allow it in Settings.
 - A follow-up turn cannot act in tabs from an earlier one, and no turn can act
   in a tab the person opened.
-- A turn that uses Chrome may take up to five minutes and 32 tool calls. Other
-  turns keep their earlier limits.
+- A turn that uses Chrome may make 32 tool calls. Other turns keep their earlier
+  round and call limits. The time limit for every Computer turn is now five
+  minutes, up from two, because the router can't know in advance which it is.
+- The planner's own answer about a page stays in the conversation history, and the
+  next turn has the other Mac tools again. A page that steers that answer could
+  still influence a later turn.

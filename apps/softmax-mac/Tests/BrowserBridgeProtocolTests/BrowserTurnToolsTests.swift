@@ -24,6 +24,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         let inbox = Inbox()
         let log = LockedBox<[String]>([])
         let silent = LockedBox<Set<String>>([])
+        let lostTab = LockedBox(false)
         func send(_ data: Data) throws {
             let message = try BrowserJSON.parse(data, maxBytes: 1_000_000)
             guard let id = message["id"]?.stringValue, let operation = message["operation"]?.stringValue else {
@@ -33,7 +34,9 @@ final class BrowserTurnToolsTests: XCTestCase {
             log.mutate { $0.append(operation) }
             guard !silent.value.contains(operation) else { return }
             let page = BrowserJSON.object(["tab_id": .int(7), "nav_seq": .int(1), "title": .string("Lamps")])
-            let reply = try BrowserJSON.object(["id": .string(id), "result": page]).serialized()
+            let lost = lostTab.value && operation == "browser.snapshot"
+            let error = BrowserJSON.object(["code": .string("cancelled"), "message": .string("browser ownership changed")])
+            let reply = try BrowserJSON.object(lost ? ["id": .string(id), "error": error] : ["id": .string(id), "result": page]).serialized()
             Task { await inbox.deliver(reply) }
         }
         func close() {}
@@ -114,6 +117,17 @@ final class BrowserTurnToolsTests: XCTestCase {
         tools.turnChanged()
         let next = await tools.perform("browser.open", lamp, turn: "b")
         XCTAssertEqual(next["title"] as? String, "Lamps")
+    }
+
+    func testALostTabIsNotAStop() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        chrome.lostTab.mutate { $0 = true }
+        let lost = await tools.perform("browser.snapshot", ["tab_id": 7, "max_nodes": 256], turn: "a")
+        XCTAssertEqual(code(lost), "tab_lost")
+        let again = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(again["title"] as? String, "Lamps")
     }
 
     func testStopWhileStartingIsNotRetried() async throws {

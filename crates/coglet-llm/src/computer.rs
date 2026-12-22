@@ -311,7 +311,12 @@ impl Planner {
                 let text = message["content"]
                     .as_str()
                     .ok_or("missing planner result")?;
-                if text.is_empty() || text.len() > 2048 {
+                let text = if session.used() {
+                    browser::clip(text, 4096)
+                } else {
+                    text
+                };
+                if text.is_empty() || (text.len() > 2048 && !session.used()) {
                     return Err("invalid planner result".into());
                 }
                 if !active() {

@@ -103,8 +103,13 @@ public final class BrowserTurnTools {
             return object
         } catch {
             let code = (error as? BrowserBridgeError)?.code ?? "internal"
-            // Stopped while the task was still starting: a retry must not start it again.
-            if code == "cancelled" { task.fence.close() }
+            guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
+            if let started = task.generation, await !adapter.stopped(since: started) {
+                // Nobody stopped: the extension gave up this tab after a failed load.
+                return Self.failure("tab_lost")
+            }
+            // Stopped, perhaps while the task was still starting: a retry must not start it again.
+            task.fence.close()
             return Self.failure(code)
         }
     }

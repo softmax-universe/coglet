@@ -299,6 +299,8 @@ public actor BrowserBridgeAdapter {
         }
     }
 
+    func stopped(since generation: UInt64) -> Bool { generation != killGeneration }
+
     func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
                  unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard generation == killGeneration else { throw BrowserBridgeError.cancelled }

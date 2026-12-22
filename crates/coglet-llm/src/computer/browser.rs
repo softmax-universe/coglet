@@ -52,7 +52,7 @@ fn step_schema() -> Value {
             "option": {"type": "string", "description": "Option value for select."},
             "dy_px": {"type": "integer", "description": "Pixels for scroll; positive is down."},
             "key": {"type": "string", "description": "Tab, Escape or an arrow key such as ArrowDown."},
-            "timeout_ms": {"type": "integer", "description": "For wait_for, 0 to 10000."}
+            "timeout_ms": {"type": "integer", "description": "For wait_for, 0 to 10000. All waits in one call must total under 20000."}
         },
         "required": ["kind"],
         "additionalProperties": false
@@ -210,7 +210,8 @@ impl Session {
 
 /// A closed list, so an error can't carry page text into the prompt.
 fn error_code(code: &Value) -> &'static str {
-    const CODES: [&str; 12] = [
+    const CODES: [&str; 13] = [
+        "tab_lost",
         "site_not_allowed",
         "permission_denied",
         "not_connected",
@@ -238,6 +239,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "Chrome is not connected to Softmax. Tell the person to open Chrome and install the Softmax extension; Softmax Settings, under Connected Apps, shows the state."
         }
         ("cancelled", _) => "The person or the app stopped this. Stop working and say so.",
+        ("tab_lost", _) => "That tab can no longer be used. Open the page again without tab_id.",
         (_, "browser.batch") => "Some steps may have run. Take a snapshot before you try again.",
         _ => "",
     }

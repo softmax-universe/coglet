@@ -265,7 +265,7 @@ fn a_second_call_in_one_reply_stays_bound_to_the_page_the_model_saw() {
 fn long_tasks_trim_old_pages_and_end_with_an_answer() {
     let (planner, requests, server) = provider(24, |_, request| {
         if request["tool_choice"] == "none" {
-            say("I got through part of it.")
+            say(&"part ".repeat(1000))
         } else {
             let first = request["messages"].as_array().unwrap().len() < 4;
             calls(vec![if first && results(request).is_empty() {
@@ -281,7 +281,8 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         })
         .unwrap();
     server.join().unwrap();
-    assert_eq!(reply, "I got through part of it.");
+    // A summary may be long. It is cut to what one spoken reply can hold.
+    assert_eq!(reply.len(), 4096);
     let last = results(requests.lock().unwrap().last().unwrap());
     let kept = last
         .iter()
