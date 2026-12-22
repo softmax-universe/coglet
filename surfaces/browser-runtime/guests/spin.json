@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "id": "coglet:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "subscriptions": ["page.click"],
+  "required_capabilities": ["page.click", "page.render"],
+  "exclusive_outputs": [],
+  "budgets": {
+    "compute": 50000000,
+    "compute_mode": "browser-block-fuel-v1",
+    "memory_pages": 16,
+    "wall_time_us": 5000000,
+    "max_events": 64,
+    "host_bytes": 1048576
+  }
+}

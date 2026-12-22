@@ -91,7 +91,7 @@ mod transcript_export;
 pub use device::TranscriptExportGuard;
 #[cfg(feature = "device")]
 pub use transcript_export::TranscriptExportPin;
-#[cfg(feature = "native-engine")]
+#[cfg(any(feature = "native-engine", feature = "portable-engine"))]
 mod wasi;
 #[cfg(feature = "wasmtime-engine")]
 pub mod wasmtime_engine;
@@ -122,6 +122,8 @@ pub use execution::guest_read_return::{
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 
+#[cfg(feature = "portable-engine")]
+pub use execution::portable_engine::PortableEngine;
 pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 pub use execution::{ClockMode, RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{

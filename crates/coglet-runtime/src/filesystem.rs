@@ -12,7 +12,8 @@ pub struct Snapshot(
     // Private in-memory historical hash mode; never persisted or caller-set.
     bool,
     pub(crate) std::sync::Arc<crate::boundary::InboxCaches>,
-    #[cfg(feature = "native-engine")] std::sync::OnceLock<coglet_fs::Snapshot>,
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    std::sync::OnceLock<coglet_fs::Snapshot>,
 );
 
 impl Serialize for Snapshot {
@@ -167,7 +168,7 @@ impl Snapshot {
             std::sync::OnceLock::new(),
             crate::hash_upgrade::historical(),
             Default::default(),
-            #[cfg(feature = "native-engine")]
+            #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
             std::sync::OnceLock::new(),
         ))
     }
@@ -225,7 +226,7 @@ impl Snapshot {
             std::sync::OnceLock::new(),
             self.2,
             self.3.clone(),
-            #[cfg(feature = "native-engine")]
+            #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
             std::sync::OnceLock::new(),
         );
         let files = std::sync::Arc::make_mut(&mut next.0);
@@ -249,7 +250,7 @@ impl Snapshot {
 
     // Incremental projection: reuse encoded bytes only after exact
     // decoded-byte equality, then run the ordinary complete snapshot validator.
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
     pub(crate) fn project_fs(&self, decoded: coglet_fs::Snapshot) -> Result<Self> {
         let prior = self.decoded_fs()?;
         let mut files = BTreeMap::new();
@@ -272,7 +273,7 @@ impl Snapshot {
         Ok(snapshot)
     }
 
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
     pub(crate) fn decoded_fs(&self) -> Result<&coglet_fs::Snapshot> {
         if let Some(decoded) = self.4.get() {
             return Ok(decoded);
@@ -311,7 +312,7 @@ impl Snapshot {
     }
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
-        #[cfg(feature = "native-engine")]
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
         self.4.take();
         std::sync::Arc::make_mut(&mut self.0)
             .entry("/logs/events.jsonl".into())
@@ -325,11 +326,11 @@ impl Snapshot {
         let hash = if self.2 {
             digest(&crate::cbor(&serde_json::json!(self.files()))?)
         } else {
-            #[cfg(feature = "native-engine")]
+            #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
             {
                 self.decoded_fs()?.tree_hash()
             }
-            #[cfg(not(feature = "native-engine"))]
+            #[cfg(not(any(feature = "native-engine", feature = "portable-engine")))]
             coglet_fs::snapshot_tree_hash(&self.0).map_err(|e| e.to_string())?
         };
         // Another reader can only compute the same hash from immutable bytes.
@@ -442,7 +443,7 @@ mod tests {
         assert!(decode_hex("é").is_err());
     }
 
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
     #[test]
     fn incremental_fs_projection_matches_full_export_on_changed_code_and_data() {
         let initial = Snapshot::new(BTreeMap::from([
@@ -480,7 +481,7 @@ mod tests {
         .unwrap();
         let expected = coglet_fs::snapshot_tree_hash(original.files()).unwrap();
         let mut copy = original.clone();
-        #[cfg(feature = "native-engine")]
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
         assert_eq!(original.decoded_fs().unwrap().export(), *original.files());
         assert_eq!(original.tree_hash().unwrap(), expected);
         assert_eq!(original, copy); // cache state is not semantic equality
@@ -502,7 +503,7 @@ mod tests {
         original.append_host_log(b"another\n");
         assert_ne!(original.tree_hash().unwrap(), expected);
         assert_ne!(original, copy);
-        #[cfg(feature = "native-engine")]
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
         {
             assert_eq!(original.decoded_fs().unwrap().export(), *original.files());
             assert_eq!(copy.decoded_fs().unwrap().export(), *copy.files());
