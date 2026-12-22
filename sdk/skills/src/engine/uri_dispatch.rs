@@ -430,8 +430,8 @@ impl SkillsEngine {
                     let (read, delta) = self.read_with_options(store, &sp.full(), false)?;
                     Ok((UriReply::Read(Box::new(read)), delta))
                 } else {
-                    let (hits, delta) = self.search_node(store, &node, "", &scope)?;
-                    Ok((UriReply::Browse(hits), delta))
+                    let (hits, total, delta) = self.search_node(store, &node, "", &scope)?;
+                    Ok((UriReply::Browse { hits, total }, delta))
                 }
             }
             NodeCommand::Help(_) => {
