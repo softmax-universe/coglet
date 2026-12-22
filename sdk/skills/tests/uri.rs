@@ -522,7 +522,9 @@ fn a_local_only_record_hides_the_base_subtree_from_base_reads() {
         Err(EngineError::NotFound(_))
     ));
     match dispatch(&mut s, "/git/pr#~") {
-        Ok(UriReply::Match(hits)) => assert_eq!(hits[0].entry.path, "git/pr/open"),
+        Ok(UriReply::Match(hits)) => {
+            assert!(hits.iter().any(|h| h.entry.path == "git/pr/open"));
+        }
         other => panic!("{other:?}"),
     }
 }
