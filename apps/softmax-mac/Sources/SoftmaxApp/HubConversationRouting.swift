@@ -115,9 +115,9 @@ extension ShellModel {
         case .stop:
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:
-            guard let request = browserTurnTools.takeStoppedRequest(),
-                  let connection = hubConnection, connection.conversationDestination == .remote else { return }
+            guard let request = browserTurnTools.stoppedRequest else { return }
             do {
+                guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
                 try startRouterTurn(Self.restartText(request), request: request, restarted: true, source: .text, on: connection)
             } catch {
                 recordVoiceTurnFailed("Could not restart the Chrome task. Check the paired router's connection.")
@@ -130,6 +130,6 @@ extension ShellModel {
         let start = "I stopped your Chrome task and now want you to restart it. "
         let end = "Some steps may already be done, so check in Chrome before you repeat any."
         let text = start + "I had asked: \"\(request)\"\n" + end
-        return text.utf8.count <= 4096 ? text : start + end
+        return text.utf8.count <= 4096 ? text : request // The router takes no more than this.
     }
 }

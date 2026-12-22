@@ -67,9 +67,12 @@ public final class BrowserTurnTools {
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     private struct Request { let text: String, turn: String, restarted: Bool }
-    /// What the person last asked for, and what they were asking for when they pressed Stop.
+    /// What the person last asked for.
     private var request: Request?
-    private var stoppedRequest: String?
+    /// What Stop interrupted, for a restart. It has to run as a new turn, so that every approval
+    /// is asked for again. Kept until a task begins, so a restart that never got to Chrome can be
+    /// tried again and an old request can never restart in place of a newer one.
+    public private(set) var stoppedRequest: String?
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
                 currentTurn: @escaping @MainActor () -> String?) {
@@ -93,13 +96,6 @@ public final class BrowserTurnTools {
         guard let request, request.restarted, request.turn == currentTurn() else { return false }
         stoppedRequest = request.text
         return true
-    }
-
-    /// The request to start again after a Stop, once. It has to run as a new turn, so that
-    /// every approval is asked for again.
-    public func takeStoppedRequest() -> String? {
-        defer { stoppedRequest = nil }
-        return stoppedRequest
     }
 
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
@@ -131,7 +127,7 @@ public final class BrowserTurnTools {
         await closing?.value
         guard turn == currentTurn() else { return Self.failure("cancelled") }
         let task: ActiveTask
-        if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
+        if let active { task = active } else { task = ActiveTask(turn: turn); active = task; stoppedRequest = nil }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
         guard !task.declined.contains(operation) else { return Self.failure("declined") }
         task.callsInFlight += 1

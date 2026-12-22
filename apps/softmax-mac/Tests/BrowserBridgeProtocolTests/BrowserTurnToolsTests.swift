@@ -174,13 +174,13 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(next["title"] as? String, "Lamps")
     }
 
-    func testAStoppedRequestCanRestartOnceAsANewTurn() async {
+    func testAStoppedRequestCanRestartUntilATaskBegins() async {
         let (tools, adapter, chrome) = await rig()
         turn = "a"
         tools.remember(request: "find a lamp", turn: "a")
         _ = await tools.perform("browser.open", lamp, turn: "a")
         XCTAssertEqual(chrome.sent.value.first?["context"]?["can_restart"], .bool(true))
-        XCTAssertNil(tools.takeStoppedRequest(), "nothing was stopped")
+        XCTAssertNil(tools.stoppedRequest, "nothing was stopped")
         // The extension reports one click twice, as an event and as a kill.
         XCTAssertFalse(tools.personStopped()); XCTAssertFalse(tools.personStopped())
         await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
@@ -188,15 +188,24 @@ final class BrowserTurnToolsTests: XCTestCase {
         tools.turnChanged()
         tools.remember(request: "why did you stop?", turn: "b")
         XCTAssertFalse(tools.personStopped(), "a turn that is not using Chrome goes on")
-        XCTAssertEqual(tools.takeStoppedRequest(), "find a lamp")
-        XCTAssertNil(tools.takeStoppedRequest())
+        XCTAssertEqual(tools.stoppedRequest, "find a lamp")
 
         // Stopped again before the restarted turn reached Chrome: end it, and keep the request.
         turn = "c"
         tools.turnChanged()
         tools.remember(request: "find a lamp", turn: "c", restarted: true)
         XCTAssertTrue(tools.personStopped())
-        XCTAssertEqual(tools.takeStoppedRequest(), "find a lamp")
+        XCTAssertEqual(tools.stoppedRequest, "find a lamp")
+
+        // A newer task replaces it, even when Stop arrives after that task's turn is over.
+        turn = "d"
+        tools.turnChanged()
+        tools.remember(request: "find a rug", turn: "d")
+        _ = await tools.perform("browser.open", lamp, turn: "d")
+        turn = nil
+        tools.turnChanged()
+        XCTAssertFalse(tools.personStopped())
+        XCTAssertNil(tools.stoppedRequest)
     }
 
     func testATurnThePersonDidNotStartCannotRestart() async {
@@ -206,7 +215,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         _ = await tools.perform("browser.open", lamp, turn: "a")
         XCTAssertNil(chrome.sent.value.first?["context"]?["can_restart"])
         XCTAssertFalse(tools.personStopped())
-        XCTAssertNil(tools.takeStoppedRequest())
+        XCTAssertNil(tools.stoppedRequest)
     }
 
     func testToolbarClicksReachTheAppAndADisconnectDoesNot() async {

@@ -591,12 +591,18 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(link.turns, 2)
         XCTAssertNotEqual(model.faceHost.hubConversation.turn, first)
         XCTAssertTrue(try XCTUnwrap(link.texts.last).contains("\"find a lamp\""))
+        // A restart that failed, or never got to Chrome, can be tried again.
+        link.failTurns = true
         model.browserToolbarClicked(.restart)
-        XCTAssertEqual(link.turns, 2, "one Stop allows one restart")
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        link.failTurns = false
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 3)
         // Stopping the restarted turn keeps the person's own words, not the wrapped ones.
         model.browserToolbarClicked(.stop); model.browserToolbarClicked(.restart)
         XCTAssertEqual(link.texts.last, ShellModel.restartText("find a lamp"))
-        XCTAssertLessThanOrEqual(ShellModel.restartText(String(repeating: "x", count: 4096)).utf8.count, 4096)
+        let long = String(repeating: "x", count: 4096)
+        XCTAssertEqual(ShellModel.restartText(long), long, "the request itself is never dropped")
     }
 
     @MainActor
