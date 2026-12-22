@@ -303,6 +303,9 @@ public actor BrowserBridgeAdapter {
         if step["kind"]?.stringValue == "upload", let path = step["path"]?.stringValue {
             try checkUploadPath(path, roots: snapshot.uploadRoots)
         }
+        if step["kind"]?.stringValue == "download", let url = step["url"]?.stringValue {
+            try checkNavigable(url: url, snapshot)
+        }
 
         // Phase 1: private prepare — the extension resolves the real target and issues a one-shot nonce.
         let prepared = try await request("browser.prepare_commit",

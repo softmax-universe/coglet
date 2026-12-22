@@ -70,6 +70,41 @@ impl BrowserCommitResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserDownloadInfo {
+    pub download_id: u64,
+    pub url: BrowserBrowserUrl,
+    pub filename: String,
+    pub state: String,
+    pub bytes_received: u64,
+    pub needs_person: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+}
+impl BrowserDownloadInfo {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-download-info", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-download-info", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserDownloadsResult {
+    pub downloads: Vec<BrowserBrowserDownloadInfo>,
+}
+impl BrowserDownloadsResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-downloads-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-downloads-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserEmpty {}
 impl BrowserEmpty {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -549,6 +584,41 @@ impl BrowserBrowserCommitResult {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-commit-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserDownloadInfo {
+    pub download_id: u64,
+    pub url: BrowserBrowserUrl,
+    pub filename: String,
+    pub state: String,
+    pub bytes_received: u64,
+    pub needs_person: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+}
+impl BrowserBrowserDownloadInfo {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-download-info", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-download-info", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserDownloadsResult {
+    pub downloads: Vec<BrowserBrowserDownloadInfo>,
+}
+impl BrowserBrowserDownloadsResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-downloads-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-downloads-result", raw)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

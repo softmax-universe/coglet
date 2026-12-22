@@ -165,7 +165,7 @@ public enum BrowserOperationPolicy {
     /// is `unsupported` for a guest.
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
-        "browser.screenshot", "browser.keep", "browser.close", "browser.commit"
+        "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
@@ -179,7 +179,7 @@ public enum BrowserOperationPolicy {
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
         "dismiss_banner", "click_at", "drag_at"
     ]
-    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload"]
+    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
     public static let keepReasons: Set<String> = ["result", "waiting"]
 
@@ -194,7 +194,7 @@ public enum BrowserOperationPolicy {
             throw BrowserBridgeError.invalidArgument("args must be an object")
         }
         switch operation {
-        case "browser.tabs":
+        case "browser.tabs", "browser.downloads":
             try closed(fields, required: [], optional: [])
         case "browser.open":
             try closed(fields, required: ["url"], optional: ["tab_id", "task_label"])
@@ -291,6 +291,10 @@ public enum BrowserOperationPolicy {
             guard sensitive else { throw BrowserBridgeError.permissionDenied("sensitive step is not allowed in a batch") }
             try closed(fields, required: ["kind", "ref", "path"], optional: []); _ = try ref(fields["ref"])
             _ = try text(fields["path"], min: 1, max: 1_024, name: "path")
+        case "download":
+            guard sensitive else { throw BrowserBridgeError.permissionDenied("sensitive step is not allowed in a batch") }
+            try closed(fields, required: ["kind", "url"], optional: [])
+            try url(fields["url"])
         default:
             throw BrowserBridgeError.invalidArgument("unknown step kind")
         }

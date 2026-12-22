@@ -100,11 +100,27 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         }
     }
 
+    func testDownloadCommitAcceptsOnlyAnHTTPURLAndListingTakesNoArguments() throws {
+        func commit(_ step: [String: BrowserJSON]) -> BrowserJSON {
+            obj(["tab_id": .int(1), "nav_seq": .int(2), "step": obj(step), "summary": .string("Save the report")])
+        }
+        let good: [String: BrowserJSON] = ["kind": .string("download"), "url": .string("https://example.com/a.pdf")]
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: commit(good)))
+        for url in ["file:///etc/passwd", "https://user:pw@example.com/a", ""] {
+            var step = good; step["url"] = .string(url)
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: commit(step)), url)
+        }
+        var named = good; named["filename"] = .string("../a")
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: commit(named)))
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.downloads", args: obj([:])))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.downloads", args: obj(["tab_id": .int(1)])))
+    }
+
     func testBatchRefusesSensitiveKindsAndUnknownKindsAndTooManySteps() {
         func batch(_ steps: [BrowserJSON]) -> BrowserJSON {
             obj(["tab_id": .int(1), "nav_seq": .int(1), "steps": .array(steps)])
         }
-        for kind in ["submit", "accept_dialog", "upload", "eval", "navigate"] {
+        for kind in ["submit", "accept_dialog", "upload", "download", "eval", "navigate"] {
             let step = obj(["kind": .string(kind), "ref": .string("e1"), "path": .string("/tmp/x")])
             XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([step])), kind)
         }
@@ -716,6 +732,19 @@ final class BrowserBridgeProtocolTests: XCTestCase {
     func testScreenshotDecoderRejectsMismatchedOrOversizedData() {
         XCTAssertThrowsError(try BrowserScreenshotDecoder.decode(dataURL: "data:text/html;base64,AAAA"))
         XCTAssertThrowsError(try BrowserScreenshotDecoder.decode(dataURL: "data:image/jpeg;base64," + Data(repeating: 0x89, count: 64).base64EncodedString()))
+    }
+
+    func testDownloadFromUnlistedOriginNeverReachesTheExtensionOrThePerson() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: true, requests: requests) { _, _ in [] }
+        let args = obj(["tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Save"),
+                        "step": obj(["kind": .string("download"), "url": .string("https://other.example/a.pdf")])])
+        do {
+            _ = try await adapter.perform("browser.commit", args: args, cogletID: "c1")
+            XCTFail("unlisted download origin accepted")
+        } catch let error as BrowserBridgeError { XCTAssertEqual(error.code, "permission_denied") }
+        XCTAssertEqual(transport.operations, [])
+        XCTAssertEqual(requests.value.count, 0)
     }
 
     func testUploadPathsAreConfinedToAuthorizedRoots() async throws {

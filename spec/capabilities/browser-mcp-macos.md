@@ -57,8 +57,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
     form filling, and scrolling.
   - `browser.sensitive`: separate grant required for irreversible or
     authenticated external side effects — submitting forms that send, post,
-    purchase, book, delete, or transfer funds, accepting page dialogs, or
-    uploading local files.
+    purchase, book, delete, or transfer funds, accepting page dialogs,
+    uploading local files, or downloading files.
 - **No arbitrary JavaScript evaluation under `browser.control`:** Guest-supplied
   arbitrary JS (`browser.eval`) is **disallowed** under `browser.control`. A
   `read_only: true` wire flag cannot prevent arbitrary page JS from mutating the
@@ -111,6 +111,24 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   Softmax confirmation card showing `summary`, the resolved target control and
   action, and the target origin, executing ONLY after explicit user approval.
   No guest argument can waive or downgrade person consent.
+- **Downloads (`download` step and `browser.downloads`):** Starting a download
+  writes to the person's disk with their signed-in session, so it is a
+  `browser.commit` step with the same unconditional card. The rules are:
+  1. The card's origin is the origin of the file URL, not of the tab. Its target
+     shows the URL without its query and says when a query was removed.
+  2. The file's origin MUST be on the allowlist and granted in the extension,
+     before consent and again after redirects. A download that redirects
+     elsewhere is cancelled, any finished file is deleted, and the step fails
+     with `permission_denied`.
+  3. The step carries only `url`. The coglet cannot choose the file name, folder,
+     method, headers or body. An existing file is never overwritten.
+  4. The person's Stop cancels every running download the extension started. The
+     end of a turn does not: an approved download finishes in the background.
+  5. `browser.downloads` lists only downloads started by the calling task since
+     the extension last started. It returns base file names, never local paths.
+     It never lists the person's own downloads.
+  6. When Chromium holds a file it considers dangerous, `needs_person` is true.
+     The adapter never accepts the danger for the person, and never opens a file.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
@@ -151,7 +169,8 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
-| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, or `download {url: BrowserUrl}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.downloads` | `browser.control` | action | `{}` → `{downloads: [0*32 {download_id: u64, url: BrowserUrl, filename: str(0..256), state: "in_progress" \| "complete" \| "interrupted", bytes_received: u64, total_bytes?: u64, needs_person: bool}]}` | Lists up to the 32 most recent downloads this task started through `browser.commit`. Omits entries whose origin is no longer allowed. |
 | `browser.navigated` | `browser.control` | event | `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}` | Emitted when a watched/waiting tab reaches a new URL (enables zero-polling resume after user sign-in or checkout). |
 | `browser.stopped` | `browser.control` | event | `{reason: "user_toolbar_stop" \| "extension_disconnected" \| "browser_closed"}` | Emitted when the user stops automation from the toolbar or the bridge disconnects. |
 

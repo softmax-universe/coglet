@@ -75,6 +75,7 @@ BINDINGS = {
             'browser.keep': ('browser.control', 'action', 'browser-keep', 'browser-empty', []),
             'browser.close': ('browser.control', 'action', 'browser-tab', 'browser-empty', []),
             'browser.commit': ('browser.sensitive', 'action', 'browser-commit', 'browser-commit-result', []),
+            'browser.downloads': ('browser.control', 'action', 'browser-empty', 'browser-downloads-result', []),
             'browser.navigated': ('browser.control', 'event', 'browser-navigated', None, []),
             'browser.stopped': ('browser.control', 'event', 'browser-stopped', None, []),
         },
@@ -305,6 +306,11 @@ def fixtures(family, rules):
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
         ok('browser-commit', setp(['step'], {'kind': 'submit', 'ref': 'e1'}), 'commit-submit')
         ok('browser-commit', setp(['step'], {'kind': 'accept_dialog'}), 'commit-accept-dialog')
+        ok('browser-commit', setp(['step'], {'kind': 'download', 'url': 'https://example.com/a.pdf'}), 'commit-download')
+        over('browser-commit', setp(['step'], {'kind': 'download', 'url': 'https://example.com/a.pdf', 'filename': 'b'}), 'commit-download-no-filename')
+        over('browser-batch', setp(['steps'], [{'kind': 'download', 'url': 'https://example.com/a.pdf'}]), 'batch-no-download')
+        over('browser-downloads-result', setp(['downloads'], [sample(rules, rules['browser-download-info'])] * 33), 'downloads-over')
+        over('browser-download-info', setp(['path'], '/Users/person/Downloads/a.pdf'), 'download-no-local-path')
         over('browser-commit', setp(['confirm_mode'], 'preapproved'), 'commit-no-guest-waiver')
         over('browser-commit', setp(['confirm_mode'], 'person'), 'commit-no-confirm-mode')
         over('browser-open', setp(['url'], 'x' * 2049), 'open-url-over')
