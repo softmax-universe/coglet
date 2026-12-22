@@ -112,9 +112,22 @@ pub struct Meta {
     /// Bounded to [`MAX_REPORTED`] entries (newest kept) so `index/meta.json` stays under its cap.
     #[serde(default)]
     pub reported: Vec<String>,
-    /// Last duplicate pair proposed; the next scan resumes after it.
-    #[serde(default)]
-    pub dup_cursor: Option<(String, String)>,
+    /// Progress through the duplicate pairs; absent while there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dup_pass: Option<DupPass>,
+}
+
+/// One pass over the sorted duplicate pairs. It restarts only when the set of pairs changes, so an
+/// unchanged corpus stops proposing however many pairs it has.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DupPass {
+    /// Digest of the pair set this pass covers.
+    pub digest: String,
+    /// Pairs still to visit.
+    pub left: u64,
+    /// Last pair visited; the pass, or the next one, resumes after it.
+    pub after: Option<(String, String)>,
 }
 
 impl Meta {
