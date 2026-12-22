@@ -237,6 +237,7 @@ impl SkillsEngine {
                 .cmp(&a.score)
                 .then_with(|| a.entry.canonical_path.cmp(&b.entry.canonical_path))
         });
+        let total = hits.len() as u64;
         hits.truncate(limit);
         let mut delta = QueryTelemetryDelta::default();
         if hits.is_empty() {
