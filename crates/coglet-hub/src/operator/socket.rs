@@ -168,6 +168,9 @@ impl OperatorSocket {
     /// state ownership. Ambiguous probes, live listeners and arbitrary entries
     /// are never replaced. The binding lease also serializes same-process calls.
     pub async fn bind_locked(lock: &StateLock) -> io::Result<Self> {
+        Self::bind_locked_named(lock, "operator.sock").await
+    }
+    pub(crate) async fn bind_locked_named(lock: &StateLock, name: &str) -> io::Result<Self> {
         if lock
             .0
             .bound
@@ -180,7 +183,7 @@ impl OperatorSocket {
             ));
         }
         let lease = BindLease(lock.clone());
-        let path = lock.0.root.join("operator.sock");
+        let path = lock.0.root.join(name);
         match fs::symlink_metadata(&path) {
             Ok(meta) => {
                 // SAFETY: geteuid has no arguments and cannot invalidate Rust memory.
@@ -211,20 +214,23 @@ impl OperatorSocket {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
         }
-        let mut socket = Self::bind(&lock.0.root)?;
+        let mut socket = Self::bind_named(&lock.0.root, name)?;
         socket._lease = Some(lease);
         Ok(socket)
     }
     /// Require an existing private, service-owned directory; do not chmod an
     /// arbitrary caller path, follow a symlink or replace an existing entry.
     pub fn bind(state: &Path) -> io::Result<Self> {
+        Self::bind_named(state, "operator.sock")
+    }
+    fn bind_named(state: &Path, name: &str) -> io::Result<Self> {
         let meta = fs::symlink_metadata(state)?;
         // SAFETY: geteuid has no arguments and cannot invalidate Rust memory.
         let uid = unsafe { libc::geteuid() };
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o777 != 0o700 {
             return Err(denied());
         }
-        let path = state.join("operator.sock");
+        let path = state.join(name);
         match fs::symlink_metadata(&path) {
             Ok(_) => {
                 return Err(io::Error::new(
