@@ -37,11 +37,27 @@ pub(crate) fn check_rel(rel: &str) -> Result<Vec<&str>, StoreError> {
     Ok(segs)
 }
 
-/// Absolute location of `rel` under `root` after [`check_rel`].
+/// Absolute location of `rel` under `root` after [`check_rel`], rejecting a symlink at any existing
+/// component below `root` (`root` itself may be one). Checked at call time only: the host is the
+/// tree's single owner, so this does not defend against a concurrent swap.
 pub(crate) fn resolve(root: &Path, rel: &str) -> Result<PathBuf, StoreError> {
     let mut p = root.to_path_buf();
     for s in check_rel(rel)? {
         p.push(s);
+        match fs::symlink_metadata(&p) {
+            Ok(m) if m.is_symlink() => {
+                return Err(StoreError::Backend(format!(
+                    "illegal store path (symlink): {rel:?}"
+                )));
+            }
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(e) => return Err(io("stat", &p, &e)),
+        }
     }
     Ok(p)
 }
