@@ -343,6 +343,7 @@ fn the_c_interface_steps_and_reports() {
     assert!(reason.contains("unreachable"), "{reason}");
     unsafe {
         assert!(ffi::coglet_seat_compute(seats[0]) > 0);
+        assert!(ffi::coglet_seat_time_us(seats[0]) > 0);
         assert_eq!(
             ffi::coglet_seat_subscribes(seats[0], b"game.view".as_ptr(), 9),
             1
@@ -388,6 +389,7 @@ fn different_packages_step_in_parallel() {
                 started.lock().unwrap().get_or_insert_with(Instant::now);
                 let abort = seat.step(&script(&[(SPIN, 0, b"")]), 1).unwrap_err();
                 assert!(abort.wall_clock, "{}", abort.reason);
+                assert!(seat.time_used() > Duration::from_millis(30));
             });
         }
     });
