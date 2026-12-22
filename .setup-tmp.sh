@@ -4,7 +4,7 @@ uv venv -q /tmp/v && uv pip install -q --python /tmp/v/bin/python ziglang patche
 curl -sSf https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-musl/rustup-init -o /tmp/rustup-init && chmod +x /tmp/rustup-init && /tmp/rustup-init -y -q --default-toolchain none --no-modify-path >/tmp/i.log 2>&1
 export PATH=$CARGO_HOME/bin:/tmp/b:$PATH
 rustup set default-host x86_64-unknown-linux-gnu >>/tmp/i.log 2>&1; rustup toolchain install 1.100.0 --profile minimal -c clippy -c rustfmt -t wasm32-wasip1 >>/tmp/i.log 2>&1
-G=$(echo /nix/store/*-glibc-2.44-79/lib); L=$(echo /nix/store/*-gcc-16.2.0-lib/lib):$(echo /nix/store/*-gcc-16.2.0-libgcc/lib); Z=$(ls -d /nix/store/*zlib*/lib 2>/dev/null | head -1)
+G=$(echo /nix/store/*-glibc-2.44-79/lib); L=$(echo /nix/store/*-gcc-16.2.0-lib/lib):$(echo /nix/store/*-gcc-16.2.0-libgcc/lib); Z=$(ls /nix/store/*zlib*/lib/libz.so.1 | head -1 | xargs dirname)
 T=$RUSTUP_HOME/toolchains/1.100.0-x86_64-unknown-linux-gnu
 P="/tmp/v/bin/patchelf --set-interpreter $G/ld-linux-x86-64.so.2"
 for f in $T/bin/* $T/libexec/* $T/lib/rustlib/x86_64-unknown-linux-gnu/bin/*; do $P --set-rpath "\$ORIGIN/../lib:$G:$L:$Z" $f 2>/dev/null; done
