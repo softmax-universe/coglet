@@ -169,6 +169,7 @@ fn provider(fake: &Fake) -> Blocking {
                 input_micro_per_token: 1,
                 output_micro_per_token: 2,
                 timeout: Duration::from_secs(5),
+                chat: Default::default(),
             },
             |_: &str| Ok("fixture-key".to_owned()),
         )

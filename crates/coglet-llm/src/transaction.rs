@@ -114,7 +114,11 @@ pub fn set_budget(tx: &mut Transaction<'_>, coglet: &str, budget: i64) -> Result
 fn validate(call: &Call) -> Result<(&str, Vec<u8>)> {
     encode_typed("coglet-id", &call.coglet)?;
     let raw = encode_json("llm-request", &call.request)?;
-    if call.request["capability"] != "llm.complete" || call.provider.is_empty() || call.ceiling <= 0
+    if !call.request["capability"]
+        .as_str()
+        .is_some_and(is_llm_capability)
+        || call.provider.is_empty()
+        || call.ceiling <= 0
     {
         return Err("invalid call binding".into());
     }

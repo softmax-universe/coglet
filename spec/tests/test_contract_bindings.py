@@ -62,7 +62,7 @@ class ContractBindings(unittest.TestCase):
                        'speech.session_open', 'speech.session_close', 'speech.tool_result',
                        'speech.work_result', 'expression.set_expression',
                        'sim.gridbot_move', 'sim.cartpole_force'},
-            'gateway': {'llm.complete'},
+            'gateway': {'llm.complete', 'llm.chat'},
         }
         self.assertEqual(set(self.catalog), set.union(*expected.values()))
         for direction, names in expected.items():
@@ -76,6 +76,8 @@ class ContractBindings(unittest.TestCase):
             self.assertEqual(self.catalog[name]['input'], 'surface:empty-map')
         self.assertEqual(self.catalog['speech.heard']['input'], 'speech:heard-query')
         self.assertEqual(self.catalog['llm.complete'], dict(entry=None, direction='gateway',
+                         input='abi:llm-request', output='abi:llm-reply'))
+        self.assertEqual(self.catalog['llm.chat'], dict(entry=None, direction='gateway',
                          input='abi:llm-request', output='abi:llm-reply'))
 
     def test_generic_envelope_cannot_select_sibling_or_llm_action(self):

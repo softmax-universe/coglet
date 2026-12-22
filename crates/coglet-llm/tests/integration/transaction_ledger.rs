@@ -395,6 +395,7 @@ fn queued_legacy_and_cached_work_are_not_repurposed() {
         coglet_llm::Admission {
             coglet: &first.coglet,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         &first.request,
         100,
@@ -678,6 +679,7 @@ fn tcp_codec_receipt_settles_only_in_the_actual_writer() {
             input_micro_per_token: 2,
             output_micro_per_token: 3,
             timeout: Duration::from_secs(5),
+            chat: Default::default(),
         };
         let prepared = Prepared::new(
             config,

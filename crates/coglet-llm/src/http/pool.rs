@@ -7,8 +7,12 @@
 //! rechecking the current full dependency union, provider, Work, adapter and live
 //! Session authority on every operation. Neither a prepared value nor a prior
 //! readiness reply is such authority. No service wiring or private opt-in.
-use super::{HttpConfig, SecretStore, decode_receipt, request_body};
-use crate::{Call, Completion, pool_http};
+use super::{HttpConfig, SecretStore, decode_receipt_for, providers};
+use crate::{
+    Call, Completion,
+    chat::{MediaResolver, NoMediaResolver},
+    is_llm_capability, pool_http,
+};
 use std::net::SocketAddr;
 
 /// Opaque one-shot bytes and validation policy. No Debug/Clone/secret getters.
@@ -18,6 +22,7 @@ use std::net::SocketAddr;
 pub struct Prepared {
     request: pool_http::Request,
     config: HttpConfig,
+    capability: String,
     id: String,
     secret: String,
     deadline: std::time::Instant,
@@ -31,6 +36,15 @@ impl Prepared {
         config: HttpConfig,
         call: &Call,
         secrets: &mut impl SecretStore,
+    ) -> pool_http::Result<Self> {
+        Self::new_with_media(config, call, secrets, &mut NoMediaResolver)
+    }
+
+    pub fn new_with_media(
+        config: HttpConfig,
+        call: &Call,
+        secrets: &mut impl SecretStore,
+        media: &mut dyn MediaResolver,
     ) -> pool_http::Result<Self> {
         let ceiling = config
             .validate_loopback()
@@ -46,13 +60,18 @@ impl Prepared {
             .as_str()
             .ok_or(pool_http::Error::InvalidRequest)?
             .to_owned();
+        let capability = call.request["capability"]
+            .as_str()
+            .ok_or(pool_http::Error::InvalidRequest)?
+            .to_owned();
         let input = call.request["input"]
             .as_object()
             .ok_or(pool_http::Error::InvalidRequest)?;
-        if call.request["capability"] != "llm.complete" || call.ceiling < ceiling {
+        if !is_llm_capability(&capability) || call.ceiling < ceiling {
             return Err(pool_http::Error::InvalidRequest);
         }
-        let body = request_body(&config, input).ok_or(pool_http::Error::InvalidRequest)?;
+        let body = providers::build_request_body(&config, &call.coglet, &capability, input, media)
+            .map_err(|_| pool_http::Error::InvalidRequest)?;
         let (url, _) = config
             .validated()
             .map_err(|_| pool_http::Error::InvalidRequest)?;
@@ -74,7 +93,7 @@ impl Prepared {
         }
         let authentication;
         let headers = match config.api {
-            super::Api::OpenAi => {
+            super::Api::OpenAi | super::Api::OpenRouter => {
                 authentication = format!("Bearer {secret}");
                 vec![
                     ("Content-Type", "application/json"),
@@ -86,11 +105,16 @@ impl Prepared {
                 ("x-api-key", secret.as_str()),
                 ("anthropic-version", "2023-06-01"),
             ],
+            super::Api::Gemini => vec![
+                ("Content-Type", "application/json"),
+                ("x-goog-api-key", secret.as_str()),
+            ],
         };
         let request = pool_http::Request::post(address, url.path(), &headers, &body)?;
         Ok(Self {
             request,
             config,
+            capability,
             id,
             secret,
             deadline,
@@ -112,6 +136,7 @@ impl Prepared {
         let Self {
             request,
             config,
+            capability,
             id,
             secret,
             deadline,
@@ -124,7 +149,7 @@ impl Prepared {
             if !(200..300).contains(&response.status) {
                 return Err(pool_http::Error::Unsupported);
             }
-            let receipt = decode_receipt(&config, &id, response.body, &secret)
+            let receipt = decode_receipt_for(&config, &capability, &id, response.body, &secret)
                 .map_err(|_| pool_http::Error::Unsupported)?;
             crate::encode_json("llm-reply", &receipt.reply)
                 .map_err(|_| pool_http::Error::Unsupported)?;

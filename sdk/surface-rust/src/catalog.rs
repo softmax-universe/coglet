@@ -166,6 +166,7 @@ pub const UNQUALIFIED: &[&str] = &[
     "speech.work_done",
     "speech.work_result",
     "llm.complete",
+    "llm.chat",
 ];
 
 #[cfg(test)]

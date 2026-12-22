@@ -15,6 +15,7 @@ fn config(listener: &TcpListener, api: Api) -> HttpConfig {
         input_micro_per_token: 1,
         output_micro_per_token: 2,
         timeout: Duration::from_secs(2),
+        chat: Default::default(),
     }
 }
 fn call(n: u8) -> Call {
@@ -165,9 +166,12 @@ fn declines_suppress_distinct_calls_until_exact_expiry_without_extending_or_cach
             // The original deadline, not the last suppressed call's time, admits
             // a NEW request, fetching a fresh key. No original unknown is resent.
             let body = match api {
-                Api::OpenAi => SUCCESS,
+                Api::OpenAi | Api::OpenRouter => SUCCESS,
                 Api::Anthropic => {
                     r#"{"content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":3,"output_tokens":2}}"#
+                }
+                Api::Gemini => {
+                    r#"{"candidates":[{"content":{"parts":[{"text":"hello"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2}}"#
                 }
             };
             let join = serve(listener, 200, body);

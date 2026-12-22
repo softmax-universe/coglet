@@ -40,6 +40,15 @@ pub trait Receiver {
     /// allocated and before every `deliver`, so a revoke is never missed by a value
     /// cached across a blocking wait.
     fn authorize(&mut self, coglet: &str) -> Result<()>;
+    /// Per-capability authorization check (ADR-0055). Defaults fail-closed to
+    /// `llm.complete` only so legacy receivers never implicitly authorize `llm.chat`.
+    fn authorize_capability(&mut self, coglet: &str, capability: &str) -> Result<()> {
+        if capability == "llm.complete" {
+            self.authorize(coglet)
+        } else {
+            Err("permission_denied".into())
+        }
+    }
     /// Ordinary `hub.inbox` append of exactly this message. Idempotent by `id`.
     fn deliver(&mut self, message: &Value) -> Result<()>;
     /// Exact canonical JSONL line the receiver allocated for message `id`, once
@@ -181,17 +190,18 @@ impl Gateway {
         if requests.is_empty() {
             return Ok(Vec::new());
         }
-        receiver
-            .authorize(t.coglet)
-            .map_err(|_| "permission_denied".to_owned())?;
         // Refuse at bind time anything the pump could never use: bindings are immutable,
         // so an unusable one would otherwise stay forever.
         encode_typed("coglet-id", &t.coglet)?;
         for request in &requests {
             let model = request["model"].as_str().ok_or("model")?;
-            if request["capability"] != "llm.complete" {
-                return Err("unsupported capability".into());
-            }
+            let cap = request["capability"]
+                .as_str()
+                .filter(|c| crate::is_llm_capability(c))
+                .ok_or("unsupported capability")?;
+            receiver
+                .authorize_capability(t.coglet, cap)
+                .map_err(|_| "permission_denied".to_owned())?;
             if !self.routes.contains_key(model) {
                 return Err("unsupported route".into());
             }
@@ -350,14 +360,16 @@ impl Gateway {
                     if self.think_suppressed(&b.coglet, &b.id) {
                         continue;
                     }
-                    if receiver.authorize(&b.coglet).is_err() {
+                    let cap = b.request["capability"].as_str().unwrap_or("");
+                    if receiver.authorize_capability(&b.coglet, cap).is_err() {
                         report.denied.push(b.id.clone());
                         continue;
                     }
                     let admitted = self.enqueue_exact_at(
                         Admission {
                             coglet: &b.coglet,
-                            llm_complete_granted: true,
+                            llm_complete_granted: cap == "llm.complete",
+                            llm_chat_granted: cap == "llm.chat",
                         },
                         &expected,
                         now_ms,
@@ -443,7 +455,8 @@ impl Gateway {
                     continue;
                 }
             }
-            if receiver.authorize(&b.coglet).is_err() {
+            let cap = b.request["capability"].as_str().unwrap_or("");
+            if receiver.authorize_capability(&b.coglet, cap).is_err() {
                 self.finish_think(now_ms, &b.coglet, &b.id, ticket, false)?;
                 report.denied.push(b.id.clone());
                 continue;
@@ -451,7 +464,10 @@ impl Gateway {
             let outcome = self.dispatch_exact_checked(
                 &b.coglet,
                 &b.id,
-                |call| receiver.authorize(&call.coglet),
+                |call| {
+                    let c = call.request["capability"].as_str().unwrap_or("");
+                    receiver.authorize_capability(&call.coglet, c)
+                },
                 |call| {
                     provider.complete_scoped(call, &mut || {
                         if let Some((scope, _)) = task_scopes.get(&call.coglet) {
@@ -544,7 +560,8 @@ impl Gateway {
             // Current authorization before a sequence number is consumed: a revoked
             // coglet's reply stays unallocated (re-grant later allocates a fresh,
             // higher number) and does not hold other coglets on the same router.
-            if receiver.authorize(&b.coglet).is_err() {
+            let cap = b.request["capability"].as_str().unwrap_or("");
+            if receiver.authorize_capability(&b.coglet, cap).is_err() {
                 report.denied.push(b.id.clone());
                 continue;
             }
@@ -690,7 +707,8 @@ impl Gateway {
         // Current authorization again at the delivery boundary. The sequence number
         // is already consumed, so a denial holds the router rather than letting a
         // later number overtake it.
-        if receiver.authorize(&b.coglet).is_err() {
+        let cap = b.request["capability"].as_str().unwrap_or("");
+        if receiver.authorize_capability(&b.coglet, cap).is_err() {
             report.denied.push(b.id.clone());
             return Step::Held;
         }

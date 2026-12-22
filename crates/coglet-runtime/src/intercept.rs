@@ -45,11 +45,13 @@ use std::sync::Arc;
 /// Longest interceptor-supplied text kept in a trace record.
 const MAX_REASON: usize = 200;
 
-/// The three boundaries covered by the pipeline.
+/// The boundaries covered by the pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Boundary {
     #[serde(rename = "llm.complete")]
     LlmComplete,
+    #[serde(rename = "llm.chat")]
+    LlmChat,
     #[serde(rename = "adapter.act")]
     AdapterAct,
     #[serde(rename = "manage.patch")]
@@ -60,6 +62,7 @@ impl Boundary {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::LlmComplete => "llm.complete",
+            Self::LlmChat => "llm.chat",
             Self::AdapterAct => "adapter.act",
             Self::ManagePatch => "manage.patch",
         }
@@ -89,6 +92,9 @@ fn digest(payload: &Value) -> String {
 impl Call {
     pub fn llm_complete(coglet: &str, model: &str, units: u64, payload: &Value) -> Self {
         Self::new(coglet, Boundary::LlmComplete, model, None, units, payload)
+    }
+    pub fn llm_chat(coglet: &str, model: &str, units: u64, payload: &Value) -> Self {
+        Self::new(coglet, Boundary::LlmChat, model, None, units, payload)
     }
     pub fn adapter_act(coglet: &str, adapter: &str, action: &str, payload: &Value) -> Self {
         Self::new(
@@ -499,7 +505,7 @@ impl Interceptor for BudgetInterceptor {
         Self::NAME
     }
     fn applies(&self, boundary: Boundary) -> bool {
-        boundary == Boundary::LlmComplete
+        matches!(boundary, Boundary::LlmComplete | Boundary::LlmChat)
     }
     fn check(&self, call: &Call, _: &Deadline) -> Result<Verdict, String> {
         let Some(&limit) = self.limits.get(&call.coglet) else {

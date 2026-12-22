@@ -222,6 +222,7 @@ async fn exercise() {
                         input_micro_per_token: 1,
                         output_micro_per_token: 2,
                         timeout: Duration::from_millis(150),
+                        chat: Default::default(),
                     },
                     store,
                     "subscription-pool-only".into(),

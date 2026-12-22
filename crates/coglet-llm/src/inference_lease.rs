@@ -435,10 +435,17 @@ pub struct HttpInferenceTransport {
     endpoint: reqwest::Url,
     ceiling: i64,
     client: reqwest::blocking::Client,
+    media: Box<dyn crate::chat::MediaResolver>,
     timings: Option<crate::http::Timings>,
 }
 impl HttpInferenceTransport {
     pub fn new(config: crate::http::HttpConfig) -> crate::Result<Self> {
+        Self::with_media_resolver(config, Box::new(crate::chat::NoMediaResolver))
+    }
+    pub fn with_media_resolver(
+        config: crate::http::HttpConfig,
+        media: Box<dyn crate::chat::MediaResolver>,
+    ) -> crate::Result<Self> {
         let (endpoint, ceiling) = config.validated()?;
         let client = coglet_common::http::direct_client_builder()
             .timeout(config.timeout)
@@ -450,6 +457,7 @@ impl HttpInferenceTransport {
             endpoint,
             ceiling,
             client,
+            media,
             timings: None,
         })
     }
@@ -466,15 +474,26 @@ impl InferenceTransport for HttpInferenceTransport {
         attributed: AttributedCall<'_>,
         key: &LeaseKey,
     ) -> Result<Completion, ProviderFailure> {
-        use crate::http::{Api, decode_receipt, request_body};
+        use crate::http::Api;
         use std::io::Read;
         let unknown = ProviderFailure { status: None };
         self.timings = None;
         let started = std::time::Instant::now();
         let call = attributed.call();
         let id = call.request["id"].as_str().ok_or(unknown)?;
+        let capability = match call.request.get("capability") {
+            None => "llm.complete",
+            Some(v) => v.as_str().unwrap_or(""),
+        };
         let input = call.request["input"].as_object().ok_or(unknown)?;
-        let body = request_body(&self.config, input).ok_or(unknown)?;
+        let body = crate::http::providers::build_request_body(
+            &self.config,
+            &call.coglet,
+            capability,
+            input,
+            self.media.as_mut(),
+        )
+        .map_err(|_| unknown)?;
         if call.ceiling < self.ceiling {
             return Err(unknown);
         }
@@ -489,7 +508,7 @@ impl InferenceTransport for HttpInferenceTransport {
                 attributed.attribution().metadata().to_string(),
             );
         match self.config.api {
-            Api::OpenAi => {
+            Api::OpenAi | Api::OpenRouter => {
                 request =
                     request.header(reqwest::header::AUTHORIZATION, key.authorization().clone());
             }
@@ -499,6 +518,11 @@ impl InferenceTransport for HttpInferenceTransport {
                 request = request
                     .header("x-api-key", header)
                     .header("anthropic-version", "2023-06-01");
+            }
+            Api::Gemini => {
+                let mut header = HeaderValue::from_str(raw_key).map_err(|_| unknown)?;
+                header.set_sensitive(true);
+                request = request.header("x-goog-api-key", header);
             }
         }
         let response = request.json(&body).send().map_err(|_| unknown)?;
@@ -516,15 +540,20 @@ impl InferenceTransport for HttpInferenceTransport {
         if raw.len() > 1_048_576 {
             return Err(unknown);
         }
-        let completion = decode_receipt(&self.config, id, &raw, raw_key).map_err(|_| unknown)?;
+        let completion =
+            crate::http::decode_receipt_for(&self.config, capability, id, &raw, raw_key)
+                .map_err(|_| unknown)?;
         let value: Value = serde_json::from_slice(&raw).map_err(|_| unknown)?;
         self.timings = Some(crate::http::Timings {
             preflight_ms: 0,
             total_ms: started.elapsed().as_millis() as u64,
             prompt_tokens: completion.reply["output"]["input_tokens"].as_u64(),
             cached_tokens: match self.config.api {
-                Api::OpenAi => value["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64(),
+                Api::OpenAi | Api::OpenRouter => {
+                    value["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64()
+                }
                 Api::Anthropic => value["usage"]["cache_read_input_tokens"].as_u64(),
+                Api::Gemini => value["usageMetadata"]["cachedContentTokenCount"].as_u64(),
             },
         });
         Ok(completion)

@@ -100,7 +100,11 @@ pub(super) fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option
     row.map(
         |(raw, provider, ceiling, state, reply, cost, inbox, intent)| {
             let request = decode_json("llm-request", &raw)?;
-            if request["id"] != id || request["capability"] != "llm.complete" {
+            if request["id"] != id
+                || !request["capability"]
+                    .as_str()
+                    .is_some_and(crate::is_llm_capability)
+            {
                 return Err("stored request binding mismatch".into());
             }
             if provider.is_empty() || ceiling <= 0 {
@@ -221,7 +225,8 @@ impl Gateway {
         expected: &Call,
         now_ms: u64,
     ) -> std::result::Result<AdmissionOutcome, AdmissionError> {
-        if !auth.llm_complete_granted {
+        let cap = expected.request["capability"].as_str().unwrap_or("");
+        if !auth.allows(cap) {
             return Err(AdmissionError::PermissionDenied);
         }
         if auth.coglet != expected.coglet {
@@ -229,7 +234,7 @@ impl Gateway {
         }
         encode_typed("coglet-id", &auth.coglet)?;
         let raw = encode_json("llm-request", &expected.request)?;
-        if expected.request["capability"] != "llm.complete" {
+        if !crate::is_llm_capability(cap) {
             return Err(AdmissionError::PermissionDenied);
         }
         let route = self

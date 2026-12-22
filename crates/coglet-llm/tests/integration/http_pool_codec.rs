@@ -55,6 +55,7 @@ fn config(address: std::net::SocketAddr, api: Api) -> HttpConfig {
         input_micro_per_token: 2,
         output_micro_per_token: 3,
         timeout: BOUND,
+        chat: Default::default(),
     }
 }
 fn control(cancelled: &AtomicBool) -> Control<'_> {
@@ -87,11 +88,14 @@ fn request(stream: &mut TcpStream) -> Vec<u8> {
 }
 fn success(api: Api) -> Value {
     match api {
-        Api::OpenAi => {
+        Api::OpenAi | Api::OpenRouter => {
             json!({"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":2,"completion_tokens":3}})
         }
         Api::Anthropic => {
             json!({"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":2,"output_tokens":3}})
+        }
+        Api::Gemini => {
+            json!({"candidates":[{"content":{"parts":[{"text":"answer"}]}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}})
         }
     }
 }
@@ -187,7 +191,7 @@ fn both_provider_codecs_use_real_tcp_and_borrowed_validated_receipt() {
         let mut messages = vec![json!({"role":"user","content":"hi"})];
         let head = std::str::from_utf8(&raw[..i]).unwrap();
         match api {
-            Api::OpenAi => {
+            Api::OpenAi | Api::OpenRouter => {
                 assert_eq!(body["max_completion_tokens"], 16);
                 assert!(body.get("max_tokens").is_none());
                 assert!(head.contains(&format!("Authorization: Bearer {SECRET}")));
@@ -209,6 +213,7 @@ fn both_provider_codecs_use_real_tcp_and_borrowed_validated_receipt() {
                     }
                 );
             }
+            Api::Gemini => unreachable!(),
         }
         assert_eq!(body["messages"], json!(messages));
     }
@@ -222,18 +227,30 @@ fn invalid_or_credential_reflecting_receipts_never_reach_retention() {
         absent.as_object_mut().unwrap().remove("usage");
         let mut excessive = valid.clone();
         match api {
-            Api::OpenAi => excessive["usage"]["completion_tokens"] = json!(17),
+            Api::OpenAi | Api::OpenRouter => excessive["usage"]["completion_tokens"] = json!(17),
             Api::Anthropic => excessive["usage"]["output_tokens"] = json!(17),
+            Api::Gemini => excessive["usageMetadata"]["candidatesTokenCount"] = json!(17),
         };
         let mut reflected = valid.clone();
         match api {
-            Api::OpenAi => reflected["choices"][0]["message"]["content"] = json!(SECRET),
+            Api::OpenAi | Api::OpenRouter => {
+                reflected["choices"][0]["message"]["content"] = json!(SECRET)
+            }
             Api::Anthropic => reflected["content"][0]["text"] = json!(SECRET),
+            Api::Gemini => {
+                reflected["candidates"][0]["content"]["parts"][0]["text"] = json!(SECRET)
+            }
         };
         let mut unsupported = valid.clone();
         match api {
-            Api::OpenAi => unsupported["choices"][0]["message"]["tool_calls"] = json!([]),
+            Api::OpenAi | Api::OpenRouter => {
+                unsupported["choices"][0]["message"]["tool_calls"] = json!([])
+            }
             Api::Anthropic => unsupported["usage"]["cache_read_input_tokens"] = json!(1),
+            Api::Gemini => {
+                unsupported["candidates"][0]["content"]["parts"][0]["functionCall"] =
+                    json!({"name":"x","args":{}})
+            }
         };
         let mut invalid = vec![absent, excessive, reflected, unsupported];
         if matches!(api, Api::OpenAi) {

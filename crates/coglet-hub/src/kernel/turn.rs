@@ -332,6 +332,7 @@ mod tests {
                     input_micro_per_token: 1,
                     output_micro_per_token: 1,
                     timeout: Duration::from_secs(5),
+                    chat: Default::default(),
                 },
                 |_: &str| Ok("private-fixture-secret".into()),
             )

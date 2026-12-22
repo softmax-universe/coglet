@@ -40,9 +40,11 @@ a new guest observation must define its contract through an ADR.
 
 ## LLM boundary
 
-`llm.complete` is the only built-in ABI `llm` capability in v0. Its `input` is the
+`llm.complete` and `llm.chat` ([ADR-0055](../../docs/adr/0055-llm-chat-gateway.md))
+are the built-in ABI `llm` capabilities. Their `input` is the
 whole ABI `llm-request` (including capability, request ID, model route and input),
-not common `action.args`; its `output` is `llm-reply`. Unknown LLM capability names
+not common `action.args`; their `output` is `llm-reply`. Grants for `llm.complete`
+and `llm.chat` are distinct and non-interchangeable. Unknown LLM capability names
 are unsupported unless a later ADR defines them. The runtime commits request
 and outbox before handing to the configured authenticated gateway adapter. This
 is NOT an adapter `act`, and NOT a new router-protocol wire method. Phase 2 gateway
