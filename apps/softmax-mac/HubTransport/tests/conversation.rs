@@ -283,3 +283,107 @@ async fn helper_v4_consume_domain_updates_and_v3_local_error_without_stream_brea
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn helper_conversation_timeout_emits_offline_and_closes_link() {
+    use coglet_hub::Kernel;
+    use coglet_proto::transport::{ALPN as LINK_ALPN, Role, Session};
+    use std::sync::Arc;
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let router = Endpoint::builder(presets::Minimal)
+            .alpns(vec![LINK_ALPN.to_vec(), conversation::ALPN.to_vec()])
+            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let kernel =
+            Arc::new(Kernel::open(dir.path(), router.id(), Arc::new(|| Some(1_000))).unwrap());
+        let mut child = Command::new(env!("CARGO_BIN_EXE_softmax-hub-link"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        input
+            .write_all(format!("{}\n", json!({"key":"65".repeat(32)})).as_bytes())
+            .await
+            .unwrap();
+        let ready = event(&mut lines).await;
+        assert_eq!(ready["state"], "ready");
+        let device = ready["device"].as_str().unwrap().parse().unwrap();
+        kernel.open_window(Duration::from_secs(60)).await.unwrap();
+        let invite = kernel
+            .invite(device, Duration::from_secs(60), vec![])
+            .await
+            .unwrap();
+
+        let (link_closed_tx, mut link_closed_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (stalled_tx, stalled_rx) = tokio::sync::oneshot::channel();
+        let server = router.clone();
+        let serving = tokio::spawn(async move {
+            let mut stalled_tx = Some(stalled_tx);
+            let mut _held_conv = None;
+            while let Some(incoming) = server.accept().await {
+                let Ok(c) = incoming.await else {
+                    continue;
+                };
+                if c.alpn() == LINK_ALPN {
+                    let k = kernel.clone();
+                    let id = server.id();
+                    let tx = link_closed_tx.clone();
+                    tokio::spawn(async move {
+                        let c_watch = c.clone();
+                        let _ = Session::new(c, id, Role::Hub).unwrap().serve(k).await;
+                        let err = c_watch.closed().await;
+                        let _ = tx.send(format!("{err:?}"));
+                    });
+                } else if c.alpn() == conversation::ALPN {
+                    // Accept QUIC transport, then stall before opening/writing Conversation Hello
+                    // so Conversation::connect_offering hits its 3s tokio timeout.
+                    _held_conv = Some(c);
+                    if let Some(tx) = stalled_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    let _ = tokio::time::sleep(Duration::from_secs(10)).await;
+                    break;
+                }
+            }
+        });
+
+        let pairing = json!({
+            "hub": router.id().to_string(),
+            "addresses": router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),
+            "invite": invite,
+        });
+        input
+            .write_all(format!("{pairing}\n").as_bytes())
+            .await
+            .unwrap();
+        let first = event(&mut lines).await;
+        assert_eq!(first["state"], "offline", "unexpected event: {first}");
+        stalled_rx.await.unwrap();
+        let saw_timeout_close = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(reason) = link_closed_rx.recv().await {
+                if reason.contains("conversation timeout") {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap();
+        assert!(saw_timeout_close);
+
+        drop(input);
+        serving.abort();
+        assert!(child.wait().await.unwrap().success());
+        router.close().await;
+    })
+    .await
+    .unwrap();
+}

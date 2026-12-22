@@ -96,11 +96,19 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation =
-            Conversation::connect_offering(&device, addr, &conversation::OFFER_V4)
-                .await
-                .ok();
         let link = result.ok();
+        let mut conversation =
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V4).await {
+                Ok(conversation) => Some(conversation),
+                Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
+                    if let Some(link) = link {
+                        link.connection.close(0u32.into(), b"conversation timeout");
+                    }
+                    emit(json!({"state":"offline"})).await?;
+                    continue;
+                }
+                Err(_) => None,
+            };
         if link.is_none() && conversation.is_none() {
             emit(json!({"state":"offline"})).await?;
             continue;
