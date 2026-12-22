@@ -69,6 +69,8 @@ pub struct DurableStore {
     db_artifacts_hashes: Arc<Vec<Option<String>>>,
     previous: Value,
     poisoned: bool,
+    /// Frames store states and records of at least this size as deltas.
+    pub(crate) min_delta: usize,
     logs: Arc<crate::log_stream::LogStream>,
     /// Derived from the SAME WAL frame as each append. `(end, record index)`;
     /// never reconstructed from current files or sorted journal snapshots.
@@ -131,6 +133,7 @@ impl DurableStore {
             db_artifacts_hashes: self.db_artifacts_hashes.clone(),
             previous: self.previous.clone(),
             poisoned: false,
+            min_delta: self.min_delta,
             logs: self.logs.clone(),
             #[cfg(feature = "private-ownership-foundation")]
             private_log_records: self.private_log_records.clone(),
@@ -543,6 +546,7 @@ impl DurableStore {
             db_artifacts_hashes: Arc::new(db_artifacts_hashes),
             previous,
             poisoned: false,
+            min_delta: state_delta::MIN_DELTA,
             logs: Arc::new(logs),
             #[cfg(feature = "private-ownership-foundation")]
             private_log_records: Arc::new(private_log_records),
@@ -608,7 +612,8 @@ impl DurableStore {
         let encoded = (|| -> Result<_> {
             // Every frame carries the activation marker; a non-empty delta
             // rides in the same atomic frame, all covered by the checksum.
-            let (state_key, encoded_state) = state_delta::encode(self.state.as_deref(), state)?;
+            let (state_key, encoded_state) =
+                state_delta::encode(self.state.as_deref(), state, self.min_delta)?;
             let mut map = vec![
                 (V::Text(state_key.into()), encoded_state),
                 (V::Text("journal".into()), V::Null),
@@ -620,13 +625,19 @@ impl DurableStore {
             if let Some(record) = record {
                 // Keep the historical layout for small records (including
                 // lightweight native trap diagnostics); factor large snapshots.
-                if crate::cbor_size(record)? < 1024 * 1024 {
-                    map[1].1 = profile_value(record, 0)?;
-                } else {
-                    map.push((
-                        V::Text("journal_delta_v2".into()),
-                        snapshot::record_delta(state, record)?,
-                    ));
+                let size = crate::cbor_size(record)?;
+                let factored =
+                    (size >= self.min_delta).then(|| snapshot::record_delta(state, record));
+                match factored {
+                    Some(Ok(delta)) => map.push((V::Text("journal_delta_v2".into()), delta)),
+                    // The delta's wrappers can exceed the profile depth where
+                    // the record itself does not.
+                    None | Some(Err(_)) if size <= MAX_TRANSACTION => {
+                        map[1].1 = profile_value(record, 0)?;
+                    }
+                    None | Some(Err(_)) => {
+                        return Err("resource_exhausted: materialized WAL record too large".into());
+                    }
                 }
             }
             Self::push_log_fields(&mut map, delta)?;
@@ -689,7 +700,8 @@ impl DurableStore {
             return Err("artifacts receipt requires committed record".into());
         }
         self.prepare_logs(state, delta)?;
-        let (state_key, encoded_state) = state_delta::encode(self.state.as_deref(), state)?;
+        let (state_key, encoded_state) =
+            state_delta::encode(self.state.as_deref(), state, self.min_delta)?;
         let mut map = vec![
             (V::Text(state_key.into()), encoded_state),
             (V::Text("journal".into()), V::Null),

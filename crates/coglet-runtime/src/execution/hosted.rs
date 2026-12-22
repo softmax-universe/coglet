@@ -194,6 +194,16 @@ impl RuntimeService {
         self.run_next(context, engine)
     }
 
+    /// Store states and step records of at least `bytes` as deltas from now on.
+    ///
+    /// Every full frame repeats the installed code several times over, so a host
+    /// that runs small guests lowers this from the default of 1 MiB. Any
+    /// `RuntimeService` reads the result, whatever its own setting; tools that
+    /// read raw frames may not. The setting is not durable: set it on each open.
+    pub fn store_deltas_from(&mut self, bytes: usize) {
+        self.store.min_delta = bytes;
+    }
+
     /// Return every newly committed action the host must perform, in call
     /// order, persisting each dispatch BEFORE returning it.
     ///
