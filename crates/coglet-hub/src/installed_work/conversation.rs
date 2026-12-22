@@ -402,6 +402,7 @@ impl Server {
             config,
             session: None,
             beaten: Instant::now(),
+            grant_us: GRANT_US,
         };
         let mut owner = tokio::task::spawn_blocking(move || owner.beat().map(|()| owner))
             .await
