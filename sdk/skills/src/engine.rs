@@ -589,9 +589,7 @@ impl SkillsEngine {
         let mut children: BTreeMap<String, (Option<String>, u64)> = BTreeMap::new();
         for (canonical, e) in &visible {
             let segs: Vec<&str> = canonical.split('/').collect();
-            let child = children
-                .entry(segs[..=depth].join("/"))
-                .or_default();
+            let child = children.entry(segs[..=depth].join("/")).or_default();
             if segs.len() == depth + 1 {
                 child.0 = Some(e.description.lines().next().unwrap_or_default().to_owned());
             } else {

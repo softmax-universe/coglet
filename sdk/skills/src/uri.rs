@@ -67,7 +67,10 @@ pub struct CallerScope {
 pub enum NodePath {
     Root,
     /// `local == false`: 1..=3 segments. `local == true`: 2..=3 segments below `local/`.
-    Path { local: bool, segments: Vec<String> },
+    Path {
+        local: bool,
+        segments: Vec<String>,
+    },
 }
 
 impl NodePath {

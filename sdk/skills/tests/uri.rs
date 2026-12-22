@@ -77,7 +77,10 @@ fn sigils_aliases_and_display_round_trip() {
     assert_eq!(cmd("/git"), NodeCommand::Base(String::new()));
     assert_eq!(cmd("/git#/?v"), NodeCommand::Base("v".into()));
     for (alias, sigil) in [
-        ("/git#skill:///sys/run?{\"a\": \"b c\"}", "/git#!{\"a\": \"b c\"}"),
+        (
+            "/git#skill:///sys/run?{\"a\": \"b c\"}",
+            "/git#!{\"a\": \"b c\"}",
+        ),
         ("/git#skill:///sys/match?open pr", "/git#~open pr"),
         ("/git#skill:///sys/base", "/git#/"),
         ("/git#skill:///sys/help", "/git#?"),
@@ -115,7 +118,10 @@ fn malformed_uris_fail_closed() {
     assert_eq!(err("/git#x://a#c"), UriError::NestedFragment);
     assert_eq!(err("/git#~a\nb"), UriError::ControlChar);
     assert_eq!(err("/git#~a\u{85}b"), UriError::ControlChar);
-    assert_eq!(err(&format!("/git#~{}", "a".repeat(1024))), UriError::TooLong);
+    assert_eq!(
+        err(&format!("/git#~{}", "a".repeat(1024))),
+        UriError::TooLong
+    );
     for raw in [
         "",
         "git#?",
@@ -275,7 +281,10 @@ fn run_rejects_inert_nodes_trees_and_bad_arguments() {
     for raw in ["/#!", "/git#!", "/git/note#!"] {
         invalid(dispatch(&mut s, raw), "node not runnable");
     }
-    invalid(dispatch(&mut s, "/git/pr#!{\"a\":1,\"a\":2}"), "run arguments");
+    invalid(
+        dispatch(&mut s, "/git/pr#!{\"a\":1,\"a\":2}"),
+        "run arguments",
+    );
     invalid(dispatch(&mut s, "/git/pr#![1]"), "JSON object");
 }
 
@@ -355,7 +364,10 @@ fn delegated_commands_attach_the_skill_and_respect_the_hop_limit() {
     let e = SkillsEngine::new();
     for (raw, path) in [
         ("/git#/tools/fmt?x", "tools/fmt"),
-        ("/git#skill:///local/tools/fmt/check", "local/tools/fmt/check"),
+        (
+            "/git#skill:///local/tools/fmt/check",
+            "local/tools/fmt/check",
+        ),
     ] {
         match e.dispatch_uri(&mut s, raw, None, 1).unwrap().0 {
             UriReply::Delegated(d) => {
