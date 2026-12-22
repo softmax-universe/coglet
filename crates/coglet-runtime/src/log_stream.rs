@@ -8,6 +8,7 @@
 //! frame as the step/boundary record that committed them, and are only ever
 //! appended: a restart rebuilds the stream byte for byte from the WAL.
 use crate::Result;
+pub use coglet_fs::LogAppend;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Maximum raw bytes represented by one stream entry; larger appends split.
@@ -28,15 +29,6 @@ pub(crate) const DEFAULT_CAPACITY: u64 = 256 * 1024 * 1024;
 pub(crate) const MAX_FRAME_DELTA: usize = 16 * 1024 * 1024;
 /// Reserved room in a frame for non-file service state (router, fences, ...).
 pub(crate) const FRAME_SLACK: usize = 4 * 1024 * 1024;
-
-/// One committed-or-pending append to a `/logs/...` file, as invoked by the
-/// guest or host. `file_offset` is the file's byte length immediately before.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogAppend {
-    pub path: String,
-    pub file_offset: u64,
-    pub bytes: Vec<u8>,
-}
 
 /// Parsed identity of one entry (what consistency checks need).
 #[derive(Clone, Debug, PartialEq, Eq)]
