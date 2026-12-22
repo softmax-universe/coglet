@@ -3,6 +3,7 @@
 pub mod attention_context;
 pub mod belief_ledger;
 pub mod calibration_records;
+pub mod chat;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
@@ -290,7 +291,7 @@ impl<'a, H: Host> Context<'a, H> {
         self.send(Operation::Emit, "common::action", action)
     }
     pub fn llm(&mut self, request: &LlmRequest) -> Result<(), HostError> {
-        if request.capability != "llm.complete" {
+        if !matches!(request.capability.as_str(), "llm.complete" | "llm.chat") {
             return Err(HostError::InvalidArgument);
         }
         self.send(Operation::Llm, "abi::llm-request", request)

@@ -104,7 +104,11 @@ not a request to retry the same instance).
 `Context` provides `timer`, `emit`, `llm`, `log` with generated types. It validates
 and encodes before passing bytes to `Host::call`, then maps 1–4 to typed errors
 and preserves reserved status values. Success only means **staged**, never
-surface acceptance/provider completion. `llm` accepts only `llm.complete`.
+surface acceptance/provider completion. `llm` accepts `llm.complete` and `llm.chat`
+([ADR-0055](../../docs/adr/0055-llm-chat-gateway.md)).
+The `chat` module provides typed `llm.chat` builders and a persisted multi-wake
+`AgentLoop` state machine over `/data/`, `llm.reply`, `Action`, `action.outcome`,
+and `runtime.timer`.
 `next_id` hashes recorded seed, trace-local step and local call index to 128 bits;
 the runtime still enforces lifetime uniqueness. Trace resets must preserve an
 appropriate seed/identity/ID policy; this function is not an exactly-once claim.
