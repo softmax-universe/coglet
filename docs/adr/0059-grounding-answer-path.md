@@ -33,7 +33,7 @@ where the answer originates and how it travels. It installs nothing.
 
 The answer is `{request, slot_name, value}`: the 32-hex grounding request ID, the
 pending slot's name, and a text (at most 64 bytes), signed 64-bit integer or
-boolean value. It originates from an explicit user control on the surface that
+boolean value. A text value must also pass Face's text rule (see below). It originates from an explicit user control on the surface that
 rendered `face.deck.grounding`, never from a transcript, model or provider.
 
 ## Decision
@@ -63,6 +63,19 @@ checks it again ([grounding.rs:117-136](../../coglets/face/src/grounding.rs)).
 - **Addressing:** `face.deck.grounding` names no App. The installation must map
   the Face surface to one App, matching Face's pinned `mission_source`.
 - **Limit:** it does not reach an App hosted on another device (see below).
+- **Prerequisite, the return route:** the App's `grounded` report must reach Face
+  as `intent.report` from `mission_source`, through Face's inbox or a trusted-host
+  event ([Face README:150-156](../../coglets/face/README.md)). Guests cannot send
+  it to each other directly
+  ([hub protocol:653-655](../../spec/hub-protocol.md)), and no installed
+  component was found that provides this route; only Face's own tests and fixtures
+  exercise it. A hosted App has a further step: `take_dispatches` rejects an
+  action that is not in the catalog
+  ([catalog contract:244-248](../../crates/coglet-runtime/trusted-extension-catalog.md)),
+  and a catalog cannot redefine the built-in `intent.report`
+  ([catalog contract:113-130](../../crates/coglet-runtime/trusted-extension-catalog.md)),
+  so the App emits a catalog action that the host converts into that event.
+  Option B needs the same return route.
 
 ### Option B: surface to Face to App
 
@@ -107,9 +120,26 @@ must leave its state unchanged unless all of these hold:
 
 1. `request` equals a request it still considers pending.
 2. `slot_name` equals that request's open slot.
-3. `value` matches `expected_type` and, when candidates exist, is one of them.
+3. `value` matches `expected_type` and, when candidates exist, is one of them. A
+   text value also passes Face's text rule.
 4. The source is the one identity the App pins for its admission path (see
    Authority).
+
+**Face's text rule is part of the answer contract.** Face drops a report whose
+text answer is blank, exceeds 64 bytes, contains a control character, or is
+changed by `face_prose`
+([grounding.rs:58-65](../../coglets/face/src/grounding.rs),
+[lib.rs:705-725](../../sdk/fast-loop/src/lib.rs)). That excludes leading,
+trailing or repeated whitespace; any of `_ ` / \ { } < > [ ]`; a colon inside a
+word (`10:30`, a URL); and letter, dot, letter (`example.com`, `notes.txt`). These
+can be ordinary replies to a `missing` text slot. The App must apply the whole
+rule before it closes the slot, without rewriting the value, and leave the slot
+open if it fails. If the App closed the slot first, Face would drop the report
+with `answer`, and also a later one without it because its slot is still pending
+([grounding.rs:119-131](../../coglets/face/src/grounding.rs)). A surface control
+should apply the same rule so the user can correct the text, but the App's check
+decides. Supporting such values needs a Face change, which this proposal does not
+include.
 
 The first valid answer closes the slot; a later or repeated one does nothing.
 Source sequence numbers increase per source
@@ -135,7 +165,9 @@ Two gaps follow from option A:
   succeeds. Required App behavior: emit the resolving report with `answer`, then
   immediately a second report, with a higher sequence number, that is
   `grounded` without `answer`; omit `answer` from every later report for the
-  request. With focus unchanged Face accepts both. After a focus round trip it
+  request. With focus unchanged Face accepts both, provided the answer passed
+  rules 1-4 and neither report has status `needs_help`
+  ([projection.rs:393-399](../../coglets/face/src/projection.rs)). After a focus round trip it
   rejects the first and accepts the second. While focus is still elsewhere it
   rejects both, and shows the resolution only if the App reports again after
   focus returns. This needs no Face change and comes from reading the code, not
@@ -196,9 +228,9 @@ the catalog needs a new WAL
 ([catalog contract:94-97](../../crates/coglet-runtime/trusted-extension-catalog.md)).
 Removing the subscription stops new answers on either path; on the surface path,
 so does removing the grant. Remote Apps stay
-unsupported until a later ADR. The App to Face return leg is unchanged and still
-needs the deployment's report mapping
-([Face README:188-191](../../coglets/face/README.md)).
+unsupported until a later ADR. The App to Face report format is unchanged, but
+the deployment must provide the return route described under Option A
+([Face README:150-156](../../coglets/face/README.md)).
 
 ## Verification
 
@@ -206,7 +238,9 @@ None in this PR. After acceptance, the reference App round-trip test must delive
 `grounding.answer` through surface-session admission, not call the App or
 `deliver_event` directly, and feed the App's emitted reports to Face. It covers: grounded with
 zero extra turns; missing and ambiguous with one prompt and resume; wrong
-request, slot, type or candidate; duplicate answer; wrong source; missing or
+request, slot, type or candidate; text that fails Face's rule (`10:30`,
+`notes.txt`, `a_b`, a trailing space, an empty string), which must leave the slot
+open with no `grounded` report; duplicate answer; wrong source; missing or
 expired grant; and focus moved away and back before the resolution, where Face
 must reject the report with `answer` and accept the one without. A host that uses
 `deliver_event` needs its own tests: any source but the hosted identity is
