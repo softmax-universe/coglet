@@ -47,6 +47,8 @@ pub struct ChildHelp {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+// Always boxed inside `UriReply`.
+#[allow(clippy::large_enum_variant)]
 pub enum NodeHelp {
     Leaf {
         node: String,
@@ -639,9 +641,6 @@ impl SkillsEngine {
         }
         check_scope(&record.scope, scope)?;
         let (deps, mut delta) = self.resolve_deps(store, &record.path)?;
-        for dep in &deps.deps {
-            self.runnable_record(store, dep)?;
-        }
         delta.reads.insert(0, record.canonical_path.clone());
         let code_sha256 = record.code_sha256.ok_or_else(not_runnable)?;
         Ok((
