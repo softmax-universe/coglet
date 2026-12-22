@@ -275,7 +275,8 @@ next `take_dispatches` returns it once.
 journal. It changes nothing in the old one. The host stores the setup, opens it
 at an empty path and passes the same setup on every later open, as it does with
 an ordinary first setup. Keep the old journal until the first open has succeeded;
-if the process dies during it, delete the partial file and open again. This serves three purposes:
+if that open fails or the process dies during it, delete the new file and open
+again. This serves three purposes:
 
 - **Compaction.** The old journal and its step records are no longer needed to
   open the coglet. Keep them elsewhere if you need the history.
