@@ -473,6 +473,9 @@ impl SkillsEngine {
                 Ok((UriReply::Help(Box::new(help)), delta))
             }
             NodeCommand::Skill { path, query } => {
+                // Delegation hands the skill to the host to execute, so it passes the `#!` gate.
+                let record = self.gated_record(store, &path.full())?;
+                self.gated_deps(store, &record, &scope)?;
                 let (read, delta) = self.read_with_options(store, &path.full(), true)?;
                 let command = format!("/{}", path.full());
                 Ok((delegated(command, query, Some(Box::new(read)))?, delta))
