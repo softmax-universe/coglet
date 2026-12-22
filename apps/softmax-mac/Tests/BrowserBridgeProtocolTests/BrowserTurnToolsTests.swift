@@ -290,8 +290,13 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(history), "turned_off")
         let cards = await person.cards
         XCTAssertTrue(cards.isEmpty)
-        let other = await tools.perform("browser.start_download", receipt, turn: "a")
-        XCTAssertEqual(code(other), "permission_denied")
+        let moved = await tools.perform("browser.start_download", receipt, turn: "a")
+        XCTAssertEqual(code(moved), "conflict")
+        for (reason, expected) in [("origin not permitted in the extension", "not_permitted_in_chrome"), ("something else", "permission_denied")] {
+            chrome.refused.mutate { $0 = ["browser.prepare_commit": reason] }
+            let other = await tools.perform("browser.start_download", receipt, turn: "a")
+            XCTAssertEqual(code(other), expected)
+        }
         let (empty, _, _) = await rig(person: person, allowed: [])
         let nothing = await empty.perform("browser.history", [:], turn: "a")
         XCTAssertEqual(code(nothing), "site_not_allowed")

@@ -148,13 +148,17 @@ public final class BrowserTurnTools {
         return ("browser.commit", .object(fields))
     }
 
-    /// The adapter's code, with the refusals told apart that the person can do something about.
-    /// The texts are the adapter's and the extension's own. An unknown one stays `permission_denied`.
+    /// The adapter's code, with the failures told apart that the person can do something about.
+    /// The texts are the adapter's and the extension's own. An unknown one keeps its code.
     private static func code(_ error: Swift.Error) -> String {
         guard let error = error as? BrowserBridgeError else { return "internal" }
+        if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
         guard case .permissionDenied(let reason) = error else { return error.code }
         if reason.hasPrefix("the person declined") { return "declined" }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
+        if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
+        // The page changed while the card was open, so the extension dropped the approval.
+        if reason == "native consent required" { return "conflict" }
         return reason == "no site is allowed" ? "site_not_allowed" : error.code
     }
 

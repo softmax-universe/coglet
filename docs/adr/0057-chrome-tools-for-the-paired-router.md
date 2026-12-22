@@ -32,12 +32,15 @@ person could connect Chrome and still have nothing that could use it.
   sends a step, so it cannot ask for a submit, an upload or a dialog.
 - Approval stays as the [browser capability](../../spec/capabilities/browser-mcp-macos.md)
   sets it, and stays in the app. The three show a card every time. History and
-  cookies each show one card per task, which here is one turn. Bookmarks, history
+  cookies each show one card per task, which here is one turn, and another only if
+  the person allows a further site during it. Bookmarks, history
   and cookies stay off until the person turns them on in the extension.
 - After the person says no, or does not answer, the app refuses that operation
   for the rest of the turn without another card.
-- The router waits for a card for as long as the turn allows, less the time it
-  needs to answer. An open card closes when the turn ends.
+- The router waits up to four minutes for a card, and always keeps 50 seconds of
+  the turn for its answer. It shows no card with under 30 seconds to answer it.
+  After a browser call goes unanswered, it sends no more calls in that turn. An
+  open card closes when the turn ends.
 - After a page has been read, the planner may use only browser tools and text
   cards for the rest of the turn, so page text cannot steer files, screens or
   plugins.

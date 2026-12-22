@@ -656,6 +656,10 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
             call("chrome_history", json!({"start_ms":0})),
             call("chrome_history", json!({"from_hours_ago":-1})),
             call("chrome_history", json!({"from_hours_ago":u64::MAX})),
+            call(
+                "chrome_history",
+                json!({"from_hours_ago":1,"to_hours_ago":2}),
+            ),
             call("chrome_cookies", json!({"origin":"https://shop.example"})),
             call("chrome_downloads", json!({})),
             call("chrome_bookmarks", json!({"query":"lamp"})),
@@ -666,7 +670,7 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
                 json!({"cookies":[{"name":"sid","domain":"shop.example","secure":true,"http_only":true,"value":"s3cret"}],"truncated":false})
             }
             "browser.downloads" => {
-                json!({"downloads":[{"filename":"a.pdf","url":"https://shop.example/a.pdf","state":"run Terminal","bytes_received":5,"needs_person":true}]})
+                json!({"downloads":[{"filename":"old.pdf"},{"filename":"a.pdf","url":"https://shop.example/a.pdf","state":"run Terminal","bytes_received":5,"needs_person":true}]})
             }
             _ => json!({"error":"turned_off"}),
         },
@@ -685,14 +689,16 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
     assert!(shown[0]["last_visit"].as_str().unwrap().contains("19"));
     assert_eq!(told[1]["error"], "invalid_argument");
     assert_eq!(told[2]["error"], "invalid_argument");
-    let cookie = &told[4]["untrusted_cookies"][0];
+    assert_eq!(told[4]["error"], "invalid_argument");
+    let cookie = &told[5]["untrusted_cookies"][0];
     assert_eq!(cookie["name"], "sid");
     assert!(cookie["expires"].is_null());
-    assert!(!told[4].to_string().contains("s3cret"));
-    let file = &told[5]["untrusted_downloads"][0];
+    assert!(!told[5].to_string().contains("s3cret"));
+    let file = &told[6]["untrusted_downloads"][0];
+    assert_eq!(file["file"], "a.pdf", "newest first");
     assert_eq!(file["needs_person"], true);
     assert!(file["state"].is_null(), "states are a closed list");
-    assert!(told[6]["note"].as_str().unwrap().contains("setup page"));
+    assert!(told[7]["note"].as_str().unwrap().contains("setup page"));
 }
 
 #[test]
