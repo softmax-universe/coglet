@@ -140,6 +140,15 @@ alias = {{ package = "{target}", path = "../../crates/{target}" }}
         self.package("crates/b", "b", '[dependencies]\na = { path = "../a" }\n')
         self.assertIn("cycle", self.run_guard(1))
 
+    def test_case_only_directory_collision_fails(self):
+        (self.root / "face/Tests").mkdir(parents=True)
+        if (self.root / "face/tests").exists():
+            self.skipTest("needs a case-sensitive filesystem")
+        (self.root / "face/tests").mkdir()
+        (self.root / "face/Tests/a.swift").write_text("")
+        (self.root / "face/tests/b.c").write_text("")
+        self.assertIn("case-only path collision: face/Tests, face/tests", self.run_guard(1))
+
     def idea(self, name, status, row_status=None, table=True):
         ideas = self.root / "docs/ideas"
         ideas.mkdir(parents=True, exist_ok=True)

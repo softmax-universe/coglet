@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check internal Cargo layering and in-process control-message sealing rights.
+"""Check Cargo layering, control-message sealing rights and case-only path collisions.
 
 Python 3.11+, stdlib only. All manifests, including standalone coglets and nested
 workspaces, participate; optional, target, build and dev dependencies are read.
@@ -19,6 +19,7 @@ from collections import deque
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tomllib
 
@@ -198,6 +199,26 @@ def check_ideas_index(root):
     return findings
 
 
+def check_case_collisions(root):
+    """Paths differing only by case cannot coexist on default macOS filesystems."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
+    if listed.returncode == 0:
+        paths = os.fsdecode(listed.stdout).split("\0")
+    else:  # Exported trees have no index.
+        paths = []
+        for directory, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            paths += [(Path(directory) / name).relative_to(root).as_posix() for name in names]
+    spellings = {}
+    for path in filter(None, paths):
+        parts = path.split("/")
+        for end in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:end])
+            spellings.setdefault(prefix.casefold(), set()).add(prefix)
+    return ["case-only path collision: " + ", ".join(sorted(found))
+            for found in spellings.values() if len(found) > 1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -206,6 +227,7 @@ def main():
     try:
         findings, packages, edges = inspect(args.root)
         findings += check_ideas_index(args.root.resolve())
+        findings += check_case_collisions(args.root.resolve())
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"structure: {error}", file=sys.stderr)
         return 1
