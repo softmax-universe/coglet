@@ -615,6 +615,120 @@ func DecodeBrowserExtractResult(raw []byte) (BrowserExtractResult, error) {
 	return asBrowserExtractResult(v)
 }
 
+// BrowserHistoryArgs is CDDL rule 'browser-history-args'. Optional fields are pointers; nil means absent.
+type BrowserHistoryArgs struct {
+	Query   *string
+	StartMs *BrowserBrowserTimeMs
+	EndMs   *BrowserBrowserTimeMs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserHistoryArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	if v.Query != nil {
+		m["query"] = *v.Query
+	}
+	if v.StartMs != nil {
+		m["start_ms"] = *v.StartMs
+	}
+	if v.EndMs != nil {
+		m["end_ms"] = *v.EndMs
+	}
+	return m
+}
+
+func asBrowserHistoryArgs(x any) (BrowserHistoryArgs, error) {
+	var out BrowserHistoryArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	if raw, ok := m["query"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Query = &t
+	}
+	if raw, ok := m["start_ms"]; ok {
+		t, err := asBrowserBrowserTimeMs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.StartMs = &t
+	}
+	if raw, ok := m["end_ms"]; ok {
+		t, err := asBrowserBrowserTimeMs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.EndMs = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserHistoryArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-history-args", v)
+}
+
+// DecodeBrowserHistoryArgs strictly decodes and validates a browser-history-args item.
+func DecodeBrowserHistoryArgs(raw []byte) (BrowserHistoryArgs, error) {
+	var zero BrowserHistoryArgs
+	v, err := schema.Decode("browser-history-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserHistoryArgs(v)
+}
+
+// BrowserHistoryResult is CDDL rule 'browser-history-result'. Optional fields are pointers; nil means absent.
+type BrowserHistoryResult struct {
+	Visits    []BrowserBrowserVisit
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserHistoryResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["visits"] = v.Visits
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserHistoryResult(x any) (BrowserHistoryResult, error) {
+	var out BrowserHistoryResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Visits, err = (func(x any) ([]BrowserBrowserVisit, error) {
+		return codec.AsList(x, asBrowserBrowserVisit)
+	})(m["visits"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserHistoryResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-history-result", v)
+}
+
+// DecodeBrowserHistoryResult strictly decodes and validates a browser-history-result item.
+func DecodeBrowserHistoryResult(raw []byte) (BrowserHistoryResult, error) {
+	var zero BrowserHistoryResult
+	v, err := schema.Decode("browser-history-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserHistoryResult(v)
+}
+
 // BrowserKeep is CDDL rule 'browser-keep'. Optional fields are pointers; nil means absent.
 type BrowserKeep struct {
 	TabId BrowserBrowserTabId
@@ -1888,6 +2002,13 @@ func DecodeBrowserTabsResult(raw []byte) (BrowserTabsResult, error) {
 	return asBrowserTabsResult(v)
 }
 
+// BrowserTimeMs is CDDL rule 'browser-time-ms'; constraints are enforced by Encode/Decode.
+type BrowserTimeMs = uint64
+
+func asBrowserTimeMs(x any) (BrowserTimeMs, error) {
+	return codec.AsUint64(x)
+}
+
 // BrowserTitle is CDDL rule 'browser-title'; constraints are enforced by Encode/Decode.
 type BrowserTitle = string
 
@@ -1900,6 +2021,56 @@ type BrowserUrl = string
 
 func asBrowserUrl(x any) (BrowserUrl, error) {
 	return codec.AsString(x)
+}
+
+// BrowserVisit is CDDL rule 'browser-visit'. Optional fields are pointers; nil means absent.
+type BrowserVisit struct {
+	Url         BrowserBrowserUrl
+	Title       BrowserBrowserTitle
+	LastVisitMs BrowserBrowserTimeMs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserVisit) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["url"] = v.Url
+	m["title"] = v.Title
+	m["last_visit_ms"] = v.LastVisitMs
+	return m
+}
+
+func asBrowserVisit(x any) (BrowserVisit, error) {
+	var out BrowserVisit
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	if out.LastVisitMs, err = asBrowserBrowserTimeMs(m["last_visit_ms"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserVisit) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-visit", v)
+}
+
+// DecodeBrowserVisit strictly decodes and validates a browser-visit item.
+func DecodeBrowserVisit(raw []byte) (BrowserVisit, error) {
+	var zero BrowserVisit
+	v, err := schema.Decode("browser-visit", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserVisit(v)
 }
 
 // BrowserBrowser is CDDL rule 'browser::browser'; constraints are enforced by Encode/Decode.
@@ -1991,6 +2162,20 @@ type BrowserBrowserExtractResult = BrowserExtractResult
 
 func asBrowserBrowserExtractResult(x any) (BrowserBrowserExtractResult, error) {
 	return asBrowserExtractResult(x)
+}
+
+// BrowserBrowserHistoryArgs is CDDL rule 'browser::browser-history-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserHistoryArgs = BrowserHistoryArgs
+
+func asBrowserBrowserHistoryArgs(x any) (BrowserBrowserHistoryArgs, error) {
+	return asBrowserHistoryArgs(x)
+}
+
+// BrowserBrowserHistoryResult is CDDL rule 'browser::browser-history-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserHistoryResult = BrowserHistoryResult
+
+func asBrowserBrowserHistoryResult(x any) (BrowserBrowserHistoryResult, error) {
+	return asBrowserHistoryResult(x)
 }
 
 // BrowserBrowserKeep is CDDL rule 'browser::browser-keep'; constraints are enforced by Encode/Decode.
@@ -2119,6 +2304,13 @@ func asBrowserBrowserTabsResult(x any) (BrowserBrowserTabsResult, error) {
 	return asBrowserTabsResult(x)
 }
 
+// BrowserBrowserTimeMs is CDDL rule 'browser::browser-time-ms'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTimeMs = BrowserTimeMs
+
+func asBrowserBrowserTimeMs(x any) (BrowserBrowserTimeMs, error) {
+	return asBrowserTimeMs(x)
+}
+
 // BrowserBrowserTitle is CDDL rule 'browser::browser-title'; constraints are enforced by Encode/Decode.
 type BrowserBrowserTitle = BrowserTitle
 
@@ -2131,4 +2323,11 @@ type BrowserBrowserUrl = BrowserUrl
 
 func asBrowserBrowserUrl(x any) (BrowserBrowserUrl, error) {
 	return asBrowserUrl(x)
+}
+
+// BrowserBrowserVisit is CDDL rule 'browser::browser-visit'; constraints are enforced by Encode/Decode.
+type BrowserBrowserVisit = BrowserVisit
+
+func asBrowserBrowserVisit(x any) (BrowserBrowserVisit, error) {
+	return asBrowserVisit(x)
 }

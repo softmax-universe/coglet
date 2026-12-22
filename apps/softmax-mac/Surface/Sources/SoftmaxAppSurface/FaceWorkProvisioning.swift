@@ -8,7 +8,7 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
     public static let path = "/code/face/work.json"
     public static let catalogPin = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346"
     public static let browserIntentPin = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"
-    public static let browserCatalogPin = "bcd21b5986fe97a15b548430358194a5890b18028e09da1bebb80eec477f885b"
+    public static let browserCatalogPin = "d5900e96d9c02568e20a53608bd40c07386b525c60ee7ea452bf291707a59c4f"
     public let browser: BrowserBinding?
     public let catalogSHA256: String
     public let speechSource: String

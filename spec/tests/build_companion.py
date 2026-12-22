@@ -63,7 +63,7 @@ BINDINGS = {
         },
     },
     'browser': {
-        'entries': {'browser.control': [], 'browser.sensitive': []},
+        'entries': {'browser.control': [], 'browser.sensitive': [], 'browser.history': []},
         'operations': {
             'browser.tabs': ('browser.control', 'read', 'browser-empty', 'browser-tabs-result', []),
             'browser.open': ('browser.control', 'action', 'browser-open', 'browser-snapshot-result', []),
@@ -77,6 +77,7 @@ BINDINGS = {
             'browser.commit': ('browser.sensitive', 'action', 'browser-commit', 'browser-commit-result', []),
             'browser.downloads': ('browser.control', 'action', 'browser-empty', 'browser-downloads-result', []),
             'browser.bookmarks': ('browser.control', 'action', 'browser-bookmarks-args', 'browser-bookmarks-result', []),
+            'browser.history': ('browser.history', 'action', 'browser-history-args', 'browser-history-result', []),
             'browser.navigated': ('browser.control', 'event', 'browser-navigated', None, []),
             'browser.stopped': ('browser.control', 'event', 'browser-stopped', None, []),
         },
@@ -320,6 +321,11 @@ def fixtures(family, rules):
         over('browser-bookmarks-args', setp(['query'], ''), 'bookmarks-query-empty')
         over('browser-bookmarks-args', setp(['query'], 'x' * 129), 'bookmarks-query-over')
         over('browser-bookmarks-result', setp(['bookmarks'], [sample(rules, rules['browser-bookmark'])] * 51), 'bookmarks-over')
+        ok('browser-history-args', lambda v: v.clear(), 'history-args-empty')
+        over('browser-history-args', setp(['query'], ''), 'history-query-empty')
+        over('browser-history-args', setp(['start_ms'], 1.5), 'history-start-float')
+        over('browser-history-args', setp(['approved'], True), 'history-no-guest-approval')
+        over('browser-history-result', setp(['visits'], [sample(rules, rules['browser-visit'])] * 51), 'history-over')
         over('browser-commit', setp(['confirm_mode'], 'preapproved'), 'commit-no-guest-waiver')
         over('browser-commit', setp(['confirm_mode'], 'person'), 'commit-no-confirm-mode')
         over('browser-open', setp(['url'], 'x' * 2049), 'open-url-over')

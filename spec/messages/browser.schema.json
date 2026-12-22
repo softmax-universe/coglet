@@ -57,6 +57,12 @@
           "$ref": "#/$defs/browser-bookmarks-result"
         },
         {
+          "$ref": "#/$defs/browser-history-args"
+        },
+        {
+          "$ref": "#/$defs/browser-history-result"
+        },
+        {
           "$ref": "#/$defs/browser-navigated"
         },
         {
@@ -387,6 +393,52 @@
         "tab_id",
         "nav_seq",
         "text",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "browser-history-args": {
+      "additionalProperties": false,
+      "properties": {
+        "end_ms": {
+          "$ref": "#/$defs/browser-time-ms"
+        },
+        "query": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "start_ms": {
+          "$ref": "#/$defs/browser-time-ms"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "browser-history-result": {
+      "additionalProperties": false,
+      "properties": {
+        "truncated": {
+          "type": "boolean"
+        },
+        "visits": {
+          "items": {
+            "$ref": "#/$defs/browser-visit"
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "visits",
         "truncated"
       ],
       "type": "object"
@@ -1116,6 +1168,11 @@
       ],
       "type": "object"
     },
+    "browser-time-ms": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
     "browser-title": {
       "allOf": [
         {
@@ -1139,6 +1196,26 @@
           "type": "string"
         }
       ]
+    },
+    "browser-visit": {
+      "additionalProperties": false,
+      "properties": {
+        "last_visit_ms": {
+          "$ref": "#/$defs/browser-time-ms"
+        },
+        "title": {
+          "$ref": "#/$defs/browser-title"
+        },
+        "url": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "last_visit_ms"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://coglet.dev/spec/messages/browser.schema.json",

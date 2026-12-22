@@ -26,6 +26,8 @@ public struct BrowserConsentRequest: Sendable, Equatable {
     public let action: String       // resolved action (click, submit, upload ...)
     public let taskLabel: String?
     public let cogletID: String
+    /// One yes covers this kind of reading until the task ends. Never set for `browser.commit`.
+    public var coversTask = false
 }
 
 public protocol BrowserConsentPresenting: Sendable {
@@ -80,7 +82,7 @@ private final class BrowserEventRelay: @unchecked Sendable {
     }
 }
 
-/// Native adapter for `browser.control` / `browser.sensitive`. It speaks only to the
+/// Native adapter for `browser.control` / `browser.sensitive` / `browser.history`. It speaks only to the
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
     public static let requestTimeoutNs: UInt64 = 30_000_000_000
@@ -102,6 +104,9 @@ public actor BrowserBridgeAdapter {
     private var commitInFlight = false
     private var activeTasks: [String: String] = [:]
     private var localTaskIDs: [String: String] = [:]
+    /// The person's answer to a reading card, by task token and operation. The value is the
+    /// set of sites the card covered; empty means declined. Never outlives its task or a Stop.
+    private var readApprovals: [String: [String: Set<String>]] = [:]
 
     public init(
         policy: @escaping @Sendable () -> BrowserPolicySnapshot,
@@ -198,6 +203,7 @@ public actor BrowserBridgeAdapter {
         fenceOriginalOwner()
         killGeneration &+= 1
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
+        readApprovals.removeAll()
         failAll(.cancelled)
         frames.removeAll()
         // Internal task cancellation already has a synchronous mailbox fence.
@@ -238,6 +244,7 @@ public actor BrowserBridgeAdapter {
         }
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         if taskID == nil { localTaskIDs[cogletID] = token }
+        readApprovals[token] = nil
         activeTasks[token] = cogletID
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
     }
@@ -254,6 +261,7 @@ public actor BrowserBridgeAdapter {
     @discardableResult
     public func endTask(cogletID: String, taskID: String? = nil, observationScope: String? = nil) async -> Bool {
         let token = taskID ?? localTaskIDs[cogletID] ?? ""
+        readApprovals[token] = nil // Before cleanup, which may fail and be retried.
         guard let principal = activeTasks[token] else { return true }
         do { _ = try await request("task.end", args: .object([:]), context: context(principal, nil, taskID: token, observationScope: observationScope)) }
         catch { return false } // Retain custody until cleanup is acknowledged.
@@ -291,6 +299,9 @@ public actor BrowserBridgeAdapter {
         case "browser.commit":
             return try await commit(validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot, context: context,
                                     authorized: authorized)
+        case "browser.history":
+            return try await read(operation, validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot,
+                                  context: context, authorized: authorized)
         case "browser.screenshot":
             return try await screenshot(validated, cogletID: cogletID, context: context)
         default:
@@ -364,6 +375,58 @@ public actor BrowserBridgeAdapter {
             "authorization_nonce": .string(nonce)
         ]), context: context, dispatchPolicy: snapshot)
         return try sanitize("browser.commit", result)
+    }
+
+    /// Reading the person's own browser data: a native card once per task and operation.
+    private func read(_ operation: String, _ args: BrowserJSON, cogletID: String, taskLabel: String?,
+                      snapshot: BrowserPolicySnapshot, context: BrowserTaskContext,
+                      authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        let token = context.taskID
+        guard activeTasks[token] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let blocked = Set(snapshot.blockedOrigins)
+        let sites = snapshot.allowedOrigins.filter { !blocked.contains($0) }
+        guard !sites.isEmpty else { throw BrowserBridgeError.permissionDenied("no site is allowed") }
+        let covered = readApprovals[token]?[operation]
+        if let covered, covered.isEmpty { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
+        // Sites the person allowed after the card were not on it, so ask again.
+        if covered?.isSuperset(of: sites) != true {
+            commitInFlight = true
+            defer { commitInFlight = false }
+            let generation = killGeneration
+            // Fails without a card when the person has not turned this on in the extension.
+            _ = try await request("browser.prepare_read", args: .object(["operation": .string(operation)]), context: context)
+            guard authorized(), generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+            let approved = await consent.requestConsent(BrowserConsentRequest(
+                summary: "", origin: sites.count == 1 ? sites[0] : "\(sites.count) allowed sites",
+                target: Self.siteList(sites), action: "search your browsing history",
+                taskLabel: taskLabel, cogletID: cogletID, coversTask: true))
+            // A Stop, a new owner or the end of the task during the card must win.
+            guard generation == killGeneration, !Task.isCancelled, activeTasks[token] == cogletID else {
+                throw BrowserBridgeError.cancelled
+            }
+            // The answer is for the task. The card can outlast this one request's
+            // deadline, so keep the answer even when the request may no longer run.
+            let answer: Set<String> = approved ? Set(sites) : []
+            readApprovals[token, default: [:]][operation] = answer
+            guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
+            guard authorized() else { throw BrowserBridgeError.cancelled }
+        }
+        let result = try await request(operation, args: args, context: context, dispatchPolicy: snapshot)
+        guard var fields = result.objectValue, let visits = fields["visits"]?.arrayValue else {
+            throw BrowserBridgeError.internalError("result")
+        }
+        // The extension already filters. Drop anything it should not have sent.
+        fields["visits"] = .array(visits.filter { visit in
+            guard let url = visit["url"]?.stringValue, let origin = BrowserOrigin.canonical(url: url) else { return false }
+            return sites.contains(origin) && !url.contains("?") && !url.contains("#")
+        })
+        return try sanitize(operation, .object(fields))
+    }
+
+    /// The first sites by name, then how many more there are.
+    static func siteList(_ sites: [String]) -> String {
+        let shown = sites.prefix(5).map { BrowserLimits.truncate($0, maxBytes: 80) }.joined(separator: ", ")
+        return sites.count > 5 ? "\(shown) and \(sites.count - 5) more" : shown
     }
 
     private func screenshot(_ args: BrowserJSON, cogletID: String, context: BrowserTaskContext) async throws -> BrowserJSON {

@@ -84,6 +84,28 @@ final class NativeBrowserConsentTests: XCTestCase {
     }
 
     @MainActor
+    func testReadingCardSaysThatItCoversTheTask() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = BrowserConsentRequest(summary: "", origin: "2 allowed sites", target: "https://a.example, https://b.example",
+                                            action: "search your browsing history", taskLabel: nil, cogletID: "fixture", coversTask: true)
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        let window = try await waitForCard()
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let all = window.contentView.map(views) ?? []
+        let text = all.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
+        XCTAssertTrue(text.contains("until this task ends"), text)
+        XCTAssertTrue(text.contains("https://a.example, https://b.example"), text)
+        XCTAssertNil(all.first { ($0 as? NSButton)?.title == "Allow once" })
+        let allow = try XCTUnwrap(all.compactMap { $0 as? NSButton }.first { $0.title == "Allow for this task" })
+        XCTAssertEqual(allow.keyEquivalent, "")
+        allow.performClick(nil)
+        let approved = await result.value
+        XCTAssertTrue(approved)
+    }
+
+    @MainActor
     func testClosingNativeCardDeclinesWithoutLeavingAWindow() async throws {
         _ = NSApplication.shared
         let presenter = NativeBrowserConsentPresenter()

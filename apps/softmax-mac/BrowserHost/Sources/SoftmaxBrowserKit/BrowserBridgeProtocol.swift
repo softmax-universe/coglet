@@ -166,12 +166,12 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks"
+        "browser.bookmarks", "browser.history"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
     public static let hostOnlyOperations: Set<String> = [
-        "task.begin", "task.end", "policy.configure", "browser.prepare_commit"
+        "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
@@ -200,6 +200,13 @@ public enum BrowserOperationPolicy {
         case "browser.bookmarks":
             try closed(fields, required: ["query"], optional: [])
             _ = try text(fields["query"], min: 1, max: 128, name: "query")
+        case "browser.history":
+            // No approval field: only the native card can allow reading.
+            try closed(fields, required: [], optional: ["query", "start_ms", "end_ms"])
+            if let q = fields["query"] { _ = try text(q, min: 1, max: 128, name: "query") }
+            for key in ["start_ms", "end_ms"] where fields[key] != nil {
+                _ = try range(fields, key, 0...9_007_199_254_740_991)
+            }
         case "browser.open":
             try closed(fields, required: ["url"], optional: ["tab_id", "task_label"])
             try url(fields["url"])

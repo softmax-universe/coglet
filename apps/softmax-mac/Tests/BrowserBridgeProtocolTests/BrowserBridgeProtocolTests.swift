@@ -255,6 +255,19 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         }
     }
 
+    func testHistorySearchHasOnlyBoundedOptionalFields() throws {
+        func search(_ args: [String: BrowserJSON]) throws {
+            _ = try BrowserOperationPolicy.validateGuest(operation: "browser.history", args: obj(args))
+        }
+        XCTAssertNoThrow(try search([:]))
+        XCTAssertNoThrow(try search(["query": .string("report"), "start_ms": .int(0), "end_ms": .int(9_007_199_254_740_991)]))
+        for args: [String: BrowserJSON] in [["query": .string("")], ["query": .string(String(repeating: "x", count: 129))],
+                                            ["start_ms": .int(-1)], ["end_ms": .int(9_007_199_254_740_992)], ["approved": .bool(true)]] {
+            XCTAssertThrowsError(try search(args))
+        }
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.prepare_read", args: obj([:])))
+    }
+
     func testBatchRefusesSensitiveKindsAndUnknownKindsAndTooManySteps() {
         func batch(_ steps: [BrowserJSON]) -> BrowserJSON {
             obj(["tab_id": .int(1), "nav_seq": .int(1), "steps": .array(steps)])
@@ -937,6 +950,123 @@ final class BrowserBridgeProtocolTests: XCTestCase {
                 XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
                 XCTAssertEqual(requests.value.count, 0)
             }
+        }
+    }
+
+    private static func visits(_ urls: String...) -> BrowserJSON {
+        obj(["visits": .array(urls.map { obj(["url": .string($0), "title": .string("T"), "last_visit_ms": .int(1)]) }), "truncated": .bool(false)])
+    }
+    private static let historyReply: @Sendable (BrowserJSON, (BrowserJSON) -> Data) -> [Data] = { request, ok in
+        request["operation"]?.stringValue == "browser.history" ? [ok(BrowserBridgeProtocolTests.visits("https://shop.example/a"))] : [ok(obj([:]))]
+    }
+
+    func testHistoryCardCoversOneTaskAndEndsWithItAndWithStop() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: true, requests: requests, script: Self.historyReply)
+        func search(_ task: String) async throws -> BrowserJSON {
+            try await adapter.perform("browser.history", args: obj(["query": .string("a")]), cogletID: "c1", taskID: task)
+        }
+        await expectCode("unavailable") { _ = try await search("t1") }
+        XCTAssertEqual(requests.value.count, 0)
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        let first = try await search("t1")
+        XCTAssertEqual(first, Self.visits("https://shop.example/a"))
+        _ = try await search("t1")
+        XCTAssertEqual(requests.value.count, 1, "one card for the task")
+        XCTAssertEqual(requests.value.first?.coversTask, true)
+        XCTAssertEqual(requests.value.first?.target, "https://shop.example")
+        XCTAssertEqual(transport.operations, ["task.begin", "browser.prepare_read", "browser.history", "browser.history"])
+        await expectCode("unavailable") {
+            _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c2", taskID: "t1")
+        }
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t2")
+        await expectCode("unavailable") { _ = try await search("t1") }
+        _ = try await search("t2")
+        XCTAssertEqual(requests.value.count, 2, "another task asks again")
+        await adapter.kill(reason: "user_toolbar_stop")
+        _ = try await search("t2")
+        XCTAssertEqual(requests.value.count, 3, "Stop ended the approval")
+    }
+
+    func testDeclinedHistoryReadsNothingAndIsNotAskedAgainInTheTask() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: false, requests: requests, script: Self.historyReply)
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        for _ in 0..<2 {
+            await expectCode("permission_denied") {
+                _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+            }
+        }
+        XCTAssertEqual(requests.value.count, 1)
+        XCTAssertFalse(transport.operations.contains("browser.history"))
+    }
+
+    func testStopDuringTheHistoryCardWinsOverALateApproval() async throws {
+        let entered = expectation(description: "card")
+        let (adapter, transport) = await makeAdapter(consent: true, delayNs: 300_000_000, requests: .init([]), script: { request, ok in
+            if request["operation"]?.stringValue == "browser.prepare_read" { entered.fulfill() }
+            return Self.historyReply(request, ok)
+        })
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        let searching = Task { try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1") }
+        await fulfillment(of: [entered], timeout: 2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        await adapter.kill(reason: "user_toolbar_stop")
+        await expectCode("cancelled") { _ = try await searching.value }
+        XCTAssertFalse(transport.operations.contains("browser.history"))
+    }
+
+    func testHistoryAsksAgainWhenASiteIsAddedAndDropsOtherSitesFromTheResult() async throws {
+        let allowed = LockedBox<[String]>(["https://shop.example"])
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let answer = LockedBox<BrowserJSON>(Self.visits("https://shop.example/a"))
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot(allowedOrigins: allowed.value + ["https://blocked.example"], blockedOrigins: ["https://blocked.example"]) },
+                                           consent: Consent(answer: true, delayNs: 0, onRequest: { r in requests.mutate { $0.append(r) } }),
+                                           requestTimeoutNs: 2_000_000_000)
+        let transport = Scripted(), box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            let id = request["id"]?.stringValue
+            return [replyData(id, request["operation"]?.stringValue == "browser.history" ? answer.value : obj([:]))]
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        @discardableResult func search() async throws -> BrowserJSON {
+            try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+        }
+        try await search()
+        allowed.mutate { $0.append("https://bank.example") }
+        try await search()
+        XCTAssertEqual(requests.value.map(\.target), ["https://shop.example", "https://shop.example, https://bank.example"])
+        allowed.mutate { $0.removeLast() }
+        try await search()
+        XCTAssertEqual(requests.value.count, 2, "fewer sites need no new card")
+        answer.mutate { $0 = Self.visits("https://bank.example/", "https://blocked.example/", "https://shop.example/a?token=1",
+                                         "https://shop.example/#x", "https://shop.example/b") }
+        let kept = try await search()
+        XCTAssertEqual(kept, Self.visits("https://shop.example/b"))
+    }
+
+    func testHistoryAnswerAfterTheRequestExpiredStillCoversTheTask() async throws {
+        for consent in [false, true] {
+            let requests = LockedBox<[BrowserConsentRequest]>([])
+            let (adapter, transport) = await makeAdapter(consent: consent, requests: requests, script: Self.historyReply)
+            try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+            // Current when the card opens, expired once the person answers.
+            let expired: @Sendable () -> Bool = { requests.value.isEmpty }
+            await expectCode(consent ? "cancelled" : "permission_denied") {
+                _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1", authorized: expired)
+            }
+            XCTAssertFalse(transport.operations.contains("browser.history"))
+            if consent {
+                _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+            } else {
+                await expectCode("permission_denied") {
+                    _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+                }
+            }
+            XCTAssertEqual(requests.value.count, 1, "the person is asked once")
         }
     }
 

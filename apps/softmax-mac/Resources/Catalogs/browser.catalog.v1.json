@@ -1,6 +1,7 @@
 {
   "entries": {
     "browser.control": [],
+    "browser.history": [],
     "browser.sensitive": []
   },
   "namespace": "browser",
@@ -50,6 +51,14 @@
       "entry": "browser.control",
       "input": "https://softmax.com/schemas/browser/v1#browser-extract-args",
       "output": "https://softmax.com/schemas/browser/v1#browser-extract-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "browser.history": {
+      "direction": "action",
+      "entry": "browser.history",
+      "input": "https://softmax.com/schemas/browser/v1#browser-history-args",
+      "output": "https://softmax.com/schemas/browser/v1#browser-history-result",
       "resources": [],
       "single_owner": true
     },
@@ -538,6 +547,71 @@
               }
             ],
             "op": "intersection"
+          }
+        },
+        {
+          "name": "truncated",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-history-args": {
+      "fields": [
+        {
+          "name": "query",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 128,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "start_ms",
+          "optional": true,
+          "type": {
+            "name": "browser-time-ms",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "end_ms",
+          "optional": true,
+          "type": {
+            "name": "browser-time-ms",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-history-result": {
+      "fields": [
+        {
+          "name": "visits",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-visit",
+              "op": "ref"
+            },
+            "max": 50,
+            "min": 0,
+            "op": "array"
           }
         },
         {
@@ -1537,6 +1611,11 @@
       ],
       "op": "record"
     },
+    "browser-time-ms": {
+      "max": 9007199254740991,
+      "min": 0,
+      "op": "range"
+    },
     "browser-title": {
       "items": [
         {
@@ -1564,6 +1643,35 @@
         }
       ],
       "op": "intersection"
+    },
+    "browser-visit": {
+      "fields": [
+        {
+          "name": "url",
+          "optional": false,
+          "type": {
+            "name": "browser-url",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "title",
+          "optional": false,
+          "type": {
+            "name": "browser-title",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "last_visit_ms",
+          "optional": false,
+          "type": {
+            "name": "browser-time-ms",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
     }
   },
   "schemas": {
@@ -1577,6 +1685,8 @@
     "https://softmax.com/schemas/browser/v1#browser-empty": "browser-empty",
     "https://softmax.com/schemas/browser/v1#browser-extract-args": "browser-extract-args",
     "https://softmax.com/schemas/browser/v1#browser-extract-result": "browser-extract-result",
+    "https://softmax.com/schemas/browser/v1#browser-history-args": "browser-history-args",
+    "https://softmax.com/schemas/browser/v1#browser-history-result": "browser-history-result",
     "https://softmax.com/schemas/browser/v1#browser-keep": "browser-keep",
     "https://softmax.com/schemas/browser/v1#browser-navigated": "browser-navigated",
     "https://softmax.com/schemas/browser/v1#browser-open": "browser-open",

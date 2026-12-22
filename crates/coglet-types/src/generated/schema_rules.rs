@@ -142,7 +142,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser",
-        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-history-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-history-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "browser-batch",
@@ -188,6 +188,14 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "browser-extract-result",
         "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-history-args",
+        "{\"fields\":[{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"start_ms\",\"optional\":true,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}},{\"name\":\"end_ms\",\"optional\":true,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-history-result",
+        "{\"fields\":[{\"name\":\"visits\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-visit\",\"op\":\"ref\"},\"max\":50,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser-keep",
@@ -262,6 +270,10 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
         "{\"fields\":[{\"name\":\"connected\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"browser\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"tabs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-tab-info\",\"op\":\"ref\"},\"max\":128,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"}",
     ),
     (
+        "browser-time-ms",
+        "{\"max\":9007199254740991,\"min\":0,\"op\":\"range\"}",
+    ),
+    (
         "browser-title",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}",
     ),
@@ -270,8 +282,12 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":2048,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
     ),
     (
+        "browser-visit",
+        "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"last_visit_ms\",\"optional\":false,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
         "browser::browser",
-        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-history-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-history-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "browser::browser-batch",
@@ -320,6 +336,14 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "browser::browser-extract-result",
         "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-history-args",
+        "{\"fields\":[{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"start_ms\",\"optional\":true,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}},{\"name\":\"end_ms\",\"optional\":true,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-history-result",
+        "{\"fields\":[{\"name\":\"visits\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-visit\",\"op\":\"ref\"},\"max\":50,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser::browser-keep",
@@ -394,12 +418,20 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
         "{\"fields\":[{\"name\":\"connected\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"browser\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"tabs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-tab-info\",\"op\":\"ref\"},\"max\":128,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"}",
     ),
     (
+        "browser::browser-time-ms",
+        "{\"max\":9007199254740991,\"min\":0,\"op\":\"range\"}",
+    ),
+    (
         "browser::browser-title",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}",
     ),
     (
         "browser::browser-url",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":2048,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "browser::browser-visit",
+        "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"last_visit_ms\",\"optional\":false,\"type\":{\"name\":\"browser::browser-time-ms\",\"op\":\"ref\"}}],\"op\":\"record\"}",
     ),
     (
         "budgets",
