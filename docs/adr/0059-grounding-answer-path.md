@@ -51,8 +51,9 @@ digest-pinned extension catalog declares it
 The App subscribes and holds the grant. The runtime already checks the source and
 grant epoch, schema, grant lease and source sequence
 ([surface_events.rs:135-175](../../crates/coglet-runtime/src/execution/surface_events.rs)).
-A trusted in-process host can use `deliver_event` instead
-([catalog contract:214-232](../../crates/coglet-runtime/trusted-extension-catalog.md)).
+This surface-session admission is the proposed path. A trusted in-process host
+has a different one, `deliver_event`, with its own source identity and fewer
+checks (see Authority); the two are not interchangeable.
 The App validates, then sends its ordinary `grounded` report with `answer`; Face
 checks it again ([grounding.rs:117-136](../../coglets/face/src/grounding.rs)).
 
@@ -107,7 +108,8 @@ must leave its state unchanged unless all of these hold:
 1. `request` equals a request it still considers pending.
 2. `slot_name` equals that request's open slot.
 3. `value` matches `expected_type` and, when candidates exist, is one of them.
-4. The source is the pinned answering surface.
+4. The source is the one identity the App pins for its admission path (see
+   Authority).
 
 The first valid answer closes the slot; a later or repeated one does nothing.
 Source sequence numbers increase per source
@@ -121,6 +123,23 @@ Two gaps follow from option A:
   not told. An answer in flight can still resolve the old request. This is
   accepted: losing focus is not cancellation. An App that needs otherwise must
   receive an explicit cancellation.
+- **Resolution after a focus change.** Face discards a report while focus is
+  elsewhere (another mission or request;
+  [projection.rs:370-392](../../coglets/face/src/projection.rs)). If focus has
+  returned, the pending report is gone
+  ([projection.rs:359-364](../../coglets/face/src/projection.rs)), and Face
+  rejects a `grounded` report that carries `answer` when it holds no matching
+  slot or identical report
+  ([grounding.rs:119-131](../../coglets/face/src/grounding.rs)). The App is not
+  told about focus and has closed the slot, so repeating that report never
+  succeeds. Required App behavior: emit the resolving report with `answer`, then
+  immediately a second report, with a higher sequence number, that is
+  `grounded` without `answer`; omit `answer` from every later report for the
+  request. With focus unchanged Face accepts both. After a focus round trip it
+  rejects the first and accepts the second. While focus is still elsewhere it
+  rejects both, and shows the resolution only if the App reports again after
+  focus returns. This needs no Face change and comes from reading the code, not
+  from running it.
 - **No rejection feedback.** An invalid answer produces no new prompt, and Face
   ignores an identical repeated report
   ([projection.rs:411-413](../../coglets/face/src/projection.rs)). The surface
@@ -129,16 +148,35 @@ Two gaps follow from option A:
 
 ## Authority: who may answer
 
-- Only the surface identity the installation pins for this App, holding the
-  current event grant. Grants are per coglet and operation, with expiry
+An installation picks one admission path, and the App pins that path's source.
+
+- **Surface session (proposed).** The App pins the ID of the surface that renders
+  its question. The runtime requires the event source to be the session's surface
+  at its current grant epoch, holding an event lease for this coglet and
+  operation
+  ([surface_events.rs:135-154](../../crates/coglet-runtime/src/execution/surface_events.rs)).
+  Grants are per coglet and operation, with expiry
   ([surface protocol:90-97](../../spec/surface-protocol.md)). A claimed identity
   is not authentication ([surface protocol:18](../../spec/surface-protocol.md)).
-- This authenticates a surface binding, **not a person**. Anyone who can use that
+- **Hosted `deliver_event`.** The only admitted source is derived from the App's
+  coglet ID (`surface:` + SHA-256 of `coglet-hosted-surface-v1:<coglet>`), and a
+  real surface cannot be bound to it
+  ([hosted.rs:43-57](../../crates/coglet-runtime/src/execution/hosted.rs),
+  [catalog contract:253-258](../../crates/coglet-runtime/trusted-extension-catalog.md)).
+  Admission checks the catalog operation, subscription, payload and source
+  sequence
+  ([hosted.rs:98-148](../../crates/coglet-runtime/src/execution/hosted.rs)), but
+  no surface session, grant epoch or lease. So the App pins the hosted identity,
+  which does not say which surface was used, and the host alone ensures that a
+  real user action on the surface that rendered the question caused the event.
+
+On either path:
+
+- The surface path authenticates a surface binding, **not a person**. Anyone who can use that
   surface can answer. A shared room, or an answer restricted to the room owner,
   needs separate identity work; room names are not credentials.
 - Face, speech provider, model, background reports and other coglets may not
-  originate an answer. A trusted host using `deliver_event` must emit only on a
-  real user action.
+  originate an answer.
 - An answer fills one slot. It grants no capability and does not approve an
   effect; existing execution and disclosure grants still apply.
 - The value is recorded in the App's journal like any event. Do not use this path
@@ -156,7 +194,8 @@ no user path.
 Option A is additive and opt-in. Existing WALs keep their catalog pin, so adding
 the catalog needs a new WAL
 ([catalog contract:94-97](../../crates/coglet-runtime/trusted-extension-catalog.md)).
-Removing the grant and subscription stops new answers. Remote Apps stay
+Removing the subscription stops new answers on either path; on the surface path,
+so does removing the grant. Remote Apps stay
 unsupported until a later ADR. The App to Face return leg is unchanged and still
 needs the deployment's report mapping
 ([Face README:188-191](../../coglets/face/README.md)).
@@ -164,11 +203,15 @@ needs the deployment's report mapping
 ## Verification
 
 None in this PR. After acceptance, the reference App round-trip test must deliver
-`grounding.answer` through the runtime's event admission, not call the App
-directly, and feed the App's emitted report to Face. It covers: grounded with
+`grounding.answer` through surface-session admission, not call the App or
+`deliver_event` directly, and feed the App's emitted reports to Face. It covers: grounded with
 zero extra turns; missing and ambiguous with one prompt and resume; wrong
 request, slot, type or candidate; duplicate answer; wrong source; missing or
-expired grant. Catalog positive and negative fixtures accompany it. Such a test
+expired grant; and focus moved away and back before the resolution, where Face
+must reject the report with `answer` and accept the one without. A host that uses
+`deliver_event` needs its own tests: any source but the hosted identity is
+refused at admission, grant cases do not apply, and the host emits only on a user
+action. Catalog positive and negative fixtures accompany it. Such a test
 does not qualify a real surface control or a remote App.
 
 ## Approval
