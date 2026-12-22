@@ -101,6 +101,10 @@ calling user code. All retained buffers are cleared when handle returns. The
 engine MUST instantiate afresh for every wake (a returned error is an abort,
 not a request to retry the same instance).
 
+Guests that run many times a second can write `#[coglet(raw)]` and take the encoded
+batch as `&[u8]`. `cbor::events` reads it in place and `Context::emit_raw` sends an
+action whose arguments a `cbor::Writer` encoded. Neither validates: the host does.
+
 `Context` provides `timer`, `emit`, `llm`, `log` with generated types. It validates
 and encodes before passing bytes to `Host::call`, then maps 1–4 to typed errors
 and preserves reserved status values. Success only means **staged**, never
