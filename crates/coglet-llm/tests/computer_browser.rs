@@ -2,7 +2,8 @@
 //! the after-page tool fence and budgets, against a loopback provider.
 use coglet_llm::computer::{
     Planner,
-    browser::{OPERATIONS, names_chrome},
+    browser::{self, OPERATIONS, names_chrome},
+    skills,
 };
 use serde_json::{Value, json};
 use std::{
@@ -333,4 +334,226 @@ fn only_naming_chrome_moves_a_request() {
     for text in ["mine some iron", "chromed armour", "open the chest"] {
         assert!(!names_chrome(text), "{text}");
     }
+}
+
+fn records() -> Vec<Value> {
+    let pack: Value = serde_json::from_str(skills::PACK).unwrap();
+    pack["records"].as_array().unwrap().clone()
+}
+fn offers_skills(request: &Value) -> bool {
+    let tools = request["tools"].as_array().unwrap();
+    tools.iter().any(|t| t["function"]["name"] == skills::TOOL)
+}
+
+#[test]
+fn skills_are_listed_and_read_without_reaching_the_app() {
+    let read = |path: &str| call("read_skill", json!({"path":path}));
+    let (planner, requests, server) = provider(4, move |turn, _| match turn {
+        0 => calls(vec![read("browser/fill-form")]),
+        1 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://a.example/"}),
+        )]),
+        2 => calls(vec![read("browser/recover-step"), read("../secrets")]),
+        _ => say("Done."),
+    });
+    let mut seen = Vec::new();
+    planner
+        .run("k", "go", &catalog(), |cap, _| {
+            seen.push(cap.to_owned());
+            Ok(page(1, 1, "Go"))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(seen, ["browser.open"]);
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    let body = |path: &str| {
+        let records = records();
+        let record = records.iter().find(|r| r["path"] == path).unwrap();
+        record["inline_payload"].clone()
+    };
+    for record in records() {
+        let line = format!(
+            "{}: {}",
+            record["path"].as_str().unwrap(),
+            record["description"].as_str().unwrap()
+        );
+        assert!(system.contains(&line), "{line}");
+    }
+    let results = results(&requests[3]);
+    assert_eq!(results[0]["skill"], body("browser/fill-form"));
+    assert_eq!(
+        results[2]["skill"],
+        body("browser/recover-step"),
+        "readable after a page"
+    );
+    assert_eq!(results[3]["error"], "not_found");
+}
+
+#[test]
+fn skill_reads_have_their_own_limit_before_chrome_is_used() {
+    // Every read is free up to the limit, then counts like any other call.
+    let turns = 5 + skills::READS;
+    let (planner, requests, server) = provider(turns, |_, _| {
+        calls(vec![call(
+            "read_skill",
+            json!({"path":"browser/fill-form"}),
+        )])
+    });
+    let error = planner
+        .run("k", "go", &catalog(), |_, _| panic!("nothing for the app"))
+        .unwrap_err();
+    server.join().unwrap();
+    assert!(error.to_string().contains("step budget"));
+    let last = results(requests.lock().unwrap().last().unwrap());
+    let read = last.iter().filter(|r| r.get("skill").is_some()).count();
+    assert_eq!(read, skills::READS);
+    assert_eq!(last.last().unwrap()["error"], "skill_limit_reached");
+}
+
+#[test]
+fn skills_are_offered_only_with_the_chrome_tools_they_need() {
+    let only = |names: &[&str]| -> Vec<Value> {
+        let keep = |c: &Value| names.iter().any(|name| c["name"] == *name);
+        catalog().into_iter().filter(keep).collect()
+    };
+    for (offered, expected) in [
+        (only(&["overlay.card"]), false),
+        (only(&["browser.close"]), false),
+        (catalog(), true),
+    ] {
+        let (planner, requests, server) = provider(1, |_, _| say("Hi."));
+        planner
+            .run("k", "hi", &offered, |_, _| Ok(json!({})))
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(offers_skills(&requests.lock().unwrap()[0]), expected);
+    }
+    // Without Chrome the name is as unknown as any other.
+    let (planner, _, server) = provider(1, |_, _| {
+        calls(vec![call(
+            "read_skill",
+            json!({"path":"browser/fill-form"}),
+        )])
+    });
+    let error = planner
+        .run("k", "hi", &only(&["overlay.card"]), |_, _| Ok(json!({})))
+        .unwrap_err();
+    server.join().unwrap();
+    assert!(error.to_string().contains("unknown tool call"));
+}
+
+/// The pack is written in another repository, so check that what it tells the
+/// model to send is what these tools accept.
+#[test]
+fn every_call_in_the_skills_fits_the_chrome_tools() {
+    let fits = |args: &Value, schema: &Value, at: &str| {
+        let args = args.as_object().unwrap();
+        let properties = schema["properties"].as_object().unwrap();
+        for (key, value) in args {
+            let known = properties.get(key);
+            let known = known.unwrap_or_else(|| panic!("{at}: {key} is not an argument"));
+            if let Some(allowed) = known["enum"].as_array() {
+                assert!(allowed.contains(value), "{at}: {key}={value}");
+            }
+        }
+        for key in schema["required"].as_array().unwrap() {
+            assert!(args.contains_key(key.as_str().unwrap()), "{at}: {key}");
+        }
+    };
+    let mut checked = 0;
+    for record in records() {
+        let text = record["inline_payload"].as_str().unwrap();
+        for block in text.split("```call\n").skip(1) {
+            for line in block.split("```").next().unwrap().lines() {
+                let (verb, args) = line.split_once(' ').unwrap();
+                if verb == "commit" {
+                    let optional = record["optional_ops"].as_array().unwrap();
+                    assert!(optional.contains(&json!("browser.commit")), "{line}");
+                    continue;
+                }
+                let args: Value = serde_json::from_str(args).unwrap();
+                let alias = format!("chrome_{verb}");
+                let (_, _, schema) = OPERATIONS
+                    .into_iter()
+                    .filter_map(browser::tool)
+                    .find(|(name, ..)| *name == alias)
+                    .unwrap_or_else(|| panic!("no tool for {line}"));
+                fits(&args, &schema, line);
+                for step in args["steps"].as_array().into_iter().flatten() {
+                    fits(step, &schema["properties"]["steps"]["items"], line);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 10, "only {checked} calls found");
+}
+
+#[test]
+fn a_tool_name_copied_from_a_skill_is_corrected() {
+    let (planner, requests, server) = provider(4, |turn, _| match turn {
+        0 => calls(vec![
+            call("read_skill", json!({"path":"browser/submit-and-confirm"})),
+            call("chrome_open", json!({"url":"https://a.example/"})),
+        ]),
+        1 => calls(vec![call("commit", json!({"tab_id":1}))]),
+        2 => calls(vec![call(
+            "chrome_keep",
+            json!({"tab_id":1,"why":"waiting"}),
+        )]),
+        _ => say("Press Book in that tab."),
+    });
+    let mut seen = Vec::new();
+    planner
+        .run("k", "go", &catalog(), |cap, _| {
+            seen.push(cap.to_owned());
+            Ok(page(1, 1, "Go"))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(seen, ["browser.open", "browser.keep"]);
+    let results = results(&requests.lock().unwrap()[3]);
+    assert!(results[0].get("skill").is_some());
+    assert_eq!(results[2]["error"], "unknown_tool");
+}
+
+#[test]
+fn reads_past_the_limit_in_one_reply_are_refused() {
+    let (planner, requests, server) = provider(2, |turn, _| match turn {
+        0 => calls(vec![
+            call("read_skill", json!({"path":"browser/fill-form"}));
+            skills::READS + 2
+        ]),
+        _ => say("Done."),
+    });
+    planner
+        .run("k", "go", &catalog(), |_, _| panic!("nothing for the app"))
+        .unwrap();
+    server.join().unwrap();
+    let results = results(&requests.lock().unwrap()[1]);
+    let refused = results.iter().filter(|r| r.get("error").is_some()).count();
+    assert_eq!((results.len(), refused), (skills::READS + 2, 2));
+}
+
+#[test]
+fn an_answer_after_a_skill_may_be_long_even_if_chrome_was_not_used() {
+    let draft = "word ".repeat(600);
+    let answer = draft.clone();
+    let (planner, requests, server) = provider(2, move |turn, _| match turn {
+        0 => calls(vec![
+            call("read_skill", json!({"path":"browser/write-message"})),
+            call("overlay_card", json!({"text":"Writing"})),
+        ]),
+        _ => say(&answer),
+    });
+    let reply = planner
+        .run("k", "draft an email", &catalog(), |_, _| Ok(json!({})))
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(reply, draft);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0]["max_completion_tokens"], 512);
+    assert_eq!(requests[1]["max_completion_tokens"], 2048);
 }

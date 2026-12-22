@@ -82,7 +82,9 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .iter()
                 .map(|t| t["function"]["name"].as_str().unwrap())
                 .collect();
-            assert_eq!(names.len(), 16);
+            // The app's 16, and the planner's own read_skill.
+            assert_eq!(names.len(), 17);
+            assert!(names.contains(&"read_skill"));
             assert!(names.contains(&"display_show"));
             assert!(names.contains(&"screen_share_connect"));
             let system = req["messages"][0]["content"].as_str().unwrap();
