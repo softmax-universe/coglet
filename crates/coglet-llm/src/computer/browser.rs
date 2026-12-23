@@ -14,7 +14,7 @@ pub mod code;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 17] = [
+pub const OPERATIONS: [&str; 18] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -22,6 +22,7 @@ pub const OPERATIONS: [&str; 17] = [
     "browser.extract",
     "browser.query",
     "browser.edit",
+    "browser.kept",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -176,9 +177,15 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         "browser.edit" => (
             "chrome_edit",
-            "Change what the page last shown for tab_id looks like or says, until it reloads. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
+            "Change what the page last shown for tab_id looks like or says, until it reloads, or for good with keep. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
             json!({"tab_id": tab, "edits": {"type": "array", "items": edit::schema()}}),
             json!(["tab_id", "edits"]),
+        ),
+        "browser.kept" => (
+            "chrome_kept",
+            edit::KEPT,
+            edit::kept_schema(),
+            json!(["action"]),
         ),
         "browser.batch" => (
             "chrome_act",
@@ -308,6 +315,7 @@ impl Session {
             "browser.open"
                 | "browser.use_open_tab"
                 | "browser.downloads"
+                | "browser.kept"
                 | "browser.bookmarks"
                 | "browser.history"
                 | "browser.cookies"
@@ -497,6 +505,16 @@ impl Session {
                 }
                 out
             }
+            "browser.kept" => self.list(raw, "kept", true, |row| {
+                json!({
+                    "id": text(row, "id", 64),
+                    "site": text(row, "site", 2048),
+                    "page": row["path"].as_str().map(|path| clip(path, 512)),
+                    "name": text(row, "name", 80),
+                    "edits": row["edits"].as_u64(),
+                    "on": row["on"] == true,
+                })
+            }),
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -737,6 +755,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("invalid_argument", "browser.edit") => {
             "An edit has a missing, extra or too long field. Limits: 20 edits; 256 refs or items; css 16384 bytes, or 2048 for style; html 32768; text 4096."
+        }
+        ("not_found" | "invalid_argument", "browser.kept") => {
+            "Take the id from chrome_kept with action list."
         }
         (_, "browser.edit") => {
             "Some edits may have been made. Take a snapshot before you try again."

@@ -53,7 +53,7 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 28);
+    assert_eq!(CAPABILITIES.len(), 29);
     for name in [
         "display.show",
         "display.close",
