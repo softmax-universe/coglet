@@ -714,13 +714,13 @@ final class BrowserTurnToolsTests: XCTestCase {
 
         // It may take the person longer than any other request may take.
         chrome.silent.mutate { $0 = ["task.attach_file"] }
-        let waiting = Task { await tools.perform("browser.attach_file", file, turn: "a") }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file", file, turn: "a")) }
         try await Task.sleep(nanoseconds: 900_000_000)
         XCTAssertFalse(chrome.log.value.contains("kill"))
         turn = nil
         tools.turnChanged()
         let ended = await waiting.value
-        XCTAssertEqual(code(ended), "cancelled")
+        XCTAssertEqual(ended, "cancelled")
 
         turn = "b"
         tools.turnChanged()
