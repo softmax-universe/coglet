@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 27] = [
+pub const CAPABILITIES: [&str; 29] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -20,6 +20,8 @@ pub const CAPABILITIES: [&str; 27] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
+    "browser.list_tabs",
+    "browser.arrange_tabs",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -310,6 +312,9 @@ impl Planner {
             chrome += browser::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::CARD_INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.list_tabs") {
+                chrome += browser::tabs::INSTRUCTIONS;
             }
             if codes {
                 chrome += browser::CODE_INSTRUCTIONS;

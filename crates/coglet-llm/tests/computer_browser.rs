@@ -435,7 +435,11 @@ fn only_naming_chrome_moves_a_request() {
     ] {
         assert!(names_chrome(text), "{text}");
     }
-    for text in ["mine some iron", "chromed armour", "open the chest"] {
+    for text in [
+        "mine some iron",
+        "chromed armour",
+        "press tab to open the chest",
+    ] {
         assert!(!names_chrome(text), "{text}");
     }
 }

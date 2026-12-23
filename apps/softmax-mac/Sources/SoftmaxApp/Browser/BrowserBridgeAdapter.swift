@@ -387,6 +387,24 @@ public actor BrowserBridgeAdapter {
     }
     static let cannotJoin = "the extension cannot join an open tab"
 
+    /// Host-only: lists the person's own tabs, or with `arrange` closes, groups or moves some
+    /// and lists them again. The extension leaves out tabs on sites that Softmax may not use.
+    func personTabs(arrange: BrowserJSON? = nil, cogletID: String, taskLabel: String?, taskID: String,
+                    unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let snapshot = policy()
+        let result = try await request(arrange == nil ? "task.list_tabs" : "task.arrange_tabs", args: arrange ?? .object([:]),
+                                       context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
+        guard case .object(var fields) = result, let tabs = fields["tabs"]?.arrayValue else { throw BrowserBridgeError.internalError("tabs") }
+        fields["tabs"] = .array(tabs.filter { tab in
+            guard let url = tab["url"]?.stringValue else { return false }
+            return url == "chrome://newtab/" || (try? checkNavigable(url: url, snapshot)) != nil
+        })
+        return try sanitize("browser.tabs", .object(fields))
+    }
+
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
                         context: BrowserTaskContext, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard !commitInFlight else { throw BrowserBridgeError.resourceExhausted("another confirmation is pending") }

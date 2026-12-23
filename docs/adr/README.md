@@ -69,6 +69,7 @@ and the other ADR status decisions remain separate.
 | 0061 | [Work in Chrome tabs that are already open](0061-chrome-tabs-that-are-already-open.md) | Accepted; amends ADR-0057 so a request can use the person's open tab or go on in an earlier one |
 | 0062 | [Page queries and code for Chrome tasks](0062-page-queries-and-code-for-chrome-tasks.md) | Accepted; amends ADR-0049 and ADR-0057 with XPath over a redacted copy of the page and a sandboxed script that calls the Chrome tools |
 | 0063 | [Tell the router what the person is looking at](0063-screen-facts-with-each-request.md) | Accepted; amends ADR-0057 and ADR-0061 so each request carries facts about the app, page, selection, mouse and clicks |
+| 0065 | [Find and tidy the person's own tabs](0065-tidy-the-persons-tabs.md) | Accepted; amends ADR-0061 so a request can list, show, close, group and move the tabs the person has open |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,
