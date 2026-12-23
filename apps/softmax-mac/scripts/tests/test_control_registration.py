@@ -15,10 +15,11 @@ def literals(rule):
     return set(re.findall(r'"([^"]+)"', line))
 
 
-def used(name):
+def used(name, then=""):
+    """Literal values of the argument, only where `then` comes next, so another call's `role:` is not a control's."""
     found = {}
     for path in (APP / "Sources/SoftmaxApp").rglob("*.swift"):
-        for value in re.findall(rf'\b{name}: "([^"\\]+)"', path.read_text()):
+        for value in re.findall(rf'\b{name}: "([^"\\]+)"{then}', path.read_text()):
             found.setdefault(value, set()).add(path.name)
     return found
 
@@ -30,8 +31,9 @@ class ControlRegistrationTests(unittest.TestCase):
         self.assertEqual({r: f for r, f in used("route").items() if r not in routes}, {})
 
     def test_roles_are_in_the_contract(self):
-        self.assertIn("toggle", used("role"))
-        self.assertEqual({r: f for r, f in used("role").items() if r not in literals("app-role")}, {})
+        roles = used("role", then=r",\s*label:")
+        self.assertLessEqual({"button", "disclosure", "tab", "text_editor", "text_field", "toggle"}, set(roles))
+        self.assertEqual({r: f for r, f in roles.items() if r not in literals("app-role")}, {})
 
 
 if __name__ == "__main__":
