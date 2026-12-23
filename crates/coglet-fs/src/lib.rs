@@ -4,8 +4,10 @@
 //! `Snapshot` is immutable; drop a `Transaction` to abort. Host boundary methods
 //! are separate from guest methods; authentication, typed inbox/heard/log schema
 //! validation, audit recording and step serialization belong to the runtime.
+#[cfg(not(target_family = "wasm"))]
 mod disk;
 mod state_hash;
+#[cfg(not(target_family = "wasm"))]
 pub use disk::{DiskStore, FlushPoint};
 use sha2::{Digest, Sha256};
 pub use state_hash::snapshot_tree_hash;

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 #if canImport(SoftmaxBrowserKit)
@@ -172,6 +173,10 @@ public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
     @Published public private(set) var connectedBrowser: BrowserKind?
     @Published public private(set) var message: String?
+    /// Bundle ID of each browser as its extension connects, nil as it disconnects.
+    var connectedBundleIDChanges: AnyPublisher<String?, Never> {
+        $connectedBrowser.dropFirst().map { [trust] in $0.flatMap { trust.entry(for: $0)?.bundleID } }.eraseToAnyPublisher()
+    }
 
     public let adapter: BrowserBridgeAdapter
     public let store: BrowserPolicyStore

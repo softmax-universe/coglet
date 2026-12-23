@@ -279,6 +279,9 @@ impl DurableStore {
                 return Err("incomplete historical WAL".into());
             }
         }
+        // Wasm has no advisory locks. Its host must open the backing file
+        // exclusively, or keep it to itself in memory.
+        #[cfg(not(target_family = "wasm"))]
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;
         let mut file = LockedFile(file);

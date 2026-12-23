@@ -92,6 +92,16 @@ export function createObservabilityUI(container, options = {}) {
   let errorBanner = null;
   let currentModel = null;
   let currentScope = null;
+  let reported = '[]';
+
+  // Tells the host once per change, not on every update of the same selection.
+  function reportSelection(selIds) {
+    const ids = [...selIds], key = JSON.stringify(ids);
+    if (key === reported) return;
+    reported = key;
+    // An error of the host is not one of the snapshot being drawn.
+    try { options.onSelectionChange?.(ids); } catch (err) { console.error('onSelectionChange failed', err); }
+  }
 
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
@@ -107,6 +117,7 @@ export function createObservabilityUI(container, options = {}) {
     onSelectionChange: (selIds, wireCount) => {
       panel.render(currentModel, selIds);
       if (!currentModel) return;
+      reportSelection(selIds);
       if (selIds.size === 0) {
         statusRight.textContent = `${currentModel.brand} · ${currentModel.nodes.size} nodes · ${currentModel.edges.length} wires`;
       } else {
@@ -184,10 +195,19 @@ export function createObservabilityUI(container, options = {}) {
         panel.render(null, new Set());
         statusRight.textContent = 'Invalid snapshot';
         showError(`Invalid snapshot: ${err.message}`);
+        reportSelection([]);
       }
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
     clearSelection: () => canvas.clearSelection(),
+    /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
+    select(id) {
+      if (!currentModel?.nodes.has(id)) return false;
+      // What is inside a compact container is drawn from 225% on.
+      const { parentId } = currentModel.nodes.get(id);
+      canvas.focusAndSelect(id, currentModel.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
+      return true;
+    },
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
       canvas.destroy();
