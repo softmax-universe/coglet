@@ -1051,7 +1051,7 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
 fn an_open_tab_that_cannot_be_read_says_what_to_do() {
     for (code, advice) in [
         ("internal", "Try once more"),
-        ("unavailable", "reload it"),
+        ("unavailable", "suggest reloading"),
         ("unsupported", "without tabs"),
     ] {
         let (_, told) = one_reply(

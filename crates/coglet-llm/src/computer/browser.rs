@@ -777,7 +777,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "The tab has moved on. Take a snapshot, then try once more."
         }
         ("unavailable", "browser.use_open_tab" | "browser.continue_tab") => {
-            "Chrome could not read this page. It may not have loaded. Tell the person to reload it, then ask again."
+            "This page can't be read right now. It may not have loaded. Try once more now, without asking. If it fails again, say so and suggest reloading the page."
         }
         ("unsupported", "browser.use_open_tab" | "browser.continue_tab") => {
             "This page is in a window without tabs, such as a pop-up or an installed web app, and Softmax works only in normal Chrome windows. Tell the person to open it in one, then ask again."
