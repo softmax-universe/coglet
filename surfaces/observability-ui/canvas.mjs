@@ -381,7 +381,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, vp.width / 2) : 0;
+    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320)) : 0;
     const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
     const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);

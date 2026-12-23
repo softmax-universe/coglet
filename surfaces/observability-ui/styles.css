@@ -475,7 +475,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-empty { margin: 24px 12px; color: var(--muted); }
 @media (min-width: 900px) {
   .table-view.has-selection .obs-table { right: min(var(--side, 420px), 100% - 320px); }
-  .table-view.has-selection .obs-panel { top: 46px; right: 0; bottom: 28px; width: min(var(--side, 420px), 100% - 320px); border-radius: 0; box-shadow: none; }
+  .table-view.has-selection .obs-panel { top: 46px; right: 0; bottom: 28px; width: min(var(--side, 420px), 100% - 320px); max-width: none; border-radius: 0; box-shadow: none; }
 }
 /* An edge to drag: a wide strip to catch, a thin line to see. */
 .obs-edge { position: absolute; z-index: 3; touch-action: none; }
@@ -526,7 +526,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 
 /* Minimap */
 .obs-minimap {
-  position: absolute; left: 12px; bottom: 38px; width: min(var(--minimap, 184px), 100% - 24px); aspect-ratio: 184 / 104; z-index: 25;
+  position: absolute; left: 12px; bottom: 38px; width: min(var(--minimap, 184px), 100% - 24px); aspect-ratio: 184 / 104; max-height: calc(100% - 180px); z-index: 25;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; overflow: hidden;
   box-shadow: 0 8px 22px var(--shadow-minimap); cursor: crosshair;
 }
@@ -540,6 +540,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
   will-change: transform; transform: translateX(0);
   transition: transform 0.14s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.12s ease;
 }
+@media (min-width: 900px) { .obs-panel { max-width: calc(100% - 332px); } }
 .obs-panel[hidden] { display: flex !important; transform: translateX(calc(100% + 32px)); opacity: 0; visibility: hidden; pointer-events: none; }
 .sp-header { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); background: var(--surface-3); }
 .sp-eyebrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }

@@ -528,6 +528,15 @@ def main():
                 before = size('.log-list', 'height')
                 drag(logs, 0, 60)
                 assert size('.log-list', 'height') == before + 60
+                # A smaller window leaves the map its room; the size is back in the larger one.
+                wide = page.viewport_size
+                drag(side, -3000, 0)
+                page.set_viewport_size({'width': 1000, 'height': 600})
+                assert size('.obs-panel', 'width') == 668
+                page.set_viewport_size(wide)
+                assert size('.obs-panel', 'width') == wide['width'] - 332
+                side.dblclick()
+                drag(side, -150, 0)
                 # The table has the same panel, next to it.
                 page.locator('.obs-view-toggle').click()
                 table = lambda: size('.obs-table', 'width')

@@ -123,7 +123,8 @@ export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows
   const most = () => Math.max(min, Math.round(max()));
   const wanted = () => parseFloat(rootEl.style.getPropertyValue?.(name)) || initial;
   const now = () => Math.min(most(), wanted());
-  const tell = () => { edge.setAttribute('aria-valuemin', String(min)); edge.setAttribute('aria-valuemax', String(most())); edge.setAttribute('aria-valuenow', String(now())); };
+  const shown = () => size?.() || now();
+  const tell = (px = shown()) => { edge.setAttribute('aria-valuemin', String(min)); edge.setAttribute('aria-valuemax', String(most())); edge.setAttribute('aria-valuenow', String(px)); };
   const set = (px) => { rootEl.style.setProperty?.(name, `${Math.round(Math.max(min, Math.min(most(), px)))}px`); tell(); };
   const keep = () => { try { localStorage.setItem(key, String(wanted())); } catch { /* the page may keep nothing */ } };
   const reset = () => {
@@ -140,12 +141,12 @@ export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     edge.focus({ preventScroll: true });
-    const at = ev => (axis === 'x' ? ev.clientX : ev.clientY), from = at(e), start = size?.() || now();
+    const at = ev => (axis === 'x' ? ev.clientX : ev.clientY), from = at(e), start = shown();
     let moved = false;
     // On the window, because an update may draw the panel again meanwhile.
     const move = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
-      if (ev.buttons === 0) { end(ev); return; }
+      if (ev.buttons === 0 || !rootEl.isConnected) { end(ev); return; }
       if (!moved && Math.abs(at(ev) - from) < 3) return;
       moved = true;
       set(start + (at(ev) - from) * grows);
@@ -156,7 +157,7 @@ export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       rootEl.classList.remove('resizing-x', 'resizing-y');
-      if (moved) keep();
+      if (moved && rootEl.isConnected) keep();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
@@ -164,17 +165,17 @@ export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows
     rootEl.classList.add(`resizing-${axis}`);
   });
   edge.addEventListener('dblclick', (e) => { e.stopPropagation(); reset(); });
-  edge.addEventListener('focus', tell);
+  edge.addEventListener('focus', () => tell());
   edge.addEventListener('keydown', (e) => {
     const step = { x: { ArrowLeft: -20, ArrowRight: 20 }, y: { ArrowUp: -20, ArrowDown: 20 } }[axis][e.key];
-    if (step) set((size?.() || now()) + step * grows);
+    if (step) set(shown() + step * grows);
     else if (e.key === 'Home') set(min);
     else if (e.key === 'End') set(most());
     else if (e.key === 'Enter') { reset(); e.preventDefault(); return; }
     else return;
     e.preventDefault(); e.stopPropagation(); keep();
   });
-  tell();
+  tell(now()); // it is on no page yet
   return edge;
 }
 
