@@ -26,10 +26,12 @@ async function site(handler) {
   return { port: server.address().port, close: () => { server.closeAllConnections(); server.close(); } };
 }
 const asked = [];
-let answer = "Hello!";
-const model = await site((url, { messages }, response) => {
+let answer = "Hello!", takes = 0;
+const model = await site(async (url, { messages }, response) => {
   asked.push(messages);
-  response.end(JSON.stringify({ choices: [{ message: { content: answer } }] }));
+  const content = answer;
+  await new Promise((resolve) => setTimeout(resolve, takes));
+  response.end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
@@ -200,6 +202,74 @@ await check("in another browser it still has its name and its things, but not wh
   assert.equal(await there.page.locator("#title h1.owner").textContent(), "Pip");
   assert.equal(await there.page.locator("#own").inputValue(), "");
   await there.context.close();
+});
+await check("what somebody does before their things have come does not replace them", async () => {
+  const hasty = await person();
+  await hasty.page.route("**/v1/runtimes/*/coglets", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1500)); await route.continue(); });
+  await adopt(hasty);
+  await hasty.page.locator("#switch").click();
+  assert.equal((await hasty.at("boat"))[0], 64);
+  await until(async () => (await hasty.at("boat"))[0] === 40, "their things come");
+  await hasty.page.locator("#weather [value=fireflies]").click();
+  await hasty.page.reload();
+  await hasty.page.locator("body.ready").waitFor();
+  assert.deepEqual([await hasty.at("boat"), await hasty.page.locator("#world").getAttribute("data-weather")], [[40, 20], "fireflies"]);
+  await hasty.context.close();
+});
+await check("somebody who never talked keeps the name and the world too", async () => {
+  account = "cat";
+  const cat = await person();
+  await cat.thing("ball").focus();
+  await cat.page.keyboard.press("ArrowRight");
+  const ball = await cat.at("ball");
+  await cat.page.locator("#name").fill("Mo");
+  await adopt(cat);
+  await cat.reads("I am Mo");
+  assert.deepEqual(await cat.at("ball"), ball);
+  await cat.context.close();
+  account = "ann";
+});
+await check("it remarks by itself without what they pasted, and never over a question", async () => {
+  const dan = await person();
+  await dan.say("Hi", "Hey!");
+  const titles = dan.page.locator("#titles button"), before = asked.length;
+  await dan.page.locator("#titles [value=own]").click();
+  await dan.page.locator("#own").fill("SECRET " + "ж".repeat(5900));
+  for (const i of [0, 1, 3]) await titles.nth(i).click();
+  answer = "Busy paws!";
+  await dan.reads("Busy paws!");
+  assert.equal(asked.length, before + 1);
+  assert.match(last(), /What the person just did:\]/);
+  assert.ok(!last().includes("SECRET"));
+  await dan.say("What is this?", "A secret.");
+  assert.match(last(), /SECRET/);
+  assert.match(last(), /- wear THING/, "a long text does not push the actions out");
+  takes = 6500;
+  answer = "The real answer.";
+  await dan.field.fill("And now?");
+  await dan.field.press("Enter");
+  for (let i = 0; i < 9; i++) await titles.nth(i % 3).click();
+  await dan.reads("The real answer.");
+  takes = 0;
+  assert.equal(asked.length, before + 3);
+  await dan.context.close();
+});
+await check("two quick questions make one Cogent, and without room for one the page still plays", async () => {
+  const eva = await person();
+  const made = [];
+  eva.page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/v1/connect")) made.push(r); });
+  answer = "Two at once!";
+  await eva.page.locator("[data-ask]").evaluateAll((all) => { all[0].click(); all[1].click(); });
+  await eva.reads("Two at once!");
+  assert.equal(made.length, 1);
+  await eva.context.close();
+  const late = await person();
+  await late.page.route("**/v1/connect", (route) => route.request().method() === "POST" ? route.fulfill({ status: 429 }) : route.continue());
+  await late.page.locator("[data-ask]").first().click();
+  await late.reads("So many visitors");
+  await late.page.locator("#weather [value=rain]").click();
+  await late.reads("cardboard");
+  await late.context.close();
 });
 await check("starting over makes them a stranger again", async () => {
   await ann.page.locator("[data-over]").click();

@@ -70,9 +70,11 @@ export class World extends EventTarget {
 
   /** Show `saved`, or the world as it is in the beginning. */
   load(saved) {
+    play("off");
     this.state = sound(saved);
     if (this.home) this.state.place = saved?.place === "field" ? "field" : "den";
     this.#show();
+    this.#tune(false);
   }
 
   // ------------------------------------------------------------------ what it looks like
@@ -177,7 +179,7 @@ export class World extends EventTarget {
     $("lamp").innerHTML = state.place === "den" ? FLOOR_LAMP : LAMP;
     for (const id of Object.keys(THINGS)) this.#lay(id);
     this.#wear(state.hat);
-    this.#sky(); this.#air(); this.#light(); this.#tune(false);
+    this.#sky(); this.#air(); this.#light();
     this.#read(); this.#notes(); this.papers();
   }
   #sky() {
@@ -457,17 +459,18 @@ export class World extends EventTarget {
     this.#do("cogent", step);
   }
 
-  /** What the Cogent gets to know about the page with every question. */
-  describe(more = "") {
-    const { state } = this, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
+  /** What the Cogent gets to know about the page with every question. Without `own` it
+   *  does not get the text that the person pasted. The text comes last, because the Cogent
+   *  reads only the beginning of a very long page. */
+  describe(more = "", own = true) {
+    const { state } = this, mine = state.text === "own", hidden = mine && !own, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
     const things = Object.entries(THINGS).map(([id, { about }]) =>
       `- ${id}: ${about}, ${state.hat === id ? "on your head" : `at ${state.things[id].map(Math.round).join(" ")}`}`);
     const parts = [
       `You are in ${state.place === "den" ? "your den, the warm room you got when you were adopted" : "a field, a small toy world on Softmax's page"}. Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float. X above 80 with Y above 60 is behind you.`,
       `Things:\n${things.join("\n")}`,
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
-      `Text that is open: ${state.text === "own" ? `the person's own${state.own ? "" : ", still empty"}` : `“${TEXTS[state.text].title}”`}\n<<<\n${this.#text}\n>>>`,
-      state.marks.length ? `Marked in it: ${state.marks.map((m) => `“${m}”`).join(", ")}` : "",
+      state.marks.length && !hidden ? `Marked in it: ${state.marks.map((m) => `“${m}”`).join(", ")}` : "",
       state.notes.length ? `Your notes: ${state.notes.map((n) => `“${n}”`).join(", ")}` : "",
       `Other texts: ${Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id, { about }]) => `${id}, about ${about}`).join("; ")}.`,
       this.home ? `The person adopted you${state.name ? ` and calls you ${state.name}` : ""}.`
@@ -476,6 +479,7 @@ export class World extends EventTarget {
       more,
       this.#log.length ? `Lately: ${this.#log.map(({ at, text }) => `${text} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
       `Actions you can write:\n${Object.entries(this.#offers).filter(([word]) => word !== (this.home ? "name" : "go")).map(([, { how }]) => `- ${how}`).join("\n")}`,
+      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${TEXTS[state.text].title}”`}${hidden ? "" : `\n${this.#text}`}`,
     ];
     return parts.filter(Boolean).join("\n\n");
   }

@@ -33,14 +33,18 @@
 //   no session yet. What they say then waits, and the element fires `cogent-wanted`, so
 //   that the page can get them one.
 // - With the attribute `no-key` Option is left to another face.
-// - `page`, a function, returns what the page shows and what can be done on it. The
+// - `page`, a function, returns what the page shows and what can be done on it. It gets
+//   whether the person said nothing, so that it can leave out what is private. The
 //   answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
 //   come from a model that has read whatever is on the page, so the page checks each.
 // - `feel(NAME)` shows an expression, `say(TEXT)` puts words into the bubble, `ask(TEXT)`
-//   asks, `notice(TEXT)` tells what the person did, and `look(x, y)`, from -1 to 1, turns
+//   asks, `notice(TEXT)` tells what the person did, unless it is `engaged`, and `look(x, y)`, from -1 to 1, turns
 //   the eyes. `head()` is where the bear is in the window, and `posed`, a function, gets
 //   every pose that is drawn, for something it wears.
-// - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser.
+// - `engaged` is whether the person talks to it, waits for an answer or hears one. Each
+//   question fires `cogent-asked`. `giveUp()` forgets one that waits for a session.
+// - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
+//   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
@@ -71,6 +75,8 @@ class Babybear extends HTMLElement {
   #listening; // {finish, cancel}
   #lost; // what to say once there is a connection again
   #waiting; // the arguments of the last #ask, while no coglet runs
+  #awaits = 0; // until when an answer may still come, in milliseconds
+  #speaks = false;
   #recalled; // resolves recall()
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
   page; posed; // set by the page
@@ -139,15 +145,17 @@ class Babybear extends HTMLElement {
   /** Words that no model made. They are not read aloud. */
   say(text) { if (!this.#listening) this.#bubble.textContent = text; }
   ask(text) { this.#ask(text, false); }
-  notice(text) { this.#ask(text, false, true); }
+  notice(text) { if (!this.engaged) this.#ask(text, false, true); }
+  get engaged() { return Boolean(this.#listening || this.#waiting || this.#speaks || this.#field?.value.trim() || performance.now() < this.#awaits); }
+  giveUp() { this.#waiting = undefined; }
   head() { return this.#button.getBoundingClientRect(); }
   look(x, y) { Object.assign(this.#gaze, { toX: x, toY: y }); }
   keep(text) { if (this.#coglet?.id) this.#submit({ keep: text }); }
   recall() {
-    if (!this.#coglet?.id) return Promise.resolve("");
-    return new Promise((resolve) => {
+    if (!this.#coglet?.id) return Promise.reject(new Error("it does not run"));
+    return new Promise((resolve, reject) => {
       this.#recalled = resolve;
-      setTimeout(resolve, 5000, "");
+      setTimeout(reject, 10_000, new Error("no answer"));
       this.#submit({ recall: true });
     });
   }
@@ -255,6 +263,7 @@ class Babybear extends HTMLElement {
 
   #ask(text, voice, seen = false) {
     if (!text.trim()) return;
+    if (!seen) this.dispatchEvent(new CustomEvent("cogent-asked"));
     if (!this.#coglet?.id) {
       if (!this.hasAttribute("early") || seen) return;
       this.#waiting = [text, voice];
@@ -263,7 +272,8 @@ class Babybear extends HTMLElement {
     }
     this.#quiet();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
-    this.#submit({ text, voice, time, seen, page: this.page?.() });
+    this.#awaits = performance.now() + 90_000;
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen) });
   }
 
   #submit(what) { emit("page.submit", { target: "babybear", text: JSON.stringify({ ...what, cogent: this.#cogent }) }); }
@@ -271,6 +281,7 @@ class Babybear extends HTMLElement {
   /** Stop talking and listening. */
   #quiet() {
     hush();
+    this.#speaks = false;
     this.#listening?.cancel();
   }
 
@@ -282,6 +293,7 @@ class Babybear extends HTMLElement {
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
     const text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
+    this.#awaits = 0;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
     this.#bubble.textContent = text;
@@ -289,7 +301,7 @@ class Babybear extends HTMLElement {
     this.#show("idle");
     if (told.say === undefined) this.#show("oops");
     else if (text && canSpeak && !this.#onlyWords && this.#sound.ariaPressed === "true") {
-      speak(text, (now) => this.#show(now ? "speaking" : "idle"));
+      speak(text, (now) => { this.#speaks = now; this.#show(now ? "speaking" : "idle"); });
     }
   }
 
@@ -297,6 +309,7 @@ class Babybear extends HTMLElement {
     if (event === "connected") this.#tab = { runtime, path };
     else if (event === "disconnected" || event === "terminated") {
       this.#tab = this.#coglet = undefined;
+      this.#awaits = 0;
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
       this.#quiet();
     }
