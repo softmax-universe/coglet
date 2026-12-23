@@ -175,8 +175,7 @@ impl Installation {
         setup["contract_profile"] = json!("surface-0.2");
         private_file(&root.join("setup.json"), &setup);
 
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/catalogs");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/catalogs");
         let catalog = source.join("mcp.catalog.v1.json");
         let pin = std::fs::read_to_string(source.join("mcp.catalog.v1.sha256"))
             .unwrap()

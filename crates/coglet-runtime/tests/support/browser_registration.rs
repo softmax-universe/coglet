@@ -138,8 +138,7 @@ async fn signed_install_requires_installed_consumer_not_just_staged_code() {
 async fn signed_install_composed_browser_catalogs_and_containment_reopen() {
     let mut env = environment(234).await;
     let intent = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
-    let browser =
-        include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
+    let browser = include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
     env.config
         .targets
         .get_mut(&env.coglet)

@@ -52,10 +52,8 @@ impl Fixture {
         adjust(&mut setup);
         let mut service = if mcp {
             setup["supervisor_reads"][0]["operation"] = json!("mcp.accounts");
-            let raw =
-                include_bytes!("../../../spec/catalogs/mcp.catalog.v1.json");
-            let pin =
-                include_str!("../../../spec/catalogs/mcp.catalog.v1.sha256");
+            let raw = include_bytes!("../../../spec/catalogs/mcp.catalog.v1.json");
+            let pin = include_str!("../../../spec/catalogs/mcp.catalog.v1.sha256");
             let catalog = crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                 raw,
                 pin.trim(),

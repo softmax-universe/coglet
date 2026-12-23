@@ -59,8 +59,7 @@ impl Fixture {
         let request = json!({"request":"1".repeat(32),"owner":config["owner"],"executor":owner,"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"deadline":1_000_000,"kind":"do","app":"browser","text":"open https://example.com/"});
         let assign = event(&router_id, "intent.assign", 1, request.clone());
         let intent_raw = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
-        let browser_raw =
-            include_bytes!("../../../spec/catalogs/browser.catalog.v1.json");
+        let browser_raw = include_bytes!("../../../spec/catalogs/browser.catalog.v1.json");
         let catalog = crate::TrustedExtensionCatalog::compose(vec![
             crate::TrustedExtensionCatalog::from_pinned_bytes(intent_raw, INTENT_PIN).unwrap(),
             crate::TrustedExtensionCatalog::from_pinned_bytes(browser_raw, BROWSER_PIN).unwrap(),
