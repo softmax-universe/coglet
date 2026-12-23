@@ -49,11 +49,21 @@ def validate_workflow(workflow):
                      "bash tests/m1/native-echo.sh"):
         assert expected in commands
     cross = "\n".join(step.get("run", "") for step in jobs["apple-build"]["steps"])
-    assert "cargo check --locked -p coglet-proto --target aarch64-apple-darwin" in cross
+    # The native test and engine/runtime build compile coglet-proto on the asserted arm64 host.
+    assert 'test "$(uname -m)" = arm64' in cross
     assert "bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact" in cross
     assert "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1" in cross
     assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
     assert "bash crates/coglet-runtime/tools/apple-link-probe.sh" in cross
+    # A cold run must save its built dependencies even if a later step fails or times out.
+    for job, text, last_build, next_command in (
+            ("apple-build", cross, "-p coglet-runtime --no-run", "-p coglet-runtime -- --test-threads=1"),
+            ("apple-runtime", commands, "--features native-engine --no-run", "-- native_operational::")):
+        keep = text.find('"CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"')
+        assert -1 < text.find(last_build) < keep < text.find(next_command)
+        stop = jobs[job]["steps"][-1]
+        assert stop.get("if") == "cancelled()"
+        assert stop.get("run") == "bash scripts/ci/stop_leftover_cargo.sh"
     assert "--target x86_64-apple-darwin" not in commands
     assert "apple-link-probe.sh" not in commands
     factory = "\n".join(step.get("run", "") for step in jobs["apple-factory"]["steps"])
@@ -197,12 +207,16 @@ class Partitions(unittest.TestCase):
                      lambda w: w["jobs"]["apple"]["needs"].remove("apple-build"),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(-2),
+                     lambda w: w["jobs"]["apple-build"]["steps"].pop(-3),
                      lambda w: w["jobs"]["apple-build"].update({"timeout-minutes": 35}),
+                     lambda w: w["jobs"]["apple-build"]["steps"].pop(4),
                      lambda w: w["jobs"]["apple"].update({"if": "success()"}),
                      lambda w: w["jobs"]["apple-factory"]["strategy"]["matrix"].update({"shard": [0, 1]}),
                      lambda w: w["jobs"]["apple-factory"].update({"continue-on-error": True}),
                      lambda w: w["jobs"]["apple-runtime"].update({"timeout-minutes": 30}),
-                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop()]
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(),
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(-2),
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(-3)]
         for mutation in mutations:
             bad = copy.deepcopy(workflow)
             mutation(bad)
