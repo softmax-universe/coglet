@@ -11,7 +11,7 @@ const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not 
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
-const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
+const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -112,14 +112,17 @@ impl Hints {
         for node in nodes.as_array_mut().into_iter().flatten() {
             node.as_object_mut().map(|node| node.remove("ref"));
         }
-        let text = format!("{} {nodes}", page["url"]);
+        let text = format!("{} {} {nodes}", page["url"], page["title"]);
         self.same = self.shown.insert(tab, text.clone()) == Some(text);
     }
 
     pub fn acted(&self, out: &mut Value) {
         if out["stopped_because"] == "error" {
             out["note"] = json!(STOPPED);
-        } else if out["stopped_because"] == "done"
+        } else if ["done", "navigated"]
+            .iter()
+            .any(|stop| out["stopped_because"] == *stop)
+            && out["completed_steps"] != 0
             && self.same
             && self.presses
             && out["opened_tabs"].is_null()

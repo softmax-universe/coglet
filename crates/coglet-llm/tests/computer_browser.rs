@@ -228,7 +228,7 @@ fn a_step_that_failed_brings_no_reminder_to_go_on() {
             .run("k", "open the menu on this page", &catalog(), |cap, _| {
                 Ok(match cap {
                     "browser.use_open_tab" => page(7, 3, "Size"),
-                    _ => json!({"tab_id":7,"nav_seq":3,"completed":0,"stop":stop,"snapshot":page(7, 3, "Size")}),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":u8::from(stop == "done"),"stop":stop,"snapshot":page(7, 3, "Size")}),
                 })
             })
             .unwrap();
