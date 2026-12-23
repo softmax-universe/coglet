@@ -285,8 +285,8 @@ class Babybear extends HTMLElement {
 
   #submit(what) {
     const made = (page) => JSON.stringify({ ...what, page, cogent: this.#cogent });
-    let { page } = what, over;
-    // What is longer never arrives, so a long page loses its end.
+    // Half an emoji, where something was cut, or a longer page would keep it from arriving.
+    let page = what.page?.toWellFormed(), over;
     while (page && (over = new TextEncoder().encode(made(page)).length - MOST_SUBMITTED) > 0) {
       page = page.slice(0, -Math.ceil(over / 3)).toWellFormed();
     }

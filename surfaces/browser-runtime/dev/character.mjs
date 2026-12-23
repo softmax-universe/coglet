@@ -6,6 +6,7 @@
 // Run build.sh first. It writes to REQUESTS, for each visit, the messages of every question.
 // Without ANSWERS the Cogent answers @@0@@, @@1@@, ..., which dev/character.py replaces by
 // the model's answers. With them, as character.py wrote them, the page carries them out.
+// So without ANSWERS, later questions show a page on which the Cogent has done nothing.
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

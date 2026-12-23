@@ -25,6 +25,12 @@ class Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def keep(out, answers, spent, waits):
+    result = {**answers, "dollars": round(spent, 4), "seconds": waits}
+    with open(out, "w", encoding="utf-8") as file:
+        json.dump(result, file, indent=1, ensure_ascii=False)
+
+
 def main(requests, key_file, out):
     with open(key_file, encoding="utf-8") as file:
         key = file.read().strip()
@@ -60,15 +66,15 @@ def main(requests, key_file, out):
                 ) as response:
                     reply = json.load(response)
             except urllib.error.HTTPError as error:
+                keep(out, answers, spent, waits)
                 sys.exit(f"OpenRouter refused: HTTP {error.code}")
             waits.append(round(time.monotonic() - began, 1))
             made.append(reply["choices"][0]["message"]["content"] or "")
-            spent += reply.get("usage", {}).get("cost") or 0
+            spent += reply.get("usage", {}).get("cost") or 0.05  # At most, if not told.
             if spent > DOLLARS:
+                keep(out, answers, spent, waits)
                 sys.exit(f"stopped: ${spent:.2f} spent")
-    result = {**answers, "dollars": round(spent, 4), "seconds": waits}
-    with open(out, "w", encoding="utf-8") as file:
-        json.dump(result, file, indent=1, ensure_ascii=False)
+    keep(out, answers, spent, waits)
     print(f"{len(waits)} answers, ${spent:.4f}, slowest {max(waits)} s")
 
 
