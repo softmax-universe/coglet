@@ -18,7 +18,7 @@ const LIKE = { warm: "love", cozy: "love", grateful: "love", proud: "happy", hel
 const SIZES = { small: 0.6, normal: 1, big: 1.7 };
 /** How the Cogent talks about this page, from what the model did without being told. */
 const MANNERS = `How to answer here:
-- Speak the language that the person speaks to you, also when you translate something into another one.
+- What you say is in the language of the person's last message. Only the words in write lines are in the language they ask for. To “Turn it into Spanish.” you say “Here it is in Spanish.”, not “Claro.”
 - Mention what their pointer is on only if they ask what something is, or say this, that or here. Then answer about that one thing, not about those it was on before.
 - Never say positions in numbers. Say next to the honey, up in the sky, on the grass.
 - When they ask about something, or for one change, leave the other things where they are.
@@ -217,6 +217,7 @@ export class World extends EventTarget {
     const picture = Object.hasOwn(PICTURES, id);
     element.style.setProperty("--depth", picture || y < 60 ? 1 : 0.72 + (y - 60) / 36 * 0.5);
     element.style.setProperty("--grown", SIZES[this.state.sizes[id] ?? "normal"]);
+    element.setAttribute("aria-description", this.state.sizes[id] ?? "");
     element.style.zIndex = Math.round(y);
     element.classList.toggle("floats", y < 60);
   }
@@ -636,7 +637,7 @@ export class World extends EventTarget {
   async #reveal(target) {
     const { top, bottom } = target.getBoundingClientRect();
     const notes = target.id === "notes"; // Farther down, the bear and its words would cover them.
-    if (bottom > 80 && top < (notes ? innerHeight * 0.3 : innerHeight - 80)) return;
+    if (notes ? top >= 0 && top < innerHeight * 0.3 : bottom > 80 && top < innerHeight - 80) return;
     (notes ? target : $("reading")).scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
     if (!calm.matches) await new Promise((resolve) => setTimeout(resolve, 700));
   }

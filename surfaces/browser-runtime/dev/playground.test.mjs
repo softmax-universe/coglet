@@ -163,7 +163,7 @@ await check("it knows what they point at, also while they speak", async () => {
   await page.locator("coglet-babybear input").click();
   await ann.say("What is this?", "A mushroom.");
   assert.match(last(), /- snail: Gerald, a very slow snail, at \d+ \d+, big\n/);
-  assert.match(last(), /Speak the language that the person speaks to you/);
+  assert.match(last(), /What you say is in the language of the person/);
   assert.match(last(), /pointer is on mushroom \(a mushroom with a spotted cap\) \(\d+ s ago\)\. Before that it was on .*cup/);
   await over("cup");
   await page.keyboard.down("Alt");
