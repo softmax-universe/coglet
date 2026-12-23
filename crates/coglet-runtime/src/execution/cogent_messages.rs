@@ -206,11 +206,11 @@ impl CogentMessages {
             Some(receiver) => Ok(receiver.clone()),
             None => self.resolve(&service, sender, &action)?,
         };
+        // The WAL keeps the record of every trace segment.
         let emitted = service
-            .state
-            .runtime
-            .records
-            .heads()
+            .store
+            .record_heads()
+            .iter()
             .rfind(|record| {
                 record["actions"]
                     .as_array()
