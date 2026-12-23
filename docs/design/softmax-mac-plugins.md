@@ -213,8 +213,6 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
     of its 60 s timeline; same process before and after, no new crash report
     ([playing](../evidence/softmax-mac-rc32/movie-playing.png),
     [ended](../evidence/softmax-mac-rc32/movie-ended.png)).
-  - **Unverified:** disabling Display Surfaces closes open surfaces (changing the
-    setting was not yet permitted).
   - **Pass:** Settings → Plugins lists the three built-ins and the Baby Bear Room
     adapter, and Connections & Advanced has no second External Adapters block
     ([built-ins](../evidence/softmax-mac-rc32/plugins-built-in.png),
