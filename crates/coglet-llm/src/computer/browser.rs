@@ -10,14 +10,17 @@ use std::{
 };
 
 pub mod code;
+pub mod tabs;
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 17] = [
+pub const OPERATIONS: [&str; 19] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
+    "browser.list_tabs",
+    "browser.arrange_tabs",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -41,7 +44,8 @@ const CARD_EACH_TIME: [&str; 3] = [
 const CARD_ONCE_PER_TASK: [&str; 2] = ["browser.history", "browser.cookies"];
 pub const MAX_PAGE_BYTES: usize = 12_000;
 /// Results that hold what a page says.
-pub const PAGE_KEYS: [&str; 5] = [
+pub const PAGE_KEYS: [&str; 6] = [
+    "untrusted_tabs",
     "untrusted_page",
     "untrusted_text",
     "untrusted_matches",
@@ -244,7 +248,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             json!({"tab_id": tab, "origin": origin, "names": {"type": "array", "items": {"type": "string"}}, "summary": summary}),
             json!(["tab_id", "origin", "names", "summary"]),
         ),
-        _ => return None,
+        _ => tabs::tool(capability)?,
     };
     Some((
         name,
@@ -307,6 +311,8 @@ impl Session {
             capability,
             "browser.open"
                 | "browser.use_open_tab"
+                | "browser.list_tabs"
+                | "browser.arrange_tabs"
                 | "browser.downloads"
                 | "browser.bookmarks"
                 | "browser.history"
@@ -497,6 +503,10 @@ impl Session {
                 }
                 out
             }
+            "browser.list_tabs" | "browser.arrange_tabs" => {
+                self.read_page = true;
+                tabs::result(capability, raw)
+            }
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -635,11 +645,12 @@ fn local_time(ms: &Value) -> Option<String> {
 
 /// A closed list, so an error can't carry page text into the prompt.
 fn error_code(code: &Value) -> &'static str {
-    const CODES: [&str; 22] = [
+    const CODES: [&str; 23] = [
         "tab_lost",
         "declined",
         "turned_off",
         "after_page",
+        "not_listed",
         "not_a_web_page",
         "not_permitted_in_chrome",
         "partly_deleted",
@@ -688,6 +699,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
+        }
+        (code, "browser.list_tabs" | "browser.arrange_tabs") if tabs::advice(code).is_some() => {
+            tabs::advice(code).unwrap_or_default()
         }
         ("after_page", _) => {
             "Chrome was already used in this turn, so the person's open tab is off limits until they ask again. If you need it, say so."
@@ -942,9 +956,12 @@ pub fn trim(messages: &mut [Value], pages: &mut Vec<usize>) {
     }
 }
 
-/// Whether the person named Chrome in this request. It then goes to the
+/// Whether the person named Chrome or their tabs in this request. It then goes to the
 /// Computer planner even when another app, such as Minecraft, is in front.
 pub fn names_chrome(text: &str) -> bool {
-    text.split(|c: char| !c.is_alphanumeric())
-        .any(|word| word.eq_ignore_ascii_case("chrome") || word.eq_ignore_ascii_case("browser"))
+    text.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        ["chrome", "browser", "tabs"]
+            .iter()
+            .any(|name| word.eq_ignore_ascii_case(name))
+    })
 }

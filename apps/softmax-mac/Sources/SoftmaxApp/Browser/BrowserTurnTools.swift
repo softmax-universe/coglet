@@ -17,6 +17,8 @@ public final class BrowserTurnTools {
         "browser.open": "Open a page in a task tab",
         "browser.use_open_tab": "Use the tab the person has in front, only as the first use of Chrome in a turn",
         "browser.continue_tab": "Use a tab that an earlier turn left open",
+        "browser.list_tabs": "List the person's own tabs, only before a page was read in a turn",
+        "browser.arrange_tabs": "Show, close, reopen, group, pin, mute or move the person's own tabs",
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
         "browser.query": "Look up parts of a task tab's page by XPath",
@@ -38,6 +40,8 @@ public final class BrowserTurnTools {
         "browser.add_bookmark": ("bookmark", ["url", "title"]),
         "browser.delete_cookies": ("delete_cookies", ["origin", "names"])
     ]
+    /// What `browser.arrange_tabs` may be given. The extension checks the values.
+    private nonisolated static let arrangeFields: Set<String> = ["action", "tab_ids", "name", "color", "place"]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [
         "browser.open": "url", "browser.start_download": "url", "browser.add_bookmark": "url",
@@ -66,6 +70,9 @@ public final class BrowserTurnTools {
         var declined: Set<String> = []
         /// Set once Chrome has answered with anything a page or site could have written.
         var hasRead = false
+        /// Set once that was more than the list of the person's tabs.
+        var hasReadPage = false
+        var hasListed = false
         init(turn: String) { self.turn = turn }
     }
 
@@ -152,6 +159,15 @@ public final class BrowserTurnTools {
             if operation == "browser.use_open_tab", task.hasRead { return Self.failure("after_page") }
             if operation == "browser.continue_tab", earlier.isEmpty { return Self.failure("not_found") }
         }
+        let tidies = operation == "browser.list_tabs" || operation == "browser.arrange_tabs"
+        if tidies {
+            let lists = operation == "browser.list_tabs"
+            guard arguments.keys.allSatisfy({ !lists && Self.arrangeFields.contains($0) }) else { return Self.failure("invalid_argument") }
+            // As above: a page that was read could be asking to see or close the person's tabs.
+            if task.hasReadPage { return Self.failure("after_page") }
+            // Tabs are named by the list from this turn. Only reopening needs no names.
+            if !lists, !task.hasListed, args["action"]?.stringValue != "reopen" { return Self.failure("not_listed") }
+        }
         task.callsInFlight += 1
         defer { task.callsInFlight -= 1 }
         do {
@@ -168,13 +184,21 @@ public final class BrowserTurnTools {
                                                 openedOnly: task.hasRead,
                                                 cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                 unlessStoppedSince: generation, authorized: { fence.isOpen })
+            } else if tidies {
+                result = try await adapter.personTabs(arrange: operation == "browser.arrange_tabs" ? args : nil,
+                                                      cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
+                                                      unlessStoppedSince: generation, authorized: { fence.isOpen })
+                if operation == "browser.list_tabs" { task.hasListed = true }
             } else {
                 let call = try Self.adapterCall(operation, args)
                 result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             }
-            if operation != "browser.keep", operation != "browser.close" { task.hasRead = true }
+            if operation != "browser.keep", operation != "browser.close" {
+                task.hasRead = true
+                if !tidies { task.hasReadPage = true }
+            }
             // A page read for a finished turn must not reach the router.
             guard fence.isOpen,
                   let object = try JSONSerialization.jsonObject(with: result.serialized()) as? [String: Any] else {
@@ -182,7 +206,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins)
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies)
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
