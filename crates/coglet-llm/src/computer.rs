@@ -280,15 +280,18 @@ impl Planner {
             }
         };
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
-        let queries = names.values().any(|cap| cap == "browser.query");
+        let codes = browser::code::NEEDS
+            .iter()
+            .all(|need| names.values().any(|cap| cap == need));
         let mut chrome = String::new();
         if names.values().any(|cap| browser::is_browser(cap)) {
             chrome += browser::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::CARD_INSTRUCTIONS;
             }
-            if queries {
-                chrome += browser::QUERY_INSTRUCTIONS;
+            if codes {
+                chrome += browser::CODE_INSTRUCTIONS;
+                tools.push(browser::code::tool());
             }
             if !skills.is_empty() {
                 chrome += &skills.index();
@@ -329,9 +332,10 @@ impl Planner {
         });
         let mut calls = 0;
         let mut session = browser::Session::new(now);
-        session.queries = queries;
+        session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        let mut code_calls = browser::code::CALLS;
         let near_end = || {
             self.deadline
                 .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
@@ -424,15 +428,16 @@ impl Planner {
                 if !skill || !skills.can_read() {
                     calls += 1;
                 }
+                let code = codes && name == browser::code::TOOL;
                 // Skills use shorter tool names, so a copied one is told, not fatal.
                 let cap = match names.get(name) {
                     Some(cap) => cap.as_str(),
-                    None if !skills.is_empty() => "",
+                    None if code || !skills.is_empty() => "",
                     None => return Err("unknown tool call".into()),
                 };
                 let is_browser = browser::is_browser(cap);
                 let over = calls > BROWSER_CALLS;
-                if calls > CALLS && !is_browser && !session.used() {
+                if calls > CALLS && !is_browser && !code && !session.used() {
                     return Err("planner tool budget exceeded".into());
                 }
                 let raw = call["function"]["arguments"]
@@ -456,6 +461,14 @@ impl Planner {
                 } else if skill {
                     // Our own text, so it is fine after a page has been read.
                     skills.read(&args)
+                } else if code {
+                    let stop = || {
+                        if !active() {
+                            return Some(browser::code::Stop::Cancelled);
+                        }
+                        near_end().then_some(browser::code::Stop::Time)
+                    };
+                    browser::code::run(&args, &mut session, &mut code_calls, stop, &mut execute)?
                 } else if cap.is_empty() {
                     json!({"error":"unknown_tool","note":"Use only the offered tools. Chrome tools start with chrome_. There is no commit: keep the tab as waiting and name the button to press."})
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
