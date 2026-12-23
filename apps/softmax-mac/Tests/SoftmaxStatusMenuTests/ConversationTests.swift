@@ -734,34 +734,14 @@ final class ConversationTests: XCTestCase {
         model.orbEnabled = true
         let orbOverlay = OrbOverlay(model: model)
         let bubbles = DomainUpdateBubblesOverlay(model: model)
-        let notes = RunningCompanionApp(bundleID: "com.apple.Notes", name: "Notes", pid: -1)
-        let apps = CompanionAppContext(foreground: notes, running: [notes])
-        bubbles.onLayoutChange = { orbOverlay.positionChat() }
         defer { bubbles.shutdown(); orbOverlay.setVisible(false) }
         orbOverlay.overheadObstructionFrame = { bubbles.visibleFrame }
         orbOverlay.onGeometryChange = {
-            bubbles.sync(apps: apps, updates: model.faceHost.pendingDomainUpdates, anchor: orbOverlay.orbFrame)
+            bubbles.sync(updates: model.faceHost.pendingDomainUpdates, anchor: orbOverlay.orbFrame)
         }
         orbOverlay.setVisible(true)
         orbOverlay.showChat(voice: false, typing: false, activate: false)
         let chatPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
-        XCTAssertEqual(bubbles.state.icons.map(\.id), ["com.apple.Notes", "minecraft"])
-        XCTAssertEqual(bubbles.state.icons.map(\.unread), [0, 1])
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "unread updates start as a dot, not as bubbles")
-        let collapsedFrame = try XCTUnwrap(bubbles.visibleFrame)
-        bubbles.sync(apps: apps, updates: model.faceHost.pendingDomainUpdates, connected: [notes.bundleID], anchor: orbOverlay.orbFrame)
-        XCTAssertEqual(bubbles.state.icons.map(\.isConnected), [true, false])
-        XCTAssertEqual(bubbles.visibleFrame, collapsedFrame, "the connected dot must not move the icons")
-        bubbles.selectIcon("com.apple.Notes")
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "an icon without updates has nothing to expand")
-        bubbles.selectIcon("minecraft")
-        XCTAssertEqual(bubbles.state.bubbles.map(\.domain), ["minecraft"])
-        XCTAssertTrue(link.consumedUpdates.isEmpty, "expanding must not start a readout")
-        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height)
-        bubbles.selectIcon("minecraft")
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
-        XCTAssertEqual(bubbles.visibleFrame, collapsedFrame)
-        bubbles.selectIcon("minecraft")
         let crownFrame = try XCTUnwrap(bubbles.visibleFrame)
         if chatPanel.frame.minY >= crownFrame.minY {
             XCTAssertGreaterThanOrEqual(chatPanel.frame.minY, crownFrame.maxY, "chat halo must stack above crown bubbles")
@@ -773,8 +753,6 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(chatPanel.isVisible, "orb notifications must not tear down chat")
 
         bubbles.selectDomain("minecraft")
-        XCTAssertNil(bubbles.state.expandedID)
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
         XCTAssertEqual(link.consumedUpdates.count, 1)
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(bubbles.handleReadoutEscape())

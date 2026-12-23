@@ -68,10 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var orbSubscription: AnyCancellable?
     private var pendingUpdatesSubscription: AnyCancellable?
     private var latestPendingDomainUpdates: [HubPendingDomainUpdate] = []
-    private var appContextSubscription: AnyCancellable?
-    private var latestAppContext = CompanionAppContext()
-    private var connectedAppsSubscription: AnyCancellable?
-    private var latestConnectedBundleIDs: Set<String> = []
     private var previousUnreadUpdatesTotal = 0
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
@@ -515,17 +511,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // and durable sequencing. These closures neither grant authority nor run a guest.
     func installPendingDomainUpdatesSubscription(allowInTesting: Bool = false) {
         latestPendingDomainUpdates = model.faceHost.pendingDomainUpdates
-        appContextSubscription = model.faceHost.$appContext.removeDuplicates().sink { [weak self] context in
-            guard let self else { return }
-            // @Published emits before the property changes, so keep the new value here.
-            self.latestAppContext = context
-            self.syncUpdateBubbles()
-        }
-        connectedAppsSubscription = model.faceHost.$connectedBundleIDs.removeDuplicates().sink { [weak self] ids in
-            guard let self else { return }
-            self.latestConnectedBundleIDs = ids
-            self.syncUpdateBubbles()
-        }
         previousUnreadUpdatesTotal = latestPendingDomainUpdates.reduce(0) { $0 + $1.count }
         pendingUpdatesSubscription = model.faceHost.$pendingDomainUpdates.sink { [weak self] updates in
             guard let self else { return }
@@ -543,15 +528,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func syncUpdateBubbles() {
         let anchor = model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
-        updateBubbles.sync(apps: latestAppContext, updates: latestPendingDomainUpdates,
-                           connected: latestConnectedBundleIDs, anchor: anchor)
+        updateBubbles.sync(updates: latestPendingDomainUpdates, anchor: anchor)
         orbOverlay.positionChat()
     }
 
     private func installAppSurface() {
         orbOverlay.overheadObstructionFrame = { [weak self] in self?.updateBubbles.visibleFrame }
         orbOverlay.onGeometryChange = { [weak self] in self?.syncUpdateBubbles() }
-        updateBubbles.onLayoutChange = { [weak self] in self?.orbOverlay.positionChat() }
         orbOverlay.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         commands.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         talkHUD.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }

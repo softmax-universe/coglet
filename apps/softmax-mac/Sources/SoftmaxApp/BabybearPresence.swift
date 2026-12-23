@@ -64,6 +64,7 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
+        bear.badge = host.presenceBadge
         return bear
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .bottom) {

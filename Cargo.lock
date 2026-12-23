@@ -927,6 +927,7 @@ dependencies = [
  "coglet-surface-rust",
  "coglet-transform",
  "coglet-types",
+ "coglet-wasi",
  "hex",
  "iroh",
  "libc",
@@ -951,6 +952,24 @@ dependencies = [
  "coglet-runtime",
  "hex",
  "serde_json",
+]
+
+[[package]]
+name = "coglet-seat"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "coglet-engine",
+ "coglet-engine-wasmtime",
+ "coglet-fs",
+ "coglet-types",
+ "coglet-wasi",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "wasmparser 0.245.1",
+ "wat",
 ]
 
 [[package]]
@@ -1030,6 +1049,14 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "coglet-wasi"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-fs",
 ]
 
 [[package]]

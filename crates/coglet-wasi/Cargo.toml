@@ -1,0 +1,9 @@
+[package]
+name = "coglet-wasi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+coglet-engine = { path = "../coglet-engine" }
+coglet-fs = { path = "../coglet-fs" }

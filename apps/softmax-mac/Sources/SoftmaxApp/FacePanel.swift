@@ -15,10 +15,6 @@ final class FaceHost: ObservableObject {
     let observedPlayback: ObservedFacePlayback
     private var realtimeToken: UUID?
     @Published var presenceBadge: BearForeheadBadge?
-    /// Drives the app icons floating above the head (`DomainUpdateBubblesOverlay`).
-    @Published var appContext = CompanionAppContext()
-    /// Browsers whose extension is linked to Softmax right now, by bundle ID.
-    @Published var connectedBundleIDs: Set<String> = []
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }

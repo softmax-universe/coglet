@@ -82,4 +82,4 @@ jobs:
             *) echo "Invalid changes.outputs.macos" >&2; exit 1 ;;
           esac
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job softmax-mac-gate --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job softmax-mac-gate --budget 55

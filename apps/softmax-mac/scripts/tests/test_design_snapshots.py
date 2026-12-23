@@ -34,11 +34,11 @@ class SnapshotGateTests(unittest.TestCase):
             for surface in ['hud-idle', 'hud-listening', 'hud-thinking', 'hud-speaking',
                             'hud-cancelled', 'hud-microphone-denied', 'hud-offline', 'hud-error',
                             'face-idle', 'face-listening', 'face-thinking', 'face-speaking',
-                            'face-happy', 'face-concerned', 'app-icons', 'app-icons-expanded', 'template-idle', 'template-error']:
+                            'face-happy', 'face-concerned', 'template-idle', 'template-error']:
                 self.assertIn(f'{theme}-{surface}', keys)
                 self.assertNotIn(f'{theme}-{surface}-large', keys)
                 self.assertNotIn(f'{theme}-contrast-{surface}', keys)
-        self.assertEqual(len(keys), 133)
+        self.assertEqual(len(keys), 129)
 
     def test_missing_baseline_and_manifest_mutation_fail(self):
         with tempfile.TemporaryDirectory() as folder:

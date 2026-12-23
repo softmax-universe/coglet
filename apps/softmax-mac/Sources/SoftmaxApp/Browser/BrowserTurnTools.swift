@@ -71,6 +71,10 @@ public final class BrowserTurnTools {
     private let currentTurn: @MainActor () -> String?
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
+    /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
+    /// one of them left open.
+    private var earlier: [String] = []
+    private static let maxEarlier = 8 // The extension takes no more.
     private struct Request { let text: String, turn: String, restarted: Bool }
     /// What the person last asked for.
     private var request: Request?
@@ -78,10 +82,6 @@ public final class BrowserTurnTools {
     /// is asked for again. Kept until a task begins, so a restart that never got to Chrome can be
     /// tried again and an old request can never restart in place of a newer one.
     public private(set) var stoppedRequest: String?
-    /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
-    /// one of them left open.
-    private var earlier: [String] = []
-    private static let maxEarlier = 8 // The extension takes no more.
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
                 currentTurn: @escaping @MainActor () -> String?) {

@@ -19,7 +19,6 @@ def expected_keys():
     for state in ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']:
         names += ['menu-' + state, 'template-' + state]
     names += ['face-' + s for s in ['idle', 'listening', 'thinking', 'speaking', 'happy', 'concerned']]
-    names += ['app-icons', 'app-icons-expanded']
     names += ['about', 'about-licenses', 'commands', 'commands-filtered', 'commands-empty', 'conversation']
     # Every enum state is exercised in light; dark covers representative success,
     # refusal and expanded-menu layouts instead of duplicating the Cartesian product.
