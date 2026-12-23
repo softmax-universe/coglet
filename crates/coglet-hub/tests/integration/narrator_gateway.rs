@@ -632,7 +632,7 @@ async fn narrate(wasm: &[u8], status: u16) {
             if let Ok(raw) = std::fs::read(state.join("console.json")) {
                 assert_no_canary("console export", &raw, &canary);
                 let export: Value = serde_json::from_slice(&raw).unwrap();
-                // Two whole seconds later, so its snapshot cannot predate the reply.
+                // Exports are stamped just after their snapshot: require one two seconds on.
                 exported_after_reply |= confirmed_at.is_some_and(|at| {
                     export["targets"].is_array()
                         && export["published_at"].as_u64().unwrap() >= at + 2
