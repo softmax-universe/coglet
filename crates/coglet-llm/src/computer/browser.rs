@@ -272,6 +272,13 @@ impl Session {
             hints: hints::Hints::default(),
         }
     }
+    /// What the person asked for, so that reminders fit it.
+    pub fn about(&mut self, text: &str) {
+        self.hints.request(text);
+    }
+    pub fn recall(&mut self, text: &str) {
+        self.hints.recall(text);
+    }
     pub fn begin_reply(&mut self) {
         self.shown = self.tabs.clone();
     }
@@ -415,6 +422,7 @@ impl Session {
         if let Some(code) = raw.get("error") {
             return json!({"error": error_code(code), "note": advice(capability, code)});
         }
+        self.hints.said(capability, raw);
         match capability {
             "browser.open" => {
                 let mut out = self.page(raw);
@@ -481,7 +489,7 @@ impl Session {
                     "untrusted_text": text,
                     "truncated": raw["truncated"] == true,
                 });
-                if let Some(note) = hints::rows(text).filter(|_| self.queries) {
+                if let Some(note) = self.hints.text(text).filter(|_| self.queries) {
                     out["note"] = json!(note);
                 }
                 out

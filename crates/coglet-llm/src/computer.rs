@@ -464,6 +464,11 @@ impl Planner {
         });
         let mut calls = 0;
         let mut session = browser::Session::new(now);
+        session.about(text);
+        for (user, assistant) in history {
+            session.recall(user);
+            session.recall(assistant);
+        }
         session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
