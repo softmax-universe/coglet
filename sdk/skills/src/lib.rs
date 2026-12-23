@@ -10,6 +10,7 @@ pub mod engine;
 pub mod model;
 pub mod store;
 pub mod uri;
+mod words;
 
 pub use coglet::{
     ConsolidationReason, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta, TreeChange,

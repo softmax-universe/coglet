@@ -262,6 +262,45 @@ fn search_prefix_is_segment_aligned_local_shadows_and_no_params_schema() {
 }
 
 #[test]
+fn search_takes_a_request_the_way_a_person_says_it() {
+    let e = SkillsEngine::new();
+    let mut s = MemStore::new();
+    for (path, title, description) in [
+        ("web/cancel", "Cancel a subscription", "End a paid plan."),
+        ("web/page", "Read the page", "Say what is on the page."),
+        ("web/shop", "Buy on the page", "Order from a shop page."),
+        (
+            "web/terms",
+            "Read policies",
+            "What a page asks you to accept.",
+        ),
+    ] {
+        let mut skill = rec(path, &[]);
+        skill.title = title.into();
+        skill.description = description.into();
+        e.put_skill(&mut s, skill, None).unwrap();
+    }
+    let mut first = |query: &str| {
+        let req = SearchRequest {
+            query: query.into(),
+            limit: 4,
+            ..Default::default()
+        };
+        let (hits, _) = e.search(&mut s, &req).unwrap();
+        hits.first().map(|h| h.entry.canonical_path.clone())
+    };
+    // Other forms of the word, among words that say nothing.
+    let found = first("could you please get my subscriptions cancelled");
+    assert_eq!(found.as_deref(), Some("web/cancel"));
+    // "page" is everywhere, so the rarer word decides, although "page" is in a title.
+    assert_eq!(
+        first("the policy on this page").as_deref(),
+        Some("web/terms")
+    );
+    assert_eq!(first("can it"), None);
+}
+
+#[test]
 fn search_filters_scope_and_ranks_with_memcryst_weight() {
     let e = SkillsEngine::new();
     let mut s = MemStore::new();
