@@ -351,6 +351,16 @@ test('an update that changes nothing in the panel keeps a query under way; one t
   }
 });
 
+test('a host section that cannot be compared is drawn on each update', () => {
+  const loop = { type: 'unknown' };
+  loop.self = loop;
+  const h = setup([{ ...makeNode(1), cogletType: 'x' }], { cogletViews: { x: { inspectorSections: () => [loop] } } });
+  h.select('n1');
+  const first = h.body.children[0];
+  h.select('n1');
+  assert.ok(first && h.body.children[0] !== first);
+});
+
 test('race: a rejection after render() generation bump is ignored', async () => {
   const d = deferred();
   const h = setup([makeNode(1), makeNode(2)], { onQueryMemories: () => d.promise });

@@ -52,7 +52,8 @@ test('a branch adds up what is in it, once', () => {
   assert.equal(rows.get('root').sum.tokens, 200);
   assert.equal(polled([folder('d', [coglet('a')], load(200))]).rows.get('root').sum.tokens, 200, 'what only the container knows counts');
 
-  const mixed = s => [coglet('cloud', { at: s * 1000, steps: s * 10, failed: 0, busySeconds: s / 10 }), coglet('mac', { at: s * 1000, busySeconds: s })];
+  const runs = { load: { runsPerMin: 540 } };
+  const mixed = s => [coglet('runner', undefined, runs), coglet('cloud', { at: s * 1000, steps: s * 10, failed: 0, busySeconds: s / 10 }), coglet('mac', { at: s * 1000, busySeconds: s })];
   assert.equal(Math.round(polled(mixed(0), mixed(60)).rows.get('root').sum.ms), 10, 'processor time is not divided by the steps of others');
 });
 

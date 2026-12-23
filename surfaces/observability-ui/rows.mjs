@@ -69,12 +69,12 @@ export const stateOf = status => (Object.hasOwn(STATES, status) ? STATES[status]
 
 // ----------------------------------------------------------------------- rows
 
-const SUMMED = ['busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time', 'stepBusy', 'stepTime'];
+const SUMMED = ['busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time', 'stepRate', 'stepBusy', 'stepTime'];
 const add = (a, b) => (a === null ? b : b === null ? a : a + b);
 
 /** Time per step: of the last minute, or since the counters began if there was no step in it. */
 function stepMs(v) {
-  if (v.stepBusy > 0 && v.rate > 0) return (v.stepBusy * MINUTE) / v.rate;
+  if (v.stepBusy > 0 && v.stepRate > 0) return (v.stepBusy * MINUTE) / v.stepRate;
   return v.stepTime > 0 && v.steps + v.failed > 0 ? (v.stepTime * 1000) / (v.steps + v.failed) : null;
 }
 
@@ -90,8 +90,8 @@ function valuesOf(n, rates) {
     sentTotal: s?.sent ?? null, steps: s?.steps ?? null, failed: s?.failed ?? null, time: s?.busySeconds ?? null,
   };
   // Processor time is not time in steps, and must not be divided by the steps of others.
-  if (v.steps === null) v.stepBusy = v.stepTime = null;
-  else { v.stepBusy = v.busy; v.stepTime = v.time; }
+  if (v.steps === null) v.stepRate = v.stepBusy = v.stepTime = null;
+  else { v.stepRate = v.rate; v.stepBusy = v.busy; v.stepTime = v.time; }
   return { ...v, ms: stepMs(v) };
 }
 
