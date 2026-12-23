@@ -1,0 +1,338 @@
+// Talking to Babybear with Cogora hearing it, in Chromium with a real microphone path:
+//
+//   node dev/hear.test.mjs COGORAD COGORA_ADAPTER
+//
+// Run build.sh first. What turns the sound into text is a stand-in (ears.mjs).
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { ears } from "./ears.mjs";
+import { serve, USER } from "./server.mjs";
+import { demos, store } from "./store.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const [cogorad, adapter] = process.argv.slice(2);
+const asked = [];
+let thinks = 0; // Milliseconds that an answer takes.
+const model = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  asked.push(JSON.parse(body).messages.at(-1).content);
+  await new Promise((resolve) => setTimeout(resolve, thinks));
+  response.end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
+}).listen(0, "127.0.0.1");
+await once(model, "listening");
+const heard = await ears();
+const dir = mkdtempSync(`${tmpdir()}/coglet-hear-`);
+writeFileSync(`${dir}/key`, "test-key\n");
+
+/** What the microphone hears: a tone of 440 Hz, at 48 kHz. */
+const TONE = 440, tone = Buffer.alloc(44 + 2 * 48_000);
+tone.write("RIFF"); tone.writeUInt32LE(tone.length - 8, 4); tone.write("WAVEfmt ", 8);
+[[16, 4, 16], [1, 2, 20], [1, 2, 22], [48_000, 4, 24], [96_000, 4, 28], [2, 2, 32], [16, 2, 34]]
+  .forEach(([value, size, at]) => tone.writeUIntLE(value, at, size));
+tone.write("data", 36); tone.writeUInt32LE(tone.length - 44, 40);
+for (let i = 0; i < 48_000; i++) tone.writeInt16LE(9000 * Math.sin(2 * Math.PI * TONE * i / 48_000), 44 + 2 * i);
+writeFileSync(`${dir}/tone.wav`, tone);
+
+const cogora = await serve({ cogorad, chat: {
+  adapter, key: `${dir}/key`, url: `http://127.0.0.1:${model.address().port}`, hear: heard.url,
+} });
+await store(cogora.call, `/user/${USER}/cogent`, demos.cogent, { route_targets: [`/user/${USER}/runtimes`] });
+await cogora.call("POST", `/v1/coglets/user/${USER}/cogent:start`);
+const browser = await chromium.launch({ args: [
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${dir}/tone.wav`,
+] });
+
+async function until(test, what) {
+  for (let i = 0; i < 400; i++) {
+    const value = await test();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out: ${what}`);
+}
+/** A page whose browser recognizes speech too, and writes down when it is asked to. */
+function prepare() {
+  window.recognized = 0;
+  window.opened = window.nodes = 0;
+  window.AudioWorkletNode = class extends AudioWorkletNode { constructor(...all) { super(...all); window.nodes++; } };
+  window.SpeechRecognition = class {
+    static available = async () => "available";
+    start() { window.recognized++; (window.local ??= []).push(this.processLocally === true); setTimeout(() => this.onaudiostart()); }
+    stop() {
+      if (window.silent) return this.onend();
+      this.onresult({ results: [Object.assign([{ transcript: "By the browser." }], { isFinal: true })] });
+      setTimeout(() => this.onend(), window.slow ? 400 : 0);
+    }
+    abort() {}
+  };
+  Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
+  const media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
+  media.getUserMedia = async (how) => {
+    window.opened++;
+    await new Promise((resolve) => setTimeout(resolve, window.delays?.shift() ?? 0));
+    if (window.broken) throw new Error("odd");
+    return open(how);
+  };
+  window.hushed = 0;
+  Object.defineProperty(window, "speechSynthesis", { value: {
+    speak(utterance) { utterance.onstart(); }, cancel() { window.hushed++; },
+  } });
+}
+async function open(attributes = "", also) {
+  const page = await browser.newPage();
+  await page.addInitScript(prepare);
+  if (also) await page.addInitScript(also);
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  const offers = [], bear = page.locator("coglet-babybear");
+  page.on("response", (response) => { if (response.url().endsWith("/v1/runtimes/hear")) offers.push(response.status()); });
+  await page.route("**/runtime/bear.html", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><p>A page</p>
+    <coglet-babybear always cogent="cogent" ${attributes}></coglet-babybear><script type="module" src="/runtime/js/babybear.js"></script>` }));
+  await page.goto(`${cogora.url}/runtime/bear.html`);
+  await until(() => bear.isVisible(), "the bear shows");
+  const bubble = bear.locator("#bubble"), face = bear.locator("#bear");
+  return Object.assign(page, {
+    offers, bear,
+    says: (text) => until(async () => await bubble.textContent() === text, `it says "${text}"`),
+    looks: (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name),
+    count: (what) => page.evaluate((what) => window[what], what),
+    down: () => page.keyboard.down("Alt"), up: () => page.keyboard.up("Alt"),
+  });
+}
+/** The page has asked whether Cogora hears, and got `status`. */
+const offered = async (page, status) => {
+  await until(() => page.offers.length, "it asks who hears");
+  assert.deepEqual(page.offers, [status]);
+  await page.waitForTimeout(50);
+};
+
+let failed = false;
+async function check(name, body) {
+  const began = performance.now();
+  heard.said = (pieces, over) => over ? "Make it cozy." : "Make it cozy".slice(0, 4 * pieces);
+  try {
+    const note = await body();
+    console.log(`ok   ${name} (${Math.round(performance.now() - began)} ms)${note ? `: ${note}` : ""}`);
+  } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.stack}`); }
+}
+
+await check("the sound is with Cogora while Option is held, and the text soon after", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.looks("listening");
+  await page.says("Make it cozy"); // Before the key is let go.
+  const { sound } = heard.talks.at(-1);
+  await until(() => sound.length > 8, "sound comes");
+  await page.evaluate(() => {
+    addEventListener("keyup", () => { window.letGo = performance.now(); }, true);
+    document.querySelector("coglet-babybear").addEventListener("cogent-asked", () => { window.took = performance.now() - window.letGo; });
+  });
+  await page.up();
+  await until(() => asked.at(-1)?.includes("Make it cozy."), "the cogent is asked");
+  const took = Math.round(await page.count("took"));
+  await page.says("Done.");
+  assert.equal(heard.talks.length, 1);
+  assert.equal(heard.talks[0].key, "Bearer test-key");
+  assert.equal(await page.count("recognized"), 0, "the browser recognizes nothing");
+  // It is the microphone's sound, whole and at the right speed.
+  const all = Buffer.concat(sound), samples = new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + all.length));
+  const middle = samples.subarray(samples.length >> 2);
+  let ups = 0;
+  for (let i = 1; i < middle.length; i++) ups += middle[i - 1] < 0 && middle[i] >= 0;
+  const pitch = ups / (middle.length / 16_000);
+  assert.ok(Math.abs(pitch - TONE) < 15, `${pitch} Hz`);
+  await until(() => heard.talks[0].closed, "the connection ends");
+  await page.close();
+  return `the text was there ${took} ms after the key was let go`;
+});
+await check("a slip sends nothing, and another key ends a talk", async () => {
+  const page = await open(), talks = heard.talks.length, questions = asked.length;
+  await offered(page, 204);
+  let sent = 0;
+  page.on("request", (request) => { sent += request.url().includes("/hear/"); });
+  await page.evaluate(() => { window.delays = [200, 200]; });
+  await page.down(); await page.waitForTimeout(170); await page.up();
+  await page.down(); await page.waitForTimeout(170); await page.keyboard.press("e"); await page.up();
+  await page.waitForTimeout(600);
+  assert.equal(await page.count("opened"), 2, "the microphone was on its way");
+  assert.equal(await page.count("nodes"), 0, "and is not used");
+  assert.equal(sent, 0, "nothing left the page");
+  assert.equal(await page.bear.locator("#bubble").textContent(), "");
+  await page.down(); await page.says("Make it cozy"); await page.keyboard.press("e");
+  await page.says("I stopped listening, because the key e was pressed."); await page.up();
+  await until(() => heard.talks.at(-1).closed, "the connection ends");
+  assert.equal(heard.talks.length, talks + 1);
+  assert.equal(asked.length, questions, "nothing was asked");
+  await page.close();
+});
+const seconds = (talk) => talk.sound.reduce((sum, piece) => sum + piece.length, 0) / 32_000;
+await check("a talk right after another one, or after a slip, is heard whole", async () => {
+  heard.said = (pieces, over) => over ? "" : pieces ? "so far" : "";
+  const page = await open();
+  await offered(page, 204);
+  for (const gap of [10, 20, 30, 40, 100]) {
+    await page.down(); await page.says("so far"); await page.up();
+    await page.waitForTimeout(gap);
+    const before = heard.talks.length;
+    await page.down(); await page.waitForTimeout(1900);
+    assert.equal(heard.talks.length, before + 1, `${gap} ms later it listens again`);
+    assert.ok(seconds(heard.talks.at(-1)) > 0.8, `${gap} ms later: ${seconds(heard.talks.at(-1))} s of sound`);
+    await page.up(); await page.waitForTimeout(500);
+  }
+  for (const second of [50, 250, 450]) {
+    await page.evaluate((second) => { window.delays = [700, second]; }, second);
+    await page.down(); await page.waitForTimeout(170); await page.up();
+    const before = heard.talks.length;
+    await page.down(); await page.waitForTimeout(second + 1500);
+    assert.equal(heard.talks.length, before + 1, "only the hold is heard");
+    assert.ok(seconds(heard.talks.at(-1)) > 0.8, `opened after ${second} ms: ${seconds(heard.talks.at(-1))} s of sound`);
+    await page.up(); await page.waitForTimeout(500);
+  }
+  assert.equal(await page.count("recognized"), 0);
+  await page.close();
+});
+await check("a slip does not interrupt an answer, and a hold does", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.says("Make it cozy"); await page.up();
+  await page.says("Done."); await page.looks("speaking");
+  const before = await page.count("hushed");
+  await page.down(); await page.waitForTimeout(170); await page.up(); await page.waitForTimeout(300);
+  await page.looks("speaking"); await page.says("Done.");
+  assert.equal(await page.count("hushed"), before);
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300);
+  assert.ok(await page.count("hushed") > before);
+  await page.keyboard.press("e"); await page.up();
+  await page.close();
+});
+const slip = async (page) => { await page.down(); await page.waitForTimeout(170); await page.up(); };
+await check("a slip loses nothing that was said, and no answer", async () => {
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.route(/then=end/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  thinks = 1000;
+  try {
+    // While the last text is on its way.
+    await page.down(); await page.says("Make it cozy"); await page.up();
+    await page.waitForTimeout(150); await slip(page);
+    await until(() => asked.length === questions + 1, "the cogent is asked");
+    // While the answer is. It comes when the key is down.
+    await page.waitForTimeout(860); await page.down(); await page.waitForTimeout(170); await page.up();
+    await page.says("Done."); await page.waitForTimeout(300); await page.says("Done.");
+    await page.looks("speaking");
+    // While the microphone button listens.
+    await page.bear.locator("#bear").click();
+    await page.bear.locator("#mic").click(); await page.says("Make it cozy"); await slip(page);
+    await until(() => asked.length === questions + 2, "the cogent is asked again");
+  } finally { thinks = 0; }
+  await page.close();
+});
+await check("a slip does not start the browser's recognition either", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.evaluate(() => { window.broken = true; });
+  await page.evaluate(async () => { // As long as a slip can be.
+    const key = (type) => dispatchEvent(new KeyboardEvent(type, { key: "Alt" }));
+    key("keydown");
+    const since = performance.now();
+    while (performance.now() - since < 235) await new Promise((resolve) => setTimeout(resolve, 2));
+    key("keyup");
+  });
+  await page.waitForTimeout(400);
+  assert.equal(await page.count("opened"), 1);
+  assert.equal(await page.count("recognized"), 0);
+  await page.close();
+});
+await check("the microphone button is there without the browser's recognition", async () => {
+  const page = await open("early", () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+  await offered(page, 204);
+  await until(() => page.bear.locator("#mic").isVisible(), "the button shows");
+  await page.close();
+});
+await check("the browser's recognition stays on this computer unless it fails twice in a row", async () => {
+  const page = await open("on-device");
+  await page.bear.evaluate((bear) => { bear.removeAttribute("on-device"); window.slow = true; });
+  for (const silent of [true, false, true, false]) {
+    await page.evaluate((silent) => { window.silent = silent; }, silent);
+    await page.down(); await page.looks("listening"); await page.waitForTimeout(100); await page.up();
+    await page.says(silent ? "I heard no sound. Is the right microphone chosen, and is it on?" : "Done.");
+  }
+  assert.deepEqual(await page.count("local"), [true, true, true, true]);
+  await page.close();
+});
+await check("the microphone button ends by itself after a pause", async () => {
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.bear.locator("#bear").click();
+  await page.bear.locator("#mic").click(); await page.looks("listening");
+  await page.says("Done.");
+  assert.equal(asked.length, questions + 1);
+  assert.match(asked.at(-1), /Make it cozy\./);
+  await page.close();
+});
+await check("without words it says so", async () => {
+  heard.said = () => "";
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300); await page.up();
+  await page.says("I heard you, but could not make out any words.");
+  assert.equal(asked.length, questions);
+  await page.close();
+});
+await check("a microphone that does not work this way leaves it to the browser", async () => {
+  const page = await open(), questions = asked.length, talks = heard.talks.length;
+  await offered(page, 204);
+  await page.evaluate(() => { window.broken = window.slow = true; });
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  const letGo = performance.now();
+  await until(() => asked.length > questions, "the cogent is asked");
+  assert.ok(performance.now() - letGo < 2000, "it does not wait for the browser to be done");
+  assert.match(asked.at(-1), /By the browser\./);
+  assert.equal(heard.talks.length, talks);
+  await page.close();
+});
+await check("with `on-device` nothing goes to Cogora", async () => {
+  const page = await open("on-device"), talks = heard.talks.length;
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.deepEqual([page.offers.length, heard.talks.length, await page.count("recognized")], [0, talks, 1]);
+  await page.close();
+});
+await check("when Cogora does not answer, the browser takes over", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.route("**/v1/runtimes/hear/**", () => {});
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300); await page.up();
+  await page.says("I cannot reach the service that turns speech into text.");
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.equal(await page.count("recognized"), 1);
+  await page.close();
+});
+await check("when the provider refuses, one talk is lost and the browser takes over", async () => {
+  heard.refuse = 403;
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.says("I could not make out what you said. Please say it again."); await page.up();
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.equal(await page.count("recognized"), 1);
+  await page.close();
+  const next = await open();
+  await offered(next, 404);
+  await next.close();
+});
+
+await browser.close();
+await cogora.close();
+heard.close();
+model.close();
+rmSync(dir, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);
