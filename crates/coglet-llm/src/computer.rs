@@ -118,6 +118,7 @@ pub struct Planner {
     endpoint: String,
     domain_updates: Vec<(String, String)>,
     context: Option<Value>,
+    asked_tab: Option<u64>,
     clock: Box<dyn Fn() -> std::time::SystemTime + Send + Sync>,
     deadline: Option<Instant>,
     language: Option<String>,
@@ -137,6 +138,7 @@ impl Planner {
             endpoint,
             domain_updates: Vec::new(),
             context: None,
+            asked_tab: None,
             clock: Box::new(std::time::SystemTime::now),
             deadline: None,
             language: None,
@@ -163,6 +165,16 @@ impl Planner {
     /// The app's answer to `context.now`. Only checked facts reach the model.
     pub fn with_context(mut self, answer: &Value) -> Self {
         self.context = context::facts(answer);
+        self.asked_tab = context::tab(answer);
+        self
+    }
+    /// Where the person was for each request in the history. Comes after `with_context`,
+    /// and says nothing without it.
+    pub fn with_places(mut self, places: &[Option<Value>]) -> Self {
+        let earlier = context::earlier(places);
+        if let Some(facts) = self.context.as_mut().filter(|_| !earlier.is_empty()) {
+            facts["earlier"] = json!(earlier);
+        }
         self
     }
     /// Host-validated tag of the person's language. Replies stay in it, whatever
@@ -261,6 +273,40 @@ impl Planner {
         active: impl Fn() -> bool,
         mut execute: impl FnMut(&str, Value) -> Result<Value>,
     ) -> Result<String> {
+        let mut set_aside = None;
+        let mut used = false;
+        let ran = self.plan(
+            key,
+            text,
+            modality,
+            history,
+            catalog,
+            &active,
+            |cap, args| {
+                used = true;
+                execute(cap, args)
+            },
+            &mut set_aside,
+        );
+        match (ran, set_aside) {
+            // The second look failed before it did anything, so the first answer stands.
+            (Err(_), Some(answer)) if !used && active() => Ok(answer),
+            (ran, _) => ran,
+        }
+    }
+    /// `set_aside` receives an answer that was sent back to the model.
+    #[allow(clippy::too_many_arguments)]
+    fn plan(
+        &self,
+        key: &str,
+        text: &str,
+        modality: TurnModality,
+        history: &[(String, String)],
+        catalog: &[Value],
+        active: impl Fn() -> bool,
+        mut execute: impl FnMut(&str, Value) -> Result<Value>,
+        set_aside: &mut Option<String>,
+    ) -> Result<String> {
         if text.len() > 16_384 || catalog.len() > CAPABILITIES.len() {
             return Err("planner input too large".into());
         }
@@ -309,6 +355,10 @@ impl Planner {
                 "The user typed this turn on their Mac. They can also speak aloud to Babybear via microphone speech transcription. Your reply is spoken/shown on their Mac. Do not describe this typed turn as microphone speech."
             }
         };
+        let opens = names
+            .iter()
+            .find(|(_, cap)| *cap == "browser.use_open_tab")
+            .map(|(name, _)| name.clone());
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
         let edits = names.values().any(|cap| cap == "browser.edit");
         let offers_skills = !skills.is_empty();
@@ -373,7 +423,7 @@ impl Planner {
             )}));
         }
         if let Some(facts) = &self.context {
-            messages.push(context::message(facts));
+            messages.push(context::message(facts, opens.as_deref()));
         }
         messages.push(json!({"role":"user","content":text}));
         self.trace("context", || {
@@ -474,6 +524,18 @@ impl Planner {
                 if !active() {
                     return Err("planner cancelled".into());
                 }
+                // Rules alone did not keep the model from asking which tab.
+                if let Some(tool) = opens.as_deref().filter(|_| {
+                    calls == 0
+                        && set_aside.is_none()
+                        && context::asks_which_page(text, self.context.as_ref())
+                }) {
+                    *set_aside = Some(text.to_owned());
+                    self.trace("look_first", || json!({"instead_of":text}));
+                    messages.push(json!({"role":"assistant","content":text}));
+                    messages.push(context::look_first(tool));
+                    continue;
+                }
                 return Ok(text.into());
             }
             if wrap_up {
@@ -567,7 +629,17 @@ impl Planner {
                     json!({"error":"refused","note":"Not available in a turn that has read a web page. The person can ask for it next."})
                 } else if is_browser {
                     match session.request(cap, args) {
-                        Ok(args) => session.result(cap, &execute(cap, args)?),
+                        Ok(args) => {
+                            let raw = execute(cap, args)?;
+                            let mut result = session.result(cap, &raw);
+                            if cap == "browser.use_open_tab"
+                                && let Some(note) =
+                                    context::moved(self.context.as_ref(), self.asked_tab, &raw)
+                            {
+                                result["moved_on"] = json!(note);
+                            }
+                            result
+                        }
                         Err(reason) => json!({"error":"invalid_argument","note":reason}),
                     }
                 } else {
