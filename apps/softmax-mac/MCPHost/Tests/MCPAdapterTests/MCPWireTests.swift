@@ -142,7 +142,7 @@ final class MCPAdapterWireTests: MCPHostTestCase {
                          testClock: Latch<UInt64>? = nil, sendBuffer: Int32? = nil,
                          consent: @escaping MCPAdapterBackend.Confirm = { _, _, _ in true }) throws -> Rig {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         let raw = try Data(contentsOf: root.appendingPathComponent("mcp.catalog.v1.json"))
         let pin = try String(contentsOf: root.appendingPathComponent("mcp.catalog.v1.sha256"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let catalog = try TrustedExtensionCatalog(json: Array(raw), sha256: pin, contractProfile: .surface02)

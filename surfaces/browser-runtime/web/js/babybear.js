@@ -325,6 +325,11 @@ class Babybear extends HTMLElement {
     }
     else if (event === "fault" && coglet === this.#coglet?.id) {
       this.#coglet = { failed: true };
+      if (performance.now() < this.#awaits) {
+        this.#awaits = 0;
+        this.#bubble.textContent = "I lost my train of thought. Please ask me again.";
+        this.#show("oops");
+      }
       this.dispatchEvent(new CustomEvent("cogent-lost"));
     }
     else return;

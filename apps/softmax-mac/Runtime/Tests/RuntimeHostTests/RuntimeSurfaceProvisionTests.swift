@@ -17,7 +17,7 @@ final class RuntimeSurfaceProvisionTests: XCTestCase {
         switch name {
         case "intent": path = "spec/catalogs/intent.catalog.v1.json"
         case "softmax.app": path = "apps/softmax-mac/Surface/catalog.v1.json"
-        default: path = "apps/softmax-mac/Resources/Catalogs/\(name).catalog.v1.json"
+        default: path = "spec/catalogs/\(name).catalog.v1.json"
         }
         return ["json": try String(contentsOf: repository.appendingPathComponent(path), encoding: .utf8), "sha256": pin]
     }

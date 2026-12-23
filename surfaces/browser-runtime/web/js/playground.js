@@ -1,7 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
-import { adopt } from "./adopt.js";
+import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
 import { World } from "./playground/world.js";
@@ -143,6 +143,7 @@ async function greet() {
     reconnect();
     return true;
   }
+  tried = false;
   bear.giveUp();
   bear.feel("sad");
   bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
@@ -197,8 +198,9 @@ function saved() {
 /** When the world was last changed, in this browser or another. The Cogent's copy counts if
  *  it is newer. Until that is known, changes here do not make this one newer, and nothing
  *  replaces the copy. A visitor has only one browser. */
-let at = 0, synced = false, later;
+let at = 0, synced = false, ready = false, later;
 function save() {
+  if (!ready) return; // Whose world it is, is not known yet.
   if (synced || who.state !== "account") at = Date.now();
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
   clearTimeout(later);
@@ -233,7 +235,7 @@ $("sign").addEventListener("click", async () => {
   leave();
   try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
 });
-$("have").addEventListener("click", () => adopt({ name: "" }).catch((error) => bear.say(error.message)));
+$("have").addEventListener("click", () => { save(); signIn().catch((error) => bear.say(error.message)); });
 $("tag").addEventListener("click", () => {
   $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
   $("name").focus({ preventScroll: true });
@@ -268,11 +270,17 @@ async function begin() {
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
   world.home = who.state === "account";
+  if (came === "adopted" && !saved()) {
+    // They had only played before they signed in, and their Cogent is as new as the account.
+    localStorage.setItem(key(), localStorage.getItem("playground nobody"));
+    localStorage.removeItem("playground nobody");
+  }
   const before = saved();
   // Who just adopted it, or came to find it, meets it in its den.
   load(before && came ? { ...before, place: "den" } : before);
   if (came) scrollTo(0, 0);
   if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
+  ready = true;
   knows();
   document.body.classList.add("ready");
   photos();

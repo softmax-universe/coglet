@@ -176,9 +176,12 @@ It puts a frame with `web/connect.html` in the corner.
 - **A stranger** sees a bear that asks for a home. Nothing is made or spent until they
   click it. Then they get a Cogent of their own that `guests/visitor.md` tells to win
   them over.
-- **Adopt me** opens softmax.com in a new window, where they sign in or create an
-  account. The same Cogent is theirs after that, with what was said.
+- **Adopt me** opens `softmax.com/adopt` in a new window, where they sign in or create an
+  account. The same Cogent is theirs after that, with what was said. If they would rather
+  not, the window closes and nothing has changed.
 - **With an account** that has a Cogent, they get that one.
+- **A page of the public host itself** goes there in the same tab, with `web/js/adopt.js`,
+  and comes back to the plain address with `#adopted`, `#welcome-back` or `#not-yet`.
 - **The site around it** learns how high the frame is, which depends on what it shows,
   and nothing else about the visitor.
 - **One bear on a computer**: while the Softmax app or its extension shows one, the frame

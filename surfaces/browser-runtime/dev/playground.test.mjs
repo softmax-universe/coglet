@@ -35,7 +35,7 @@ const model = await site(async (url, { messages }, response) => {
 });
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
-  if (url.pathname === "/cli-auth") {
+  if (url.pathname === "/adopt") {
     const back = new URL(url.searchParams.get("callback"));
     back.searchParams.set("code", account);
     return response.writeHead(200, { "content-type": "text/html" }).end(`<button onclick="location = '${back}'">Create account</button>`);
@@ -171,9 +171,10 @@ await check("the visitor and the world are still there after a reload", async ()
   assert.equal(await ann.page.locator("#name").inputValue(), "Pip");
 });
 async function adopt({ page }) {
-  const opens = page.waitForEvent("popup");
   await page.locator("#sign").click();
-  await (await opens).locator("button").click();
+  await page.waitForURL("**/adopt?**");
+  // On the way back the Cogent gets new code, which takes a while.
+  await page.locator("button").click({ timeout: 30000 });
   await page.locator("body.home.ready").waitFor();
 }
 await check("adopting leads to the den, with the same Cogent and the same things", async () => {
@@ -228,7 +229,13 @@ await check("somebody who never talked keeps the name and the world too, until t
   assert.deepEqual(await cat.at("ball"), ball);
   const elsewhere = await person();
   await adopt(elsewhere);
-  await until(async () => (await elsewhere.at("ball"))[0] === ball[0], "the ball is there in another browser too");
+  // The first browser may still be leaving it with the Cogent.
+  for (let tries = 0; tries < 5 && (await elsewhere.at("ball"))[0] !== ball[0]; tries++) {
+    await elsewhere.page.reload();
+    await elsewhere.page.locator("body.ready").waitFor();
+    await elsewhere.page.waitForTimeout(1500);
+  }
+  assert.equal((await elsewhere.at("ball"))[0], ball[0], "the ball is there in another browser too");
   await elsewhere.context.close();
   await cat.page.locator("#titles [value=own]").click();
   await cat.page.locator("#own").fill("Dear diary");
@@ -239,6 +246,24 @@ await check("somebody who never talked keeps the name and the world too, until t
   await cat.page.locator("body.ready:not(.home)").waitFor();
   assert.deepEqual([await cat.page.locator("#name").inputValue(), await cat.page.locator("#own").inputValue()], ["", ""], "the next visitor sees nothing of it");
   await cat.context.close();
+  account = "ann";
+});
+await check("a new account brings along what somebody only played with", async () => {
+  account = "eli";
+  const eli = await person();
+  await eli.thing("ball").focus();
+  await eli.page.keyboard.press("ArrowRight");
+  const ball = await eli.at("ball");
+  await eli.page.locator("#have").click();
+  await eli.page.waitForURL("**/adopt?**");
+  await eli.page.locator("button").click({ timeout: 30000 });
+  await eli.page.locator("body.home.ready").waitFor();
+  await eli.reads("You signed it!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.page.reload();
+  await eli.reads("You came back!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.context.close();
   account = "ann";
 });
 await check("it remarks by itself without what they pasted, and never over a question", async () => {
@@ -309,6 +334,21 @@ await check("two quick questions make one Cogent, without room for one the page 
   await slow.reads(answer);
   assert.equal(asked.length, asks + 1);
   await slow.context.close();
+});
+await check("a click before the page knows its visitor does not replace what they had", async () => {
+  const kim = await person();
+  await kim.thing("ball").focus();
+  await kim.page.keyboard.press("ArrowRight");
+  const kept = () => kim.page.evaluate(() => localStorage.getItem("playground nobody"));
+  const ball = JSON.stringify(await until(async () => JSON.parse(await kept())?.things.ball, "it is saved"));
+  await kim.page.route("**/v1/connect", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1000)); await route.continue(); });
+  await kim.page.route("**/v1/connect/sign-in", (route) => route.abort());
+  await kim.page.reload();
+  await kim.page.locator("#have").click();
+  await kim.reads("cannot reach Softmax");
+  await kim.page.locator("body.ready").waitFor();
+  assert.equal(JSON.stringify(JSON.parse(await kept()).things.ball), ball);
+  await kim.context.close();
 });
 await check("starting over makes them a stranger again", async () => {
   await ann.page.locator("[data-over]").click();

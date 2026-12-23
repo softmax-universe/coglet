@@ -80,7 +80,7 @@ final class AppSurfaceProvisioningTests: XCTestCase {
 
     func testMultiCatalogCompositionCoversScreenAndOverlayWithoutInferringGrantsOrResources() throws {
         let surfaceDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let catalogsDir = surfaceDir.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+        let catalogsDir = surfaceDir.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         let screenJSON = try String(contentsOf: catalogsDir.appendingPathComponent("screen.catalog.v1.json"), encoding: .utf8)
         let overlayJSON = try String(contentsOf: catalogsDir.appendingPathComponent("overlay.catalog.v1.json"), encoding: .utf8)
         let appJSON = try String(contentsOf: surfaceDir.appendingPathComponent("catalog.v1.json"), encoding: .utf8)
