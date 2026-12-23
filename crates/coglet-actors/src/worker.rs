@@ -136,6 +136,7 @@ pub trait Worker<Req, Delivery, Wait = String, Ckpt = String, PeerIn = (), PeerO
 #[derive(Clone, Debug)]
 pub struct WorkerDriver<W, Req, Delivery, Wait = String, Ckpt = String, PeerIn = (), PeerOut = ()> {
     pub inner: W,
+    #[allow(clippy::type_complexity)] // only pins the unused type parameters
     _marker: PhantomData<fn() -> (Req, Delivery, Wait, Ckpt, PeerIn, PeerOut)>,
 }
 
