@@ -44,18 +44,23 @@ impl Hints {
         url.is_some_and(|url| url.ends_with("?\u{2026}"))
     }
 
-    pub fn opened(&mut self, out: &mut Value) {
+    pub fn opened(&mut self, out: &mut Value, raw: &Value) {
         // Another address in a tab that was kept leaves it kept.
         if self.tab.is_none() {
             self.closing.extend(out["tab_id"].as_u64());
         }
         let page = out["untrusted_page"].as_str().unwrap_or("");
-        if !page.is_empty() && !self.pages.insert(page.to_owned()) {
-            match self.times {
-                0 | 1 => out["note"] = json!(SAME_PAGE),
-                2 => {}
-                _ => out["note"] = json!(TOO_OFTEN),
-            }
+        let fresh = page.is_empty() || self.pages.insert(page.to_owned());
+        let note = match self.times {
+            _ if fresh => "",
+            0 | 1 => SAME_PAGE,
+            2 => "",
+            _ => TOO_OFTEN,
+        };
+        let next = next_link(raw).map(|at| format!("The link to the next page of this list is {at}. If the answer may be further on, click it with chrome_act in this tab, and again on each page after it. Addresses that you make up do not work."));
+        let note = [note, next.as_deref().unwrap_or("")].join(" ");
+        if !note.trim().is_empty() {
+            out["note"] = json!(note.trim());
         }
     }
 
@@ -73,6 +78,28 @@ impl Hints {
             out["note"] = json!(NOT_KEPT);
         }
     }
+}
+
+/// The ref of the page's own link to the next page. Only the ref goes into the note,
+/// never a word of the page.
+fn next_link(raw: &Value) -> Option<&str> {
+    const NAMES: [&str; 8] = [
+        "next",
+        "next page",
+        "next \u{203a}",
+        "next \u{2192}",
+        "next \u{bb}",
+        "older posts",
+        "more results",
+        "older",
+    ];
+    raw["nodes"].as_array()?.iter().find_map(|node| {
+        let name = node["name"].as_str()?.trim().to_lowercase();
+        let at = node["ref"].as_str()?;
+        let usable = node["interactive"] == true && node["disabled"] != true;
+        let plain = at.len() < 12 && at.chars().all(|c| c.is_ascii_alphanumeric());
+        (usable && plain && NAMES.contains(&name.as_str())).then_some(at)
+    })
 }
 
 pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Value)> {

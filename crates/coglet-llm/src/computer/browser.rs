@@ -419,7 +419,7 @@ impl Session {
         match capability {
             "browser.open" => {
                 let mut out = self.page(raw);
-                self.hints.opened(&mut out);
+                self.hints.opened(&mut out, raw);
                 out
             }
             "browser.snapshot" => self.page(raw),
