@@ -653,6 +653,11 @@ final class SoftmaxUITests: XCTestCase {
     @MainActor
     private func activateForAudit(_ app: XCUIApplication) throws {
         app.activate()
+        // The system's list of running apps can lag behind a launch.
+        let listed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app.proof").isEmpty
+        }, object: nil)
+        _ = XCTWaiter.wait(for: [listed], timeout: 5)
         let native = try XCTUnwrap(NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.softmax.app.proof").first)
         native.activate(options: [.activateIgnoringOtherApps])

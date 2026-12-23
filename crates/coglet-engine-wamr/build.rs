@@ -12,7 +12,18 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let archive = out.join("wamr.tar.gz");
     if !archive.exists() {
-        run(Command::new("curl").args(["--fail", "--location", "--retry", "3", "https://codeload.github.com/wasm-micro-runtime/wasm-micro-runtime/tar.gz/0e47872fb4e57833dbeccf7c312a406fa2dac2bc", "-o"]).arg(&archive));
+        // Retry stalls and dropped connections too, which plain `--retry` does
+        // not. Name the file only once it is whole, so that a failed download
+        // cannot break the next build.
+        let partial = out.join("wamr.tar.gz.partial");
+        run(Command::new("curl")
+            .args(["--fail", "--location", "--retry", "5", "--retry-all-errors"])
+            .args(["--connect-timeout", "20"])
+            .args(["--speed-limit", "1024", "--speed-time", "20"])
+            .arg("https://codeload.github.com/wasm-micro-runtime/wasm-micro-runtime/tar.gz/0e47872fb4e57833dbeccf7c312a406fa2dac2bc")
+            .arg("-o")
+            .arg(&partial));
+        fs::rename(&partial, &archive).unwrap();
     }
     assert_eq!(
         format!("{:x}", Sha256::digest(fs::read(&archive).unwrap())),
