@@ -97,9 +97,11 @@ public final class BearFacePlayer {
         return p
     }
 
-    /// v1 API (BearFaceView): `name` is the state to hold; a change switches to it.
-    public func frame(_ name: String, now: Double, level: Double?) -> BearPose {
+    /// v1 API (BearFaceView): `name` is the state to hold; a change switches to it. `settled` skips the cross-fade,
+    /// for a still frame that nothing will redraw.
+    public func frame(_ name: String, now: Double, level: Double?, settled: Bool = false) -> BearPose {
         if name != requested { requested = name; set(state: name, now: now) }
+        if settled { prev = nil }
         return frame(now: now, level: level)
     }
 }

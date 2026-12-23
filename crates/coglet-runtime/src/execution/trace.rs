@@ -136,8 +136,9 @@ impl RuntimeService {
     pub(super) fn validate_segments(
         state: &ServiceState,
         root: &Value,
-        records: &[Value],
+        store: &DurableStore,
     ) -> Result<usize> {
+        let heads = store.record_heads();
         let mut expected = root.clone();
         let mut offset = 0;
         let base = state.checkpoint.as_ref();
@@ -164,18 +165,19 @@ impl RuntimeService {
                     && segment.code_revision.is_none()
                     && !segment.hash_upgrade)
                 || (segment.hash_upgrade && segment.code_revision.is_some())
-                || segment.end > records.len()
+                || segment.end > heads.len()
             {
                 return Err("invalid recovered segment header/cutoff/identity".into());
             }
-            let old = Runtime::reconstruct(&segment.initial_setup, &records[offset..segment.end])?;
+            let records = store.each_record(offset..segment.end);
+            let old = Runtime::reconstruct_each(&segment.initial_setup, records)?;
             guest_read::validate_attempt_transfer(
                 initial_attempts,
                 &segment.final_read_attempts,
                 &old.reads,
             )?;
             initial_attempts = &segment.final_read_attempts;
-            if records
+            if heads
                 .get(offset)
                 .filter(|_| offset < segment.end)
                 .is_some_and(|r| r["logical_time"].as_u64().is_none_or(|t| t < time_floor))
@@ -220,7 +222,7 @@ impl RuntimeService {
         if state.runtime.initial_setup != expected
             || state.runtime.time < time_floor
             || state.runtime.next_source_seq < source_floor
-            || records
+            || heads
                 .get(offset)
                 .is_some_and(|r| r["logical_time"].as_u64().is_none_or(|t| t < time_floor))
             || state
@@ -461,14 +463,27 @@ impl Runtime {
     }
 
     pub(super) fn reconstruct(initial: &Value, records: &[Value]) -> Result<Self> {
+        Self::reconstruct_each(initial, records)
+    }
+
+    /// [`reconstruct`](Self::reconstruct) without all records in memory at once:
+    /// each is rebuilt for its own step only.
+    pub(super) fn reconstruct_each<R: std::borrow::Borrow<Value>>(
+        initial: &Value,
+        records: impl IntoIterator<Item = R>,
+    ) -> Result<Self> {
         historical_scope(legacy_version(&initial["manifest"]["version"]), || {
             Self::reconstruct_inner(initial, records)
         })
     }
 
-    fn reconstruct_inner(initial: &Value, records: &[Value]) -> Result<Self> {
+    fn reconstruct_inner<R: std::borrow::Borrow<Value>>(
+        initial: &Value,
+        records: impl IntoIterator<Item = R>,
+    ) -> Result<Self> {
         let mut runtime = Self::from_fixture(initial)?;
         for record in records {
+            let record: &Value = record.borrow();
             if record.get("step").is_some() {
                 let actual = runtime.step(record, &mut ObservedTransition(record))?;
                 if actual["journal"] != *record {

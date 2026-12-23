@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: shipped
 priority: high
 issue: 327
 source: softmax-universe/aide-sdk
@@ -11,7 +11,27 @@ created: 2026-12-02
 - **Tracking issue:** [#327](https://github.com/softmax-universe/coglet/issues/327)
 - **Reference repos:** `softmax-universe/aide-sdk` (`rust/`), `softmax-universe/sdk` (`packages/sdk/aide`), `softmax-universe/aide-harness` (`aide/contract.js`, `server.js`)
 
-> **Status, 2026-12-17:** the AIDE 1.0.0 adapter from [PR #806](https://github.com/softmax-universe/coglet/pull/806) has been removed. It had no callers, and Softmax's relay deleted the 1.0.0 endpoints on 2026-12-06 in favour of AIDE 2. A smaller AIDE 2 adapter replaces it in a follow-up; the 1.0.0 design below is kept as history until then.
+> **Status, 2026-12-23:** shipped as an AIDE 2 adapter. The AIDE 1.0.0 adapter from
+> [PR #806](https://github.com/softmax-universe/coglet/pull/806) was removed: it had no callers, and
+> Softmax's relay deleted the 1.0.0 endpoints on 2026-12-06. Its replacement,
+> [`surfaces/aide`](../../surfaces/aide/README.md), merged in
+> [PR #1227](https://github.com/softmax-universe/coglet/pull/1227). Everything from
+> "Problem / Motivation" down describes the superseded 1.0.0 design and is kept as history.
+
+## Evidence & Outcome
+
+`coglet-aide` is a Python process beside `cogletd`, not a port of `aide-sdk/rust`. It dials Softmax's
+relay as the workspace's cogent, speaks AIDE 2 there, and speaks the
+[adapter protocol](../../spec/surface-protocol.md) to `cogletd`. It only translates: registrations,
+threads, subscriptions and repeated requests are the coglet's journaled state. Its operations are
+fixed and pinned in [`aide.catalog.v1.json`](../../spec/products/aide/aide.catalog.v1.json).
+
+`uv run --locked pytest` in `surfaces/aide` uses a stand-in relay.
+[`check-native.sh`](../../surfaces/aide/check-native.sh) adds the real `cogletd` and a compiled coglet.
+
+Still open: it has not been tested against Softmax's live relay (per PR #1227), and it has no
+lifecycle socket, so sleep, wake and the inference lease stay with the workspace harness. See the
+[adapter's limits](../../surfaces/aide/README.md#limits).
 
 ## Problem / Motivation
 
@@ -32,7 +52,9 @@ Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi w
 
 - Do **not** adopt `aide-harness`'s unsandboxed daemon execution or subprocess-per-run `pi` model. The AIDE adapter stays strictly at the host boundary; coglets remain sandboxed Wasm modules with deterministic replay.
 
-## Acceptance Criteria
+## Acceptance Criteria (superseded AIDE 1.0.0 history)
+
+These were written for the removed 1.0.0 design. They are not ticked and are not open work.
 
 - [ ] A Coglet hub can dial out to a local/mock AIDE 1.0.0 relay using the Rust adapter and round-trip chat + work record events.
 - [ ] All inbound/outbound frames are validated against the pinned AIDE 1.0.0 schema in CI.

@@ -90,7 +90,7 @@ final class ReplyBubbleOverlay {
         created.isReleasedWhenClosed = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let state = state, presenter = presenter
-        let hosting = FirstMouseHostingView(rootView: SoftmaxWindowRoot {
+        let hosting = FirstMouseHostingView(rootView: SoftmaxWindowRoot(paintsBackground: false) {
             ReplyBubbleView(state: state, dismiss: { presenter.dismiss() },
                             hover: { [weak self] in self?.hovered = $0 },
                             resize: { [weak self] size in

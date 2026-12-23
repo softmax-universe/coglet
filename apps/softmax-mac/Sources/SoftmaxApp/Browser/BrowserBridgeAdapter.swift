@@ -387,6 +387,26 @@ public actor BrowserBridgeAdapter {
     }
     static let cannotJoin = "the extension cannot join an open tab"
 
+    /// Host-only operations that need no more than the site rules: the person's own tabs, a
+    /// video in a task tab, and saving text. The extension checks the arguments, and leaves out
+    /// tabs on sites that Softmax may not use.
+    func hostOnly(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
+                  unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let snapshot = policy()
+        let result = try await request(operation, args: args, context: context(cogletID, taskLabel, snapshot, taskID: taskID),
+                                       dispatchPolicy: snapshot)
+        guard operation == "task.list_tabs" || operation == "task.arrange_tabs" else { return try sanitize(operation, result) }
+        guard case .object(var fields) = result, let tabs = fields["tabs"]?.arrayValue else { throw BrowserBridgeError.internalError("tabs") }
+        fields["tabs"] = .array(tabs.filter { tab in
+            guard let url = tab["url"]?.stringValue else { return false }
+            return url == "chrome://newtab/" || (try? checkNavigable(url: url, snapshot)) != nil
+        })
+        return try sanitize(operation, .object(fields))
+    }
+
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
                         context: BrowserTaskContext, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard !commitInFlight else { throw BrowserBridgeError.resourceExhausted("another confirmation is pending") }

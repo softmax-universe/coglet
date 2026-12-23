@@ -651,6 +651,815 @@ func DecodeBrowserDownloadsResult(raw []byte) (BrowserDownloadsResult, error) {
 	return asBrowserDownloadsResult(v)
 }
 
+// BrowserEdit is one of the record branches of CDDL rule 'browser-edit'.
+type BrowserEdit interface {
+	codec.Valuer
+	ToCBOR() ([]byte, error)
+	isBrowserEdit()
+}
+
+// BrowserEdit1 is branch 1 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit1 struct {
+	Kind string
+	Look string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit1) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["look"] = v.Look
+	return m
+}
+
+func asBrowserEdit1(x any) (BrowserEdit1, error) {
+	var out BrowserEdit1
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Look, err = codec.AsString(m["look"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit1) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 1 of browser-edit.
+func (v BrowserEdit1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 0, v)
+}
+
+// DecodeBrowserEdit1 decodes an item that matches branch 1 of browser-edit.
+func DecodeBrowserEdit1(raw []byte) (BrowserEdit1, error) {
+	var zero BrowserEdit1
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 0, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit1(v)
+}
+
+// BrowserEdit2 is branch 2 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit2 struct {
+	Kind string
+	Css  string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit2) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["css"] = v.Css
+	return m
+}
+
+func asBrowserEdit2(x any) (BrowserEdit2, error) {
+	var out BrowserEdit2
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Css, err = codec.AsString(m["css"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit2) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 2 of browser-edit.
+func (v BrowserEdit2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 1, v)
+}
+
+// DecodeBrowserEdit2 decodes an item that matches branch 2 of browser-edit.
+func DecodeBrowserEdit2(raw []byte) (BrowserEdit2, error) {
+	var zero BrowserEdit2
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 1, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit2(v)
+}
+
+// BrowserEdit3 is branch 3 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit3 struct {
+	Kind  string
+	Refs  *BrowserBrowserEditRefs
+	Xpath *BrowserBrowserXpath
+	Css   string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit3) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["kind"] = v.Kind
+	if v.Refs != nil {
+		m["refs"] = *v.Refs
+	}
+	if v.Xpath != nil {
+		m["xpath"] = *v.Xpath
+	}
+	m["css"] = v.Css
+	return m
+}
+
+func asBrowserEdit3(x any) (BrowserEdit3, error) {
+	var out BrowserEdit3
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["refs"]; ok {
+		t, err := asBrowserBrowserEditRefs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Refs = &t
+	}
+	if raw, ok := m["xpath"]; ok {
+		t, err := asBrowserBrowserXpath(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Xpath = &t
+	}
+	if out.Css, err = codec.AsString(m["css"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit3) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 3 of browser-edit.
+func (v BrowserEdit3) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 2, v)
+}
+
+// DecodeBrowserEdit3 decodes an item that matches branch 3 of browser-edit.
+func DecodeBrowserEdit3(raw []byte) (BrowserEdit3, error) {
+	var zero BrowserEdit3
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 2, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit3(v)
+}
+
+// BrowserEdit4 is branch 4 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit4 struct {
+	Kind  string
+	Items []BrowserBrowserEditText
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit4) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["items"] = v.Items
+	return m
+}
+
+func asBrowserEdit4(x any) (BrowserEdit4, error) {
+	var out BrowserEdit4
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Items, err = (func(x any) ([]BrowserBrowserEditText, error) {
+		return codec.AsList(x, asBrowserBrowserEditText)
+	})(m["items"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit4) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 4 of browser-edit.
+func (v BrowserEdit4) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 3, v)
+}
+
+// DecodeBrowserEdit4 decodes an item that matches branch 4 of browser-edit.
+func DecodeBrowserEdit4(raw []byte) (BrowserEdit4, error) {
+	var zero BrowserEdit4
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 3, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit4(v)
+}
+
+// BrowserEdit5 is branch 5 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit5 struct {
+	Kind string
+	Find string
+	With string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit5) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["find"] = v.Find
+	m["with"] = v.With
+	return m
+}
+
+func asBrowserEdit5(x any) (BrowserEdit5, error) {
+	var out BrowserEdit5
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Find, err = codec.AsString(m["find"]); err != nil {
+		return out, err
+	}
+	if out.With, err = codec.AsString(m["with"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit5) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 5 of browser-edit.
+func (v BrowserEdit5) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 4, v)
+}
+
+// DecodeBrowserEdit5 decodes an item that matches branch 5 of browser-edit.
+func DecodeBrowserEdit5(raw []byte) (BrowserEdit5, error) {
+	var zero BrowserEdit5
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 4, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit5(v)
+}
+
+// BrowserEdit6 is branch 6 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit6 struct {
+	Kind  string
+	Ref   BrowserBrowserRef
+	Where string
+	Html  string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit6) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["kind"] = v.Kind
+	m["ref"] = v.Ref
+	m["where"] = v.Where
+	m["html"] = v.Html
+	return m
+}
+
+func asBrowserEdit6(x any) (BrowserEdit6, error) {
+	var out BrowserEdit6
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	if out.Where, err = codec.AsString(m["where"]); err != nil {
+		return out, err
+	}
+	if out.Html, err = codec.AsString(m["html"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit6) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 6 of browser-edit.
+func (v BrowserEdit6) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 5, v)
+}
+
+// DecodeBrowserEdit6 decodes an item that matches branch 6 of browser-edit.
+func DecodeBrowserEdit6(raw []byte) (BrowserEdit6, error) {
+	var zero BrowserEdit6
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 5, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit6(v)
+}
+
+// BrowserEdit7 is branch 7 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit7 struct {
+	Kind  string
+	Refs  *BrowserBrowserEditRefs
+	Xpath *BrowserBrowserXpath
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit7) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	if v.Refs != nil {
+		m["refs"] = *v.Refs
+	}
+	if v.Xpath != nil {
+		m["xpath"] = *v.Xpath
+	}
+	return m
+}
+
+func asBrowserEdit7(x any) (BrowserEdit7, error) {
+	var out BrowserEdit7
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["refs"]; ok {
+		t, err := asBrowserBrowserEditRefs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Refs = &t
+	}
+	if raw, ok := m["xpath"]; ok {
+		t, err := asBrowserBrowserXpath(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Xpath = &t
+	}
+	return out, nil
+}
+
+func (BrowserEdit7) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 7 of browser-edit.
+func (v BrowserEdit7) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 6, v)
+}
+
+// DecodeBrowserEdit7 decodes an item that matches branch 7 of browser-edit.
+func DecodeBrowserEdit7(raw []byte) (BrowserEdit7, error) {
+	var zero BrowserEdit7
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 6, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit7(v)
+}
+
+// BrowserEdit8 is branch 8 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit8 struct {
+	Kind  string
+	Refs  *BrowserBrowserEditRefs
+	Xpath *BrowserBrowserXpath
+	To    BrowserBrowserRef
+	Where string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit8) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["kind"] = v.Kind
+	if v.Refs != nil {
+		m["refs"] = *v.Refs
+	}
+	if v.Xpath != nil {
+		m["xpath"] = *v.Xpath
+	}
+	m["to"] = v.To
+	m["where"] = v.Where
+	return m
+}
+
+func asBrowserEdit8(x any) (BrowserEdit8, error) {
+	var out BrowserEdit8
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["refs"]; ok {
+		t, err := asBrowserBrowserEditRefs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Refs = &t
+	}
+	if raw, ok := m["xpath"]; ok {
+		t, err := asBrowserBrowserXpath(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Xpath = &t
+	}
+	if out.To, err = asBrowserBrowserRef(m["to"]); err != nil {
+		return out, err
+	}
+	if out.Where, err = codec.AsString(m["where"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit8) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 8 of browser-edit.
+func (v BrowserEdit8) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 7, v)
+}
+
+// DecodeBrowserEdit8 decodes an item that matches branch 8 of browser-edit.
+func DecodeBrowserEdit8(raw []byte) (BrowserEdit8, error) {
+	var zero BrowserEdit8
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 7, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit8(v)
+}
+
+// BrowserEdit9 is branch 9 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit9 struct {
+	Kind  string
+	Steps *uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit9) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	if v.Steps != nil {
+		m["steps"] = *v.Steps
+	}
+	return m
+}
+
+func asBrowserEdit9(x any) (BrowserEdit9, error) {
+	var out BrowserEdit9
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["steps"]; ok {
+		t, err := codec.AsUint64(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Steps = &t
+	}
+	return out, nil
+}
+
+func (BrowserEdit9) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 9 of browser-edit.
+func (v BrowserEdit9) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 8, v)
+}
+
+// DecodeBrowserEdit9 decodes an item that matches branch 9 of browser-edit.
+func DecodeBrowserEdit9(raw []byte) (BrowserEdit9, error) {
+	var zero BrowserEdit9
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 8, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit9(v)
+}
+
+func asBrowserEdit(x any) (BrowserEdit, error) {
+	if schema.ValidateVariant("browser-edit", 0, x) == nil {
+		v, err := asBrowserEdit1(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 1, x) == nil {
+		v, err := asBrowserEdit2(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 2, x) == nil {
+		v, err := asBrowserEdit3(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 3, x) == nil {
+		v, err := asBrowserEdit4(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 4, x) == nil {
+		v, err := asBrowserEdit5(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 5, x) == nil {
+		v, err := asBrowserEdit6(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 6, x) == nil {
+		v, err := asBrowserEdit7(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 7, x) == nil {
+		v, err := asBrowserEdit8(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 8, x) == nil {
+		v, err := asBrowserEdit9(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, codec.ErrShape
+}
+
+// DecodeBrowserEdit strictly decodes and validates a browser-edit item into its branch.
+func DecodeBrowserEdit(raw []byte) (BrowserEdit, error) {
+	v, err := schema.Decode("browser-edit", raw)
+	if err != nil {
+		return nil, err
+	}
+	return asBrowserEdit(v)
+}
+
+// BrowserEditArgs is CDDL rule 'browser-edit-args'. Optional fields are pointers; nil means absent.
+type BrowserEditArgs struct {
+	TabId  BrowserBrowserTabId
+	NavSeq BrowserBrowserNavSeq
+	Edits  []BrowserBrowserEdit
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEditArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["edits"] = v.Edits
+	return m
+}
+
+func asBrowserEditArgs(x any) (BrowserEditArgs, error) {
+	var out BrowserEditArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Edits, err = (func(x any) ([]BrowserBrowserEdit, error) {
+		return codec.AsList(x, asBrowserBrowserEdit)
+	})(m["edits"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEditArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-edit-args", v)
+}
+
+// DecodeBrowserEditArgs strictly decodes and validates a browser-edit-args item.
+func DecodeBrowserEditArgs(raw []byte) (BrowserEditArgs, error) {
+	var zero BrowserEditArgs
+	v, err := schema.Decode("browser-edit-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEditArgs(v)
+}
+
+// BrowserEditRefs is CDDL rule 'browser-edit-refs'; constraints are enforced by Encode/Decode.
+type BrowserEditRefs = []BrowserBrowserRef
+
+func asBrowserEditRefs(x any) (BrowserEditRefs, error) {
+	return (func(x any) ([]BrowserBrowserRef, error) {
+		return codec.AsList(x, asBrowserBrowserRef)
+	})(x)
+}
+
+// BrowserEditResult is CDDL rule 'browser-edit-result'. Optional fields are pointers; nil means absent.
+type BrowserEditResult struct {
+	TabId     BrowserBrowserTabId
+	NavSeq    BrowserBrowserNavSeq
+	Completed uint64
+	Changed   uint64
+	Undoable  uint64
+	Stop      string
+	Reason    *string
+	Snapshot  BrowserBrowserSnapshotResult
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEditResult) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["completed"] = v.Completed
+	m["changed"] = v.Changed
+	m["undoable"] = v.Undoable
+	m["stop"] = v.Stop
+	if v.Reason != nil {
+		m["reason"] = *v.Reason
+	}
+	m["snapshot"] = v.Snapshot
+	return m
+}
+
+func asBrowserEditResult(x any) (BrowserEditResult, error) {
+	var out BrowserEditResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Completed, err = codec.AsUint64(m["completed"]); err != nil {
+		return out, err
+	}
+	if out.Changed, err = codec.AsUint64(m["changed"]); err != nil {
+		return out, err
+	}
+	if out.Undoable, err = codec.AsUint64(m["undoable"]); err != nil {
+		return out, err
+	}
+	if out.Stop, err = codec.AsString(m["stop"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["reason"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Reason = &t
+	}
+	if out.Snapshot, err = asBrowserBrowserSnapshotResult(m["snapshot"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEditResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-edit-result", v)
+}
+
+// DecodeBrowserEditResult strictly decodes and validates a browser-edit-result item.
+func DecodeBrowserEditResult(raw []byte) (BrowserEditResult, error) {
+	var zero BrowserEditResult
+	v, err := schema.Decode("browser-edit-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEditResult(v)
+}
+
+// BrowserEditText is CDDL rule 'browser-edit-text'. Optional fields are pointers; nil means absent.
+type BrowserEditText struct {
+	Ref  BrowserBrowserRef
+	Text string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEditText) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["ref"] = v.Ref
+	m["text"] = v.Text
+	return m
+}
+
+func asBrowserEditText(x any) (BrowserEditText, error) {
+	var out BrowserEditText
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEditText) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-edit-text", v)
+}
+
+// DecodeBrowserEditText strictly decodes and validates a browser-edit-text item.
+func DecodeBrowserEditText(raw []byte) (BrowserEditText, error) {
+	var zero BrowserEditText
+	v, err := schema.Decode("browser-edit-text", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEditText(v)
+}
+
 // BrowserEmpty is CDDL rule 'browser-empty'. Optional fields are pointers; nil means absent.
 type BrowserEmpty struct{}
 
@@ -2778,6 +3587,41 @@ type BrowserBrowserDownloadsResult = BrowserDownloadsResult
 
 func asBrowserBrowserDownloadsResult(x any) (BrowserBrowserDownloadsResult, error) {
 	return asBrowserDownloadsResult(x)
+}
+
+// BrowserBrowserEdit is CDDL rule 'browser::browser-edit'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEdit = BrowserEdit
+
+func asBrowserBrowserEdit(x any) (BrowserBrowserEdit, error) {
+	return asBrowserEdit(x)
+}
+
+// BrowserBrowserEditArgs is CDDL rule 'browser::browser-edit-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEditArgs = BrowserEditArgs
+
+func asBrowserBrowserEditArgs(x any) (BrowserBrowserEditArgs, error) {
+	return asBrowserEditArgs(x)
+}
+
+// BrowserBrowserEditRefs is CDDL rule 'browser::browser-edit-refs'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEditRefs = BrowserEditRefs
+
+func asBrowserBrowserEditRefs(x any) (BrowserBrowserEditRefs, error) {
+	return asBrowserEditRefs(x)
+}
+
+// BrowserBrowserEditResult is CDDL rule 'browser::browser-edit-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEditResult = BrowserEditResult
+
+func asBrowserBrowserEditResult(x any) (BrowserBrowserEditResult, error) {
+	return asBrowserEditResult(x)
+}
+
+// BrowserBrowserEditText is CDDL rule 'browser::browser-edit-text'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEditText = BrowserEditText
+
+func asBrowserBrowserEditText(x any) (BrowserBrowserEditText, error) {
+	return asBrowserEditText(x)
 }
 
 // BrowserBrowserEmpty is CDDL rule 'browser::browser-empty'; constraints are enforced by Encode/Decode.

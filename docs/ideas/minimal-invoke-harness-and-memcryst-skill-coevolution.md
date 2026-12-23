@@ -57,5 +57,20 @@ Three TTCL 2026 papers converge on the exact Coglet thesis:
 
 ## Acceptance Criteria
 
-- [ ] A prototype test demonstrates outcome-weighted retrieval ranking over 50 simulated episodes where unhelpful memories drop below helpful ones without text mutation.
-- [ ] Budgeted recursive `invoke` tests prove depth/budget exhaustion fails closed deterministically.
+- [x] A prototype test demonstrates outcome-weighted retrieval ranking over 50 simulated episodes where unhelpful memories drop below helpful ones without text mutation.
+- [x] Budgeted recursive `invoke` tests prove depth/budget exhaustion fails closed deterministically.
+
+## Evidence & Outcome (2026-12-23)
+
+Both criteria are met at prototype level, by these tests:
+
+- Ranking: `fifty_episodes_rank_helpful_above_unhelpful_without_touching_records` in
+  [`influence.rs`](../../sdk/memory/tests/influence.rs). The Memory coglet uses the same ledger.
+- Fail-closed budgets: `invoke_exhaustion_fail_closed` and `invoke_replay_identical` in
+  [`invoke_budget.rs`](../../crates/coglet-runtime/tests/invoke_budget.rs).
+
+Status stays `in-progress`. Still open from the proposed design:
+
+- `InvokeJournal` only does budget accounting. No runtime or Router path calls it, and the audit of
+  Router control flow against `invoke` is not recorded here.
+- The pipeline that promotes high-weight skills into Wasm coglets through `stdpatch` is not built.

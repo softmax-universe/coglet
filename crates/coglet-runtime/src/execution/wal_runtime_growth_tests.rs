@@ -167,9 +167,11 @@ fn live_steps_retain_each_distinct_file_once_and_never_rebuild_history() {
     service.enqueue(event(steps as u64)).unwrap();
     assert!(!service.store.records_rebuilt());
     drop(service);
-    // A reopened service validates by replay, keeps nothing it rebuilt for
-    // that, and its runtime history shares the store's files outright.
+    // A reopened service validates by replay, one record at a time, and its
+    // runtime history shares the store's files outright.
+    let before = rebuilds();
     let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
+    assert_eq!(rebuilds(), before, "opening rebuilt whole history");
     assert!(!reopened.store.records_rebuilt());
     let mut seen = Vec::new();
     assert!(reopened.store.unshared_bytes(&mut seen) < code.len() * 3 / 2);

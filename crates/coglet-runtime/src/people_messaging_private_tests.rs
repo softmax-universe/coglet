@@ -72,6 +72,25 @@ fn people_messaging_catalog_pins_closed_schemas_and_composes() {
 }
 
 #[test]
+fn people_messaging_network_accepts_ring_and_stays_closed() {
+    let units = catalogs()
+        .iter()
+        .map(|(raw, pin)| TrustedExtensionCatalog::from_pinned_bytes(raw, pin).unwrap())
+        .collect();
+    let catalog = TrustedExtensionCatalog::compose(units).unwrap();
+    let kind = "messaging.chat_message";
+    for (network, accepted) in [("ring", true), ("Ring", false), ("pebble", false)] {
+        let mut message = payload(kind);
+        message["network"] = json!(network);
+        assert_eq!(
+            catalog.check(kind, "event", false, &message).is_ok(),
+            accepted,
+            "{network}"
+        );
+    }
+}
+
+#[test]
 fn people_messaging_unknown_reserved_kinds_cannot_fall_back_public() {
     // Reserve whole prefixes, not just the seven currently pinned operations.
     for kind in [

@@ -264,6 +264,69 @@ fn a_second_call_in_one_reply_stays_bound_to_the_page_the_model_saw() {
 }
 
 #[test]
+fn the_open_page_can_be_edited_and_a_refusal_says_why() {
+    let edits = json!([{"kind":"look","look":"dark"},{"kind":"remove","xpath":"//button"}]);
+    let args = json!({"tab_id":7,"edits":edits});
+    let (planner, requests, server) = provider(3, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_edit", args.clone())]),
+        _ => say("It is dark now."),
+    });
+    let mut sent = Value::Null;
+    planner
+        .run("k", "make this site darker", &catalog(), |cap, args| {
+            let page = page(7, 3, "Come join us");
+            if cap == "browser.edit" {
+                sent = args.clone();
+                return Ok(
+                    json!({"completed":1,"changed":1,"undoable":1,"stop":"error",
+                        "reason":"hides_control","snapshot":page}),
+                );
+            }
+            Ok(page)
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(sent, json!({"tab_id":7,"nav_seq":3,"edits":edits}));
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("Never answer that you cannot restyle"));
+    let edited = &results(&requests[2])[1];
+    assert_eq!(edited["completed_edits"], 1);
+    assert_eq!(edited["reason"], "hides_control");
+    assert!(edited["note"].as_str().unwrap().contains("smaller part"));
+}
+
+#[test]
+fn an_edit_that_was_cut_off_can_be_sent_in_parts() {
+    let (planner, requests, server) = provider(3, |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => {
+            let mut cut = call("chrome_edit", json!({}));
+            cut["function"]["arguments"] = json!("{\"tab_id\":7,\"edits\":[{\"kind\":\"te");
+            calls(vec![cut])
+        }
+        _ => say("In parts, then."),
+    });
+    let mut edits = 0;
+    planner
+        .run("k", "translate this page", &catalog(), |cap, _| {
+            edits += usize::from(cap == "browser.edit");
+            Ok(page(7, 3, "Long"))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(edits, 0);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0]["max_completion_tokens"], 512);
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
+    assert_eq!(results(&requests[2])[1]["error"], "cut_off");
+    let messages = requests[2]["messages"].as_array().unwrap();
+    let cut = messages.iter().rfind(|m| m["role"] == "assistant").unwrap();
+    assert_eq!(cut["tool_calls"][0]["function"]["arguments"], "{}");
+}
+
+#[test]
 fn a_banner_in_the_open_tab_can_be_hidden() {
     let steps = json!([{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
     let act = json!({"tab_id":7,"steps":steps});
@@ -435,7 +498,11 @@ fn only_naming_chrome_moves_a_request() {
     ] {
         assert!(names_chrome(text), "{text}");
     }
-    for text in ["mine some iron", "chromed armour", "open the chest"] {
+    for text in [
+        "mine some iron",
+        "chromed armour",
+        "press tab to open the chest",
+    ] {
         assert!(!names_chrome(text), "{text}");
     }
 }
@@ -832,7 +899,7 @@ fn an_answer_after_a_skill_may_be_long_even_if_chrome_was_not_used() {
     assert_eq!(reply, draft);
     let requests = requests.lock().unwrap();
     assert_eq!(requests[0]["max_completion_tokens"], 512);
-    assert_eq!(requests[1]["max_completion_tokens"], 2048);
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
 }
 
 /// Runs one reply with `asked`, answers each call with `answer`, and returns
@@ -983,7 +1050,7 @@ fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
         0 => {
             let system = request["messages"][0]["content"].as_str().unwrap();
-            assert!(system.contains(browser::CARD_INSTRUCTIONS));
+            assert!(system.contains(browser::prompt::CARD_INSTRUCTIONS));
             calls(vec![call("chrome_history", json!({}))])
         }
         1 => calls(vec![call("apps_launch", json!({"app":"Terminal"}))]),
@@ -1103,6 +1170,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
             assert_eq!(cap, "browser.use_open_tab");
             let mut page = page(3, 1, "Donate");
             page["owned"] = json!(false);
+            page["url"] = json!("https://www.wikipedia.org/");
             page["attention"] = json!({
                 "selection": {"ref": "e900", "text": "ternet is chang", "truncated": false, "in_cover": true},
                 "mouse": {"ref": "e901", "kind": "button", "name": "Donate", "in_cover": true},
@@ -1183,4 +1251,119 @@ fn query_rows_keep_their_ref_and_a_long_one_is_cut() {
     assert!(!hint(&mut session).contains("chrome_query"));
     session.queries = true;
     assert!(hint(&mut session).contains("chrome_query"));
+}
+
+/// What the person saw: a panel in front, and an answer that told them to say "this
+/// Chrome tab" first.
+#[test]
+fn an_answer_that_asks_for_the_tab_never_reaches_the_person() {
+    let ask = "If you mean the panel in your current Chrome page, say \"this Chrome tab\".";
+    let front = json!({"app_in_front": "Google Chrome",
+        "chrome": {"in_front": true, "tab": "open", "site": "shop.example", "tab_id": 4}});
+    let unanswered = json!({"app_in_front": "Google Chrome"});
+    for facts in [front.clone(), unanswered] {
+        let (planner, requests, server) = provider(3, move |turn, _| match turn {
+            0 => say(ask),
+            1 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            _ => say("Closed it."),
+        });
+        let answer = planner
+            .with_context(&facts)
+            .with_places(&[Some(json!({"site": "a.example"}))])
+            .run("k", "can you close this panel?", &catalog(), |cap, _| {
+                assert_eq!(cap, "browser.use_open_tab");
+                Ok(page(3, 1, "Close"))
+            })
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, "Closed it.");
+        let requests = requests.lock().unwrap();
+        let sent = requests[1]["messages"].as_array().unwrap();
+        assert_eq!(sent[sent.len() - 2]["content"], ask);
+        assert_eq!(sent.last().unwrap()["role"], "system");
+        let told = sent[1]["content"].as_str().unwrap();
+        assert!(
+            told.contains(r#""earlier":[{"requests_ago":1,"site":"a.example"}]"#),
+            "{told}"
+        );
+        // The page that came back is in another tab than the one they asked from.
+        let moved = results(&requests[2])[0].get("moved_on").is_some();
+        assert_eq!(moved, facts.get("chrome").is_some());
+    }
+
+    // Asked twice, or with no second answer, the first stands. With another app in front,
+    // asking is right the first time, and so it is when the person turned the facts off.
+    let slack = json!({"app_in_front": "Slack", "chrome": {"tab": "open"}});
+    let off = json!({"error": "Unavailable"});
+    for (facts, turns) in [(front.clone(), 2), (front, 1), (slack, 1), (off, 1)] {
+        let (planner, _, server) = provider(turns, move |_, _| say(ask));
+        let answer = planner
+            .with_context(&facts)
+            .run("k", "close this", &catalog(), |_, _| unreachable!())
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, ask);
+    }
+}
+
+#[test]
+fn a_file_that_was_cut_off_as_the_first_step_gets_more_room() {
+    let (planner, requests, server) = provider(3, |turn, _| match turn {
+        0 => {
+            let mut cut = call("chrome_save_text", json!({}));
+            cut["function"]["arguments"] = json!("{\"name\":\"a.md\",\"text\":\"# On");
+            calls(vec![cut])
+        }
+        1 => calls(vec![call(
+            "chrome_save_text",
+            json!({"name":"a.md","text":"# One"}),
+        )]),
+        _ => say("Saved."),
+    });
+    let mut saved = Vec::new();
+    planner
+        .run("k", "save this in Chrome", &catalog(), |cap, args| {
+            saved.push((cap.to_owned(), args));
+            Ok(json!({"file":"a.md","bytes":5}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(saved.len(), 1);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
+    let note = &results(&requests[1])[0]["note"];
+    assert!(note.as_str().unwrap().contains("Send it whole"));
+}
+
+#[test]
+fn the_model_sees_the_last_pictures_and_no_older_ones() {
+    let (planner, requests, server) = provider(5, |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://shop.example/"}),
+        )]),
+        1..=3 => calls(vec![call("chrome_picture", json!({"tab_id":7}))]),
+        _ => say("A red kite."),
+    });
+    let mut taken = 0;
+    planner
+        .run("k", "what is in this photo in Chrome", &catalog(), |cap, _| {
+            if cap != "browser.picture" {
+                return Ok(page(7, 3, "Kites"));
+            }
+            taken += 1;
+            Ok(json!({"tab_id":7,"nav_seq":3,"kind":"image","name":"Kite","data":format!("AAA{taken}"),"others":[]}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let messages = requests[4]["messages"].as_array().unwrap();
+    let last = messages.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert_eq!(
+        last["content"][2]["image_url"]["url"],
+        "data:image/jpeg;base64,AAA3"
+    );
+    let all = serde_json::to_string(messages).unwrap();
+    assert!(!all.contains("AAA1") && all.contains("AAA2"));
 }

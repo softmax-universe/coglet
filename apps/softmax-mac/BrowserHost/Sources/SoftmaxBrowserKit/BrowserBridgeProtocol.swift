@@ -205,13 +205,14 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query"
+        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
     public static let hostOnlyOperations: Set<String> = [
         "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
-        "task.join_active", "task.join_earlier"
+        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs",
+        "task.media", "task.picture", "task.save_text", "task.watch", "task.watches"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
@@ -280,6 +281,13 @@ public enum BrowserOperationPolicy {
                 }
                 for column in columns { _ = try text(column, min: 1, max: 1_024, name: "columns") }
             }
+        case "browser.edit":
+            try closed(fields, required: ["tab_id", "nav_seq", "edits"], optional: [])
+            _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
+            guard let edits = fields["edits"]?.arrayValue, (1...20).contains(edits.count) else {
+                throw BrowserBridgeError.invalidArgument("edits must hold 1..20 entries")
+            }
+            for edit in edits { try validateEdit(edit) }
         case "browser.batch":
             try closed(fields, required: ["tab_id", "nav_seq", "steps"], optional: [])
             _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
@@ -314,6 +322,60 @@ public enum BrowserOperationPolicy {
             throw BrowserBridgeError.unsupported("operation is not available")
         }
         return args
+    }
+
+    /// CSS and HTML are data for the extension's fixed code, which decides what reaches the page.
+    /// Only their shape and size are checked here.
+    public static func validateEdit(_ edit: BrowserJSON) throws {
+        guard case .object(let fields) = edit, let kind = fields["kind"]?.stringValue else {
+            throw BrowserBridgeError.invalidArgument("edit must be an object with kind")
+        }
+        func parts() throws {
+            guard (fields["refs"] == nil) != (fields["xpath"] == nil) else { throw BrowserBridgeError.invalidArgument("refs or xpath") }
+            if fields["xpath"] != nil { _ = try text(fields["xpath"], min: 1, max: 1_024, name: "xpath"); return }
+            guard let refs = fields["refs"]?.arrayValue, (1...256).contains(refs.count) else { throw BrowserBridgeError.invalidArgument("refs") }
+            for item in refs { _ = try ref(item) }
+        }
+        func one(_ key: String, of allowed: Set<String>) throws {
+            guard allowed.contains(try text(fields[key], min: 1, max: 16, name: key)) else { throw BrowserBridgeError.invalidArgument(key) }
+        }
+        let places: Set<String> = ["before", "after", "start", "end"]
+        switch kind {
+        case "look":
+            try closed(fields, required: ["kind", "look"], optional: [])
+            try one("look", of: ["dark", "light", "dim", "sepia", "grey", "normal"])
+        case "css":
+            try closed(fields, required: ["kind", "css"], optional: [])
+            _ = try text(fields["css"], min: 1, max: 16_384, name: "css")
+        case "style":
+            try closed(fields, required: ["kind", "css"], optional: ["refs", "xpath"]); try parts()
+            _ = try text(fields["css"], min: 1, max: 2_048, name: "css")
+        case "text":
+            try closed(fields, required: ["kind", "items"], optional: [])
+            guard let items = fields["items"]?.arrayValue, (1...256).contains(items.count) else { throw BrowserBridgeError.invalidArgument("items") }
+            for item in items {
+                guard case .object(let entry) = item else { throw BrowserBridgeError.invalidArgument("items") }
+                try closed(entry, required: ["ref", "text"], optional: []); _ = try ref(entry["ref"])
+                _ = try text(entry["text"], min: 0, max: 4_096, name: "text")
+            }
+        case "replace":
+            try closed(fields, required: ["kind", "find", "with"], optional: [])
+            _ = try text(fields["find"], min: 1, max: 256, name: "find"); _ = try text(fields["with"], min: 0, max: 256, name: "with")
+        case "insert":
+            try closed(fields, required: ["kind", "ref", "where", "html"], optional: []); _ = try ref(fields["ref"])
+            try one("where", of: places.union(["instead"]))
+            _ = try text(fields["html"], min: 1, max: 32_768, name: "html")
+        case "remove":
+            try closed(fields, required: ["kind"], optional: ["refs", "xpath"]); try parts()
+        case "move", "copy":
+            try closed(fields, required: ["kind", "to", "where"], optional: ["refs", "xpath"]); try parts()
+            _ = try ref(fields["to"]); try one("where", of: places)
+        case "undo":
+            try closed(fields, required: ["kind"], optional: ["steps"])
+            if fields["steps"] != nil { _ = try range(fields, "steps", 1...1_000) }
+        default:
+            throw BrowserBridgeError.invalidArgument("unknown edit kind")
+        }
     }
 
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {

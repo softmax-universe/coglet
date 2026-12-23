@@ -55,6 +55,14 @@
       "resources": [],
       "single_owner": true
     },
+    "browser.edit": {
+      "direction": "action",
+      "entry": "browser.control",
+      "input": "https://softmax.com/schemas/browser/v1#browser-edit-args",
+      "output": "https://softmax.com/schemas/browser/v1#browser-edit-result",
+      "resources": [],
+      "single_owner": true
+    },
     "browser.extract": {
       "direction": "action",
       "entry": "browser.control",
@@ -599,6 +607,569 @@
             "max": 32,
             "min": 0,
             "op": "array"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-edit": {
+      "items": [
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "look"
+              }
+            },
+            {
+              "name": "look",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "op": "literal",
+                    "value": "dark"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "light"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "dim"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "sepia"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "grey"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "normal"
+                  }
+                ],
+                "op": "union"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "css"
+              }
+            },
+            {
+              "name": "css",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 16384,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "style"
+              }
+            },
+            {
+              "name": "refs",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-refs",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "xpath",
+              "optional": true,
+              "type": {
+                "name": "browser-xpath",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "css",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 2048,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "text"
+              }
+            },
+            {
+              "name": "items",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-edit-text",
+                  "op": "ref"
+                },
+                "max": 256,
+                "min": 1,
+                "op": "array"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "replace"
+              }
+            },
+            {
+              "name": "find",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "with",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 0,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "insert"
+              }
+            },
+            {
+              "name": "ref",
+              "optional": false,
+              "type": {
+                "name": "browser-ref",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "where",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "op": "literal",
+                    "value": "before"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "after"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "start"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "end"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "instead"
+                  }
+                ],
+                "op": "union"
+              }
+            },
+            {
+              "name": "html",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 32768,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "remove"
+              }
+            },
+            {
+              "name": "refs",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-refs",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "xpath",
+              "optional": true,
+              "type": {
+                "name": "browser-xpath",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "op": "literal",
+                    "value": "move"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "copy"
+                  }
+                ],
+                "op": "union"
+              }
+            },
+            {
+              "name": "refs",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-refs",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "xpath",
+              "optional": true,
+              "type": {
+                "name": "browser-xpath",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "to",
+              "optional": false,
+              "type": {
+                "name": "browser-ref",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "where",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "op": "literal",
+                    "value": "before"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "after"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "start"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "end"
+                  }
+                ],
+                "op": "union"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "undo"
+              }
+            },
+            {
+              "name": "steps",
+              "optional": true,
+              "type": {
+                "max": 1000,
+                "min": 1,
+                "op": "range"
+              }
+            }
+          ],
+          "op": "record"
+        }
+      ],
+      "op": "union"
+    },
+    "browser-edit-args": {
+      "fields": [
+        {
+          "name": "tab_id",
+          "optional": false,
+          "type": {
+            "name": "browser-tab-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "nav_seq",
+          "optional": false,
+          "type": {
+            "name": "browser-nav-seq",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "edits",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-edit",
+              "op": "ref"
+            },
+            "max": 20,
+            "min": 1,
+            "op": "array"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-edit-refs": {
+      "item": {
+        "name": "browser-ref",
+        "op": "ref"
+      },
+      "max": 256,
+      "min": 1,
+      "op": "array"
+    },
+    "browser-edit-result": {
+      "fields": [
+        {
+          "name": "tab_id",
+          "optional": false,
+          "type": {
+            "name": "browser-tab-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "nav_seq",
+          "optional": false,
+          "type": {
+            "name": "browser-nav-seq",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "completed",
+          "optional": false,
+          "type": {
+            "max": 20,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "changed",
+          "optional": false,
+          "type": {
+            "max": 65536,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "undoable",
+          "optional": false,
+          "type": {
+            "max": 1000,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "stop",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "done"
+              },
+              {
+                "op": "literal",
+                "value": "error"
+              },
+              {
+                "op": "literal",
+                "value": "navigated"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "reason",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 64,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "snapshot",
+          "optional": false,
+          "type": {
+            "name": "browser-snapshot-result",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-edit-text": {
+      "fields": [
+        {
+          "name": "ref",
+          "optional": false,
+          "type": {
+            "name": "browser-ref",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 4096,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
           }
         }
       ],
@@ -2230,6 +2801,8 @@
     "https://softmax.com/schemas/browser/v1#browser-cookies-args": "browser-cookies-args",
     "https://softmax.com/schemas/browser/v1#browser-cookies-result": "browser-cookies-result",
     "https://softmax.com/schemas/browser/v1#browser-downloads-result": "browser-downloads-result",
+    "https://softmax.com/schemas/browser/v1#browser-edit-args": "browser-edit-args",
+    "https://softmax.com/schemas/browser/v1#browser-edit-result": "browser-edit-result",
     "https://softmax.com/schemas/browser/v1#browser-empty": "browser-empty",
     "https://softmax.com/schemas/browser/v1#browser-extract-args": "browser-extract-args",
     "https://softmax.com/schemas/browser/v1#browser-extract-result": "browser-extract-result",

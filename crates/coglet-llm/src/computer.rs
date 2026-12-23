@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 27] = [
+pub const CAPABILITIES: [&str; 35] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -20,9 +20,17 @@ pub const CAPABILITIES: [&str; 27] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
+    "browser.list_tabs",
+    "browser.arrange_tabs",
+    "browser.media",
+    "browser.picture",
+    "browser.save_text",
+    "browser.watch",
+    "browser.watches",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
+    "browser.edit",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -41,6 +49,10 @@ const BROWSER_ROUNDS: usize = 24;
 const BROWSER_CALLS: usize = 32;
 /// Time left at which a Chrome turn must answer instead of taking another step.
 const WRAP_UP: Duration = Duration::from_secs(60);
+/// How long one model reply may take. Edits to a page take longer to write out.
+const REPLY: Duration = Duration::from_secs(30);
+const LONG_WAIT: Duration = Duration::from_secs(60);
+const LONG_REPLY: u32 = 6144;
 /// Retained dialogue is deliberately small and never includes tool messages.
 pub const HISTORY_TURNS: usize = 8;
 pub const HISTORY_ENTRY_BYTES: usize = 4096;
@@ -106,6 +118,7 @@ pub struct Planner {
     endpoint: String,
     domain_updates: Vec<(String, String)>,
     context: Option<Value>,
+    asked_tab: Option<u64>,
     clock: Box<dyn Fn() -> std::time::SystemTime + Send + Sync>,
     deadline: Option<Instant>,
     language: Option<String>,
@@ -125,12 +138,13 @@ impl Planner {
             endpoint,
             domain_updates: Vec::new(),
             context: None,
+            asked_tab: None,
             clock: Box::new(std::time::SystemTime::now),
             deadline: None,
             language: None,
             trace: None,
             client: reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
+                .timeout(REPLY)
                 .build()
                 .map_err(|_| "planner setup failed")?,
         })
@@ -151,6 +165,16 @@ impl Planner {
     /// The app's answer to `context.now`. Only checked facts reach the model.
     pub fn with_context(mut self, answer: &Value) -> Self {
         self.context = context::facts(answer);
+        self.asked_tab = context::tab(answer);
+        self
+    }
+    /// Where the person was for each request in the history. Comes after `with_context`,
+    /// and says nothing without it.
+    pub fn with_places(mut self, places: &[Option<Value>]) -> Self {
+        let earlier = context::earlier(places);
+        if let Some(facts) = self.context.as_mut().filter(|_| !earlier.is_empty()) {
+            facts["earlier"] = json!(earlier);
+        }
         self
     }
     /// Host-validated tag of the person's language. Replies stay in it, whatever
@@ -249,6 +273,40 @@ impl Planner {
         active: impl Fn() -> bool,
         mut execute: impl FnMut(&str, Value) -> Result<Value>,
     ) -> Result<String> {
+        let mut set_aside = None;
+        let mut used = false;
+        let ran = self.plan(
+            key,
+            text,
+            modality,
+            history,
+            catalog,
+            &active,
+            |cap, args| {
+                used = true;
+                execute(cap, args)
+            },
+            &mut set_aside,
+        );
+        match (ran, set_aside) {
+            // The second look failed before it did anything, so the first answer stands.
+            (Err(_), Some(answer)) if !used && active() => Ok(answer),
+            (ran, _) => ran,
+        }
+    }
+    /// `set_aside` receives an answer that was sent back to the model.
+    #[allow(clippy::too_many_arguments)]
+    fn plan(
+        &self,
+        key: &str,
+        text: &str,
+        modality: TurnModality,
+        history: &[(String, String)],
+        catalog: &[Value],
+        active: impl Fn() -> bool,
+        mut execute: impl FnMut(&str, Value) -> Result<Value>,
+        set_aside: &mut Option<String>,
+    ) -> Result<String> {
         if text.len() > 16_384 || catalog.len() > CAPABILITIES.len() {
             return Err("planner input too large".into());
         }
@@ -297,7 +355,12 @@ impl Planner {
                 "The user typed this turn on their Mac. They can also speak aloud to Babybear via microphone speech transcription. Your reply is spoken/shown on their Mac. Do not describe this typed turn as microphone speech."
             }
         };
+        let opens = names
+            .iter()
+            .find(|(_, cap)| *cap == "browser.use_open_tab")
+            .map(|(name, _)| name.clone());
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
+        let edits = names.values().any(|cap| cap == "browser.edit");
         let offers_skills = !skills.is_empty();
         let codes = browser::code::NEEDS
             .iter()
@@ -307,13 +370,25 @@ impl Planner {
             chrome += context::INSTRUCTIONS;
         }
         if names.values().any(|cap| browser::is_browser(cap)) {
-            chrome += browser::INSTRUCTIONS;
+            chrome += browser::prompt::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
-                chrome += browser::CARD_INSTRUCTIONS;
+                chrome += browser::prompt::CARD_INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.list_tabs") {
+                chrome += browser::tabs::INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.picture") {
+                chrome += browser::media::INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.watch") {
+                chrome += browser::watch::INSTRUCTIONS;
             }
             if codes {
-                chrome += browser::CODE_INSTRUCTIONS;
+                chrome += browser::prompt::CODE_INSTRUCTIONS;
                 tools.push(browser::code::tool());
+            }
+            if edits {
+                chrome += browser::edit::INSTRUCTIONS;
             }
             if offers_skills {
                 let before = history.last().map(|(user, _)| user.as_str());
@@ -348,7 +423,7 @@ impl Planner {
             )}));
         }
         if let Some(facts) = &self.context {
-            messages.push(context::message(facts));
+            messages.push(context::message(facts, opens.as_deref()));
         }
         messages.push(json!({"role":"user","content":text}));
         self.trace("context", || {
@@ -361,10 +436,14 @@ impl Planner {
         session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        // Set by a call that was cut off, which then gets room.
+        let mut writing = false;
+        // The last long reply must leave time for the answer after it.
+        let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let mut code_calls = browser::code::CALLS;
         let near_end = || {
             self.deadline
-                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
+                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < wrap_up_at)
         };
         for round in 1..=BROWSER_ROUNDS {
             if round > ROUNDS + skill_rounds && !session.used() {
@@ -374,9 +453,15 @@ impl Planner {
             let wrap_up =
                 session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
             // A browser task needs room for long steps and a written-out answer.
-            let long = session.used() || skills.used();
+            let long = session.used() || skills.used() || writing;
+            // Edits hold the text or the parts of a page, written out.
+            let most = match (long, edits) {
+                (true, true) => LONG_REPLY,
+                (true, false) => 2048,
+                _ => 512,
+            };
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
-                "max_completion_tokens": if long { 2048 } else { 512 }});
+                "max_completion_tokens": most});
             if wrap_up {
                 request["tool_choice"] = json!("none");
             }
@@ -388,6 +473,11 @@ impl Planner {
                 .client
                 .post(&self.endpoint)
                 .bearer_auth(key)
+                .timeout(if long && edits && !wrap_up {
+                    LONG_WAIT
+                } else {
+                    REPLY
+                })
                 .json(&request)
                 .send()
                 .map_err(|_| "planner transport failed")?;
@@ -434,6 +524,18 @@ impl Planner {
                 if !active() {
                     return Err("planner cancelled".into());
                 }
+                // Rules alone did not keep the model from asking which tab.
+                if let Some(tool) = opens.as_deref().filter(|_| {
+                    calls == 0
+                        && set_aside.is_none()
+                        && context::asks_which_page(text, self.context.as_ref())
+                }) {
+                    *set_aside = Some(text.to_owned());
+                    self.trace("look_first", || json!({"instead_of":text}));
+                    messages.push(json!({"role":"assistant","content":text}));
+                    messages.push(context::look_first(tool));
+                    continue;
+                }
                 return Ok(text.into());
             }
             if wrap_up {
@@ -471,11 +573,35 @@ impl Planner {
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or("invalid tool arguments")?;
-                if raw.len() > 16_384 {
+                let long = matches!(cap, "browser.edit" | "browser.save_text");
+                if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err("tool arguments too large".into());
                 }
-                let args: Value =
-                    serde_json::from_str(raw).map_err(|_| "invalid tool arguments")?;
+                let args = match serde_json::from_str::<Value>(raw) {
+                    Ok(args) => args,
+                    // Cut off in the middle of a long text. Nothing was sent, so it can be split.
+                    Err(_) if long => {
+                        writing = true;
+                        let last = messages.iter_mut().rfind(|m| m["role"] == "assistant");
+                        let calls = last.and_then(|m| m["tool_calls"].as_array_mut());
+                        for cut in calls
+                            .into_iter()
+                            .flatten()
+                            .filter(|c| c["id"] == call["id"])
+                        {
+                            cut["function"]["arguments"] = json!("{}");
+                        }
+                        let note = if cap == "browser.edit" {
+                            "That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."
+                        } else {
+                            "That was cut off, so nothing was saved. Send it whole once more: there is more room now. If that is cut off too, shorten it, or for rows and text from pages use save in chrome_code. Each call makes a file of its own."
+                        };
+                        messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":
+                            json!({"error":"cut_off","note":note}).to_string()}));
+                        continue;
+                    }
+                    Err(_) => return Err("invalid tool arguments".into()),
+                };
                 if !args.is_object() {
                     return Err("invalid tool arguments".into());
                 }
@@ -503,7 +629,17 @@ impl Planner {
                     json!({"error":"refused","note":"Not available in a turn that has read a web page. The person can ask for it next."})
                 } else if is_browser {
                     match session.request(cap, args) {
-                        Ok(args) => session.result(cap, &execute(cap, args)?),
+                        Ok(args) => {
+                            let raw = execute(cap, args)?;
+                            let mut result = session.result(cap, &raw);
+                            if cap == "browser.use_open_tab"
+                                && let Some(note) =
+                                    context::moved(self.context.as_ref(), self.asked_tab, &raw)
+                            {
+                                result["moved_on"] = json!(note);
+                            }
+                            result
+                        }
                         Err(reason) => json!({"error":"invalid_argument","note":reason}),
                     }
                 } else {
@@ -525,6 +661,7 @@ impl Planner {
                 }
                 messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":encoded}));
             }
+            browser::media::show(&mut messages, std::mem::take(&mut session.pictures));
             browser::trim(&mut messages, &mut pages);
         }
         Err("planner step budget exceeded".into())

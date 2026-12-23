@@ -71,6 +71,12 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "browser.tabs":
                 let notes = attention.value.map { ["attention": BrowserJSON.object($0)] } ?? [:]
                 return notes.merging(["connected": .bool(true), "browser": .string("Chromium"), "tabs": .array([])]) { $1 }
+            case "task.list_tabs", "task.arrange_tabs":
+                let urls: [(Int64, String)] = [(4, "https://shop.example/"), (5, "file:///private"), (6, "chrome://newtab/")]
+                let tabs = urls.map { id, url in
+                    BrowserJSON.object(["tab_id": .int(id), "url": .string(url), "title": .string("T")])
+                }
+                return ["tabs": .array(tabs), "left_out": .int(0), "can_reopen": .int(1), "done": .int(1), "asked": .int(1)]
             case "browser.prepare_commit":
                 return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
@@ -441,6 +447,69 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(chrome.log.value.filter { $0 == "task.join_active" }.count, 1)
     }
 
+    func testThePersonsTabsAreListedAndTidiedOnlyBeforeAPageWasRead() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        let close: [String: Any] = ["action": "close", "tab_ids": [4]]
+        let early = await tools.perform("browser.arrange_tabs", close, turn: "a")
+        XCTAssertEqual(code(early), "not_listed")
+        let extra = await tools.perform("browser.list_tabs", ["query": "x"], turn: "a")
+        XCTAssertEqual(code(extra), "invalid_argument")
+        let list = await tools.perform("browser.list_tabs", [:], turn: "a")
+        // What the site rules refuse is dropped here too.
+        XCTAssertEqual((list["tabs"] as? [[String: Any]])?.compactMap { $0["tab_id"] as? Int }, [4, 6])
+        let closed = await tools.perform("browser.arrange_tabs", close, turn: "a")
+        XCTAssertEqual(closed["done"] as? Int, 1)
+        XCTAssertEqual(chrome.sent.value.last?["args"], .object(["action": .string("close"), "tab_ids": .array([.int(4)])]))
+        let unknown = await tools.perform("browser.arrange_tabs", ["action": "close", "tab_ids": [4], "force": true], turn: "a")
+        XCTAssertEqual(code(unknown), "invalid_argument")
+        // Titles are written by pages, so they can't lead to the page in front.
+        let open = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertEqual(code(open), "after_page")
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        let tooLate: [(String, [String: Any])] = [
+            ("browser.list_tabs", [:]), ("browser.arrange_tabs", close), ("browser.arrange_tabs", ["action": "reopen"])
+        ]
+        for (operation, arguments) in tooLate {
+            let late = await tools.perform(operation, arguments, turn: "a")
+            XCTAssertEqual(code(late), "after_page")
+        }
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.list_tabs", "task.arrange_tabs", "browser.open"])
+        turn = "b"
+        tools.turnChanged()
+        let back = await tools.perform("browser.arrange_tabs", ["action": "reopen"], turn: "b")
+        XCTAssertEqual(back["done"] as? Int, 1)
+        let unseen = await tools.perform("browser.arrange_tabs", close, turn: "b")
+        XCTAssertEqual(code(unseen), "not_listed", "reopening is not a list")
+        chrome.refused.mutate { $0 = ["task.list_tabs": "tab is not part of this task"] }
+        let outdated = await tools.perform("browser.list_tabs", [:], turn: "b")
+        XCTAssertEqual(code(outdated), "extension_outdated")
+    }
+
+    func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.save_text", ["name": "Notes.md", "text": "# Notes"], turn: "a")
+        // Saving text shows nothing of a page, so the tab in front may still be used.
+        let front = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertNil(code(front))
+        _ = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 150], turn: "a")
+        let path = await tools.perform("browser.save_text", ["name": "a.md", "text": "x", "path": "/tmp"], turn: "a")
+        XCTAssertEqual(code(path), "invalid_argument")
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.join_active", "task.media"])
+        XCTAssertEqual(chrome.sent.value.last?["args"]?["value"], .int(150))
+        // The bridge takes whole numbers only, so the planner and the extension send no others.
+        let fraction = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 1.5], turn: "a")
+        XCTAssertEqual(code(fraction), "invalid_argument")
+        _ = await tools.perform("browser.picture", ["tab_id": 7, "ref": "e4"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.picture"))
+        _ = await tools.perform("browser.watches", ["action": "list"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.watches"))
+        chrome.unknown.mutate { $0 = ["task.media"] }
+        let outdated = await tools.perform("browser.media", ["tab_id": 7, "action": "look"], turn: "a")
+        XCTAssertEqual(code(outdated), "extension_outdated")
+    }
+
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
@@ -506,9 +575,10 @@ final class BrowserTurnToolsTests: XCTestCase {
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
-            "browser.delete_cookies", "browser.downloads", "browser.extract", "browser.history", "browser.keep",
-            "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
+            "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
+            "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
+            "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.watch", "browser.watches"
         ])
     }
 }
