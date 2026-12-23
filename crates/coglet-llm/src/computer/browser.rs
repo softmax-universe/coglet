@@ -354,6 +354,9 @@ impl Session {
             // If the tab has moved on, the extension answers `conflict`.
             "browser.batch" | "browser.edit" => {
                 act::request(&mut args);
+                if let Some(edits) = args.get_mut("edits").and_then(Value::as_array_mut) {
+                    edit::request(edits);
+                }
                 args.insert("nav_seq".into(), json!(nav_seq));
             }
             "browser.history" => {

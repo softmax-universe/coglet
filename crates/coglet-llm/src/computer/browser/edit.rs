@@ -55,6 +55,19 @@ pub fn tool(capability: &str) -> Option<Tool> {
 }
 
 /// How an edit ended, next to the page as it is then.
+/// Models put the declarations of a style edit in a field named `style`.
+pub fn request(edits: &mut [Value]) {
+    for edit in edits.iter_mut().filter_map(Value::as_object_mut) {
+        let takes_css = matches!(
+            edit.get("kind").and_then(Value::as_str),
+            Some("css" | "style")
+        );
+        if takes_css && let Some(css) = edit.remove("style") {
+            edit.entry("css").or_insert(css);
+        }
+    }
+}
+
 pub fn outcome(raw: &Value, out: &mut Value) {
     out["completed_edits"] = json!(raw["completed"].as_u64());
     out["changed"] = json!(raw["changed"].as_u64());

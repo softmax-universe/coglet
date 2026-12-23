@@ -1481,6 +1481,21 @@ fn edits_can_be_kept_and_the_kept_ones_removed_later() {
 }
 
 #[test]
+fn css_in_a_field_named_style_still_counts() {
+    let (seen, _) = one_reply(
+        vec![call(
+            "chrome_edit",
+            json!({"tab_id":7,"edits":[{"kind":"style","xpath":"//h1","style":"color:#111"},{"kind":"css","style":"p{color:#111}"}]}),
+        )],
+        |_| json!({"completed":2,"changed":2,"undoable":2,"stop":"done","snapshot":page(7, 3, "x")}),
+    );
+    assert_eq!(
+        seen[0].1["edits"],
+        json!([{"kind":"style","xpath":"//h1","css":"color:#111"},{"kind":"css","css":"p{color:#111}"}])
+    );
+}
+
+#[test]
 fn a_tab_that_closes_takes_a_script_but_not_kept_edits_with_it() {
     let edit = |edits: Value| call("chrome_edit", json!({"tab_id":7,"edits":edits}));
     let (planner, requests, server) = provider(5, move |turn, _| match turn {
