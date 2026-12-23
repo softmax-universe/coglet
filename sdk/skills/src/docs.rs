@@ -15,8 +15,11 @@ pub const MAX_DEP_GRAPH_BYTES: usize = 64 * 1024;
 pub const MAX_TELEMETRY_BYTES: usize = 32 * 1024;
 pub const MAX_CATEGORY_BYTES: usize = 48 * 1024;
 pub const MAX_REDIRECT_BYTES: usize = 16 * 1024;
-/// Newest-N cap on `Meta::reported` (each entry is 16 hex chars + JSON overhead, ~20 B).
+/// Newest-N cap on `Meta::reported` (each entry is at most 17 chars + JSON overhead, ~20 B).
+/// Duplicate-pair keys and all other keys each keep at least half when both compete.
 pub const MAX_REPORTED: usize = 512;
+/// Most distinct reads of one query delta that count towards co-usage (pairs grow as n²).
+const MAX_CO_USAGE_PATHS: usize = MAX_SEARCH_LIMIT;
 /// `MAX_REPORTED` hashes (~20 B each) plus the fixed fields fit comfortably.
 pub const MAX_META_BYTES: usize = 16 * 1024;
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
@@ -109,9 +112,29 @@ pub struct Meta {
     /// Bounded to [`MAX_REPORTED`] entries (newest kept) so `index/meta.json` stays under its cap.
     #[serde(default)]
     pub reported: Vec<String>,
+    /// Progress through the duplicate pairs; absent while there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dup_pass: Option<DupPass>,
+}
+
+/// One pass over the sorted duplicate pairs. It restarts only when the set of pairs changes, so an
+/// unchanged corpus stops proposing however many pairs it has.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DupPass {
+    /// Digest of the pair set this pass covers.
+    pub digest: String,
+    /// Pairs still to visit.
+    pub left: u64,
+    /// Last pair visited; the pass, or the next one, resumes after it.
+    pub after: Option<(String, String)>,
 }
 
 impl Meta {
+    pub fn is_reported(&self, key: &str) -> bool {
+        self.reported.contains(&key_hash(key))
+    }
+
     /// Records `key` as reported. Returns `true` when it was not already reported.
     ///
     /// Keys are stored as fixed-width FNV-1a hashes, so arbitrary-length query / path keys cannot
@@ -123,20 +146,47 @@ impl Meta {
         }
         self.reported.push(h);
         if self.reported.len() > MAX_REPORTED {
-            let excess = self.reported.len() - MAX_REPORTED;
-            self.reported.drain(..excess);
+            let dups = self.reported.iter().filter(|h| is_dup_hash(h)).count();
+            let evict_dup = dups > MAX_REPORTED / 2;
+            if let Some(i) = self
+                .reported
+                .iter()
+                .position(|h| is_dup_hash(h) == evict_dup)
+            {
+                self.reported.remove(i);
+            }
         }
         true
     }
 }
 
-/// Fixed-width (16 hex chars) FNV-1a 64-bit hash of a report key.
-fn key_hash(key: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key.as_bytes() {
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn fnv1a(mut h: u64, bytes: &[u8]) -> u64 {
+    for b in bytes {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
+    h
+}
+
+/// Fixed-width FNV-1a 64-bit hash of a report key; duplicate-pair keys are marked with a `d`.
+fn key_hash(key: &str) -> String {
+    let mark = if key.starts_with("dup:") { "d" } else { "" };
+    format!("{mark}{:016x}", fnv1a(FNV_OFFSET, key.as_bytes()))
+}
+
+fn is_dup_hash(hash: &str) -> bool {
+    hash.len() == 17
+}
+
+/// Identifies a sorted set of duplicate pairs.
+pub(crate) fn pairs_digest(pairs: &[(&str, &str)]) -> String {
+    let h = pairs.iter().fold(FNV_OFFSET, |h, (x, y)| {
+        [x, "|", y, "\n"]
+            .iter()
+            .fold(h, |h, s| fnv1a(h, s.as_bytes()))
+    });
     format!("{h:016x}")
 }
 
@@ -270,6 +320,7 @@ impl Telemetry {
         let mut together: Vec<&String> = d.reads.iter().collect();
         together.sort();
         together.dedup();
+        together.truncate(MAX_CO_USAGE_PATHS);
         for i in 0..together.len() {
             for j in (i + 1)..together.len() {
                 let key = format!("{}|{}", together[i], together[j]);
@@ -280,29 +331,39 @@ impl Telemetry {
 
     /// Keeps the buffer bounded: when over budget, drop the lowest-count miss/co-usage keys.
     fn trim_to_budget(&mut self) {
-        for _ in 0..10_000 {
-            let len = serde_json::to_vec(self).map_or(usize::MAX, |b| b.len());
+        let size = |t: &Self| serde_json::to_vec(t).map_or(usize::MAX, |b| b.len());
+        let mut len = size(self);
+        if len <= MAX_TELEMETRY_BYTES {
+            return;
+        }
+        // Sorted once: re-serializing per removed key would exhaust a step on a large batch.
+        let mut victims: Vec<(u64, u8, String)> = self
+            .query_misses
+            .iter()
+            .map(|(k, v)| (*v, 0u8, k.clone()))
+            .chain(self.co_usage.iter().map(|(k, v)| (*v, 1u8, k.clone())))
+            .collect();
+        victims.sort_unstable();
+        for (count, map, key) in victims {
             if len <= MAX_TELEMETRY_BYTES {
-                return;
-            }
-            let victim = self
-                .query_misses
-                .iter()
-                .map(|(k, v)| (*v, 0u8, k.clone()))
-                .chain(self.co_usage.iter().map(|(k, v)| (*v, 1u8, k.clone())))
-                .min();
-            match victim {
-                Some((_, 0, k)) => {
-                    self.query_misses.remove(&k);
-                }
-                Some((_, _, k)) => {
-                    self.co_usage.remove(&k);
-                }
-                None => {
-                    self.search_hits.clear();
-                    self.read_count.clear();
+                // The running length can be off by a comma; confirm before stopping.
+                len = size(self);
+                if len <= MAX_TELEMETRY_BYTES {
+                    return;
                 }
             }
+            // `"key":count,`
+            let entry = serde_json::to_vec(&key).map_or(0, |b| b.len()) + count.to_string().len();
+            len = len.saturating_sub(entry + 2);
+            if map == 0 {
+                self.query_misses.remove(&key);
+            } else {
+                self.co_usage.remove(&key);
+            }
+        }
+        if size(self) > MAX_TELEMETRY_BYTES {
+            self.search_hits.clear();
+            self.read_count.clear();
         }
     }
 }

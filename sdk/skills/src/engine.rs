@@ -11,10 +11,13 @@ use coglet_memory::influence::PPM;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod rules;
 mod uri_dispatch;
 pub use uri_dispatch::{
     ChildHelp, DelegatedCommand, MAX_HELP_CHILDREN, NodeHelp, RunPlan, UriReply,
 };
+
+use rules::{check_projected, next_health};
 
 pub use crate::docs::*;
 use crate::docs::{load_dep_graph, load_redirects, ranked_score, read_json, write_json};
@@ -670,6 +673,14 @@ impl SkillsEngine {
         if pack_id.is_empty() || pack_id.len() > 64 {
             return Err(EngineError::Invalid("pack_id length".into()));
         }
+        // It names `packs/{pack_id}.json`: one safe path segment.
+        if matches!(pack_id, "." | "..")
+            || !pack_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err(EngineError::Invalid("pack_id characters".into()));
+        }
         let mut seen = BTreeSet::new();
         for r in &records {
             r.validate()?;
@@ -826,12 +837,18 @@ impl SkillsEngine {
             st.failures += 1;
             st.consecutive_failures += 1;
             st.consecutive_successes = 0;
-            st.last_error_kind = outcome.error_kind.clone();
+            // Caller-chosen, and the stats document has a small fixed budget.
+            st.last_error_kind = outcome
+                .error_kind
+                .as_ref()
+                .map(|k| k.chars().take(64).collect());
         }
         let judged = st.successes + st.failures;
         st.success_rate_permille = (st.successes * 1000).checked_div(judged).unwrap_or(0) as u32;
         let n = st.run_count;
-        st.avg_duration_ms = (st.avg_duration_ms * (n - 1) + outcome.duration_ms) / n;
+        // Widened: `duration_ms` is caller-chosen. The mean of `u64` values fits in `u64`.
+        let total = u128::from(st.avg_duration_ms) * u128::from(n - 1);
+        st.avg_duration_ms = ((total + u128::from(outcome.duration_ms)) / u128::from(n)) as u64;
         st.health = next_health(before, &st, outcome);
         write_json(
             store,
@@ -876,7 +893,12 @@ impl SkillsEngine {
             .cloned()
             .collect();
         for canonical in paths {
-            let Some(rec) = self.effective(store, &canonical)? else {
+            // Reported by callers: a malformed path is dropped like an unknown one.
+            let rec = match SkillPath::canonical(&canonical) {
+                Ok(_) => self.effective(store, &canonical)?,
+                Err(_) => None,
+            };
+            let Some(rec) = rec else {
                 telemetry.search_hits.remove(&canonical);
                 telemetry.read_count.remove(&canonical);
                 continue;
@@ -926,59 +948,5 @@ fn shard_path(cat: &str, n: usize) -> String {
         format!("index/categories/{cat}.json")
     } else {
         format!("index/categories/{cat}.{n:03}.json")
-    }
-}
-
-/// Cycle + depth check on a fully projected graph (used by pack import).
-fn check_projected(graph: &DepGraph, root: &str) -> Result<(), EngineError> {
-    fn walk(
-        graph: &DepGraph,
-        node: &str,
-        depth: usize,
-        stack: &mut Vec<String>,
-    ) -> Result<(), EngineError> {
-        if depth > MAX_DEP_DEPTH {
-            return Err(EngineError::DepGraph(format!(
-                "depth exceeds {MAX_DEP_DEPTH}"
-            )));
-        }
-        for k in graph.0.get(node).into_iter().flatten() {
-            if stack.contains(k) {
-                return Err(EngineError::DepGraph(format!("cycle through `{k}`")));
-            }
-            stack.push(k.clone());
-            walk(graph, k, depth + 1, stack)?;
-            stack.pop();
-        }
-        Ok(())
-    }
-    walk(graph, root, 0, &mut vec![root.to_owned()])
-}
-
-/// Deterministic `Healthy -> Degraded -> Quarantined` transitions with staged recovery.
-fn next_health(before: HealthStatus, st: &SkillStats, outcome: &Outcome) -> HealthStatus {
-    if outcome.aborted {
-        return before;
-    }
-    if !outcome.success {
-        return match before {
-            HealthStatus::Quarantined => HealthStatus::Quarantined,
-            _ if st.consecutive_failures >= QUARANTINE_AFTER => HealthStatus::Quarantined,
-            _ if st.consecutive_failures >= DEGRADE_AFTER => HealthStatus::Degraded,
-            other => other,
-        };
-    }
-    // Success: every `RECOVER_AFTER_SUCCESSES` consecutive successes recover one level.
-    if st.consecutive_successes == 0
-        || !st
-            .consecutive_successes
-            .is_multiple_of(RECOVER_AFTER_SUCCESSES)
-    {
-        return before;
-    }
-    match before {
-        HealthStatus::Quarantined => HealthStatus::Degraded,
-        HealthStatus::Degraded | HealthStatus::Stale => HealthStatus::Healthy,
-        HealthStatus::Healthy => HealthStatus::Healthy,
     }
 }
