@@ -80,6 +80,9 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "browser.prepare_commit":
                 return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
+            case "browser.commit" where message["args"]?["step"]?["kind"]?.stringValue == "script":
+                return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps"), "extra": .string("x"),
+                        "script": .object(["ok": .bool(true), "text": .string("5 rows"), "extra": .string("x")])]
             case "browser.commit":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
             case "task.join_active", "task.join_earlier":
@@ -560,6 +563,59 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertNotNil(code(outside))
     }
 
+    func testAScriptShowsItsCodeEachTimeAndRunsOnlyAfterAYes() async {
+        let person = Person(true)
+        let (tools, adapter, chrome) = await rig(person: person)
+        turn = "a"
+        let code = "// Sorts the list.\nreturn 5 + ' rows';"
+        let script: [String: Any] = ["tab_id": 7, "nav_seq": 1, "code": code, "summary": "Add a sort button"]
+        for count in 1...2 {
+            let ran = await tools.perform("browser.add_script", script, turn: "a")
+            let answer = ran["script"] as? [String: Any]
+            XCTAssertEqual(answer?["ok"] as? Bool, true)
+            XCTAssertEqual(answer?["text"] as? String, "5 rows")
+            XCTAssertEqual(answer?.count, 2)
+            XCTAssertNil(ran["extra"])
+            let cards = await person.cards
+            XCTAssertEqual(cards.count, count)
+            XCTAssertEqual(cards.last?.script, code)
+            XCTAssertEqual(cards.last?.coversTask, false)
+        }
+        let step = BrowserJSON.object(["kind": .string("script"), "code": .string(code)])
+        XCTAssertEqual(chrome.sent.value.last?["args"]?["step"], step)
+        // Nobody is asked about code that the card can't show as it is, or about another step.
+        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
+                             ("summary", " "), ("step", "x"), ("authorization_nonce", "nonce-0123456789abcdef")] {
+            let refused = await tools.perform("browser.add_script", script.merging([key: value]) { $1 }, turn: "a")
+            XCTAssertEqual(self.code(refused), "invalid_argument", key)
+        }
+        // A guest's commit never carries one.
+        do {
+            _ = try await adapter.perform("browser.commit", args: .object(["tab_id": .int(7), "nav_seq": .int(1), "step": step, "summary": .string("x")]), cogletID: "guest")
+            XCTFail("a guest sent a script")
+        } catch {}
+        var cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
+        chrome.refused.mutate { $0 = ["browser.prepare_commit": "adding scripts is turned off in the extension"] }
+        let off = await tools.perform("browser.add_script", script, turn: "a")
+        XCTAssertEqual(self.code(off), "turned_off")
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
+    }
+
+    func testARefusedScriptIsNotAskedForAgain() async {
+        let person = Person(false)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        for _ in 0..<2 {
+            let result = await tools.perform("browser.add_script", ["tab_id": 7, "nav_seq": 1, "code": "1", "summary": "x"], turn: "a")
+            XCTAssertEqual(code(result), "declined")
+        }
+        let cards = await person.cards
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertFalse(chrome.log.value.contains("browser.commit"))
+    }
+
     func testAnExtensionThatCannotQueryIsOutdated() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
@@ -575,7 +631,7 @@ final class BrowserTurnToolsTests: XCTestCase {
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
+            "browser.add_bookmark", "browser.add_script", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.kept", "browser.list_tabs",
             "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
             "browser.watch", "browser.watches"

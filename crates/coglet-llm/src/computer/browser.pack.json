@@ -2,6 +2,64 @@
  "pack_id": "chromelet-browser",
  "records": [
   {
+   "path": "browser/add-script",
+   "canonical_path": "browser/add-script",
+   "category": "browser",
+   "title": "Add a working button or widget",
+   "description": "Add something that works to a page, such as a button that sorts, a filter box, a timer or a checklist.",
+   "tags": [
+    "button",
+    "widget",
+    "interactive",
+    "script",
+    "filter",
+    "search",
+    "box",
+    "sorts",
+    "timer",
+    "counter",
+    "checklist",
+    "calculator",
+    "shortcut",
+    "tool",
+    "press",
+    "type"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.add_script"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.query",
+    "browser.snapshot",
+    "browser.batch",
+    "browser.edit"
+   ],
+   "deps": [
+    "browser/edit-page"
+   ],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "`add_script` runs JavaScript that you write in the page. The person sees all of the code on a card each time and says yes or no. Use it only when they asked for something that works when pressed or typed in. A new look, order or text needs no script: see `browser/edit-page`.\n\n## Write it\n\n1. Learn how the page is built with `query`: the element around the rows, the class of a row, where the value is.\n2. Write short, plain code, because the person has to read it. Begin with a comment that says what it does, in their language.\n\n```call\nadd_script {\"tab_id\": 7, \"summary\": \"Adds a button above the list that sorts it by price\", \"code\": \"// Adds a button that sorts the list by price.\\nconst list = document.querySelector('ul.products');\\nconst price = row => Number(row.querySelector('.price').textContent.replace(/[^0-9.]/g, ''));\\nconst button = document.createElement('button');\\nbutton.type = 'button';\\nbutton.textContent = 'Sort by price';\\nbutton.addEventListener('click', () => list.append(...[...list.children].sort((a, b) => price(a) - price(b))));\\nlist.before(button);\\nreturn list.children.length + ' rows';\"}\n```\n\n- The code is the body of an async function. What it returns comes back to you, up to 2,000 characters, so return a count or a text that shows it found the right parts.\n- It sees the page's elements, but not the page's own variables and functions.\n- It has no network, and can't load a file or picture from an address. Take what it needs from the page.\n- Set handlers with `addEventListener`. `on…` attributes, `eval`, script tags and frames are refused.\n- It can't send a form or press a control that sends, buys or deletes. The person can still press those.\n- Name new parts in plain words, and never like a button of the site that sends or buys.\n- Give fields a `label` or `aria-label`. Set both text colour and background.\n- If the script might run twice, give your part an `id` and stop when it is there already.\n\n## If it fails\n\n- `ran` is false: `untrusted_result` has the error. Fix the code once or twice. Each try shows a new card, so check with `query` first.\n- `invalid_argument`: the code uses one of the refused things, or is over 16,384 bytes.\n- `turned_off`: Chrome has its own switch for this. Tell the person to open the Softmax extension's page in Chrome, find \"Working buttons and widgets\", and turn it on there.\n- `permission_denied`: this page takes a password or payment, or the site is off limits. Say so.\n- `declined`: do not ask again in this task. Say what you could not add.\n\n## Done when\n\nThe new part is in the view of the page, and one try with `act` does what was asked. Undo what your try changed if it matters. Say what you added, and that it is gone when the page reloads. It can't be kept for the next visit.\n"
+  },
+  {
    "path": "browser/annotate-page",
    "canonical_path": "browser/annotate-page",
    "category": "browser",
@@ -818,7 +876,7 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "`edit` changes what the person sees in this tab, like a browser extension does. The site itself does not change, and a reload brings the page back, unless they want it to stay: see `browser/keep-edits`. So do it when asked, without asking first.\n\n## A look for the whole page\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"look\", \"look\": \"dark\"}]}\n```\n\nLooks are `dark`, `light`, `dim`, `sepia`, `grey` and `normal`. `already_dark` means that the page is dark: use `dim` if they want it darker still. Only one look is on at a time, and it changes the colours of your own styles too.\n\n## Size, font, width, colours\n\nLearn the names first: `query` with `//body` and depth 4 shows ids and classes. Your styles win over the site's.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"css\", \"css\": \"body{zoom:1.25} main{max-width:46rem;margin:auto} p,li{font-family:Georgia,serif;line-height:1.7}\"}]}\n```\n\n- Bigger text: `body{zoom:1.25}` works on any site. `font-size` on some parts often misses others.\n- Stop things that move: `*{animation:none;transition:none}`. Free a header that stays on top: `header{position:static}`.\n- To hide something also when the site adds more of it, use `display:none` in `css` with its class.\n- To mark parts that a rule describes, name them with XPath:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"xpath\": \"//li[contains(., 'Remote')]\", \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\nSet the text colour whenever you set a background.\n\n## Words and parts\n\nTake refs from a snapshot or `query`. Put many texts in one edit, but split a long page: about 30 paragraphs at a time.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"text\", \"items\": [{\"ref\": \"e1\", \"text\": \"Emplois\"}, {\"ref\": \"e2\", \"text\": \"À distance\"}]}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"replace\", \"find\": \"Acme\", \"with\": \"the company\"}, {\"kind\": \"remove\", \"xpath\": \"//aside\"}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"move\", \"refs\": [\"e9\", \"e4\", \"e6\"], \"to\": \"e3\", \"where\": \"end\"}, {\"kind\": \"insert\", \"ref\": \"e1\", \"where\": \"after\", \"html\": \"<p><b>Summary:</b> three jobs, two remote.</p>\"}]}\n```\n\n- `text` puts all of it in the first piece of text. If a part has links or bold words to keep, use `insert` with `instead` and write its HTML.\n- `move` and `copy` keep the order of `refs`, so moving a list's items to the `end` of the list sorts it.\n- `where` is `before`, `after`, `start`, `end`, and for `insert` also `instead`.\n- For a new layout, read the content first, insert your version at the `start` of `<main>` or `<body>`, then remove the old parts. Use only what the page says.\n- New HTML can have `style`, tables and `<details>`. It cannot have scripts, buttons or fields. Say so if they want a working widget.\n\n## Undo\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"undo\", \"steps\": 1}]}\n```\n\nLeave out `steps` to undo everything that is not kept. `undoable` tells how many are left.\n\n## If an edit is refused\n\nIt is taken back whole, the ones before it stay, and `reason` says why.\n\n- `nothing_matched`: no part has that class or path. Look at the page's real names.\n- `hides_control`, `disguises_control`, `changes_control`, `names_control`: the page has a control that buys, sends or deletes, and it must stay visible and say what it does. Choose a smaller part or another style. Do not look for a way around it.\n- `style_loads_address`, `link_not_on_page`, `image_not_on_page`: use only addresses that the page has already.\n- `sensitive_site`: the person asked for this site to be left alone.\n\n## Done when\n\nThe page that comes back reads as asked, and `changed` fits the number of parts you meant. You see text, not the picture, so say what you changed and that a reload or \"undo\" brings the page back.\n"
+   "inline_payload": "`edit` changes what the person sees in this tab, like a browser extension does. The site itself does not change, and a reload brings the page back, unless they want it to stay: see `browser/keep-edits`. So do it when asked, without asking first.\n\n## A look for the whole page\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"look\", \"look\": \"dark\"}]}\n```\n\nLooks are `dark`, `light`, `dim`, `sepia`, `grey` and `normal`. `already_dark` means that the page is dark: use `dim` if they want it darker still. Only one look is on at a time, and it changes the colours of your own styles too.\n\n## Size, font, width, colours\n\nLearn the names first: `query` with `//body` and depth 4 shows ids and classes. Your styles win over the site's.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"css\", \"css\": \"body{zoom:1.25} main{max-width:46rem;margin:auto} p,li{font-family:Georgia,serif;line-height:1.7}\"}]}\n```\n\n- Bigger text: `body{zoom:1.25}` works on any site. `font-size` on some parts often misses others.\n- Stop things that move: `*{animation:none;transition:none}`. Free a header that stays on top: `header{position:static}`.\n- To hide something also when the site adds more of it, use `display:none` in `css` with its class.\n- To mark parts that a rule describes, name them with XPath:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"xpath\": \"//li[contains(., 'Remote')]\", \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\nSet the text colour whenever you set a background.\n\n## Words and parts\n\nTake refs from a snapshot or `query`. Put many texts in one edit, but split a long page: about 30 paragraphs at a time.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"text\", \"items\": [{\"ref\": \"e1\", \"text\": \"Emplois\"}, {\"ref\": \"e2\", \"text\": \"À distance\"}]}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"replace\", \"find\": \"Acme\", \"with\": \"the company\"}, {\"kind\": \"remove\", \"xpath\": \"//aside\"}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"move\", \"refs\": [\"e9\", \"e4\", \"e6\"], \"to\": \"e3\", \"where\": \"end\"}, {\"kind\": \"insert\", \"ref\": \"e1\", \"where\": \"after\", \"html\": \"<p><b>Summary:</b> three jobs, two remote.</p>\"}]}\n```\n\n- `text` puts all of it in the first piece of text. If a part has links or bold words to keep, use `insert` with `instead` and write its HTML.\n- `move` and `copy` keep the order of `refs`, so moving a list's items to the `end` of the list sorts it.\n- `where` is `before`, `after`, `start`, `end`, and for `insert` also `instead`.\n- For a new layout, read the content first, insert your version at the `start` of `<main>` or `<body>`, then remove the old parts. Use only what the page says.\n- New HTML can have `style`, tables and `<details>`. It cannot have scripts, buttons or fields. For something that works when they press it or type in it, see `browser/add-script`.\n\n## Undo\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"undo\", \"steps\": 1}]}\n```\n\nLeave out `steps` to undo everything that is not kept. `undoable` tells how many are left.\n\n## If an edit is refused\n\nIt is taken back whole, the ones before it stay, and `reason` says why.\n\n- `nothing_matched`: no part has that class or path. Look at the page's real names.\n- `hides_control`, `disguises_control`, `changes_control`, `names_control`: the page has a control that buys, sends or deletes, and it must stay visible and say what it does. Choose a smaller part or another style. Do not look for a way around it.\n- `style_loads_address`, `link_not_on_page`, `image_not_on_page`: use only addresses that the page has already.\n- `sensitive_site`: the person asked for this site to be left alone.\n\n## Done when\n\nThe page that comes back reads as asked, and `changed` fits the number of parts you meant. You see text, not the picture, so say what you changed and that a reload or \"undo\" brings the page back.\n"
   },
   {
    "path": "browser/explain-this",

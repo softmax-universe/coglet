@@ -38,7 +38,8 @@ public final class BrowserTurnTools {
         "browser.cookies": "List a site's cookies without values, approved once per task",
         "browser.start_download": "Download a file, approved each time",
         "browser.add_bookmark": "Add a bookmark, approved each time",
-        "browser.delete_cookies": "Delete a site's cookies by name, approved each time"
+        "browser.delete_cookies": "Delete a site's cookies by name, approved each time",
+        "browser.add_script": "Run a script on a task tab's page, with its code approved each time"
     ]
     /// The commit step each of these stands for, and the arguments that belong to the step.
     private nonisolated static let commitSteps: [String: (kind: String, fields: [String])] = [
@@ -203,6 +204,9 @@ public final class BrowserTurnTools {
                 result = try await adapter.hostOnly(hostOnly.operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
                                                     taskID: task.id, unlessStoppedSince: generation, authorized: { fence.isOpen })
                 if operation == "browser.list_tabs" { task.hasListed = true }
+            } else if operation == "browser.add_script" {
+                result = try await adapter.addScript(args, cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
+                                                     unlessStoppedSince: generation, authorized: { fence.isOpen })
             } else {
                 let call = try Self.adapterCall(operation, args)
                 result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",

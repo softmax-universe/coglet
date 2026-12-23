@@ -389,6 +389,28 @@ public enum BrowserOperationPolicy {
         }
     }
 
+    /// Host-only (ADR-0068): a script for one page, which the person reads on the card. Characters
+    /// that hide or reorder text could make the card show something else than what runs.
+    public static func validateScript(_ args: BrowserJSON) throws {
+        guard case .object(let fields) = args else { throw BrowserBridgeError.invalidArgument("args must be an object") }
+        try closed(fields, required: ["tab_id", "nav_seq", "code", "summary"], optional: [])
+        _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
+        let summary = try text(fields["summary"], min: 1, max: BrowserLimits.maxSummaryBytes, name: "summary")
+        let code = try text(fields["code"], min: 1, max: 16_384, name: "code")
+        for value in [summary, code] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw BrowserBridgeError.invalidArgument("code and summary can't be blank")
+        }
+        let unreadable = code.unicodeScalars.contains { scalar in
+            switch scalar.properties.generalCategory {
+            case .control: return scalar != "\n" && scalar != "\t"
+            case .format: return scalar.value != 0x200d // Joins emoji.
+            case .lineSeparator, .paragraphSeparator: return true
+            default: return false
+            }
+        }
+        guard !unreadable else { throw BrowserBridgeError.invalidArgument("code has characters that can't be shown") }
+    }
+
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {
         guard case .object(let fields) = step, let kind = fields["kind"]?.stringValue else {
             throw BrowserBridgeError.invalidArgument("step must be an object with kind")

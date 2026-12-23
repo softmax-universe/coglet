@@ -954,9 +954,18 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
                 "chrome_download",
                 json!({"tab_id":8,"url":"https://shop.example/a.pdf","summary":"x"}),
             ),
+            call(
+                "chrome_add_script",
+                json!({"tab_id":7,"code":"return 1","summary":"Adds a button"}),
+            ),
+            // Cut off before the code: nobody is asked.
+            call("chrome_add_script", json!({"tab_id":7,"summary":"x"})),
         ],
         |cap| match cap {
             "browser.add_bookmark" => json!({"error":"declined"}),
+            "browser.add_script" => {
+                json!({"tab_id":7,"nav_seq":3,"url":"https://shop.example/","script":{"ok":true,"text":"1"}})
+            }
             _ => json!({"tab_id":7,"nav_seq":3,"url":"https://shop.example/"}),
         },
     );
@@ -975,6 +984,10 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
                 "browser.delete_cookies".to_owned(),
                 json!({"tab_id":7,"nav_seq":3,"origin":"https://shop.example","names":["sid"],"summary":"Sign out"})
             ),
+            (
+                "browser.add_script".to_owned(),
+                json!({"tab_id":7,"nav_seq":3,"code":"return 1","summary":"Adds a button"})
+            ),
         ]
     );
     assert_eq!(told[0]["ok"], true);
@@ -982,6 +995,9 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
     assert!(told[1]["note"].as_str().unwrap().contains("Do not ask"));
     assert_eq!(told[2]["ok"], true);
     assert_eq!(told[3]["error"], "invalid_argument");
+    assert_eq!(told[4]["ran"], true);
+    assert_eq!(told[4]["untrusted_result"], "1");
+    assert!(told[5].to_string().contains("Nothing was run"));
 }
 
 #[test]

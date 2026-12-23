@@ -103,10 +103,15 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
         super.init()
         alert.alertStyle = .critical
         alert.messageText = "Allow Softmax to \(request.action) on \(request.origin)\(request.coversTask ? " until this task ends" : "")?"
+        if request.script != nil { alert.messageText = "Allow Softmax to run this script on \(request.origin)?" }
         let label = request.taskLabel.map { "Task: \($0)\n" } ?? ""
         alert.informativeText = request.coversTask
             ? "\(label)Sites: \(request.target)\n\nThe coglet can \(request.summary) on these sites as often as it wants, without asking again. A page could mislead it into looking at more than the task needs.\n\nPress Stop to end this early."
             : "\(label)Control: \(request.target)\nSite: \(request.origin)\n\nThe coglet described this as:\n“\(request.summary)”\n\nThis happens only if you allow it now."
+        if let script = request.script {
+            alert.informativeText = "\(label)The coglet described this as:\n“\(request.summary)”\n\nBelow is the whole \(request.target). It can read and change this page. Allow it only if you asked for something like this."
+            alert.accessoryView = Self.codeView(script)
+        }
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: request.coversTask ? "Allow for this task" : "Allow once")
         alert.buttons[0].keyEquivalent = "\r" // Return declines; no approval shortcut.
@@ -120,6 +125,25 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
         alert.window.isReleasedWhenClosed = false
         alert.window.styleMask.insert(.closable)
         alert.window.identifier = NSUserInterfaceItemIdentifier("softmax.browser.consent")
+    }
+
+    /// The code as plain text that wraps, so that nothing is out of sight at the side.
+    static func codeView(_ script: String) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 560, height: 260)
+        scroll.borderType = .bezelBorder
+        scroll.autohidesScrollers = false
+        scroll.scrollerStyle = .legacy
+        if let view = scroll.documentView as? NSTextView {
+            view.isEditable = false
+            view.isSelectable = true
+            view.isRichText = false
+            view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            view.string = script
+            view.setAccessibilityLabel("Script")
+            view.setAccessibilityIdentifier("softmax.browser.consent.script")
+        }
+        return scroll
     }
 
     func show() {

@@ -99,7 +99,7 @@ pub fn advice(reason: &str) -> &'static str {
             "pointer-events and animations are not allowed, and rules for states such as :hover may change only colours, borders, shadows and text decoration."
         }
         "html_not_allowed" => {
-            "New parts can't have scripts, forms, buttons, fields, frames or drawings. details and summary can fold. If the person wants a working widget, say that you can't add one."
+            "New parts can't have scripts, forms, buttons, fields, frames or drawings. details and summary can fold. For something that works, use chrome_add_script. Without that tool, say that you can't add one."
         }
         "holds_controls" => {
             "That part has controls in it. Change the text of the smaller parts inside it."

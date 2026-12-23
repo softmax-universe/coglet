@@ -107,6 +107,32 @@ final class NativeBrowserConsentTests: XCTestCase {
     }
 
     @MainActor
+    func testAScriptsCardShowsAllOfItsCode() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let code = "// Sorts the list.\n" + (1...200).map { "step(\($0));" }.joined(separator: "\n")
+        var request = request()
+        request.script = code
+        let shown = request
+        let result = Task { await presenter.requestConsent(shown) }
+        defer { result.cancel() }
+        let window = try await waitForCard()
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let all = window.contentView.map(views) ?? []
+        let text = all.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
+        XCTAssertTrue(text.contains("run this script on https://example.invalid"), text)
+        let script = try XCTUnwrap(all.compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier() == "softmax.browser.consent.script" })
+        XCTAssertEqual(script.string, code)
+        XCTAssertFalse(script.isEditable)
+        XCTAssertGreaterThan(try XCTUnwrap(script.enclosingScrollView).frame.height, 200)
+        let allow = try XCTUnwrap(all.compactMap { $0 as? NSButton }.first { $0.title == "Allow once" })
+        XCTAssertEqual(allow.keyEquivalent, "")
+        allow.performClick(nil)
+        let approved = await result.value
+        XCTAssertTrue(approved)
+    }
+
+    @MainActor
     func testClosingNativeCardDeclinesWithoutLeavingAWindow() async throws {
         _ = NSApplication.shared
         let presenter = NativeBrowserConsentPresenter()
