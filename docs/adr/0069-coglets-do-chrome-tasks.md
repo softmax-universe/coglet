@@ -16,9 +16,10 @@ cogent made of coglets that may do those steps, with an approval card for each o
 - The app asks for this by offering `browser.task` in its catalog. The router then hides
   the other `browser.*` operations from the planner, gives it the one tool `chrome_task`,
   and runs the task with the coglets in `app_presence/chrome`. Without that name, all
-  stays as in ADR-0057. The app offers it once a switch in Settings is on. The switch
-  starts off, because the coglets still take longer than the planner for short tasks and
-  lack some of its newest tools. It is to start on once they match in the test tasks.
+  stays as in ADR-0057. The app offers it while a switch in Settings is on, which it
+  is unless the person turns it off. It started off until the coglets matched the planner:
+  on 2026-12-23 they passed 45 of the 45 test tasks that both ran, and the planner 44, with
+  a median of half a second more for each.
 - `graph.json` says which operations each coglet may call and whom it may write to. The
   router enforces both. The coglet that reads many pages can only open, read and close
   tabs. The one that checks the work has no browser. None has the model key.

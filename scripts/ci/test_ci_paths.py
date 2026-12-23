@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -325,6 +326,36 @@ class PathClassificationTests(unittest.TestCase):
             self.assertIn(f"      - '{path}'\n", push)
         self.assertTrue(push.rstrip().endswith("'!**/*.md'"))
         self.assertIn("'Cargo.lock'", push)
+
+    def test_plain_run_values_stay_valid_yaml(self):
+        # A colon before a space or the line end turns a plain scalar into a
+        # mapping, and GitHub then rejects the whole workflow without running a job.
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                key, found, value = line.partition("run: ")
+                if found and key.strip() in ("", "-") and value[:1] not in ("", "|", ">", "'", '"'):
+                    with self.subTest(workflow=path.name, line=number):
+                        self.assertNotRegex(value.split(" #")[0], r":(\s|$)")
+
+    def test_hub_work_host_paths_cover_every_local_hub_dependency(self):
+        workflow = (ROOT / ".github/workflows/hub-work-host.yml").read_text()
+        push = workflow.split("  push:\n", 1)[1].split("  pull_request:", 1)[0]
+        pending, seen = [ROOT / "crates/coglet-hub"], set()
+        while pending:
+            crate = pending.pop().resolve()
+            if crate in seen:
+                continue
+            seen.add(crate)
+            manifest = tomllib.loads((crate / "Cargo.toml").read_text())
+            for table in (manifest, *manifest.get("target", {}).values()):
+                for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    pending.extend(crate / spec["path"] for spec in table.get(kind, {}).values()
+                                   if isinstance(spec, dict) and "path" in spec)
+        for crate in seen:
+            top = crate.relative_to(ROOT).parts[0]
+            with self.subTest(crate=crate.name):
+                self.assertIn(f"      - '{top}/**'\n", push)
+        self.assertIn("FEATURES: installed-work-host,private-ownership-foundation\n", workflow)
 
     def test_softmax_mac_ci_files_skip_unrelated_linux_suites(self):
         mac_ci_files = [
