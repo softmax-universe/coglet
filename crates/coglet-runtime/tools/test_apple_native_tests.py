@@ -56,12 +56,14 @@ def validate_workflow(workflow):
     assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
     assert "bash crates/coglet-runtime/tools/apple-link-probe.sh" in cross
     # A cold run must save its built dependencies even if a later step fails or times out.
-    built = cross.find("-p coglet-runtime --no-run")
-    keep = cross.find('"CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"')
-    assert -1 < built < keep < cross.find("-p coglet-runtime -- --test-threads=1")
-    stop = jobs["apple-build"]["steps"][-1]
-    assert stop.get("if") == "cancelled()"
-    assert "pkill -x cargo" in stop.get("run", "") and "pkill -x rustc" in stop.get("run", "")
+    for job, text, last_build, next_command in (
+            ("apple-build", cross, "-p coglet-runtime --no-run", "-p coglet-runtime -- --test-threads=1"),
+            ("apple-runtime", commands, "-- native_operational::", "bash tests/m1/native-echo.sh")):
+        keep = text.find('"CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"')
+        assert -1 < text.find(last_build) < keep < text.find(next_command)
+        stop = jobs[job]["steps"][-1]
+        assert stop.get("if") == "cancelled()"
+        assert stop.get("run") == "bash scripts/ci/stop_leftover_cargo.sh"
     assert "--target x86_64-apple-darwin" not in commands
     assert "apple-link-probe.sh" not in commands
     factory = "\n".join(step.get("run", "") for step in jobs["apple-factory"]["steps"])
@@ -212,7 +214,9 @@ class Partitions(unittest.TestCase):
                      lambda w: w["jobs"]["apple-factory"]["strategy"]["matrix"].update({"shard": [0, 1]}),
                      lambda w: w["jobs"]["apple-factory"].update({"continue-on-error": True}),
                      lambda w: w["jobs"]["apple-runtime"].update({"timeout-minutes": 30}),
-                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop()]
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(),
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(-2),
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop(-3)]
         for mutation in mutations:
             bad = copy.deepcopy(workflow)
             mutation(bad)

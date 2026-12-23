@@ -94,12 +94,21 @@ jobs:
         run: |
           CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo rustc --locked --manifest-path coglets/echo/Cargo.toml --lib --release --target wasm32-unknown-unknown -- -C strip=symbols -C link-arg=--max-memory=16777216
           cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
-      - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
+      # Without a cache this job can reach its limit, and rust-cache saves only
+      # after success by default. Debug and release dependencies are built by now.
+      - name: Release C ABI smoke, then keep the cache on failure
         env:
           COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
         run: |
           cargo test --test native --release --locked -p coglet-runtime --features native-engine -- native_operational:: --test-threads=1
-          bash tests/m1/native-echo.sh
+          echo "CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"
+      - name: Socket production echo timer-wake smoke (no surface echo roundtrip)
+        env:
+          COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
+        run: bash tests/m1/native-echo.sh
+      - name: Stop leftover builds before a timed-out job saves its cache
+        if: cancelled()
+        run: bash scripts/ci/stop_leftover_cargo.sh
   # Cold hosted Macs take about 18 minutes for the default suite and six for cross-builds.
   apple-build:
     runs-on: macos-latest
@@ -133,18 +142,9 @@ jobs:
         run: cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin
       - name: iOS interpreter archive and SDK link probe (not a device run)
         run: bash crates/coglet-runtime/tools/apple-link-probe.sh
-      # The runner stops a timed-out step's shell but leaves cargo writing to
-      # target/, which can break the archive that rust-cache makes next.
       - name: Stop leftover builds before a timed-out job saves its cache
         if: cancelled()
-        run: |
-          pkill -x cargo || true
-          pkill -x rustc || true
-          for _ in {1..40}; do
-            pgrep -x 'cargo|rustc' >/dev/null || exit 0
-            sleep 0.5
-          done
-          echo "::warning::cargo or rustc is still running"
+        run: bash scripts/ci/stop_leftover_cargo.sh
   # Main's 19-test inventory overflowed a 25m shard: comparison alone took
   # 16m11s. Isolate that outlier; split only original shard 0 after its main
   # run also exceeded the cap. Preserve other memberships and all caps.
