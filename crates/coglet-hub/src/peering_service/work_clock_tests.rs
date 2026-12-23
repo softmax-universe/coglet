@@ -418,6 +418,18 @@ fn original_work_relay_nonblocking_endpoint_waits_for_fragmented_reply() {
 }
 
 #[test]
+fn original_work_relay_reads_a_reply_buffered_before_peer_close() {
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"reply").unwrap();
+    drop(b);
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut bytes = [0; 5];
+    read_until(&mut a, &mut bytes, until).unwrap();
+    assert_eq!(&bytes, b"reply");
+    assert!(read_until(&mut a, &mut bytes, until).is_err());
+}
+
+#[test]
 fn original_work_relay_pin_echo_refusal_and_poison_are_not_cached_evidence() {
     for mode in ["valid", "refused", "wrong", "closed"] {
         let (a, mut b) = UnixStream::pair().unwrap();
