@@ -11,7 +11,7 @@ const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not 
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
-const UNCHANGED: &str = "The page reads the same as before these steps. Compare its own words with the request. A button may lead the other way, or do nothing here, so try another one. Some changes show only in colours: then say what you pressed and that you could not see the result. Never say that something is chosen or done unless the page shows it.";
+const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -30,6 +30,8 @@ pub struct Hints {
     shown: HashMap<u64, String>,
     same: bool,
     presses: bool,
+    /// The running call asked only for a part of the page.
+    part: bool,
     /// The running edit also has them come back on later visits.
     stored: bool,
 }
@@ -37,6 +39,7 @@ pub struct Hints {
 impl Hints {
     pub fn asked(&mut self, capability: &str, args: &Map<String, Value>) {
         self.tab = args.get("tab_id").and_then(Value::as_u64);
+        self.part = capability == "browser.query" || args.contains_key("query");
         self.stored = capability == "browser.edit"
             && args
                 .get("edits")
@@ -92,10 +95,19 @@ impl Hints {
         }
     }
 
-    /// Every page that the model gets to see goes through here.
+    /// Every page that the model gets to see goes through here. `cut` is one with more
+    /// than it was shown: what changed may be further down.
     /// Refs are left out: a page that draws its buttons again gives them new ones.
-    pub fn shows(&mut self, page: &Value) {
+    pub fn shows(&mut self, page: &Value, cut: bool) {
+        self.same = false;
+        if self.part {
+            return;
+        }
         let tab = page["tab_id"].as_u64().unwrap_or(0);
+        if cut {
+            self.shown.remove(&tab);
+            return;
+        }
         let mut nodes = page["nodes"].clone();
         for node in nodes.as_array_mut().into_iter().flatten() {
             node.as_object_mut().map(|node| node.remove("ref"));
@@ -126,7 +138,7 @@ impl Hints {
         let closing = out["tab_id"]
             .as_u64()
             .is_some_and(|tab| self.closing.contains(&tab));
-        if closing && out["note"].is_null() {
+        if closing && (out["note"].is_null() || out["note"] == COUNT) {
             out["note"] = json!(if self.stored && out["stopped_because"] == "done" {
                 COMES_BACK
             } else {
@@ -135,7 +147,8 @@ impl Hints {
         }
     }
 
-    pub fn scripted(&self, out: &mut Value) {
+    pub fn scripted(&mut self, out: &mut Value) {
+        self.tab.map(|tab| self.shown.remove(&tab));
         if self.tab.is_some_and(|tab| self.closing.contains(&tab)) {
             out["note"] = json!(SCRIPT_GOES);
         }
@@ -198,12 +211,13 @@ pub(super) fn loaded(raw: &Value) -> Value {
 }
 
 /// The same for a page: the lines of a PDF keep the tabs between the cells of a table.
+/// Names on other pages can have the tabs of the page's source code.
 pub fn table(page: &Value) -> Option<&'static str> {
     let nodes = page["nodes"].as_array().into_iter().flatten();
     let rows = nodes.filter(|node| {
-        node["name"]
-            .as_str()
-            .is_some_and(|name| name.contains('\t'))
+        node["name"].as_str().is_some_and(|name| {
+            name.starts_with("page ") && name.contains('\t') && !name.contains('\n')
+        })
     });
     (rows.count() > 3).then_some(COUNT)
 }

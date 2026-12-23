@@ -125,6 +125,32 @@ fn a_click_that_changed_nothing_says_so() {
 }
 
 #[test]
+fn a_look_at_a_part_or_a_cut_page_is_not_compared() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    chrome.result("browser.open", &page(1, "Cart empty"));
+    chrome.begin_reply();
+    let click = |chrome: &mut Session, truncated: bool| {
+        let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
+        chrome.request("browser.batch", steps).unwrap();
+        let mut raw = json!({"completed":1,"stop":"done","snapshot":page(1, "Cart empty")});
+        raw["snapshot"]["truncated"] = json!(truncated);
+        let note = chrome.result("browser.batch", &raw)["note"].clone();
+        chrome.begin_reply();
+        !note.is_null()
+    };
+    // A search in between doesn't count as the page.
+    let search = json!({"tab_id":1,"query":"total"});
+    chrome.request("browser.snapshot", search).unwrap();
+    chrome.result("browser.snapshot", &page(1, "Total 0"));
+    chrome.begin_reply();
+    assert!(click(&mut chrome, false));
+    // What changed may be further down than what is shown.
+    assert!(!click(&mut chrome, true));
+    assert!(!click(&mut chrome, false));
+    assert!(click(&mut chrome, false));
+}
+
+#[test]
 fn a_table_in_a_pdf_is_for_a_script() {
     let mut chrome = Session::new(UNIX_EPOCH);
     chrome.queries = true;
@@ -134,4 +160,8 @@ fn a_table_in_a_pdf_is_for_a_script() {
     pdf["nodes"] = json!([row, row, row, row]);
     let out = chrome.result("browser.snapshot", &pdf);
     assert!(out["note"].as_str().unwrap().contains("chrome_code"));
+    // Tabs from the source code of a page are no table.
+    let link = json!({"ref":"e1","role":"link","name":"One\n\t\tmore"});
+    pdf["nodes"] = json!([link, link, link, link, link]);
+    assert!(chrome.result("browser.snapshot", &pdf)["note"].is_null());
 }

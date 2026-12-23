@@ -652,12 +652,13 @@ impl Session {
         if let (Some(tab), Some(nav)) = (page["tab_id"].as_u64(), page["nav_seq"].as_u64()) {
             self.tabs.insert(tab, nav);
         }
-        self.hints.shows(page);
+        let (shown, cut) = render(page, self.queries);
+        self.hints.shows(page, cut);
         let mut out = json!({
             "tab_id": page["tab_id"].as_u64(),
             "untrusted_url": clip(page["url"].as_str().unwrap_or(""), 2048),
             "untrusted_title": clip(page["title"].as_str().unwrap_or(""), 256),
-            "untrusted_page": render(page, self.queries),
+            "untrusted_page": shown,
         });
         if let Some(note) = hints::table(page).filter(|_| self.queries) {
             out["note"] = json!(note);
@@ -847,7 +848,8 @@ pub fn clip(text: &str, bytes: usize) -> &str {
     &text[..end]
 }
 
-fn render(page: &Value, queries: bool) -> String {
+/// The page as the model reads it, and whether some of it is left out.
+fn render(page: &Value, queries: bool) -> (String, bool) {
     let nodes = page["nodes"].as_array().map_or(&[][..], Vec::as_slice);
     let mut out = String::new();
     let mut shown = 0;
@@ -888,14 +890,15 @@ fn render(page: &Value, queries: bool) -> String {
         out += &line;
         shown += 1;
     }
-    if shown < nodes.len() || page["truncated"] == true {
+    let cut = shown < nodes.len() || page["truncated"] == true;
+    if cut {
         out += if queries {
             "(more of the page is not shown; use chrome_query, or chrome_snapshot with a query)\n"
         } else {
             "(more of the page is not shown; use chrome_snapshot with a query)\n"
         };
     }
-    out
+    (out, cut)
 }
 
 /// Replace all but the newest page views, so a long task stays within budget.
