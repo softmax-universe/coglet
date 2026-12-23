@@ -787,6 +787,8 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(bubbles.state.icons.map(\.unread), [0, 1])
         XCTAssertTrue(bubbles.state.bubbles.isEmpty, "unread updates start as a dot, not as bubbles")
         let collapsedFrame = try XCTUnwrap(bubbles.visibleFrame)
+        XCTAssertEqual(bubbles.isFloating, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                       "the idle bob must run as a layer animation, not as SwiftUI redraws")
         bubbles.selectIcon("com.apple.Notes")
         XCTAssertTrue(bubbles.state.bubbles.isEmpty, "an icon without updates has nothing to expand")
         bubbles.selectIcon("minecraft")
@@ -814,6 +816,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(bubbles.handleReadoutEscape())
         XCTAssertNil(model.faceHost.hubConversation.turn)
+
+        bubbles.sync(apps: apps, updates: [], anchor: nil)
+        XCTAssertFalse(bubbles.isVisible)
+        XCTAssertFalse(bubbles.isFloating, "a hidden panel must not keep animating")
     }
 }
 

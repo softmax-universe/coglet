@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 import SoftmaxCore
 
@@ -105,7 +106,6 @@ final class DomainUpdateBubblesState: ObservableObject {
     @Published var expandedID: String?
     /// No room above the head: rows are mirrored so icons stay nearest to it.
     @Published var isBelowHead = false
-    @Published var isVisible = false
 }
 
 /// Floating app icons above Babybear, foreground app largest and in front. A dot marks unread
@@ -115,6 +115,8 @@ final class DomainUpdateBubblesState: ObservableObject {
 final class DomainUpdateBubblesOverlay {
     private let model: ShellModel
     private var panel: NSPanel?
+    private var floatingView: NSView?
+    private var reduceMotionObserver: NSObjectProtocol?
     private var lastInput: (apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?)?
     private var imagePIDs: [String: Int32] = [:]
     /// Expanding or collapsing changes the space the chat bubble must clear.
@@ -126,11 +128,41 @@ final class DomainUpdateBubblesOverlay {
 
     init(model: ShellModel) {
         self.model = model
+        reduceMotionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.syncFloatAnimation() }
+        }
     }
 
     var isVisible: Bool { panel?.isVisible == true }
     var visibleFrame: CGRect? { panel?.isVisible == true ? panel?.frame : nil }
     var windowNumber: Int? { panel?.windowNumber }
+    var isFloating: Bool { floatingView?.layer?.animation(forKey: Self.floatKey) != nil }
+
+    /// The idle bob runs in the window server. Redrawing the rows from SwiftUI on every tick
+    /// instead costs the app constant layout work for as long as Babybear is on screen.
+    private static let floatKey = "softmax.float"
+    private static func floatAnimation() -> CABasicAnimation {
+        let bob = CABasicAnimation(keyPath: "transform.translation.y")
+        bob.fromValue = -DomainUpdateBubblesLayout.maxBobAmplitude
+        bob.toValue = DomainUpdateBubblesLayout.maxBobAmplitude
+        bob.duration = 1.8
+        bob.autoreverses = true
+        bob.repeatCount = .infinity
+        bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        bob.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 30, preferred: 24)
+        bob.isRemovedOnCompletion = false
+        return bob
+    }
+
+    private func syncFloatAnimation() {
+        guard isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            floatingView?.layer?.removeAnimation(forKey: Self.floatKey)
+            return
+        }
+        if !isFloating { floatingView?.layer?.add(Self.floatAnimation(), forKey: Self.floatKey) }
+    }
 
     private static let browserBundleIDs = Set(BrowserTrust.release.entries
         .filter { $0.unavailableReason == nil }.map(\.bundleID))
@@ -147,8 +179,8 @@ final class DomainUpdateBubblesOverlay {
         let bubbles = DomainUpdateBubblesLayout.expand(expandedUpdate.map { [$0] } ?? [])
         if state.bubbles != bubbles { state.bubbles = bubbles }
         guard shown, let anchor else {
-            if state.isVisible { state.isVisible = false }
             panel?.orderOut(nil)
+            syncFloatAnimation()
             return
         }
         let target = ensurePanel()
@@ -167,8 +199,8 @@ final class DomainUpdateBubblesOverlay {
             if state.isBelowHead != below { state.isBelowHead = below }
             if target.frame != frame { target.setFrame(frame, display: true) }
         }
-        if !state.isVisible { state.isVisible = true }
         if !target.isVisible { target.orderFrontRegardless() }
+        syncFloatAnimation()
     }
 
     /// Expands or collapses an app's unread updates. Icons without any only collapse.
@@ -223,7 +255,6 @@ final class DomainUpdateBubblesOverlay {
 
     func shutdown() {
         disarmReadoutEscapeMonitor()
-        state.isVisible = false
         state.icons = []; state.images = [:]; state.bubbles = []; state.expandedID = nil
         lastInput = nil; imagePIDs = [:]
         if let panel {
@@ -231,6 +262,9 @@ final class DomainUpdateBubblesOverlay {
             SoftmaxWindowExclusionRegistry.shared.unregister(panel)
         }
         panel = nil
+        floatingView = nil
+        if let reduceMotionObserver { NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver) }
+        reduceMotionObserver = nil
     }
 
     private func ensurePanel() -> NSPanel {
@@ -257,6 +291,8 @@ final class DomainUpdateBubblesOverlay {
                 onSelectDomain: { [weak self] in self?.selectDomain($0) })
         )
         hosting.sizingOptions = []
+        hosting.wantsLayer = true
+        floatingView = hosting
         let content = NSView(frame: created.contentLayoutRect)
         hosting.frame = content.bounds
         hosting.autoresizingMask = [.width, .height]
@@ -332,8 +368,6 @@ struct DomainUpdateBubblesView: View {
     let onSelectDomain: (String) -> Void
     @AppStorage("appearance") private var appearance = "System"
     @Environment(\.colorScheme) private var systemScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.softmaxFreezeMotion) private var freezeMotion
 
     private var effectiveDark: Bool {
         switch appearance {
@@ -344,34 +378,29 @@ struct DomainUpdateBubblesView: View {
     }
 
     var body: some View {
-        let animated = state.isVisible && !reduceMotion && !freezeMotion
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !animated)) { timeline in
-            let phaseBase = animated ? timeline.date.timeIntervalSinceReferenceDate * 2.2 : 0
-            VStack(spacing: -DomainUpdateBubblesLayout.rowOverlap) {
-                if state.isBelowHead {
-                    iconRow(phaseBase, animated)
-                    if !state.bubbles.isEmpty { bubbleRow(phaseBase, animated) }
-                } else {
-                    if !state.bubbles.isEmpty { bubbleRow(phaseBase, animated) }
-                    iconRow(phaseBase, animated)
-                }
+        VStack(spacing: -DomainUpdateBubblesLayout.rowOverlap) {
+            if state.isBelowHead {
+                iconRow
+                if !state.bubbles.isEmpty { bubbleRow }
+            } else {
+                if !state.bubbles.isEmpty { bubbleRow }
+                iconRow
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: state.isBelowHead ? .top : .bottom)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: state.isBelowHead ? .top : .bottom)
         .background(Color.clear)
     }
 
-    private func iconRow(_ phase: Double, _ animated: Bool) -> some View {
+    private var iconRow: some View {
         let slots = CompanionIconLayout.slots(state.icons)
         return ZStack {
             ForEach(Array(zip(state.icons, slots).enumerated()), id: \.element.0.id) { index, item in
                 let (icon, slot) = item
-                let bob = animated ? CGFloat(sin(phase * 0.7 + Double(index) * 1.3)) * 1.5 : 0
                 CompanionAppIconButton(icon: icon, image: state.images[icon.id], diameter: slot.diameter,
                                        isExpanded: state.expandedID == icon.id, isDark: effectiveDark,
                                        action: { onSelectIcon(icon.id) })
                     // SwiftUI's y grows downward from the row's middle.
-                    .offset(x: slot.center.x, y: CompanionIconLayout.rowHeight / 2 - slot.center.y + bob)
+                    .offset(x: slot.center.x, y: CompanionIconLayout.rowHeight / 2 - slot.center.y)
                     .zIndex(icon.isForeground ? 100 : Double(-index))
             }
         }
@@ -379,16 +408,15 @@ struct DomainUpdateBubblesView: View {
         .zIndex(1)
     }
 
-    private func bubbleRow(_ phase: Double, _ animated: Bool) -> some View {
+    private var bubbleRow: some View {
         HStack(spacing: DomainUpdateBubblesLayout.bubbleSpacing) {
-            ForEach(Array(state.bubbles.enumerated()), id: \.element.id) { index, bubble in
-                let bob = animated ? CGFloat(sin(phase + Double(index) * 0.95)) * DomainUpdateBubblesLayout.maxBobAmplitude : 0
+            ForEach(state.bubbles) { bubble in
                 DomainUpdateBubbleButton(
                     bubble: bubble,
                     isDark: effectiveDark,
                     action: { onSelectDomain(bubble.domain) }
                 )
-                .offset(y: bubble.arcYOffset + bob)
+                .offset(y: bubble.arcYOffset)
             }
         }
         .frame(height: DomainUpdateBubblesLayout.panelHeight)
