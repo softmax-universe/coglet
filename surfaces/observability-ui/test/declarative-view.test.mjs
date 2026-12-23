@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 
-// ---- Minimal DOM stub (just what panel.mjs renderDescriptors / tree.mjs touch) ----
+// ---- Minimal DOM stub (just what panel.mjs renderDescriptors touches) ----
 class StubNode {
   constructor(tag, ns) {
     this.tagName = tag; this.namespaceURI = ns; this.children = []; this.parent = null;
@@ -27,10 +27,9 @@ globalThis.document = {
   createTextNode: t => Object.assign(new StubNode('#text'), { _text: t }),
 };
 
-let viewDescriptors, renderDescriptors, createTree;
+let viewDescriptors, renderDescriptors;
 before(async () => {
   ({ viewDescriptors, renderDescriptors } = await import('../panel.mjs'));
-  ({ createTree } = await import('../tree.mjs'));
 });
 
 const node = { address: 'a.b', cogletType: 'T' };
@@ -171,35 +170,4 @@ test('pending dispatch is deduped per options+node+id, including across re-rende
   assert.equal(second.disabled, false, 'late-rendered button re-enabled too');
   await first.click();
   assert.equal(count, 2, 'dispatch allowed again after completion');
-});
-
-// ---- createTree selection modifiers ----
-test('createTree click forwards multi-select flag for shift/meta/ctrl only', async () => {
-  const model = {
-    rootId: 'r', externals: ['e'], substrates: [],
-    nodes: new Map([
-      ['r', { label: 'Root', kind: 'group', address: 'r' }],
-      ['c', { label: 'Child', kind: 'coglet', address: 'r.c' }],
-      ['e', { label: '<img onerror=x>', kind: 'ext', address: 'e' }],
-    ]),
-    childrenMap: new Map([['r', ['c']]]),
-  };
-  const calls = [];
-  const rootEl = new StubNode('div');
-  const tree = createTree(rootEl, (id, multi) => calls.push([id, multi]));
-  assert.equal(tree.element.hidden, true);
-  tree.render(model);
-  const rows = tree.element.find('button');
-  assert.deepEqual(rows.map(b => b.dataset.nodeId), ['r', 'c', 'e']);
-  assert.equal(rows[2].textContent, '<img onerror=x> · ext · unknown', 'labels rendered as text');
-  await rows[0].click();
-  await rows[0].click({ shiftKey: true });
-  await rows[1].click({ metaKey: true });
-  await rows[1].click({ ctrlKey: true });
-  await rows[2].click({ altKey: true });
-  assert.deepEqual(calls, [['r', false], ['r', true], ['c', true], ['c', true], ['e', false]]);
-  tree.render(null);
-  assert.equal(tree.element.children.length, 0);
-  tree.destroy();
-  assert.equal(rootEl.children.length, 0);
 });

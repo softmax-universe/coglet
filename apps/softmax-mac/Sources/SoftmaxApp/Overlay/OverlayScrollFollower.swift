@@ -285,14 +285,6 @@ public final class OverlayScrollFollower {
         self.source = source
     }
 
-    public var isAccessibilityAvailable: Bool {
-        source.isAccessibilityTrusted()
-    }
-
-    public func anchorState(for overlayID: String) -> AnchorState? {
-        bindings[overlayID]?.state
-    }
-
     public var activeAnchorCount: Int {
         bindings.count
     }

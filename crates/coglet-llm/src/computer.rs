@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 37] = [
+pub const CAPABILITIES: [&str; 38] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -42,6 +42,7 @@ pub const CAPABILITIES: [&str; 37] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
+    "browser.add_script",
     browser::TASK,
 ];
 /// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
@@ -408,6 +409,9 @@ impl Planner {
             if edits {
                 chrome += browser::edit::INSTRUCTIONS;
             }
+            if names.values().any(|cap| cap == "browser.add_script") {
+                chrome += browser::script::INSTRUCTIONS;
+            }
             if offers_skills {
                 let before = history.last().map(|(user, _)| user.as_str());
                 chrome += &skills.index(text, before);
@@ -446,7 +450,8 @@ impl Planner {
         messages.push(json!({"role":"user","content":text}));
         self.trace("context", || {
             json!({"model":self.model,"modality":format!("{modality:?}"),"history":history.len(),
-                "updates":self.domain_updates,"attention":self.context,"tools":names.values().collect::<Vec<_>>(),
+                "updates":self.domain_updates,"attention":self.context,
+                "front_tab":self.context.as_ref().map(context::front_tab),"tools":names.values().collect::<Vec<_>>(),
                 "instructions_bytes":messages[0].to_string().len()})
         });
         let mut calls = 0;

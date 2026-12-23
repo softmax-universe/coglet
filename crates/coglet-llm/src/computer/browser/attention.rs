@@ -1,10 +1,10 @@
-//! What the person selected, points at and clicked on the page they have open.
+//! What the app says about where the person was looking (ADR-0063).
 use super::clip;
 use serde_json::{Map, Value, json};
 
 /// What the person selected, points at, clicked and sees in front of the page. The
 /// extension's own words stay plain; the page's go under `untrusted_`.
-pub(super) fn shown(raw: &Value) -> Option<Value> {
+pub fn shown(raw: &Value) -> Option<Value> {
     fn part(raw: &Value, texts: &[(&str, &str, usize)]) -> Option<Value> {
         let mut out = Map::new();
         for key in ["kind", "where"] {

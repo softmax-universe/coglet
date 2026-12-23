@@ -38,9 +38,13 @@ const provider = await site((url, body, response) => {
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
   if (url.pathname === "/cli-auth") {
-    const back = `${url.searchParams.get("callback")}?code=${account}`;
+    const back = new URL(url.searchParams.get("callback"));
+    // Otherwise it would fetch the callback from its own page, without the cookies.
+    assert.equal(back.searchParams.get("delivery"), "redirect");
+    back.searchParams.set("code", account);
     return html(response, `<title>Softmax</title><button onclick="location = '${back}'">Create account</button>`);
   }
+  if (url.pathname === "/around") return html(response, `<iframe src="${url.search.slice(1)}" width="800" height="600"></iframe>`);
   if (url.pathname.endsWith("/exchange")) return response.end(JSON.stringify({ token: `usr_${body.code}`, expires_at: "" }));
   if (url.pathname.endsWith("/whoami")) return response.end(JSON.stringify({ subject_id: request.headers.authorization.slice(11) }));
   response.writeHead(404).end();
@@ -182,6 +186,91 @@ async function story(browser) {
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone");
     await page.page.reload();
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone again");
+  });
+  await check("the plain address is Softmax's page, where holding Option works outside of the frame", async () => {
+    const own = await browser.newContext(size);
+    await own.addInitScript(() => {
+      window.heard = [];
+      // The extension's answer to whether another bear is there: at first there is none.
+      const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
+        window.softmaxApp = (running) => tell({ running });
+        setTimeout(window.softmaxApp, 0, Boolean(sessionStorage.getItem("app")));
+      } } });
+      Object.defineProperty(window.chrome ??= {}, "runtime", { value: { connect } });
+      window.webkitSpeechRecognition = window.SpeechRecognition = class extends EventTarget {
+        static available = async () => "available";
+        start() { window.heard.push("start"); }
+        stop() { window.heard.push("stop"); }
+        abort() { window.heard.push("abort"); }
+      };
+      Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
+    });
+    // The page's pictures are on softmax.com.
+    await own.route((url) => url.hostname !== "127.0.0.1", (route) => route.abort());
+    const page = await own.newPage();
+    page.on("pageerror", (e) => console.error("page error:", e.message));
+    await page.goto(`${cogora.publicUrl}/runtime/connect.html`);
+    await page.waitForURL("**/runtime/cogent.html");
+    await page.goto(`${cogora.publicUrl}/`);
+    const frame = page.frameLocator("iframe"), seen = { page, frame, bubble: frame.locator("#bubble"), field: frame.locator("coglet-babybear input") };
+    await frame.locator("#wake").waitFor();
+    assert.ok(!await frame.locator("#hide").isVisible());
+    await picture(seen, "5-own-page");
+    await frame.locator("#wake").click();
+    await reads(seen.bubble, "you can adopt me");
+    const inside = page.frames()[1], heard = () => inside.evaluate(() => window.heard);
+    const leave = () => page.evaluate(() => { document.activeElement.blur(); window.focus(); });
+    await leave();
+    assert.ok(!await inside.evaluate(() => document.hasFocus()), "the keyboard is outside of the frame");
+    await page.keyboard.down("Alt");
+    await until(async () => (await heard()).includes("start"), "it listens");
+    await page.keyboard.up("Alt");
+    await until(async () => (await heard()).includes("stop"), "it stops listening");
+    await picture(seen, "6-own-page-visitor");
+    await frame.locator("#bear").click(); // Closes the field.
+    await leave();
+    await inside.evaluate(() => { window.heard = []; window.softmaxApp(true); });
+    await frame.locator("coglet-babybear input").waitFor();
+    assert.ok(!await inside.evaluate(() => document.hasFocus()), "it does not take the keyboard");
+    assert.ok(!await frame.locator("#bear").isVisible(), "the app has the bear");
+    assert.ok(await frame.locator("#adopt").isVisible());
+await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyboard.up("Alt");
+    assert.deepEqual(await heard(), [], "Option is the app's");
+    await picture(seen, "7-own-page-app");
+    await inside.evaluate(() => sessionStorage.setItem("app", "yes"));
+    await page.reload();
+    await frame.locator("coglet-babybear input").waitFor();
+    assert.ok(!await frame.locator("#bear").isVisible(), "nor after a reload");
+    await say(seen, "Only words", "Answer 1");
+    account = `own-${apart}`;
+    await through(seen, "#have");
+    await reads(seen.bubble, "You adopted me!");
+    const stranger = await own.newPage();
+    await own.clearCookies();
+    await stranger.goto(`${cogora.publicUrl}/`);
+    await stranger.evaluate(() => sessionStorage.setItem("app", "yes"));
+    await stranger.reload();
+    const words = stranger.frameLocator("iframe");
+    await words.locator("#talk").waitFor();
+    assert.ok(!await words.locator("#wake").isVisible());
+    await picture({ page: stranger }, "8-own-page-app-stranger");
+    await words.locator("#talk").click();
+    await words.locator("coglet-babybear input").waitFor();
+    await stranger.close();
+    await own.close();
+  });
+  await check("another site gets none of that, not even with Softmax's page in a frame", async () => {
+    const other = await browser.newContext(size);
+    await other.route((url) => url.hostname !== "127.0.0.1" && url.hostname !== "localhost", (route) => route.abort());
+    const there = await visit(other);
+    const page = await other.newPage();
+    await page.goto(`http://localhost:${softmax.port}/around?${cogora.publicUrl}/`);
+    for (const frame of [there.frame, page.frameLocator("iframe").frameLocator("iframe")]) {
+      await frame.locator("#wake").waitFor();
+      assert.ok(await frame.locator("#hide").isVisible());
+      assert.notEqual(await frame.locator("coglet-babybear").getAttribute("on-device"), null, "speech stays on the computer");
+    }
+    await other.close();
   });
   await context.close();
 }

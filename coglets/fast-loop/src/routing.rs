@@ -170,10 +170,21 @@ impl Router {
         Ok(s)
     }
     pub fn wake<H: Host>(&self, ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
+        self.wake_with(ctx, events, None)
+    }
+    /// [`Router::wake`], with an optional `(system, user)` pair that replaces
+    /// the whole content of any new concierge model request.
+    pub fn wake_with<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        events: &[Event],
+        prompt: Option<(String, String)>,
+    ) -> Result<()> {
         if events.len() > 64 || self.0.skills.len() > MAX_SKILLS {
             return Err(ResourceExhausted);
         }
         let mut s = self.load(ctx)?;
+        s.concierge.prompt = prompt;
         s.safety.configure(ctx.read_file(safety::CONFIG)?)?;
         if let Some(c) = &s.safety.config
             && [

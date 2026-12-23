@@ -45,7 +45,8 @@ rest.
   arguments and results, and what the model says after, are kept as sizes only.
   A later request that repeats them is logged as usual.
 - `attention` and `clicks`, which say what the person was looking at. Only field
-  names and sizes are kept.
+  names and sizes are kept. `front_tab` adds whether Chrome was in front and whether
+  its tab could be seen, without the site.
 
 Page text and window titles that the model read are logged, because most failures cannot be
 explained without it.

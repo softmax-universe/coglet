@@ -206,7 +206,6 @@ public struct LiveFrontmostDocumentProvider: FrontmostDocumentProvider, Sendable
 /// Never enumerates or walks Desktop, Documents, Downloads, or any other folder.
 public actor ActiveDocumentReader {
     public static let maxDocumentFileSizeBytes: UInt64 = 64 * 1024 * 1024
-    public static let maxPDFFileSizeBytes: UInt64 = maxDocumentFileSizeBytes
 
     private var grantEnabled: Bool
     private let provider: any FrontmostDocumentProvider

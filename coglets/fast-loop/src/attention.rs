@@ -387,6 +387,10 @@ pub struct Config {
     pub presence: Fragment,
     pub limits: Limits,
     pub memory: Option<MemoryBinding>,
+    /// Opt in: the live router's model request carries only this attention
+    /// prompt. `system` must then state the router's whole reply contract.
+    #[serde(default)]
+    pub router: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -418,15 +422,40 @@ fn bounded_decode<T: serde::de::DeserializeOwned>(bytes: &[u8], max: usize) -> R
 fn label(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)
 }
+fn config<H: Host>(ctx: &mut Context<'_, H>) -> Result<Option<Config>> {
+    ctx.read_file_range(CONFIG, 0, MAX_CONFIG_BYTES + 1)?
+        .map(|bytes| bounded_decode(&bytes, MAX_CONFIG_BYTES))
+        .transpose()
+}
+/// Whether the installed configuration opts the router into this prompt.
+pub fn routes<H: Host>(ctx: &mut Context<'_, H>) -> Result<bool> {
+    Ok(config(ctx)?.is_some_and(|c| c.router))
+}
+/// The opted-in router's `(system, user)` request text. Concatenated, they are
+/// [`Attention::prompt`] at this step's logical time. Read-only: call it after
+/// [`wake`], which validates the checkpoint.
+pub fn router_prompt<H: Host>(ctx: &mut Context<'_, H>) -> Result<Option<(String, String)>> {
+    let Some(config) = config(ctx)?.filter(|c| c.router) else {
+        return Ok(None);
+    };
+    let mut attention = match ctx.read_file_range(STATE, 0, MAX_STATE_BYTES + 1)? {
+        Some(b) => bounded_decode::<Checkpoint>(&b, MAX_STATE_BYTES)?.attention,
+        None => Attention::new(config.limits, config.system, config.presence)?,
+    };
+    attention.now = attention.now.max(ctx.logical_time);
+    attention.expire();
+    let (mut system, _) = attention.prompt();
+    let user = system.split_off(attention.system.text.len());
+    Ok(Some((system, user)))
+}
 /// Opt-in reference integration. Inputs attention.command arrive via the existing
 /// authenticated inbox from AUTHORITY. Outputs are transactionally journaled in
 /// OUTPUT, not hidden process state; consumer can request a prompt or a summary
 /// without making a provider call. Unknown/invalid commands are bounded refusals.
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
-    let Some(bytes) = ctx.read_file_range(CONFIG, 0, MAX_CONFIG_BYTES + 1)? else {
+    let Some(config) = config(ctx)? else {
         return Ok(());
     };
-    let config: Config = bounded_decode(&bytes, MAX_CONFIG_BYTES)?;
     let initial = Attention::new(
         config.limits.clone(),
         config.system.clone(),

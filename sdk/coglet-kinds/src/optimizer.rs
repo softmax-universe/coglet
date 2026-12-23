@@ -368,6 +368,7 @@ impl<P: Promotion> Optimizer<P> {
                 members,
                 listener: self.config.listener.clone(),
                 heartbeat_us: self.config.heartbeat_us,
+                idle_heartbeat_us: Some(self.config.heartbeat_us),
                 max_bytes: self.config.max_bytes,
                 guards: None,
                 policy: Split {

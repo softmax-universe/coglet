@@ -36,12 +36,14 @@ final class ConsoleCohortTests: XCTestCase {
     func testCloudPageIsReadAndBadRowsAreLeftOut() throws {
         let page = Data("""
         {"coglets":[{"coglet_id":"1","path":"/user/me/a","status":"paused","owner":"user:me","description":null,
-          "links":{"managed_by":"/user/me","metrics":{"queue_depth":3},"route_targets":["/user/me/b",7]}},
+          "links":{"managed_by":"/user/me","revision":"abc","route_targets":["/user/me/b",7],
+            "metrics":{"queue_depth":3,"steps_committed":9,"steps_trapped":1,"steps_aborted":2,"total_step_seconds":4,"routed_sent":5}}},
           {"coglet_id":"2","path":"relative"},{"coglet_id":"3","path":"/"},{"path":"/no/id"}],"next_cursor":"c+1"}
         """.utf8)
         let read = try XCTUnwrap(ConsoleCohort.cloudPage(from: page))
         XCTAssertEqual(read.coglets, [.init(id: "1", path: "/user/me/a", status: "paused", owner: "user:me",
-                                            waiting: 3, manager: "/user/me", targets: ["/user/me/b"])])
+                                            waiting: 3, counts: .init(steps: 9, failed: 3, busySeconds: 4, sent: 5),
+                                            revision: "abc", manager: "/user/me", targets: ["/user/me/b"])])
         XCTAssertEqual(read.next, "c+1")
         XCTAssertNil(ConsoleCohort.cloudPage(from: Data("<html>".utf8)))
         XCTAssertEqual(ConsoleCohortReader.page(after: "c+1").absoluteString,
@@ -74,14 +76,27 @@ final class ConsoleCohortTests: XCTestCase {
         var cohort = ConsoleCohort()
         cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
                            domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 8)])
-        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd"), .init(pid: 8, path: "/x/craftmax-coglet-companion")]
+        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd"),
+                           .init(pid: 8, path: "/x/craftmax-coglet-companion", use: .init(at: 1_000, cpuSeconds: 2.5, residentBytes: 4096))]
         cohort.cloud = .loaded
         cohort.cloudCoglets = [
             cloud("/user/me/boss"), cloud("/user/me/boss/kid", status: "faulted", manager: "/user/me/boss"),
             cloud("/user/me/lanes/one", status: "created", manager: "/user/me/boss",
                   targets: ["id-/user/me/boss", "/user/me/boss", "/user/else/hidden", "/user/me/lanes/one"]),
         ]
+        cohort.cloudCoglets[0].counts = .init(steps: 9, failed: 1, busySeconds: 4, sent: 5)
+        cohort.cloudCoglets[0].about = "Leads the lanes."
+        cohort.cloudReadAt = 2_000
         let snapshot = snapshot(cohort), nodes = nodes(snapshot)
+        func stat(_ id: String, _ key: String) -> Double? { ((nodes[id]?["stats"] as? [String: Any])?[key] as? NSNumber)?.doubleValue }
+        XCTAssertEqual(stat("local.app.minecraft", "busySeconds"), 2.5, "of the program that connected it")
+        XCTAssertEqual(stat("local.app.minecraft", "rssBytes"), 4096)
+        XCTAssertEqual(stat("local.program.7", "pid"), 7)
+        XCTAssertNil(stat("local.program.7", "busySeconds"), "what could not be read is not shown as 0")
+        XCTAssertEqual(stat("cloud:/user/me/boss", "steps"), 9)
+        XCTAssertEqual(stat("cloud:/user/me/boss", "at"), 2_000)
+        XCTAssertEqual(nodes["cloud:/user/me/boss"]?["note"] as? String, "Leads the lanes.")
+        XCTAssertNil(stat("cloud:/user/me/lanes/one", "steps"))
         XCTAssertEqual(nodes["softmax"]?["subtitle"] as? String, "4 on this Mac · 3 in the cloud")
         XCTAssertEqual(nodes["local.app.minecraft"]?["status"] as? String, "running")
         XCTAssertEqual(nodes["local.program.7"]?["label"] as? String, "reachy")
@@ -102,6 +117,15 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(snapshot["cloudSignIn"] as? Bool, false)
     }
 
+    func testAProgramsUseOfThisMacIsRead() throws {
+        let first = try XCTUnwrap(ConsoleCohortReader.use(of: getpid()))
+        var clock = timespec()
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &clock)
+        XCTAssertGreaterThan(first.residentBytes, 1_000_000)
+        XCTAssertEqual(first.cpuSeconds, Double(clock.tv_sec) + Double(clock.tv_nsec) / 1e9, accuracy: 1)
+        XCTAssertNil(ConsoleCohortReader.use(of: -1))
+    }
+
     func testStatesWithoutACloudListSayWhy() {
         var cohort = ConsoleCohort()
         cohort.cloud = .signedOut
@@ -110,6 +134,7 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(nodes(snapshot(cohort))["local"]?["status"] as? String, "unknown")
         cohort.cloud = .failed
         cohort.cloudCoglets = [cloud("/user/me/a")]
+        XCTAssertNil(nodes(snapshot(cohort))["cloud:/user/me/a"]?["stats"])
         XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["status"] as? String, "unknown", "an old answer is not shown as current")
         XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["subtitle"] as? String, "last seen running")
         XCTAssertNil(nodes(ConsoleSnapshotBuilder.build(model: ShellModel(testing: true)))["cloud"])
