@@ -1197,6 +1197,61 @@ func DecodeBrowserEdit9(raw []byte) (BrowserEdit9, error) {
 	return asBrowserEdit9(v)
 }
 
+// BrowserEdit10 is branch 10 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
+type BrowserEdit10 struct {
+	Kind string
+	For  string
+	Name string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEdit10) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["for"] = v.For
+	m["name"] = v.Name
+	return m
+}
+
+func asBrowserEdit10(x any) (BrowserEdit10, error) {
+	var out BrowserEdit10
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.For, err = codec.AsString(m["for"]); err != nil {
+		return out, err
+	}
+	if out.Name, err = codec.AsString(m["name"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserEdit10) isBrowserEdit() {}
+
+// ToCBOR encodes the record as branch 10 of browser-edit.
+func (v BrowserEdit10) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-edit", 9, v)
+}
+
+// DecodeBrowserEdit10 decodes an item that matches branch 10 of browser-edit.
+func DecodeBrowserEdit10(raw []byte) (BrowserEdit10, error) {
+	var zero BrowserEdit10
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-edit", 9, v); err != nil {
+		return zero, err
+	}
+	return asBrowserEdit10(v)
+}
+
 func asBrowserEdit(x any) (BrowserEdit, error) {
 	if schema.ValidateVariant("browser-edit", 0, x) == nil {
 		v, err := asBrowserEdit1(x)
@@ -1256,6 +1311,13 @@ func asBrowserEdit(x any) (BrowserEdit, error) {
 	}
 	if schema.ValidateVariant("browser-edit", 8, x) == nil {
 		v, err := asBrowserEdit9(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-edit", 9, x) == nil {
+		v, err := asBrowserEdit10(x)
 		if err != nil {
 			return nil, err
 		}
@@ -1754,6 +1816,170 @@ func DecodeBrowserKeep(raw []byte) (BrowserKeep, error) {
 		return zero, err
 	}
 	return asBrowserKeep(v)
+}
+
+// BrowserKeptArgs is CDDL rule 'browser-kept-args'. Optional fields are pointers; nil means absent.
+type BrowserKeptArgs struct {
+	Action string
+	Id     *string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserKeptArgs) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["action"] = v.Action
+	if v.Id != nil {
+		m["id"] = *v.Id
+	}
+	return m
+}
+
+func asBrowserKeptArgs(x any) (BrowserKeptArgs, error) {
+	var out BrowserKeptArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Action, err = codec.AsString(m["action"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["id"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Id = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserKeptArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-kept-args", v)
+}
+
+// DecodeBrowserKeptArgs strictly decodes and validates a browser-kept-args item.
+func DecodeBrowserKeptArgs(raw []byte) (BrowserKeptArgs, error) {
+	var zero BrowserKeptArgs
+	v, err := schema.Decode("browser-kept-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserKeptArgs(v)
+}
+
+// BrowserKeptEdit is CDDL rule 'browser-kept-edit'. Optional fields are pointers; nil means absent.
+type BrowserKeptEdit struct {
+	Id    string
+	Site  BrowserBrowserUrl
+	Path  *string
+	Name  string
+	Edits uint64
+	On    bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserKeptEdit) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["id"] = v.Id
+	m["site"] = v.Site
+	if v.Path != nil {
+		m["path"] = *v.Path
+	}
+	m["name"] = v.Name
+	m["edits"] = v.Edits
+	m["on"] = v.On
+	return m
+}
+
+func asBrowserKeptEdit(x any) (BrowserKeptEdit, error) {
+	var out BrowserKeptEdit
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = codec.AsString(m["id"]); err != nil {
+		return out, err
+	}
+	if out.Site, err = asBrowserBrowserUrl(m["site"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["path"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Path = &t
+	}
+	if out.Name, err = codec.AsString(m["name"]); err != nil {
+		return out, err
+	}
+	if out.Edits, err = codec.AsUint64(m["edits"]); err != nil {
+		return out, err
+	}
+	if out.On, err = codec.AsBool(m["on"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserKeptEdit) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-kept-edit", v)
+}
+
+// DecodeBrowserKeptEdit strictly decodes and validates a browser-kept-edit item.
+func DecodeBrowserKeptEdit(raw []byte) (BrowserKeptEdit, error) {
+	var zero BrowserKeptEdit
+	v, err := schema.Decode("browser-kept-edit", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserKeptEdit(v)
+}
+
+// BrowserKeptResult is CDDL rule 'browser-kept-result'. Optional fields are pointers; nil means absent.
+type BrowserKeptResult struct {
+	Kept []BrowserBrowserKeptEdit
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserKeptResult) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["kept"] = v.Kept
+	return m
+}
+
+func asBrowserKeptResult(x any) (BrowserKeptResult, error) {
+	var out BrowserKeptResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kept, err = (func(x any) ([]BrowserBrowserKeptEdit, error) {
+		return codec.AsList(x, asBrowserBrowserKeptEdit)
+	})(m["kept"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserKeptResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-kept-result", v)
+}
+
+// DecodeBrowserKeptResult strictly decodes and validates a browser-kept-result item.
+func DecodeBrowserKeptResult(raw []byte) (BrowserKeptResult, error) {
+	var zero BrowserKeptResult
+	v, err := schema.Decode("browser-kept-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserKeptResult(v)
 }
 
 // BrowserMilli is CDDL rule 'browser-milli'; constraints are enforced by Encode/Decode.
@@ -3664,6 +3890,27 @@ type BrowserBrowserKeep = BrowserKeep
 
 func asBrowserBrowserKeep(x any) (BrowserBrowserKeep, error) {
 	return asBrowserKeep(x)
+}
+
+// BrowserBrowserKeptArgs is CDDL rule 'browser::browser-kept-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserKeptArgs = BrowserKeptArgs
+
+func asBrowserBrowserKeptArgs(x any) (BrowserBrowserKeptArgs, error) {
+	return asBrowserKeptArgs(x)
+}
+
+// BrowserBrowserKeptEdit is CDDL rule 'browser::browser-kept-edit'; constraints are enforced by Encode/Decode.
+type BrowserBrowserKeptEdit = BrowserKeptEdit
+
+func asBrowserBrowserKeptEdit(x any) (BrowserBrowserKeptEdit, error) {
+	return asBrowserKeptEdit(x)
+}
+
+// BrowserBrowserKeptResult is CDDL rule 'browser::browser-kept-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserKeptResult = BrowserKeptResult
+
+func asBrowserBrowserKeptResult(x any) (BrowserBrowserKeptResult, error) {
+	return asBrowserKeptResult(x)
 }
 
 // BrowserBrowserMilli is CDDL rule 'browser::browser-milli'; constraints are enforced by Encode/Decode.

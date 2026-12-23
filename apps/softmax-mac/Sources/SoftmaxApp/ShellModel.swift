@@ -112,6 +112,8 @@ final class ShellModel: ObservableObject {
     var hubWasConnected = false
     var authoritativePendingDomainUpdates: [HubPendingDomainUpdate] = []
     var inFlightDomainConsumes: [String: String] = [:]
+    /// Closed here, but possibly still listed by the router.
+    var dismissedUpdateIDs: Set<String> = []
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?

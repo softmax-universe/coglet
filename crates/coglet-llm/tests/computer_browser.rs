@@ -144,7 +144,9 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
         .collect();
     assert!(names.contains(&"chrome_act") && !names.iter().any(|n| n.contains("commit")));
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains("You cannot submit, send, buy"));
+    assert!(system.contains("You cannot submit any other form, send, buy"));
+    assert!(system.contains("Do what the request needs without asking first"));
+    assert!(system.contains("Never answer with an offer to do what was already asked"));
     assert!(system.contains("that includes donation requests"));
     let opened = &results(&requests[1])[0];
     // Page text can't forge a second control line.
@@ -155,6 +157,86 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
     let acted = &results(&requests[2])[1];
     assert_eq!(acted["completed_steps"], 1);
     assert_eq!(acted["stopped_because"], "navigated");
+    // The page is new, so there is nothing to go on with yet.
+    assert!(acted.get("next").is_none());
+}
+
+#[test]
+fn an_open_menu_is_not_the_end_of_the_task() {
+    let menu = |chosen: &str| {
+        let mut page = page(7, 3, "Size");
+        let options = ["Small", "Large"].iter().enumerate();
+        page["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .extend(options.map(|(i, name)| {
+                json!({"ref":format!("e{}", i + 2),"role":"option","name":name,"interactive":true,
+                "disabled":false,"checked":(*name == chosen).to_string()})
+            }));
+        json!({"tab_id":7,"nav_seq":3,"completed":1,"stop":"done","snapshot":page})
+    };
+    let click = |element: &str| {
+        let steps = json!([{"kind":"click","ref":element}]);
+        calls(vec![call("chrome_act", json!({"tab_id":7,"steps":steps}))])
+    };
+    let (planner, requests, server) = provider(4, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => click("e1"),
+        2 => click("e3"),
+        _ => say("Large is chosen."),
+    });
+    planner
+        .run(
+            "k",
+            "choose size large on this page",
+            &catalog(),
+            |cap, args| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ if args["steps"][0]["ref"] == "e1" => menu(""),
+                    _ => menu("Large"),
+                })
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let opened = &results(&requests[2])[1];
+    let seen = opened["untrusted_page"].as_str().unwrap();
+    assert!(seen.contains(r#"[e3] "option" "Large" [ ]"#), "{seen}");
+    let next = opened["next"].as_str().unwrap();
+    assert!(next.contains("An open menu is not a choice yet"));
+    assert!(
+        next.contains("Only submitting, sending, buying, publishing and deleting are the person's")
+    );
+    let chosen = results(&requests[3])[2]["untrusted_page"].clone();
+    assert!(chosen.as_str().unwrap().contains(r#""Large" [x]"#));
+}
+
+#[test]
+fn a_step_that_failed_brings_no_reminder_to_go_on() {
+    for stop in ["error", "dialog", "navigated", "done"] {
+        let (planner, requests, server) = provider(3, |turn, _| match turn {
+            0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            1 => calls(vec![call(
+                "chrome_act",
+                json!({"tab_id":7,"steps":[{"kind":"click","ref":"e1"}]}),
+            )]),
+            _ => say("Stopped."),
+        });
+        planner
+            .run("k", "open the menu on this page", &catalog(), |cap, _| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":0,"stop":stop,"snapshot":page(7, 3, "Size")}),
+                })
+            })
+            .unwrap();
+        server.join().unwrap();
+        let acted = results(&requests.lock().unwrap()[2])[1].clone();
+        assert_eq!(acted["stopped_because"], stop);
+        assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+    }
 }
 
 #[test]
@@ -1045,6 +1127,25 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
     assert!(told[7]["note"].as_str().unwrap().contains("setup page"));
 }
 
+/// A person asked for a form to be filled in, the tab could not be read, and the planner
+/// gave up because nothing told it why.
+#[test]
+fn an_open_tab_that_cannot_be_read_says_what_to_do() {
+    for (code, advice) in [
+        ("internal", "Try once more"),
+        ("unavailable", "suggest reloading"),
+        ("unsupported", "without tabs"),
+    ] {
+        let (_, told) = one_reply(
+            vec![call("chrome_use_open_tab", json!({}))],
+            move |_| json!({ "error": code }),
+        );
+        assert_eq!(told[0]["error"], code);
+        let note = told[0]["note"].as_str().unwrap();
+        assert!(note.contains(advice), "{code}: {note}");
+    }
+}
+
 #[test]
 fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
@@ -1170,6 +1271,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
             assert_eq!(cap, "browser.use_open_tab");
             let mut page = page(3, 1, "Donate");
             page["owned"] = json!(false);
+            page["url"] = json!("https://www.wikipedia.org/");
             page["attention"] = json!({
                 "selection": {"ref": "e900", "text": "ternet is chang", "truncated": false, "in_cover": true},
                 "mouse": {"ref": "e901", "kind": "button", "name": "Donate", "in_cover": true},
@@ -1250,6 +1352,114 @@ fn query_rows_keep_their_ref_and_a_long_one_is_cut() {
     assert!(!hint(&mut session).contains("chrome_query"));
     session.queries = true;
     assert!(hint(&mut session).contains("chrome_query"));
+}
+
+/// What the person saw: a panel in front, and an answer that told them to say "this
+/// Chrome tab" first.
+#[test]
+fn an_answer_that_asks_for_the_tab_never_reaches_the_person() {
+    let ask = "If you mean the panel in your current Chrome page, say \"this Chrome tab\".";
+    let front = json!({"app_in_front": "Google Chrome",
+        "chrome": {"in_front": true, "tab": "open", "site": "shop.example", "tab_id": 4}});
+    let unanswered = json!({"app_in_front": "Google Chrome"});
+    for facts in [front.clone(), unanswered] {
+        let (planner, requests, server) = provider(3, move |turn, _| match turn {
+            0 => say(ask),
+            1 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            _ => say("Closed it."),
+        });
+        let answer = planner
+            .with_context(&facts)
+            .with_places(&[Some(json!({"site": "a.example"}))])
+            .run("k", "can you close this panel?", &catalog(), |cap, _| {
+                assert_eq!(cap, "browser.use_open_tab");
+                Ok(page(3, 1, "Close"))
+            })
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, "Closed it.");
+        let requests = requests.lock().unwrap();
+        let sent = requests[1]["messages"].as_array().unwrap();
+        assert_eq!(sent[sent.len() - 2]["content"], ask);
+        assert_eq!(sent.last().unwrap()["role"], "system");
+        let told = sent[1]["content"].as_str().unwrap();
+        assert!(
+            told.contains(r#""earlier":[{"requests_ago":1,"site":"a.example"}]"#),
+            "{told}"
+        );
+        // The page that came back is in another tab than the one they asked from.
+        let moved = results(&requests[2])[0].get("moved_on").is_some();
+        assert_eq!(moved, facts.get("chrome").is_some());
+    }
+
+    // Asked twice, or with no second answer, the first stands. With another app in front,
+    // asking is right the first time, and so it is when the person turned the facts off.
+    let slack = json!({"app_in_front": "Slack", "chrome": {"tab": "open"}});
+    let off = json!({"error": "Unavailable"});
+    for (facts, turns) in [(front.clone(), 2), (front, 1), (slack, 1), (off, 1)] {
+        let (planner, _, server) = provider(turns, move |_, _| say(ask));
+        let answer = planner
+            .with_context(&facts)
+            .run("k", "close this", &catalog(), |_, _| unreachable!())
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, ask);
+    }
+}
+
+#[test]
+fn edits_can_be_kept_and_the_kept_ones_removed_later() {
+    let edits =
+        json!([{"kind":"look","look":"dark"},{"kind":"keep","for":"site","name":"Dark mode"}]);
+    let args = json!({"tab_id":7,"edits":edits});
+    let (planner, requests, server) = provider(5, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_edit", args.clone())]),
+        2 => calls(vec![call("chrome_kept", json!({"action":"list"}))]),
+        3 => calls(vec![call(
+            "chrome_kept",
+            json!({"action":"forget","id":"k1"}),
+        )]),
+        _ => say("Back to normal."),
+    });
+    let mut asked = Vec::new();
+    planner
+        .run(
+            "k",
+            "always show this site dark",
+            &catalog(),
+            |cap, args| {
+                let page = page(7, 3, "Come join us");
+                if cap == "browser.kept" {
+                    asked.push(args.clone());
+                    return Ok(
+                        json!({"kept":[{"id":"k1","site":"https://x.example","path":"/jobs",
+                    "name":"Dark mode","edits":1,"on":true,"extra":"no"}]}),
+                    );
+                }
+                if cap == "browser.edit" {
+                    return Ok(json!({"completed":2,"changed":2,"undoable":1,"stop":"done",
+                    "snapshot":page}));
+                }
+                Ok(page)
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        asked,
+        [
+            json!({"action":"list"}),
+            json!({"action":"forget","id":"k1"})
+        ]
+    );
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("end the edits with keep"));
+    assert_eq!(
+        results(&requests[3])[2]["untrusted_kept"],
+        json!([{"id":"k1","site":"https://x.example","page":"/jobs","name":"Dark mode","edits":1,"on":true}])
+    );
 }
 
 #[test]

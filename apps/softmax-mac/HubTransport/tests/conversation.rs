@@ -166,6 +166,7 @@ async fn helper_v4_consume_domain_updates_and_v3_local_error_without_stream_brea
                             label: "Minecraft".into(),
                         },
                         count: 2,
+                        items: vec![],
                     }],
                 },
             )
@@ -351,7 +352,52 @@ async fn helper_replays_reply_mode_relays_captions_and_rejects_updates_during_a_
                     turn_id: "update".into()
                 }
             );
-            let _ = conversation::read(&mut recv).await;
+            assert!(conversation::read(&mut recv).await.is_err());
+
+            // v6 also takes dismissals; the v5 session above must not have seen one.
+            let c = loop {
+                if let Ok(c) = server.accept().await.unwrap().await {
+                    break c;
+                }
+            };
+            let (mut send, mut recv, version) =
+                conversation::accept_versioned_with(&c, device, &conversation::OFFER_V6)
+                    .await
+                    .unwrap();
+            assert_eq!(version, 6);
+            assert_eq!(
+                conversation::read(&mut recv).await.unwrap(),
+                Message::ReplyMode { audio: true }
+            );
+            conversation::write(
+                &mut send,
+                &Message::PresenceUpdate {
+                    revision: 1,
+                    active_app: "minecraft".into(),
+                    badge: None,
+                    pending_updates: vec![conversation::PendingDomainUpdate {
+                        domain: "minecraft".into(),
+                        badge: conversation::PresenceBadge {
+                            symbol: "M".into(),
+                            label: "Minecraft".into(),
+                        },
+                        count: 1,
+                        items: vec![conversation::UnreadUpdate {
+                            id: "a1".into(),
+                            text: "Creeper nearby".into(),
+                        }],
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                conversation::read(&mut recv).await.unwrap(),
+                Message::DismissDomainUpdates {
+                    domain: "minecraft".into(),
+                    ids: vec!["a1".into()],
+                }
+            );
         });
         input
             .write_all(b"{\"type\":\"reply_mode\",\"audio\":false}\n")
@@ -374,8 +420,29 @@ async fn helper_replays_reply_mode_relays_captions_and_rejects_updates_during_a_
         assert_eq!(caption["type"], "speech_caption");
         assert_eq!(caption["text"], "Hello");
         assert_eq!(event(&mut lines).await["text"], "Bye");
-        drop(input);
+
+        let dismiss = json!({"type":"dismiss_domain_updates","domain":"minecraft","ids":["a1"]});
+        input
+            .write_all(format!("{dismiss}\n{{}}\n").as_bytes())
+            .await
+            .unwrap();
+        assert_eq!(event(&mut lines).await["state"], "offline");
+        input
+            .write_all(format!("{pairing}\n").as_bytes())
+            .await
+            .unwrap();
+        assert_eq!(event(&mut lines).await["conversation_version"], 6);
+        let presence = event(&mut lines).await;
+        assert_eq!(
+            presence["pending_updates"][0]["items"],
+            json!([{"id":"a1","text":"Creeper nearby"}])
+        );
+        input
+            .write_all(format!("{dismiss}\n").as_bytes())
+            .await
+            .unwrap();
         serving.await.unwrap();
+        drop(input);
         assert!(child.wait().await.unwrap().success());
         router.close().await;
     })
