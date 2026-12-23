@@ -327,6 +327,16 @@ class PathClassificationTests(unittest.TestCase):
         self.assertTrue(push.rstrip().endswith("'!**/*.md'"))
         self.assertIn("'Cargo.lock'", push)
 
+    def test_plain_run_values_stay_valid_yaml(self):
+        # A colon before a space or the line end turns a plain scalar into a
+        # mapping, and GitHub then rejects the whole workflow without running a job.
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                key, found, value = line.partition("run: ")
+                if found and key.strip() in ("", "-") and value[:1] not in ("", "|", ">", "'", '"'):
+                    with self.subTest(workflow=path.name, line=number):
+                        self.assertNotRegex(value.split(" #")[0], r":(\s|$)")
+
     def test_hub_work_host_paths_cover_every_local_hub_dependency(self):
         workflow = (ROOT / ".github/workflows/hub-work-host.yml").read_text()
         push = workflow.split("  push:\n", 1)[1].split("  pull_request:", 1)[0]
