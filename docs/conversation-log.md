@@ -1,0 +1,61 @@
+# Conversation log
+
+The Softmax app's hub can write one JSON line for every request made to
+Babybear, so that a person or an agent can see why a request went wrong. It is
+off until you name a folder.
+
+## Turn it on or off
+
+Write the folder's absolute path into `conversation-log-dir` in the hub's own
+folder. The hub reads it at the start of every request, so nothing restarts:
+
+```sh
+echo "$HOME/softmax-logs" > "$HOME/Library/Application Support/Softmax/hub/conversation-log-dir"
+```
+
+Delete that file to turn the log off. The hub creates the folder with access for
+you alone, starts a new `softmax-YYYY-MM-DD.jsonl` each day and never sends the
+files anywhere. While it runs with the log on, it deletes a day's file before any
+entry in it is 30 days old. It looks only in the folder named now, so if you turn
+the log off or name another folder, delete the old files yourself.
+
+A slow or failing disk never delays a request. Entries are lost instead, and the
+hub says so on its error output.
+
+## What a line holds
+
+| Field | Meaning |
+|---|---|
+| `at`, `ms`, `turn` | When the request began, how long it took, its ID |
+| `source`, `heard`, `text` | Voice or text, the words received, and the words after transcript cleaning |
+| `route`, `app_in_front` | Which part answered, and the app that was in front |
+| `outcome` | `done`, `failed`, `cancelled`, `timed_out`, `no_route`, `too_many_turns`, `stale` or `not_finished` |
+| `reply`, `error`, `planner_error` | What it said, or why it could not |
+| `steps` | In order: `context` (what the model was offered), `model` (one per model call, with tokens and time), `tool` (arguments and the result the model saw), `tool_failed` and `model_refused` |
+
+A field keeps at most 16 KiB and a line about 2 MiB; `steps_dropped` counts the
+rest.
+
+## What stays out
+
+- Values of fields named like a password, token, cookie or key, and anything
+  shaped like one in text. This is pattern matching, not a guarantee: a secret
+  said or shown in an unusual form can still be logged.
+- Visited pages and cookies. From the first time a request reads them, their
+  arguments and results, and what the model says after, are kept as sizes only.
+  A later request that repeats them is logged as usual.
+- `attention` and `clicks`, which say what the person was looking at. Only field
+  names and sizes are kept.
+
+Page text and window titles that the model read are logged, because most failures cannot be
+explained without it.
+
+## Read it
+
+```sh
+jq -c 'select(.outcome != "done") | {at, text, outcome, error, planner_error}' softmax-*.jsonl
+jq -c '{at, text, reply, tools: [.steps[] | select(.step == "tool") | .tool]}' softmax-*.jsonl
+```
+
+A request marked `done` can still be wrong, so compare `text` with `reply`, and
+`reply` with what the tools returned.

@@ -5,36 +5,53 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "mem_alloc.h"
+#include <pthread.h>
 
+/* One loaded module with its own bounded allocator pool. Any number may be
+ * loaded, and different ones may execute on different threads at once. The Rust
+ * module lease serializes all use of ONE of these. Loader backing stays writable
+ * and alive until unload. Instances and execution environments are NEVER cached. */
 typedef struct {
+    uint8_t *backing;
+    void *pool;
+    mem_allocator_t heap;
+    wasm_module_t module;
+    int required_policy;
+} Loaded;
+typedef struct {
+    Loaded *owner;
     wasm_module_inst_t instance;
     wasm_exec_env_t env;
 } Context;
-/* All owner access is serialized by the Rust runtime guard. Instances and
- * execution environments are NEVER cached. Loader backing stays writable and
- * alive until unload; comparisons use a separate, unmodified original. */
-static struct {
-    uint64_t id;
-    uint8_t *backing, *original;
-    void *pool;
-    wasm_module_t module;
-    uint32_t len, runtime_bytes;
-    int initialized, import_policy;
-} owner;
-static uint64_t loads;
-static uint32_t failure_stage;
-uint64_t ce_owner_id(void) { return owner.id; }
-uint64_t ce_owner_loads(void) { return loads; }
-uint32_t ce_owner_failure_stage(void) { return failure_stage; }
-void ce_release_owner(uint64_t id) {
-    if (owner.id != id) return;
-    if (owner.module) wasm_runtime_unload(owner.module);
-    if (owner.initialized) wasm_runtime_destroy();
-    free(owner.pool);
-    free(owner.backing);
-    free(owner.original);
-    memset(&owner, 0, sizeof(owner));
+
+/* WAMR has one process-wide allocator hook. Every bridge entry that can allocate
+ * or free selects the module's own pool for its duration, and restores the
+ * previous one: a host callback may unload an unrelated module. Runtime-global
+ * state is allocated once, with no pool selected, from the system heap. */
+static __thread mem_allocator_t current_heap;
+static mem_allocator_t select_heap(mem_allocator_t heap) {
+    mem_allocator_t previous = current_heap;
+    current_heap = heap;
+    return previous;
 }
+static void *pool_malloc(unsigned int size) {
+    return current_heap ? mem_allocator_malloc(current_heap, size) : malloc(size);
+}
+static void *pool_realloc(void *ptr, unsigned int size) {
+    return current_heap ? mem_allocator_realloc(current_heap, ptr, size) : realloc(ptr, size);
+}
+static void pool_free(void *ptr) {
+    if (current_heap) mem_allocator_free(current_heap, ptr);
+    else free(ptr);
+}
+
+/* Observations for tests only. */
+static uint64_t loads, live;
+static __thread uint32_t failure_stage;
+uint64_t ce_loads(void) { return __atomic_load_n(&loads, __ATOMIC_SEQ_CST); }
+uint64_t ce_live(void) { return __atomic_load_n(&live, __ATOMIC_SEQ_CST); }
+uint32_t ce_failure_stage(void) { return failure_stage; }
 
 extern uint32_t ce_host_call(void *state, const char *module, const char *name,
                              uint64_t *args, uint32_t argc);
@@ -85,73 +102,126 @@ void ce_set_host(Context *c, void *state) {
 }
 void ce_host_abort(Context *c) { wasm_runtime_set_exception(c->instance, "coglet host aborted"); }
 
+static pthread_once_t runtime_once = PTHREAD_ONCE_INIT;
+static int runtime_ready;
+#define REGISTER(module, symbols) \
+    wasm_runtime_register_natives_raw(module, symbols, sizeof(symbols) / sizeof(symbols[0]))
+/* The runtime and its native registry live as long as the process, and the
+ * registry is read-only once this returns. */
+static void runtime_start(void) {
+    RuntimeInitArgs init = {0};
+    init.mem_alloc_type = Alloc_With_Allocator;
+    init.mem_alloc_option.allocator.malloc_func = (void *)pool_malloc;
+    init.mem_alloc_option.allocator.realloc_func = (void *)pool_realloc;
+    init.mem_alloc_option.allocator.free_func = (void *)pool_free;
+    if (!wasm_runtime_full_init(&init)) return;
+    wasm_runtime_set_log_level(0);
+    runtime_ready = REGISTER("coglet_v0", coglet_symbols)
+        && REGISTER("coglet_v0", coglet_read_symbols)
+        && REGISTER("coglet_v0", coglet_db_symbols)
+        && REGISTER("wasi_snapshot_preview1", wasi_symbols);
+}
+
+void ce_unload(Loaded *m) {
+    if (!m) return;
+    if (m->module) {
+        mem_allocator_t previous = select_heap(m->heap);
+        wasm_runtime_unload(m->module);
+        select_heap(previous);
+        __atomic_sub_fetch(&live, 1, __ATOMIC_SEQ_CST);
+    }
+    if (m->heap) mem_allocator_destroy(m->heap);
+    free(m->pool);
+    free(m->backing);
+    free(m);
+}
+/* The registry holds every import, so a module names the policy bits it needs. */
+static int required_policy(wasm_module_t module) {
+    int required = 0;
+    int32_t count = wasm_runtime_get_import_count(module);
+    for (int32_t i = 0; i < count; i++) {
+        wasm_import_t import = {0};
+        wasm_runtime_get_import_type(module, i, &import);
+        if (!import.module_name || !import.name || strcmp(import.module_name, "coglet_v0")) continue;
+        /* WAMR also resolves a name without its leading underscore. */
+        const char *name = import.name + (import.name[0] == '_');
+        if (!strcmp(name, "db")) required |= 1;
+        if (!strcmp(name, "read")) required |= 2;
+    }
+    return required;
+}
+Loaded *ce_load(const uint8_t *bytes, uint32_t len, uint32_t runtime_bytes) {
+    /* WAMR's loader rewrites one global dispatch-table pointer on each load. */
+    static pthread_mutex_t loader = PTHREAD_MUTEX_INITIALIZER;
+    failure_stage = 1;
+    pthread_once(&runtime_once, runtime_start);
+    /* Charge the admitted original and the loader's writable copy to the bound. */
+    if (!runtime_ready || len > runtime_bytes / 2 || runtime_bytes - 2 * len < 1024)
+        return NULL;
+    uint32_t pool_bytes = runtime_bytes - 2 * len;
+    Loaded *m = calloc(1, sizeof(*m));
+    if (!m) return NULL;
+    m->backing = malloc(len);
+    /* The allocator relies on this being zeroed; see build.rs. */
+    m->pool = calloc(1, pool_bytes);
+    if (!m->backing || !m->pool) goto fail;
+    memcpy(m->backing, bytes, len);
+    m->heap = mem_allocator_create(m->pool, pool_bytes);
+    if (!m->heap) goto fail;
+    char error[256] = {0};
+    mem_allocator_t previous = select_heap(m->heap);
+    pthread_mutex_lock(&loader);
+    m->module = wasm_runtime_load(m->backing, len, error, sizeof(error));
+    pthread_mutex_unlock(&loader);
+    select_heap(previous);
+    if (!m->module) goto fail;
+    m->required_policy = required_policy(m->module);
+    __atomic_add_fetch(&loads, 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&live, 1, __ATOMIC_SEQ_CST);
+    failure_stage = 0;
+    return m;
+fail:
+    ce_unload(m);
+    return NULL;
+}
+
 void ce_destroy(Context *c) {
     if (!c) return;
+    mem_allocator_t previous = select_heap(c->owner->heap);
     if (c->env) wasm_runtime_destroy_exec_env(c->env);
     if (c->instance) wasm_runtime_deinstantiate(c->instance);
+    select_heap(previous);
     free(c);
 }
-Context *ce_create(uint64_t id, const uint8_t *bytes, uint32_t len, uint32_t runtime_bytes,
-                   uint32_t stack_size, uint32_t pages, int import_policy) {
-    failure_stage = 1;
-    /* The argument is a policy bitset: DB=1, staged read=2. No combined ABI. */
-    if (import_policy < 0 || import_policy > 2) return NULL;
-    if (!owner.module || owner.id != id || owner.len != len ||
-        owner.runtime_bytes != runtime_bytes || owner.import_policy != import_policy ||
-        memcmp(owner.original, bytes, len) != 0) {
-        /* Evict BEFORE allocating replacement, including on failure. Subtract
-         * both byte buffers with checked arithmetic before provisioning pool. */
-        ce_release_owner(owner.id);
-        if (!id || len > runtime_bytes / 2 || runtime_bytes - 2 * len < 1024)
-            return NULL;
-        owner.id = id;
-        owner.len = len;
-        owner.runtime_bytes = runtime_bytes;
-        owner.import_policy = import_policy;
-        owner.backing = malloc(len);
-        owner.original = malloc(len);
-        owner.pool = malloc(runtime_bytes - 2 * len);
-        if (!owner.backing || !owner.original || !owner.pool) goto fail_owner;
-        memcpy(owner.backing, bytes, len);
-        memcpy(owner.original, bytes, len);
-        RuntimeInitArgs init = {0};
-        init.mem_alloc_type = Alloc_With_Pool;
-        init.mem_alloc_option.pool.heap_buf = owner.pool;
-        init.mem_alloc_option.pool.heap_size = runtime_bytes - 2 * len;
-        if (!wasm_runtime_full_init(&init)) goto fail_owner;
-        owner.initialized = 1;
-        if (!wasm_runtime_register_natives_raw("coglet_v0", coglet_symbols, sizeof(coglet_symbols)/sizeof(coglet_symbols[0]))) goto fail_owner;
-        if ((import_policy & 2) && !wasm_runtime_register_natives_raw("coglet_v0", coglet_read_symbols, sizeof(coglet_read_symbols)/sizeof(coglet_read_symbols[0]))) goto fail_owner;
-        if ((import_policy & 1) && !wasm_runtime_register_natives_raw("coglet_v0", coglet_db_symbols, sizeof(coglet_db_symbols)/sizeof(coglet_db_symbols[0]))) goto fail_owner;
-        if (!wasm_runtime_register_natives_raw("wasi_snapshot_preview1", wasi_symbols, sizeof(wasi_symbols)/sizeof(wasi_symbols[0]))) goto fail_owner;
-        wasm_runtime_set_log_level(0);
-        char error[256] = {0};
-        owner.module = wasm_runtime_load(owner.backing, len, error, sizeof(error));
-        if (!owner.module) goto fail_owner;
-        if (loads != UINT64_MAX) loads++;
-    }
+Context *ce_create(Loaded *m, uint32_t stack_size, uint32_t pages, int import_policy) {
     failure_stage = 2;
+    /* The argument is a policy bitset: DB=1, staged read=2. No combined ABI. */
+    if (import_policy < 0 || import_policy > 2 || (m->required_policy & ~import_policy))
+        return NULL;
     Context *c = calloc(1, sizeof(*c));
-    if (!c) goto fail_owner;
+    if (!c) return NULL;
+    c->owner = m;
     char error[256] = {0};
     struct InstantiationArgs2 *args = NULL;
-    if (!wasm_runtime_instantiation_args_create(&args)) goto fail_instance;
-    wasm_runtime_instantiation_args_set_default_stack_size(args, stack_size);
-    wasm_runtime_instantiation_args_set_max_memory_pages(args, pages);
-    wasm_runtime_instantiation_args_set_host_managed_heap_size(args, 0);
-    c->instance = wasm_runtime_instantiate_ex2(owner.module, args, error, sizeof(error));
-    wasm_runtime_instantiation_args_destroy(args);
-    if (!c->instance) goto fail_instance;
-    failure_stage = 3;
-    c->env = wasm_runtime_create_exec_env(c->instance, stack_size);
-    if (!c->env) goto fail_instance;
+    mem_allocator_t previous = select_heap(m->heap);
+    if (wasm_runtime_instantiation_args_create(&args)) {
+        wasm_runtime_instantiation_args_set_default_stack_size(args, stack_size);
+        wasm_runtime_instantiation_args_set_max_memory_pages(args, pages);
+        wasm_runtime_instantiation_args_set_host_managed_heap_size(args, 0);
+        c->instance = wasm_runtime_instantiate_ex2(m->module, args, error, sizeof(error));
+        wasm_runtime_instantiation_args_destroy(args);
+    }
+    if (c->instance) {
+        failure_stage = 3;
+        c->env = wasm_runtime_create_exec_env(c->instance, stack_size);
+    }
+    select_heap(previous);
+    if (!c->env) {
+        ce_destroy(c);
+        return NULL;
+    }
     failure_stage = 0;
     return c;
-fail_instance:
-    ce_destroy(c);
-fail_owner:
-    ce_release_owner(owner.id);
-    return NULL;
 }
 void ce_set_budget(Context *c, int budget) {
     wasm_runtime_set_instruction_count_limit(c->env, budget);
@@ -161,9 +231,16 @@ int ce_has(Context *c, const char *name) { return wasm_runtime_lookup_function(c
 int ce_call(Context *c, const char *name, uint32_t argc, uint32_t *argv) {
     wasm_function_inst_t f = wasm_runtime_lookup_function(c->instance, name);
     if (!f) return -1;
-    return wasm_runtime_call_wasm(c->env, f, argc, argv) ? 1 : 0;
+    mem_allocator_t previous = select_heap(c->owner->heap);
+    int ok = wasm_runtime_call_wasm(c->env, f, argc, argv) ? 1 : 0;
+    select_heap(previous);
+    return ok;
 }
-void ce_terminate(Context *c) { wasm_runtime_terminate(c->instance); }
+void ce_terminate(Context *c) {
+    mem_allocator_t previous = select_heap(c->owner->heap);
+    wasm_runtime_terminate(c->instance);
+    select_heap(previous);
+}
 int ce_valid(Context *c, uint32_t ptr, uint32_t len) { return wasm_runtime_validate_app_addr(c->instance, ptr, len); }
 uint64_t ce_memory_size(Context *c) {
     wasm_memory_inst_t mem = wasm_runtime_get_default_memory(c->instance);

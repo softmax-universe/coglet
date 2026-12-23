@@ -1,0 +1,140 @@
+# Browser runtime
+
+A Coglet runtime that runs in a web page. A page on Cogora's host includes one
+script:
+
+```html
+<script type="module" src="/runtime/js/coglet-runtime.js"></script>
+```
+
+The script starts a Worker, which registers itself with
+[Cogora](https://github.com/softmax-universe/cogora) as a runtime of the
+signed-in user. The user can then launch coglets stored in Cogora on that tab,
+and they run in the tab. It is experimental: tested in Chromium only, and nothing
+is kept when the connection ends.
+
+## How it connects
+
+1. The Worker opens a WebSocket to `/v1/runtimes/ws` and sends `register`. The
+   tab gets a path, `/user/<handle>/runtimes/<name>`.
+2. `POST /v1/runtimes/{id}/coglets` sends it the code of a stored coglet, which
+   then runs here as `/user/<handle>/runtimes/<name>/<coglet>`. It may send
+   only to the `route_targets` in that request.
+3. After every step the Worker reports what the coglet asked for. Cogora carries
+   out `router.send`, so coglets in several tabs, and those that Cogora runs
+   itself, reach each other by path.
+
+The scope is the connection. Journals are in memory, and when the tab closes or
+the connection drops, the runtime and its coglets are gone. A tab that connects
+again registers as a new, empty runtime.
+
+## What runs where
+
+| Part | Role |
+| --- | --- |
+| `core/` | `coglet-runtime` built for `wasm32-wasip1`: admission, steps, journal, effects |
+| `core/src/engine.rs`, `web/js/engine.js` | `coglet_engine::Engine` on the browser's WebAssembly engine |
+| `core/src/meter.rs` | Adds deterministic fuel to a guest, because browsers offer none |
+| `core/src/page.catalog.json` | What a coglet may do with the page |
+| `web/js/wasi.js` | The core's files, in memory |
+| `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
+| `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
+| `web/index.html` | Demo page |
+| `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
+| `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
+| `guests/` | Demo and hostile coglets |
+| `dev/` | Runs a local Cogora, and the browser test |
+
+Each guest is its own WebAssembly instance with its own memory. It reaches the
+page only through elements that the page marked: `data-coglet-click` and
+`data-coglet-submit` send events, and `data-coglet-output` accepts text.
+
+## Babybear
+
+A page shows Babybear with one more script and an element that names a stored
+coglet of the signed-in user:
+
+```html
+<coglet-babybear coglet="demo/babybear"></coglet-babybear>
+<script type="module" src="/runtime/js/babybear.js"></script>
+```
+
+Babybear shows in one place at a time, the first of these that there is:
+
+1. the Softmax app for Mac, while it runs on this computer
+2. the small window that the Softmax extension opens, with `web/babybear.html`
+3. the tabs with the element
+
+Everywhere else the element is hidden and its coglet is stopped.
+
+- **The coglet** is `guests/babybear.rs`. A click on the bear opens a field. The
+  coglet keeps the conversation, has a model answer through Cogora's `chat`
+  adapter, and tells the page what to show with `page.render` on the target
+  `babybear`. Another coglet can send it a line with the name of an expression.
+  The conversation ends with the tab.
+- **The same as in the app**: the prompt, the model, and the last eight exchanges
+  as context. The app's own assistant is part of the app and not a coglet, so
+  this one is written for the tab. It has none of the app's tools: it cannot see
+  the screen, open apps or control Chrome.
+- **Voice**: the browser reads the answers aloud with a system voice, not the
+  app's. The microphone button shows only if the browser recognizes speech on
+  this computer, because otherwise it would send the sound to its maker.
+  Submitting, the microphone and Escape interrupt an answer.
+- **The face** is the app's flat bear drawn on a canvas. `build.sh` copies the
+  expressions from `apps/softmax-mac`. The app's 3D bear, props and scenes are
+  not here.
+- **Whether the app runs** comes from the
+  [Softmax extension](https://github.com/softmax-universe/chromelet), which
+  answers only pages of Cogora's host. The bear goes away up to a minute after
+  the app starts, and comes back at once when the app quits. Without the
+  extension nobody can tell, so the bear shows.
+
+## Run it
+
+This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
+
+```sh
+./build.sh
+node dev/server.mjs PATH/TO/cogorad     # then open the address it prints
+```
+
+For answers, also pass the `cogora-adapter` binary and the path of a file with an
+OpenAI API key.
+
+A deployed Cogora serves the same files with `--runtime-web-dir build/web`. For
+Babybear there:
+
+1. Set up the `chat` adapter, as Cogora's `deploy/README.md` §7 says.
+2. As the same user, store the coglet:
+   `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs babybear /user/ME/demo/babybear`.
+   Run it again after a change, or if the adapter came later.
+
+Each user needs an adapter and a stored coglet of their own.
+
+## Test it
+
+The browser test needs Playwright with Chromium. With the last argument it also
+replays one script on the native WAMR interpreter and compares every step.
+
+```sh
+cargo test --locked --manifest-path core/Cargo.toml
+cargo build --locked --manifest-path core/Cargo.toml --example native_parity
+node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-runtime/debug/examples/native_parity
+```
+
+`build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for
+the two `cargo` commands, or change the last argument.
+
+## Known gaps
+
+- A short network loss ends every coglet in the tab, because the scope is the
+  connection.
+- A step that overruns its time limit ends the whole Worker, and with it the
+  other coglets in the tab.
+- A failed step ends the coglet. It has to be launched again.
+- A journal grows in memory for as long as its coglet runs. When the memory is
+  full, the Worker starts again without its coglets.
+- ABI 1.2 reads, Work and database coglets are refused.
+- A step takes about 40 to 120 ms with a 1.3 MB guest, because the runtime hashes
+  and compares the whole snapshot several times.
+- Tested in Chromium only.

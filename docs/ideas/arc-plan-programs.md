@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 377
 source: danielsig/ArcDirector (Arcs, Impact, Reaching a goal, src/conformance/, src/host.ts)
@@ -43,10 +43,15 @@ A `coglet-fast-loop::arc` module (guest side, deterministic, no clock):
 - Changing the Wasm ABI or wire protocol: plans still arrive as `llm.reply` in the inbox.
 - Making Arc the only plan form. `P` stays generic, and `arc` is the provided one.
 
+## Shipped so far
+
+- `sdk/fast-loop/src/arc.rs` and `arc/text.rs`; `cargo test --locked -p coglet-fast-loop --test arc_conformance` runs the `tests/fixtures/arcs.json` corpus plus the replay, preemption and goal tests (also `--test arc_text --test arc_replay_cli`). [`tools/arc-eval`](../../tools/arc-eval/README.md) scores recorded replies offline.
+- Still open: the two-small-model parse-rate report (`tools/arc-eval` has synthetic fixtures only). The `arcs.json` corpus is run by the Rust interpreter only. An unclosed block is rejected rather than repaired.
+
 ## Acceptance Criteria
 
-- [ ] `cargo test --locked -p coglet-fast-loop --test arc_conformance` passes a corpus of at least 40 fixtures (joins, `if` / `else`, `loop`, `when` with `times` / `rearm`, `let`, `fail.reason`).
-- [ ] Replay test: a recorded run with a mid-program plan arrival reaches the same `State::digest()` with no model calls.
-- [ ] Preemption test: a new plan waits while what's left has impact ≥ threshold, and a stop event never waits.
-- [ ] Goal test: `finish_goal` on an `until` goal fails, and the goal closes on the tick its check turns true.
+- [x] `cargo test --locked -p coglet-fast-loop --test arc_conformance` passes a corpus of at least 40 fixtures (joins, `if` / `else`, `loop`, `when` with `times` / `rearm`, `let`, `fail.reason`).
+- [x] Replay test: a recorded run with a mid-program plan arrival reaches the same `State::digest()` with no model calls.
+- [x] Preemption test: a new plan waits while what's left has impact ≥ threshold, and a stop event never waits.
+- [x] Goal test: `finish_goal` on an `until` goal fails, and the goal closes on the tick its check turns true.
 - [ ] Parse-rate report on two small models: share of valid plans with zero and with one repair turn.

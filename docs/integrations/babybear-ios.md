@@ -36,7 +36,8 @@ artifact is useful build evidence, not a substitute for that product pin.
 Required invariant: voice and avatar remain distinct coglets, each with its own
 manifest, compiled guest, native schedule and exclusively owned WAL. Co-residency
 does not merge identities, grants, private event queues, catalogs or guest state.
-The WAMR backend may serialize execution; this API does not promise parallel steps.
+Distinct instances keep their own loaded guest and may step in parallel on
+different threads. Calls on one instance are still serialized by its owner.
 
 Use the additive opaque `coglet_runtime_instance` API instead of the legacy
 process-global configure/start functions:
@@ -120,7 +121,7 @@ Never copy credentials or private production recordings into hosted tests.
 ## Immutable framework distribution
 
 `.github/workflows/apple-runtime-release.yml` uses dedicated `ios-runtime-v*` tags,
-not product `v*` tags. PR/manual runs build and seal the same archive without
+not product `v*` tags. Main/manual runs build and seal the same archive without
 publication. After independent exact-head review, green required/Apple CI, queue
 landing and main verification, create a **new** tag such as
 `ios-runtime-v0.0.0-rc1` on that landed source. Never move it or reuse a published

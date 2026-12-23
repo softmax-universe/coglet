@@ -15,6 +15,13 @@ jobs:
     steps:
       - name: Record job start time for <60s CI budget
         run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      # The runner's disk is cold: without this, swiftc waits longer for its own
+      # 3 GB toolchain than it spends compiling. Losing the preload costs only time.
+      - name: Read the Swift toolchain into memory in the background
+        run: |
+          swiftc="$(command -v swiftc)" || exit 0
+          usr="$(dirname "$(dirname "$(readlink -f "$swiftc")")")"
+          nohup bash -c "find '$usr'/bin/{swift-frontend,swift-build,swift-package,clang*} '$usr'/lib/swift/{linux,pm,host} -type f -print0 | xargs -0 -P4 -n20 cat" > /dev/null 2>&1 &
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -37,12 +44,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s codegen -p test_swift.py -v &
           p1=$!
-          swift test --package-path tools/tool-deferral-swift &
+          swift test --disable-index-store --package-path tools/tool-deferral-swift &
           p2=$!
           wait "$p1"
           wait "$p2"
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job swift-codegen --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job swift-codegen --budget 55
 
   conformance:
     timeout-minutes: 3
@@ -120,4 +127,4 @@ jobs:
           wait "$p3"
           wait "$p4"
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job conformance --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job conformance --budget 55

@@ -36,6 +36,18 @@ const EVENTS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// What Cogora gives an engine.
+const RUNTIME_BYTES: u32 = 8 * 1024 * 1024;
+const STACK_BYTES: u32 = 64 * 1024;
+
+/// The manifest Group ships with, for the coglet `id`. Every coglet here runs under it.
+fn manifest(id: &str) -> Value {
+    let raw = include_str!("../../../../coglets/group/manifest.json");
+    let mut manifest: Value = serde_json::from_str(raw).unwrap();
+    manifest["id"] = json!(id);
+    manifest
+}
+
 fn catalog() -> TrustedExtensionCatalog {
     let record = |fields: &[&str]| {
         let fields: Vec<_> = fields
@@ -69,6 +81,14 @@ fn catalog() -> TrustedExtensionCatalog {
     TrustedExtensionCatalog::compose(units.into()).unwrap()
 }
 
+/// An engine takes a module of at most a quarter of its runtime bytes.
+const SMALL: [(&str, &str); 4] = [
+    ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s"),
+    ("CARGO_PROFILE_RELEASE_LTO", "true"),
+    ("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1"),
+    ("CARGO_PROFILE_RELEASE_STRIP", "true"),
+];
+
 /// Builds a guest once per test process and makes its float operators deterministic.
 pub fn build(package: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -87,6 +107,7 @@ pub fn build(package: &str) -> Vec<u8> {
         ])
         .args(["--", "-C", "link-arg=--max-memory=16777216"])
         .env("CARGO_TARGET_DIR", &out)
+        .envs(SMALL)
         .status()
         .unwrap();
     assert!(status.success(), "{package} did not build");
@@ -176,13 +197,7 @@ impl Host {
         old: Option<&Slot>,
     ) -> (RuntimeService, NativeEngine) {
         let code = &self.codes[revision];
-        let budgets = json!({"compute": 500_000_000u64, "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
-            "memory_pages": 256, "wall_time_us": 5_000_000, "max_events": 1, "host_bytes": 8_000_000});
-        let subscriptions: Vec<_> = EVENTS
-            .iter()
-            .map(|(n, _)| *n)
-            .chain(["runtime.timer", "runtime.inbox"])
-            .collect();
+        let manifest = manifest(id);
         let unknown = "0".repeat(64);
         let provenance = json!({"version": "2.0", "source_tree": unknown, "recipe_sha256": unknown,
             "policy_sha256": unknown, "transform_sha256": unknown,
@@ -210,9 +225,7 @@ impl Host {
         }
         let [actions, all_timers] = old.map(|o| o.used.clone()).unwrap_or_default();
         let setup = json!({
-            "manifest": {"version": "1.0", "id": id, "subscriptions": subscriptions,
-                "required_capabilities": ACTIONS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
-                "exclusive_outputs": [], "budgets": budgets},
+            "manifest": manifest,
             "initial_files": files,
             "initial_effect_ids": {"actions": actions, "timers": all_timers, "llm_requests": []},
             "initial_actions": old.map(|o| o.open.values().cloned().collect::<Vec<_>>()).unwrap_or_default(),
@@ -222,7 +235,13 @@ impl Host {
             RuntimeService::open_with_catalog(&dir.join("wal"), &setup, 64, catalog()).unwrap();
         // Actions still open were carried out before the reopen.
         service.take_dispatches(self.now).unwrap();
-        let engine = NativeEngine::new(code.wasm.to_vec(), &budgets, 32_000_000, 262_144).unwrap();
+        let engine = NativeEngine::new(
+            code.wasm.to_vec(),
+            &setup["manifest"]["budgets"],
+            RUNTIME_BYTES,
+            STACK_BYTES,
+        )
+        .unwrap();
         (service, engine)
     }
 

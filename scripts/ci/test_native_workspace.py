@@ -49,6 +49,12 @@ class NativeWorkspaceTests(unittest.TestCase):
                 self.assertEqual(nested["target_directory"], root["target_directory"])
                 self.assertFalse(manifest.with_name("Cargo.lock").exists())
 
+    def test_docs_job_has_a_single_toolchain_installer(self):
+        workflow = (ROOT / ".github/workflows/docs.yml").read_text()
+        self.assertIn("RUSTUP_AUTO_INSTALL: '0'", workflow)
+        self.assertLess(workflow.index("rustup toolchain install --no-self-update"),
+                        workflow.index("test_native_workspace.py"))
+
     def test_apple_check_excludes_wamr_native_hosts(self):
         script = (ROOT / "scripts/ci/apple-check").read_text()
         excluded = set(re.findall(r"^  \[([A-Za-z0-9_-]+)\]=", script, re.M))

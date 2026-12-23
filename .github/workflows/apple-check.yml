@@ -28,7 +28,6 @@ jobs:
           run="$(python3 scripts/ci/ci_paths.py apple-check)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Restore the pinned Rust toolchain
-        id: toolchain
         if: steps.paths.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
@@ -49,4 +48,4 @@ jobs:
           rustup target add aarch64-apple-darwin
           cargo check --locked -p coglet-fs -p coglet-types -p coglet-actors --target aarch64-apple-darwin
       - name: Enforce CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"
+        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 55

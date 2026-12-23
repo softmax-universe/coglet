@@ -15,9 +15,15 @@ restriction does not require Wasmtime to interpret. No spec change is made here.
   Host explicit compute charges reduce that same remaining fuel. Fuel units and
   exhaustion safe points are **not comparable to WAMR**; no cross-engine cutoff
   equality is promised. Unknown/AOT modes fail before instantiation.
-- One absolute deadline covers the attempt. A cancellable, joined watchdog raises
-  the epoch on that instance's private engine. Concurrent stores cannot interrupt
-  each other. Compilation is synchronous, not preemptible; the deadline is checked
+- `load` compiles a module once. Any number stay loaded, and steps of different
+  modules, or of one module, run in parallel: every step has its own store.
+  Modules with equal `stack_bytes`, an engine-wide setting, share one engine;
+  instantiating with another value compiles again. Other changed static limits
+  repeat admission only.
+- One absolute deadline covers the attempt. The engine's ticker thread raises its
+  epoch every millisecond, at which a running guest compares the clock with its
+  own deadline. Concurrent stores cannot interrupt each other. The engine and its
+  ticker end with the last module. Compilation is synchronous, not preemptible; the deadline is checked
   again before guest execution. This is guest interruption, not a compiler-time
   or trusted-native-callback preemption guarantee.
 - `memory_pages` caps admitted linear-memory initial and declared maximum.
@@ -34,10 +40,10 @@ restriction does not require Wasmtime to interpret. No spec change is made here.
   accounting is cumulative, errors cannot be swallowed by a callback, proc_exit
   always aborts, and no recorded return is injected during replay. The host must
   remain bounded/cooperative. Caller discards staged effects on any failure.
-- Wasmtime requires `'static` store data. A private, non-Send store holds an erased
+- Wasmtime requires `'static` store data. A private store holds an erased
   pointer to a stack-scoped host-reference slot; synchronous callbacks alone
-  borrow it. Store/linker/callbacks never escape `handle`, and the watchdog owns
-  only the engine. This lifetime boundary is the backend's only unsafe operation.
+  borrow it. The store never escapes `handle`, and the ticker holds
+  only a weak engine reference. This lifetime boundary is the backend's only unsafe operation.
 
 ## Verification
 

@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 328
 source: softmax-universe/aide-harness
@@ -29,8 +29,14 @@ When multiple coglets cooperate inside one cogent (e.g., a user-facing speaker, 
 2. **Two-speed reflection:** Support both a fast per-run narrator (recent situational awareness) and a scheduled slow reflector that promotes durable facts/aims into long-term cogent memory.
 3. **Run-aligned compaction hook:** In LLM-backed coglet sessions, align compaction cuts to whole event-batch / run boundaries and pass recent diary context to the summarizer while keeping the coglet's own transcript authoritative on conflicts.
 
+## Shipped so far
+
+- `sdk/memory` diary, run-aligned cut and frozen trace (`cargo test --locked -p coglet-memory --test diary --test diary_compaction_cli`).
+- [`coglets/narrator`](../../coglets/narrator/README.md) records entries from explicit `narrator.command` events, plans compaction and can request a summary over `llm.complete` (`cargo test --locked -p coglet-narrator --test guest`). The compaction tests check the summarizer prompt, not a model's summary.
+- Still open: nothing subscribes the narrator to run-completion events, and no test shows that narration leaves the active coglet unblocked. No coglet session applies the compaction result to its own transcript. The narrator README lists no automatic summarization or cross-coglet sharing.
+
 ## Acceptance Criteria
 
 - [ ] Narrator coglet produces deterministic diary entries on run completion without blocking the active coglet.
-- [ ] Compaction never splits a turn/batch mid-flight and incorporates recent diary entries into summaries.
-- [ ] Replay tests verify that diary injection is recorded as an explicit input boundary in frozen traces.
+- [x] Compaction never splits a turn/batch mid-flight and incorporates recent diary entries into summaries.
+- [x] Replay tests verify that diary injection is recorded as an explicit input boundary in frozen traces.

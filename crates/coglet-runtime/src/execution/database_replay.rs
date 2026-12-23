@@ -55,7 +55,7 @@ struct ReplayHost<'h> {
     next: usize,
     poisoned: bool,
     diverged: Option<String>,
-    wasi: crate::wasi::Wasi,
+    wasi: coglet_wasi::Wasi,
 }
 impl ReplayHost<'_> {
     fn diverge(&mut self, why: impl Into<String>) -> EngineError {
@@ -176,8 +176,9 @@ impl Host for ReplayHost<'_> {
             Err(error) => return Err(EngineError::Trap(error)),
         };
         if name == "log" && result == 0 {
-            self.wasi
-                .sync_events_log(&self.ordinary.files)
+            self.ordinary
+                .files
+                .sync_events_log(&mut self.wasi)
                 .map_err(EngineError::Trap)?;
         }
         let expected = self.recorded(name)?.clone();
@@ -266,7 +267,7 @@ impl<E: SharedEngine> Engine for ReplayAttempt<'_, E> {
             .prepared
             .take()
             .ok_or("replay execution requires successful admission")?;
-        let wasi = crate::wasi::Wasi::new(&host.files)?;
+        let wasi = host.files.begin_step()?;
         let mut replay = ReplayHost {
             wasi,
             ordinary: host,
@@ -287,7 +288,7 @@ impl<E: SharedEngine> Engine for ReplayAttempt<'_, E> {
             ));
         }
         if outcome.result.is_ok() && !replay.poisoned {
-            replay.wasi.commit(&mut replay.ordinary.files)?;
+            replay.ordinary.files.commit_step(replay.wasi)?;
         }
         let poisoned_return = outcome.result.is_ok() && replay.poisoned;
         if poisoned_return {
@@ -307,7 +308,7 @@ impl<E: SharedEngine> Engine for ReplayAttempt<'_, E> {
             Some(json!({"kind":"guest_return","error":{"code":"conflict",
                 "message":"database unit poisoned by a failed call","retryable":false}}))
         } else {
-            outcome.result.err().map(native_engine::engine_failure)
+            outcome.result.err().map(transaction_host::engine_failure)
         };
         Ok(EngineReport {
             usage: json!({"compute":outcome.compute_used,"host_bytes":outcome.host_bytes_used,

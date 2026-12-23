@@ -22,8 +22,11 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 const statusDotColor = (s) => ({
-  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', error: 'var(--exc-red)', degraded: 'var(--exc-red)', idle: 'var(--cyan)',
+  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', paused: 'var(--amber)',
+  error: 'var(--exc-red)', degraded: 'var(--exc-red)', faulted: 'var(--exc-red)', idle: 'var(--cyan)',
 }[s] || 'var(--muted)');
+const needsAttention = (s) => s === 'attention' || s === 'paused';
+const isBroken = (s) => s === 'error' || s === 'degraded' || s === 'faulted';
 // Stopped is a hollow ring so it differs from unknown by shape, not only colour.
 const statusDotPaint = (s) => (s === 'stopped'
   ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
@@ -365,11 +368,11 @@ export function createCanvas(rootEl, instId, callbacks) {
     syncSelection();
   }
 
-  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false) {
+  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
     const availW = Math.max(200, vp.width - (reservePanel ? 420 : 0) - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
-    const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, 4.5);
+    const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
     const target = {
       x: (vp.width - (reservePanel ? 420 : 0) - w * z) / 2 - x * z,
       y: (vp.height - h * z) / 2 - y * z,
@@ -392,9 +395,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (model) fitBox(0, 0, model.worldW, model.worldH, 32, animate, false);
   }
 
-  function zoomToNode(id) {
+  function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0);
+    if (n) fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ);
   }
 
   function buildScene(nextModel) {
@@ -419,7 +422,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       g.dataset.nodeId = n.id;
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
-      g.setAttribute('aria-label', n.label || n.id);
+      g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}`);
       refs.nodeGroups.set(n.id, g);
       g.addEventListener('keydown', e => {
         if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -450,11 +453,11 @@ export function createCanvas(rootEl, instId, callbacks) {
       const fill = isRoot ? 'var(--plate-root)' : n.kind === 'group' ? 'var(--plate-group)'
         : n.kind === 'external' || n.kind === 'substrate' ? 'var(--plate-ext)'
         : n.depth >= 4 ? 'var(--plate-sub)' : 'var(--plate-cog)';
-      const stroke = n.status === 'attention' ? 'var(--card-stroke-attn)' : n.status === 'error' || n.status === 'degraded' ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
+      const stroke = needsAttention(n.status) ? 'var(--card-stroke-attn)' : isBroken(n.status) ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
       g.append(sEl('rect', {
         class: 'frame', width: n.w, height: n.h, rx: isRoot ? 10 : n.depth >= 4 ? 4 : 7,
         fill, stroke, 'stroke-width': isRoot ? 1.4 : 1.1,
-        ...(n.status === 'attention' ? { 'stroke-dasharray': '6 4' } : {}),
+        ...(needsAttention(n.status) ? { 'stroke-dasharray': '6 4' } : {}),
       }));
 
       // Header: status dot + full name + non-overlapping dotted address
@@ -717,8 +720,15 @@ export function createCanvas(rootEl, instId, callbacks) {
   ro?.observe(viewport);
   refreshViewportRect();
 
+  // Rebuilding the scene drops the focused card. Only report focus the canvas itself holds.
+  function focusedNodeId() {
+    const active = svg.getRootNode?.().activeElement;
+    return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
+  }
+
   return {
     setModel(nextModel, isNewScope) {
+      const keepFocusId = isNewScope ? undefined : focusedNodeId();
       cancelDrag();
       refreshViewportRect();
       if (isNewScope) offsets.clear();
@@ -737,6 +747,8 @@ export function createCanvas(rootEl, instId, callbacks) {
         applyCamera();
       }
       syncSelection();
+      // After the camera pass, so LOD and culling visibility are already settled.
+      if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
@@ -751,7 +763,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     selectSingle,
     toggleMulti,
     clearSelection,
-    focusAndSelect(id) { selectedIds = new Set([id]); syncSelection(); zoomToNode(id); },
+    focusAndSelect(id, maxZ) { selectedIds = new Set([id]); syncSelection(); zoomToNode(id, maxZ); },
     getCamera: () => ({ ...cam }),
     resetLayout,
     clear() {

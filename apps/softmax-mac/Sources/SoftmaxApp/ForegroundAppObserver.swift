@@ -4,28 +4,57 @@ import SoftmaxCore
 
 /// Workspace notifications need no Accessibility or Screen Recording permission.
 @MainActor final class ForegroundAppObserver {
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private(set) var snapshot: ForegroundSnapshot?
     var changed: ((ForegroundSnapshot) -> Void)?
+    /// Local display state only; the list of running apps is never sent to the router.
+    private(set) var context = CompanionAppContext()
+    var contextChanged: ((CompanionAppContext) -> Void)?
     func start() {
-        guard observer == nil else { return }
-        observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        observers = [center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
             object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                Task { @MainActor in if let app { self?.observe(app) } }
-            }
-        if let app = NSWorkspace.shared.frontmostApplication { observe(app) }
+                Task { @MainActor in if let app { self?.observe(app); self?.refreshContext(activated: app) } }
+            }]
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshContext() }
+            })
+        }
+        let app = NSWorkspace.shared.frontmostApplication
+        if let app { observe(app) }
+        refreshContext(activated: app)
     }
     func stop() {
-        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        observer = nil
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers = []
+    }
+    /// Softmax and faceless system agents taking focus keep the previous app in front;
+    /// an app that quit stops being the foreground app.
+    private func refreshContext(activated: NSRunningApplication? = nil) {
+        let running = NSWorkspace.shared.runningApplications.compactMap(Self.companion)
+        let candidate = activated.flatMap(Self.companion) ?? context.foreground
+        let next = CompanionAppContext(foreground: running.first { $0.pid == candidate?.pid }, running: running)
+        guard next != context else { return }
+        context = next; contextChanged?(next)
+    }
+    private static func companion(_ app: NSRunningApplication) -> RunningCompanionApp? {
+        guard app.activationPolicy == .regular, !app.isTerminated, let bundle = normalizedBundleID(app) else { return nil }
+        return .init(bundleID: bundle, name: app.localizedName ?? app.executableURL?.lastPathComponent ?? "App",
+                     pid: app.processIdentifier)
+    }
+    private static func normalizedBundleID(_ app: NSRunningApplication) -> String? {
+        let executable = app.executableURL?.lastPathComponent ?? "unknown"
+        let scan = ["java", "javaw", "minecraft"].contains(executable.lowercased())
+            && minecraftArguments(pid: app.processIdentifier)
+        return MinecraftProcessArguments.normalizedBundleID(app.bundleIdentifier,
+            executable: executable, minecraftArguments: scan)
     }
     private func observe(_ app: NSRunningApplication) {
         let executable = app.executableURL?.lastPathComponent ?? "unknown"
-        let scan = ["java", "javaw", "minecraft"].contains(executable.lowercased())
-            && Self.minecraftArguments(pid: app.processIdentifier)
-        guard let bundle = MinecraftProcessArguments.normalizedBundleID(app.bundleIdentifier,
-            executable: executable, minecraftArguments: scan) else { return }
+        guard let bundle = Self.normalizedBundleID(app) else { return }
         let next = ForegroundSnapshot(seq: (snapshot?.seq ?? 0) + 1, appBundleID: String(bundle.prefix(256)),
             appName: String((app.localizedName ?? executable).prefix(256)), executableName: String(executable.prefix(256)))
         snapshot = next; changed?(next)

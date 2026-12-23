@@ -6,14 +6,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use coglet_actors::parse_json_rejecting_duplicate_keys;
 use coglet_memory::influence::PPM;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+mod uri_dispatch;
+pub use uri_dispatch::{
+    ChildHelp, DelegatedCommand, MAX_HELP_CHILDREN, NodeHelp, RunPlan, UriReply,
+};
 
 pub use crate::docs::*;
 use crate::docs::{
     load_dep_graph, load_redirects, ranked_score, read_json, relevance, tokens, write_json,
 };
-use crate::model::{HealthStatus, ModelError, SkillPath, SkillRecord, SkillStats, SkillStatus};
+use crate::model::{
+    HealthStatus, ModelError, ScopeProfile, SkillKind, SkillPath, SkillRecord, SkillStats,
+    SkillStatus,
+};
 use crate::store::{ReadOnlySkillStore, SkillStore};
+use crate::uri::{CallerScope, MAX_COMMAND_HOPS, NodeCommand, NodePath, SkillUri, UriError};
 
 // ---------------------------------------------------------------- engine
 
@@ -122,6 +134,18 @@ impl SkillsEngine {
         store: &mut S,
         req: &SearchRequest,
     ) -> Result<(Vec<SearchHit>, QueryTelemetryDelta), EngineError> {
+        self.search_in(store, req, false)
+            .map(|(hits, _, delta)| (hits, delta))
+    }
+
+    /// [`Self::search`], optionally over `local/` entries only. Also returns the match count
+    /// before the limit was applied.
+    fn search_in<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        req: &SearchRequest,
+        local_only: bool,
+    ) -> Result<(Vec<SearchHit>, u64, QueryTelemetryDelta), EngineError> {
         let limit = if req.limit == 0 {
             8
         } else {
@@ -158,10 +182,10 @@ impl SkillsEngine {
         let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
         for cat in cats {
             for e in self.category_entries(store, &cat)? {
-                if !e.status.is_live() {
+                let is_local = e.path.starts_with("local/");
+                if !e.status.is_live() || (local_only && !is_local) {
                     continue;
                 }
-                let is_local = e.path.starts_with("local/");
                 match visible.get(&e.canonical_path) {
                     Some(prev) if prev.path.starts_with("local/") && !is_local => {}
                     _ => {
@@ -213,6 +237,7 @@ impl SkillsEngine {
                 .cmp(&a.score)
                 .then_with(|| a.entry.canonical_path.cmp(&b.entry.canonical_path))
         });
+        let total = hits.len() as u64;
         hits.truncate(limit);
         let mut delta = QueryTelemetryDelta::default();
         if hits.is_empty() {
@@ -223,7 +248,7 @@ impl SkillsEngine {
                 .map(|h| h.entry.canonical_path.clone())
                 .collect();
         }
-        Ok((hits, delta))
+        Ok((hits, total, delta))
     }
 
     /// Single-hop alias resolution, then `local/` override, then stats.

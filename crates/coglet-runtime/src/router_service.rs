@@ -352,7 +352,10 @@ async fn run_async_bytes(
     let mut attempts: u32 = 0;
 
     let final_result = loop {
+        // Enrollment-only Home (validated above) without a composition owner has
+        // nothing to execute, so a latched device still enrolls and reports health.
         if has_kill_switch
+            && (home_storage.is_none() || composition.is_some())
             && handler.require_kill_clear().err().as_deref() == Some("permission_denied")
         {
             break Err("kill switch latched".into());

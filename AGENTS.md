@@ -1,6 +1,7 @@
 # Agent instructions
 
 Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are the source of truth, and spec changes go through docs/adr/. Port ideas, never code, from mindister or legacy/v0.
+Use the words in [docs/TERMINOLOGY.md](docs/TERMINOLOGY.md) in new prose.
 Follow the normative [engineering contract](ENGINEERING.md).
 
 ## Iterate locally
@@ -97,13 +98,14 @@ weaken security, required tests, independent review, or merge-queue gates.
   Run browser tests locally in headless mode. The Chrome extension and its tests
   are in [chromelet](https://github.com/softmax-universe/chromelet).
 - **Required invariant — every pull request and merge queue job finishes within
-  60 seconds.** `check_ci_budget.py` fails a slower job and `test_ci_budget.py`
-  rejects a job without that check. Move slow work to main, a label or a
-  dispatch instead of raising the limit. The only exceptions are in that test:
-  three release workflows that run when their own files change, and 120 seconds
-  for Rust jobs when `rust-toolchain.toml` changes. Selected Mac tests therefore run on
-  main after each merge (`softmax-mac.yml`), so run the affected Swift tests
-  locally or add `mac-ci` before merging a Mac change.
+  60 seconds, with no exceptions.** `check_ci_budget.py` fails a slower job, with
+  a cold cache too, and `test_ci_budget.py` rejects a job without that check.
+  Move slow work to main, a label or a dispatch instead of raising the limit.
+  Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
+  so run the affected Swift tests locally or add `mac-ci` before merging a Mac
+  change. The `release`, `Apple runtime release` and `Home production runtime`
+  workflows also run on main when their paths change: dispatch them on your
+  branch before merging a change to release tooling.
 - For console changes run `python3 -m unittest discover -s tools/console/tests`
   and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
 - For CI selection changes start with `python3 scripts/ci/test_ci_paths.py`.

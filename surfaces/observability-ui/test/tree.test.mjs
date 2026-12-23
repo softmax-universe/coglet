@@ -80,7 +80,7 @@ test('render() order is root subtree, then externals, then substrates (depth-fir
   assert.equal(cli.parent.children.length, 1);
 }));
 
-test('rows carry text-only `label · kind`, data-node-id and title=address', () => withDom(() => {
+test('rows carry text-only `label · kind · status`, data-node-id and title=address', () => withDom(() => {
   const model = normalizeSnapshot(createDemoSnapshot());
   const tree = createTree(new StubElement('div'), () => {});
   tree.render(model);
@@ -89,12 +89,12 @@ test('rows carry text-only `label · kind`, data-node-id and title=address', () 
     assert.ok(n, `unknown node ${row.dataset.nodeId}`);
     assert.equal(row.tagName, 'BUTTON');
     assert.equal(row.type, 'button');
-    assert.equal(row.textContent, `${n.label} · ${n.kind}`);
+    assert.equal(row.textContent, `${n.label} · ${n.kind} · ${n.status}`);
     assert.equal(row.title, n.address);
   }
   const exec = rows(tree.element).find(r => r.dataset.nodeId === 'alpha.exec');
   assert.equal(exec.title, 'Acme.Alpha.Control.Executive');
-  assert.equal(exec.textContent, 'Executive · coglet');
+  assert.equal(exec.textContent, 'Executive · coglet · healthy');
 }));
 
 test('<script> labels stay inert text: no element is created from data', () => withDom(() => {
@@ -108,10 +108,10 @@ test('<script> labels stay inert text: no element is created from data', () => w
   tree.render(model);
 
   const rootRow = rows(tree.element).find(r => r.dataset.nodeId === 'acme');
-  assert.equal(rootRow.textContent, `${evil} · cogent`);
+  assert.equal(rootRow.textContent, `${evil} · cogent · healthy`);
   assert.equal(rootRow.children.length, 0);
   const extRow = rows(tree.element).find(r => r.dataset.nodeId === 'ext.cli');
-  assert.equal(extRow.textContent, '<img src=x onerror=alert(1)> · external');
+  assert.equal(extRow.textContent, '<img src=x onerror=alert(1)> · external · healthy');
 
   const tags = new Set();
   tree.element.walk(n => tags.add(n.tagName));

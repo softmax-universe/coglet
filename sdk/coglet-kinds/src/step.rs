@@ -58,6 +58,13 @@ pub enum Input {
         failure: Failure,
     },
     Fault(Fault),
+    /// An event of any other kind the manifest subscribes to, such as
+    /// `webhook.received` from an adapter. The host checks who may send it; the
+    /// source is not passed on. Replies such as `llm.reply` also arrive this way.
+    Event {
+        kind: String,
+        payload: Value,
+    },
 }
 
 /// Returns a file of the code tree, or `None`.
@@ -397,9 +404,15 @@ impl<H: Host> Desk<'_, '_, H> {
                 Err(serde_json::from_value::<Failure>(payload["error"].clone())
                     .map_err(encoding)?)
             }
-            other => {
+            other if other.starts_with("runtime.") => {
                 self.perform(Effect::Log(format!("ignored event {other}")))?;
                 return Ok(None);
+            }
+            other => {
+                return Ok(Some(Input::Event {
+                    kind: other.into(),
+                    payload: payload.clone(),
+                }));
             }
         };
         Ok(match (self.pending.remove(&text(payload, "id")?), result) {
@@ -629,9 +642,13 @@ mod tests {
             Ok(Self)
         }
         fn handle(&self, state: &mut Value, input: Input, cx: &mut Cx) -> Result<(), HostError> {
-            if let Input::Message(m) = input {
-                cx.send(&m.from, &m.kind, m.body.clone());
-                *state = m.body;
+            match input {
+                Input::Message(m) => {
+                    cx.send(&m.from, &m.kind, m.body.clone());
+                    *state = m.body;
+                }
+                Input::Event { kind, payload } => cx.send("/b", &kind, payload),
+                _ => {}
             }
             Ok(())
         }
@@ -650,6 +667,18 @@ mod tests {
         let bodies = host.sent().1;
         assert!(bodies[0].starts_with("[[["));
         assert_eq!(bodies[2..].iter().filter(|b| b.starts_with('[')).count(), 0);
+    }
+
+    #[test]
+    fn events_of_adapters_reach_the_handler_and_unknown_ones_of_the_runtime_do_not() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        let payload = json!({"session": "a", "payload_json": "{"});
+        host.wake("session.settled", payload.clone()).unwrap();
+        host.wake("runtime.novelty", json!({})).unwrap();
+        let (actions, bodies) = host.sent();
+        assert_eq!(bodies, ["1", &payload.to_string()]);
+        assert_eq!(actions[1]["args"]["kind"], "session.settled");
     }
 
     #[test]
