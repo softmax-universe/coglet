@@ -65,6 +65,9 @@ fixture with real Wasm compilation/provenance, not signed hub publication. No de
 coglet or arbitrary code is silently installed by app launch. The product reads
 trusted operator-owned `binding.json` and `runtime.json`; see `tools/README.md` and
 the config schema. Each start opens the existing WAL and never replays failed work.
+The first start after a reboot expires every unfinished action, fires timers due
+within the clock jump, keeps all history and continues
+([ADR-0070](../../docs/adr/0070-mac-runtime-reboot-recovery.md)).
 A new surface ledger is provisioned only by the explicit installer; app startup
 never creates one from missing history. Ledger loss or
 unclean recovery fails closed. **Restart runtime** is the explicit local operator
