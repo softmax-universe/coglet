@@ -33,7 +33,7 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const OUTSIDE: &str = "/";
 const SEND: &str = "router.send";
 const MESSAGE: &str = "router.message";
-/// Also holds a wake for each malformed call of one step.
+/// Also holds a wake for each malformed call of one step, up to about 150.
 const QUEUE: usize = 1024;
 const RUNTIME_BYTES: u32 = 8 * 1024 * 1024;
 const STACK_BYTES: u32 = 64 * 1024;
@@ -47,8 +47,8 @@ const MAX_ANSWER: usize = 500_000;
 /// The longest path, and the longest kind of a message.
 const MAX_NAME: usize = 256;
 /// Levels and values in one message or answer. More of them take too much of a
-/// member's memory, or can't be read back from its files.
-const MAX_DEPTH: usize = 64;
+/// member's memory, or can't be read back from its files. An object counts as four.
+const MAX_DEPTH: usize = 63;
 const MAX_VALUES: usize = 50_000;
 /// How much may wait for one member, or for the embedding program.
 const MAX_WAITING: usize = 256;
@@ -191,7 +191,8 @@ pub struct Graph {
     /// The member that had the last turn.
     last: usize,
     /// Wall clock time at the start. It goes on from there by itself, because a clock
-    /// that is set back would hold up every timer.
+    /// that is set back would hold up every timer. On a Mac it stands still in sleep, as
+    /// does the work that a timeout waits for.
     began: (u64, Instant),
     now: u64,
     stopped: bool,
@@ -548,7 +549,7 @@ fn written(value: &Value, most: usize) -> Option<String> {
         if depth > MAX_DEPTH || *left == 0 {
             return false;
         }
-        *left -= 1;
+        *left = left.saturating_sub(if value.is_object() { 4 } else { 1 });
         match value {
             Value::Array(list) => list.iter().all(|v| fits(v, depth + 1, left)),
             Value::Object(map) => map.values().all(|v| fits(v, depth + 1, left)),

@@ -132,6 +132,11 @@ impl Host for Lengths {
             _ if request["values"].is_u64() => {
                 Ok(json!(vec![1; request["values"].as_u64().unwrap() as usize]))
             }
+            _ if request["objects"].is_u64() => Ok(json!(vec![
+                json!({"a": 1});
+                request["objects"].as_u64().unwrap()
+                    as usize
+            ])),
             _ if request["depth"].is_u64() => {
                 Ok((0..request["depth"].as_u64().unwrap())
                     .fold(json!(1), |inner, _| json!([inner])))
@@ -159,6 +164,7 @@ fn long_work_and_too_long_text_do_not_wear_a_member_out() {
         (json!({"length": 300_000}), "resource_exhausted"),
         (json!({"quotes": 262_143}), "resource_exhausted"),
         (json!({"values": 250_000}), "resource_exhausted"),
+        (json!({"objects": 20_000}), "resource_exhausted"),
         (json!({"depth": 126}), "resource_exhausted"),
         (json!({}), "unavailable"),
     ] {
@@ -166,7 +172,11 @@ fn long_work_and_too_long_text_do_not_wear_a_member_out() {
     }
     assert_eq!(ask(json!({"length": 1})), json!({"ok": "x"}));
     // The most that fits, of each kind. Quotes need the most room.
-    for request in [json!({"values": 49_000}), json!({"depth": 60})] {
+    for request in [
+        json!({"values": 49_000}),
+        json!({"objects": 9_000}),
+        json!({"depth": 60}),
+    ] {
         assert!(ask(request)["ok"].is_array());
     }
     assert_eq!(
