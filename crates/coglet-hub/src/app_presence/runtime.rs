@@ -1,6 +1,9 @@
 //! Face host and domain worker lifetimes are subordinate to the serve process.
 use super::{
-    AppPresenceBackend, Settings, bridge::Bridge, socket::DomainSocket, turn_log, turn_log::TurnLog,
+    AppPresenceBackend, Settings,
+    bridge::Bridge,
+    socket::DomainSocket,
+    turn_log::{Logs, TurnLog},
 };
 use crate::face_presence::PresenceBackend;
 use crate::{
@@ -142,7 +145,7 @@ impl Runtime {
         let (stop, stopping) = oneshot::channel();
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
-        let log_root = root.to_path_buf();
+        let logs = Logs::start(root.to_path_buf())?;
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -155,15 +158,12 @@ impl Runtime {
             let mut presence = backend.subscribe();
             let mut cadence = tokio::time::interval(std::time::Duration::from_secs(5));
             cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut log_age = tokio::time::interval(Duration::from_secs(3600));
-            log_age.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     Some(result)=turns.join_next(),if !turns.is_empty()=>{
                         if let Ok(id) = result { cancellations.remove(&id); }
                     },
                     _=cadence.tick()=>{ let _=backend.tick().await; },
-                    _=log_age.tick()=>turn_log::expire(&log_root, std::time::SystemTime::now()),
                     changed=presence.changed()=>{
                         if changed.is_err() { break; }
                         if !presence.borrow().face_present {
@@ -176,7 +176,7 @@ impl Runtime {
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
-                            let log = TurnLog::begin(&log_root, &turn_id);
+                            let log = logs.begin(&turn_id);
                             log.set("source", json!(format!("{source:?}")));
                             log.set("heard", json!(text));
                             let modality = match source {
@@ -209,11 +209,12 @@ impl Runtime {
                                 };
                                 log.set("route", json!(target));
                                 log.set("app_in_front", json!(foreground_name));
-                                if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return turn_id;}
+                                if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
                                         biased;
                                         _ = async { let _ = cancelled.wait_for(|v| *v).await; } => {
+                                            log.set("outcome", json!("cancelled"));
                                             let _=handle.fail_turn(&turn_id).await;
                                             let _=backend.attention_call(&target,&turn_id,true).await;
                                             return turn_id;
@@ -222,6 +223,7 @@ impl Runtime {
                                     }
                                 };
                                 if backend.computer_session() != epoch || handle.generation() != generation {
+                                    log.set("outcome", json!("stale"));
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
@@ -249,6 +251,7 @@ impl Runtime {
                                 } else { text };
                                 log.set("text", json!(text));
                                 if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
+                                    log.set("outcome", json!(if *cancelled.borrow() { "cancelled" } else { "stale" }));
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;

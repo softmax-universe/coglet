@@ -1,33 +1,93 @@
 //! One JSON line per request: what was asked, where it went, what the model was
 //! given and did, and how it ended. Off unless the person names a folder in
-//! `<hub root>/conversation-log-dir`; read again for every turn, so it can be
-//! switched without a restart. Files stay on this Mac, and no entry outlives
-//! 30 days while the hub runs.
+//! `<hub root>/conversation-log-dir`; read again for every line, so it can be
+//! switched without a restart. Files stay on this Mac, and no entry reaches 30
+//! days while the hub runs. One thread of its own cleans and writes, so neither
+//! a slow disk nor a fault here reaches the conversation.
 //! See `docs/conversation-log.md`.
 use serde_json::{Map, Value, json};
 use std::{
     fs,
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        mpsc::{RecvTimeoutError, SyncSender, sync_channel},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
 pub const SWITCH: &str = "conversation-log-dir";
-const KEEP: Duration = Duration::from_secs(30 * 24 * 3600);
+/// A day's file goes 29 days after the day began, so before any entry is 30.
+const KEEP: Duration = Duration::from_secs(29 * 24 * 3600);
+const HOUR: Duration = Duration::from_secs(3600);
 /// Longest text kept in one field, in bytes.
 const TEXT: usize = 16 * 1024;
 /// Longest line. Later steps are counted instead of kept.
 const LINE: usize = 2 * 1024 * 1024;
+/// Lines waiting for the disk. More are lost rather than waited for.
+const WAITING: usize = 16;
 const HIDDEN: &str = "[redacted]";
 
-/// Clones share one entry, written when the last of them is dropped, so a turn
-/// that is cancelled or abandoned is logged too.
+/// Starts entries and hands finished ones to the writer.
 #[derive(Clone)]
-pub struct TurnLog(Option<Arc<Entry>>);
+pub struct Logs(SyncSender<Body>);
+impl Logs {
+    pub fn start(root: PathBuf) -> std::io::Result<Self> {
+        Self::with(move |body| match body {
+            Some(body) => write(&root, body),
+            None => expire(&root, SystemTime::now()),
+        })
+    }
+    /// `work` gets each finished entry, and `None` at the start and every hour.
+    fn with(mut work: impl FnMut(Option<Body>) + Send + 'static) -> std::io::Result<Self> {
+        let (send, entries) = sync_channel(WAITING);
+        std::thread::Builder::new()
+            .name("conversation-log".into())
+            .spawn(move || {
+                let mut run = |body| {
+                    if catch_unwind(AssertUnwindSafe(|| work(body))).is_err() {
+                        eprintln!("conversation log: an entry was lost");
+                    }
+                };
+                let mut swept: Option<Instant> = None;
+                loop {
+                    if swept.is_none_or(|at| at.elapsed() >= HOUR) {
+                        run(None);
+                        swept = Some(Instant::now());
+                    }
+                    match entries.recv_timeout(HOUR) {
+                        Ok(body) => run(Some(body)),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })?;
+        Ok(Self(send))
+    }
+    pub fn begin(&self, turn: &str) -> TurnLog {
+        let log = TurnLog(Arc::new(Entry {
+            logs: self.clone(),
+            began: Instant::now(),
+            body: Mutex::default(),
+        }));
+        let at = coglet_llm::computer::local_stamp(SystemTime::now());
+        log.set("at", json!(at));
+        log.set("turn", json!(turn));
+        log.set("hub", json!(env!("CARGO_PKG_VERSION")));
+        log.set("outcome", json!("not_finished"));
+        log
+    }
+}
+
+/// Clones share one entry, handed over when the last of them is dropped, so a
+/// turn that is cancelled or abandoned is logged too.
+#[derive(Clone)]
+pub struct TurnLog(Arc<Entry>);
 struct Entry {
-    dir: PathBuf,
+    logs: Logs,
     began: Instant,
     body: Mutex<Body>,
 }
@@ -40,37 +100,18 @@ struct Body {
 }
 
 impl TurnLog {
-    pub fn begin(root: &Path, turn: &str) -> Self {
-        let Some(dir) = folder(root) else {
-            return Self(None);
-        };
-        let log = Self(Some(Arc::new(Entry {
-            dir,
-            began: Instant::now(),
-            body: Mutex::default(),
-        })));
-        let at = coglet_llm::computer::local_stamp(SystemTime::now());
-        log.set("at", json!(at));
-        log.set("turn", json!(turn));
-        log.set("hub", json!(env!("CARGO_PKG_VERSION")));
-        log.set("outcome", json!("not_finished"));
-        log
-    }
     pub fn set(&self, name: &str, value: Value) {
-        if let Some(entry) = &self.0 {
-            let mut body = entry.body.lock().unwrap_or_else(|e| e.into_inner());
-            body.fields.insert(name.into(), clean(value));
-        }
+        let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
+        body.fields.insert(name.into(), value);
     }
     /// Adds a step, with the time since the turn began.
     pub fn step(&self, kind: &str, value: Value) {
-        let Some(entry) = &self.0 else { return };
-        let mut step = json!({"step": kind, "at_ms": entry.began.elapsed().as_millis() as u64});
-        if let (Some(step), Value::Object(value)) = (step.as_object_mut(), clean(private(value))) {
+        let mut step = json!({"step": kind, "at_ms": self.0.began.elapsed().as_millis() as u64});
+        if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
         }
         let bytes = step.to_string().len();
-        let mut body = entry.body.lock().unwrap_or_else(|e| e.into_inner());
+        let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         if body.bytes + bytes > LINE {
             body.dropped += 1;
         } else {
@@ -82,16 +123,11 @@ impl TurnLog {
 
 impl Drop for Entry {
     fn drop(&mut self) {
-        let body = std::mem::take(self.body.get_mut().unwrap_or_else(|e| e.into_inner()));
-        let mut line = body.fields;
-        line.insert("ms".into(), json!(self.began.elapsed().as_millis() as u64));
-        line.insert("steps".into(), Value::Array(body.steps));
-        if body.dropped > 0 {
-            line.insert("steps_dropped".into(), json!(body.dropped));
-        }
-        // A full disk or a missing folder must not disturb the conversation.
-        if let Err(error) = append(&self.dir, &Value::Object(line)) {
-            eprintln!("conversation log: {error}");
+        let mut body = std::mem::take(self.body.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let ms = self.began.elapsed().as_millis() as u64;
+        body.fields.insert("ms".into(), json!(ms));
+        if self.logs.0.try_send(body).is_err() {
+            eprintln!("conversation log: the disk is behind; an entry was lost");
         }
     }
 }
@@ -99,6 +135,33 @@ impl Drop for Entry {
 fn folder(root: &Path) -> Option<PathBuf> {
     let dir = PathBuf::from(fs::read_to_string(root.join(SWITCH)).ok()?.trim());
     dir.is_absolute().then_some(dir)
+}
+
+fn write(root: &Path, body: Body) {
+    let Some(dir) = folder(root) else { return };
+    if let Err(error) = append(&dir, &line(body)) {
+        eprintln!("conversation log: {error}");
+    }
+}
+
+fn line(body: Body) -> Value {
+    let mut fields = body.fields;
+    let (mut steps, mut private) = (Vec::new(), false);
+    for mut step in body.steps {
+        private |= hide_private(&mut step, private);
+        steps.push(clean(step));
+    }
+    if private && let Some(reply) = fields.get_mut("reply") {
+        *reply = outline(reply);
+    }
+    let Value::Object(mut line) = clean(Value::Object(fields)) else {
+        return Value::Null;
+    };
+    line.insert("steps".into(), Value::Array(steps));
+    if body.dropped > 0 {
+        line.insert("steps_dropped".into(), json!(body.dropped));
+    }
+    Value::Object(line)
 }
 
 fn append(dir: &Path, line: &Value) -> std::io::Result<()> {
@@ -110,19 +173,16 @@ fn append(dir: &Path, line: &Value) -> std::io::Result<()> {
     let Some(day) = line["at"].as_str().and_then(|at| at.get(..10)) else {
         return Err(std::io::Error::other("no local time"));
     };
-    let file = dir.join(format!("softmax-{day}.jsonl"));
-    // One write, so that two turns ending together cannot mix.
     fs::OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
-        .open(file)?
+        .open(dir.join(format!("softmax-{day}.jsonl")))?
         .write_all(format!("{line}\n").as_bytes())
 }
 
-/// Deletes each day's file once its first entry could be 30 days old. The hub
-/// calls this when it starts and every hour.
-pub fn expire(root: &Path, now: SystemTime) {
+/// Deletes each day's file before its first entry can be 30 days old.
+fn expire(root: &Path, now: SystemTime) {
     let last = now
         .checked_sub(KEEP)
         .and_then(coglet_llm::computer::local_stamp);
@@ -153,16 +213,30 @@ fn outline(value: &Value) -> Value {
     }
 }
 
-/// Visits and cookies are asked for one task, and do not outlive it here.
-fn private(mut step: Value) -> Value {
-    let tool = step["tool"].as_str().unwrap_or_default();
-    if matches!(tool, "browser.history" | "browser.cookies") && step["result"].is_object() {
-        step["result"] = match step["result"].get("error") {
-            Some(error) => json!({"error": error}),
-            None => outline(&step["result"]),
-        };
+/// Visits and cookies are asked for one task, and do not outlive it here. Once
+/// a turn has read them (`already`), the model's words can repeat them, so those
+/// are outlined too. Says whether this step read or named any.
+fn hide_private(step: &mut Value, already: bool) -> bool {
+    const PRIVATE: [&str; 3] = [
+        "browser.history",
+        "browser.cookies",
+        "browser.delete_cookies",
+    ];
+    let reads = step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t));
+    let hidden: &[&str] = match (reads, already) {
+        (true, _) => &["args", "result"],
+        (_, true) => &["args", "text"],
+        _ => &[],
+    };
+    for name in hidden {
+        if let Some(value) = step.get_mut(*name) {
+            *value = match value.get("error") {
+                Some(error) => json!({"error": error}),
+                None => outline(value),
+            };
+        }
     }
-    step
+    reads
 }
 
 fn secret_name(name: &str) -> bool {
@@ -208,20 +282,19 @@ fn clean(value: Value) -> Value {
             .into(),
         Value::Array(items) => items.into_iter().map(clean).collect(),
         Value::String(text) => {
+            let text = scrub(&text);
             let kept = coglet_llm::computer::browser::clip(&text, TEXT);
-            let cut = text.len() - kept.len();
-            let mut kept = scrub(kept);
-            if cut > 0 {
-                kept += &format!(" [{cut} more bytes]");
-            }
-            Value::String(kept)
+            Value::String(match text.len() - kept.len() {
+                0 => text,
+                cut => format!("{kept} [{cut} more bytes]"),
+            })
         }
         other => other,
     }
 }
 
-/// Takes out anything shaped like a key or token, the value in `password=...`,
-/// and the word after "password is".
+/// Takes out anything shaped like a key or token, and what follows a secret's
+/// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
 fn scrub(text: &str) -> String {
     const SHAPES: [&str; 12] = [
         "sk-",
@@ -237,34 +310,66 @@ fn scrub(text: &str) -> String {
         "AIza",
         "eyJ",
     ];
-    let mut out = String::with_capacity(text.len());
-    // The last two words, and what stood between the last one and this one.
-    let (mut before, mut last, mut gap) = ("", "", String::new());
-    let mut rest = text;
     let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '+' | '%');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
     while !rest.is_empty() {
-        let end = rest.find(|c| !word(c)).unwrap_or(rest.len());
-        let (this, tail) = rest.split_at(end);
-        if !this.is_empty() {
-            let shaped = this.len() >= 16 && SHAPES.iter().any(|s| this.starts_with(s));
-            let named = secret_name(last) && (gap == "=" || last.len() > 5);
-            let assigned = named && matches!(gap.trim(), "=" | ":" | "\":\"" | "\": \"");
-            let told = last.eq_ignore_ascii_case("is") && secret_name(before) && before.len() > 5;
-            let bearer = last.eq_ignore_ascii_case("bearer") && this.len() >= 16;
-            out += if shaped || assigned || told || bearer {
-                HIDDEN
-            } else {
-                this
-            };
-            (before, last) = (last, this);
-            gap.clear();
+        let (this, tail) = rest.split_at(rest.find(|c| !word(c)).unwrap_or(rest.len()));
+        let shaped = this.len() >= 16 && SHAPES.iter().any(|s| this.starts_with(s));
+        out += if shaped { HIDDEN } else { this };
+        // "API key" is two words, and one name.
+        let named = secret_name(this)
+            || this.eq_ignore_ascii_case("key") && out.to_ascii_lowercase().ends_with("api key");
+        let bearer = this.eq_ignore_ascii_case("bearer");
+        if let Some(gap) = (named || bearer).then(|| value_at(this, tail)).flatten() {
+            let value = &tail[gap..];
+            let header = tail[..gap].contains([':', '=']);
+            let whole = header
+                && ["authorization", "cookie"]
+                    .iter()
+                    .any(|n| this.to_ascii_lowercase().ends_with(n));
+            let end = value.find(|c: char| match c {
+                '"' | '\'' | '\n' | '\r' => true,
+                '&' | ',' | ';' | ')' | '}' => !whole,
+                c => c.is_whitespace() && !whole,
+            });
+            out += &tail[..gap];
+            out += HIDDEN;
+            rest = &value[end.unwrap_or(value.len())..];
+            continue;
         }
         let next = tail.find(word).unwrap_or(tail.len());
         out += &tail[..next];
-        gap += &tail[..next];
         rest = &tail[next..];
     }
     out
+}
+
+/// Where the value that belongs to `name` starts in the text after it.
+fn value_at(name: &str, tail: &str) -> Option<usize> {
+    let skip = |from: usize| {
+        let after = &tail[from..];
+        from + after.len() - after.trim_start_matches([' ', '"', '\'', ':', '=']).len()
+    };
+    let start = skip(0);
+    let gap = &tail[..start];
+    let value = &tail[start..];
+    let at = if name.eq_ignore_ascii_case("bearer") {
+        // Only a credential, not "bearer of news".
+        let len = value.find(char::is_whitespace).unwrap_or(value.len());
+        (gap == " " && len >= 16).then_some(start)?
+    } else if gap.contains('=') || gap.contains(':') && !name.eq_ignore_ascii_case("code") {
+        start
+    } else if gap == " "
+        && value
+            .get(..3)
+            .is_some_and(|w| w.eq_ignore_ascii_case("is "))
+    {
+        skip(start + 2)
+    } else {
+        return None;
+    };
+    (at < tail.len()).then_some(at)
 }
 
 #[cfg(test)]
@@ -280,59 +385,150 @@ mod tests {
         out
     }
 
+    /// Runs `turn` with logging into `dir` and returns what was written.
+    fn logged(turn: impl FnOnce(Logs)) -> Vec<Value> {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("logs");
+        fs::write(root.path().join(SWITCH), format!("{}\n", dir.display())).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let path = root.path().to_owned();
+        turn(
+            Logs::with(move |body| {
+                if let Some(body) = body {
+                    write(&path, body);
+                    done.send(()).unwrap();
+                }
+            })
+            .unwrap(),
+        );
+        // The writer ends, and lets go of `done`, once every entry is written.
+        while finished.recv().is_ok() {}
+        lines(&dir)
+    }
+
     #[test]
     fn nothing_is_written_until_a_folder_is_named() {
         let root = tempfile::tempdir().unwrap();
-        TurnLog::begin(root.path(), "t").step("tool", json!({}));
+        write(root.path(), Body::default());
         fs::write(root.path().join(SWITCH), "relative/folder").unwrap();
-        drop(TurnLog::begin(root.path(), "t"));
+        write(root.path(), Body::default());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]
     fn an_abandoned_turn_is_written_once_by_its_last_holder() {
-        use std::os::unix::fs::PermissionsExt;
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("logs");
-        fs::write(root.path().join(SWITCH), format!("{}\n", dir.display())).unwrap();
-        let log = TurnLog::begin(root.path(), "turn-1");
-        let late = log.clone();
-        log.set("text", json!("remove the ads"));
-        drop(log);
-        assert!(!dir.exists());
-        late.step(
-            "tool",
-            json!({"tool":"browser.snapshot","result":{"nodes":[1]}}),
-        );
-        drop(late);
-        let [line] = &lines(&dir)[..] else {
+        let lines = logged(|logs| {
+            let log = logs.begin("turn-1");
+            let late = log.clone();
+            log.set("text", json!("remove the ads"));
+            drop(log);
+            late.step(
+                "tool",
+                json!({"tool":"browser.snapshot","result":{"nodes":[1]}}),
+            );
+        });
+        let [line] = &lines[..] else {
             panic!("one line")
         };
         assert_eq!(line["turn"], "turn-1");
         assert_eq!(line["outcome"], "not_finished");
         assert_eq!(line["steps"][0]["result"]["nodes"], json!([1]));
-        let file = fs::read_dir(&dir).unwrap().flatten().next().unwrap();
-        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]
-    fn secrets_and_private_lists_stay_out() {
-        let seen = clean(private(json!({
-            "tool":"browser.cookies",
-            "result":{"cookies":[{"name":"sid"}]},
-            "args":{"password":"hunter2","url":"https://a.example/?token=abc123&page=2"},
-            "attention":{"selected":"a private note","clicks":[1,2]},
-            "note":"Authorization: Bearer abcdefghijklmnopqrstuvwxyz, key sk-proj-abcdefghijklmnop",
-            "said":"my password is hunter2 and the sky is blue",
-            "error":{"code":"stale_page"}
-        })))
+    fn a_line_is_private_to_the_person() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        append(dir.path(), &json!({"at":"2026-12-23T00:00:00-0800"})).unwrap();
+        let file = dir.path().join("softmax-2026-12-23.jsonl");
+        assert_eq!(
+            fs::metadata(file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn a_writer_that_panics_or_hangs_does_not_hold_up_a_turn() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (seen, saw) = std::sync::mpsc::channel();
+        let mut first = true;
+        let logs = Logs::with(move |body| {
+            if body.is_none() {
+                return;
+            }
+            if std::mem::take(&mut first) {
+                panic!("injected");
+            }
+            seen.send(()).unwrap();
+            let _ = held.recv();
+        })
+        .unwrap();
+        drop(logs.begin("panics"));
+        drop(logs.begin("hangs"));
+        saw.recv_timeout(Duration::from_secs(5)).unwrap();
+        let began = Instant::now();
+        for _ in 0..WAITING * 2 {
+            logs.begin("later").step("tool", json!({}));
+        }
+        assert!(began.elapsed() < Duration::from_secs(1));
+        drop(release);
+    }
+
+    #[test]
+    fn secrets_stay_out() {
+        for (text, gone, kept) in [
+            ("https://a.example/?token=abc123&page=2", "abc123", "page=2"),
+            (
+                "my password is hunter2 and the sky is blue",
+                "hunter2",
+                "sky",
+            ),
+            ("password=hunter!2long and more", "2long", "and more"),
+            ("password=\"hunter2\" ok", "hunter2", "ok"),
+            ("token: abc123 ok", "abc123", "ok"),
+            ("{\"token\":\"abc123\",\"n\":1}", "abc123", "\"n\":1"),
+            ("the API key is abcd1234 ok", "abcd1234", "ok"),
+            ("Authorization: Basic dXNlcjpw\nnext", "dXNl", "next"),
+            ("Cookie: sid=abcdef; b=c\nnext", "abcdef", "next"),
+            ("Bearer abcdefghijklmnopqrstuvwxyz ok", "abcdefg", "ok"),
+            ("use sk-proj-abcdefghijklmnop ok", "abcdefg", "ok"),
+        ] {
+            let seen = scrub(text);
+            assert!(!seen.contains(gone), "{seen}");
+            assert!(seen.contains(kept), "{seen}");
+        }
+        for text in [
+            "error code: stale_page",
+            "reset my password on GitHub",
+            "Ärger: ok",
+        ] {
+            assert_eq!(scrub(text), text);
+        }
+        let seen = clean(json!({"password":"hunter2","error":{"code":"stale_page"},
+            "attention":{"selected":"a private note"}}))
         .to_string();
-        for gone in ["sid\"", "hunter2", "abc123", "private note", "abcdefghij"] {
-            assert!(!seen.contains(gone), "{gone} in {seen}");
-        }
-        for kept in ["page=2", "sky is blue", "stale_page", "\"selected\":16"] {
-            assert!(seen.contains(kept), "{kept} not in {seen}");
-        }
+        assert!(!seen.contains("hunter2") && !seen.contains("private note"));
+        assert!(seen.contains("stale_page") && seen.contains("\"selected\":16"));
+        // A key that straddles the cut leaves nothing behind.
+        let long = format!("{} ghp_{}", "a".repeat(TEXT - 10), "b".repeat(30));
+        assert!(!clean(json!(long)).to_string().contains("ghp_"));
+    }
+
+    #[test]
+    fn visits_and_cookies_stay_out_of_everything_after_them() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.set("text", json!("where was I yesterday?"));
+            log.step(
+                "tool",
+                json!({"tool":"browser.history","args":{"text":"clinic"},
+                "result":{"items":["clinic.example"]}}),
+            );
+            log.step("model", json!({"text":"You read clinic.example"}));
+            log.set("reply", json!("You read clinic.example"));
+        });
+        assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+        assert_eq!(lines[0]["text"], "where was I yesterday?");
     }
 
     #[test]
@@ -348,26 +544,23 @@ mod tests {
             dir.join(format!("softmax-{}.jsonl", &day[..10]))
         };
         let notes = dir.join("notes.txt");
-        for path in [&file(0), &file(28), &file(30), &file(45), &notes] {
+        for path in [&file(0), &file(27), &file(29), &file(45), &notes] {
             fs::write(path, "").unwrap();
         }
         expire(root.path(), now);
-        assert!(file(0).exists() && file(28).exists() && notes.exists());
-        assert!(!file(30).exists() && !file(45).exists());
+        assert!(file(0).exists() && file(27).exists() && notes.exists());
+        assert!(!file(29).exists() && !file(45).exists());
     }
 
     #[test]
     fn a_long_turn_stays_bounded() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("logs");
-        fs::write(root.path().join(SWITCH), dir.to_str().unwrap()).unwrap();
-        let log = TurnLog::begin(root.path(), "t");
-        for _ in 0..200 {
-            log.step("tool", json!({"result": "é".repeat(TEXT)}));
-        }
-        drop(log);
-        let line = &lines(&dir)[0];
-        assert!(line.to_string().len() < LINE + 4096);
-        assert!(line["steps_dropped"].as_u64().unwrap() > 0);
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            for _ in 0..200 {
+                log.step("tool", json!({"result": "é".repeat(TEXT)}));
+            }
+        });
+        assert!(lines[0].to_string().len() < LINE + 4096);
+        assert!(lines[0]["steps_dropped"].as_u64().unwrap() > 0);
     }
 }

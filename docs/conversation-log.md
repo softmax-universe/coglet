@@ -16,7 +16,11 @@ echo "$HOME/softmax-logs" > "$HOME/Library/Application Support/Softmax/hub/conve
 Delete that file to turn the log off. The hub creates the folder with access for
 you alone, starts a new `softmax-YYYY-MM-DD.jsonl` each day and never sends the
 files anywhere. While it runs with the log on, it deletes a day's file before any
-entry in it is 30 days old. If you turn the log off, delete what is left yourself.
+entry in it is 30 days old. It looks only in the folder named now, so if you turn
+the log off or name another folder, delete the old files yourself.
+
+A slow or failing disk never delays a request. Entries are lost instead, and the
+hub says so on its error output.
 
 ## What a line holds
 
@@ -37,11 +41,13 @@ rest.
 - Values of fields named like a password, token, cookie or key, and anything
   shaped like one in text. This is pattern matching, not a guarantee: a secret
   said or shown in an unusual form can still be logged.
-- Visited pages and cookies that a request read. Only field sizes are kept.
+- Visited pages and cookies. From the first time a request reads them, their
+  arguments and results, and what the model says after, are kept as sizes only.
+  A later request that repeats them is logged as usual.
 - `attention` and `clicks`, which say what the person was looking at. Only field
   names and sizes are kept.
 
-Page text that the model read is logged, because most failures cannot be
+Page text and window titles that the model read are logged, because most failures cannot be
 explained without it.
 
 ## Read it

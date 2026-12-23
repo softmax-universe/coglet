@@ -210,13 +210,19 @@ async fn naming_chrome_beats_the_game_in_front() {
     runtime.shutdown().await;
     device.close().await;
 
+    // The log has its own writer, which may still be finishing.
     let mut turns = Vec::new();
-    for file in std::fs::read_dir(logs.path()).unwrap().flatten() {
-        let text = std::fs::read_to_string(file.path()).unwrap();
-        turns.extend(
-            text.lines()
-                .map(|l| serde_json::from_str::<Value>(l).unwrap()),
-        );
+    for _ in 0..100 {
+        turns = std::fs::read_dir(logs.path())
+            .unwrap()
+            .flat_map(|f| std::fs::read_to_string(f.unwrap().path()))
+            .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
+            .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
+            .collect();
+        if turns.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(turns.len(), 3);
     assert_eq!(turns[0]["route"], "minecraft");
