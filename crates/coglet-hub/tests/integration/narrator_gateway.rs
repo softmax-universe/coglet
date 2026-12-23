@@ -406,7 +406,8 @@ fn scan_record(record: &Value, canary: &str) {
 
 /// One compaction summarization, dispatched once, answered with `status`.
 async fn narrate(wasm: &[u8], status: u16) {
-    let dir = tempfile::tempdir().unwrap();
+    // Short root: the readiness socket must fit in `sun_path`.
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let hub_key = SecretKey::generate();
