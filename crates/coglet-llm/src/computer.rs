@@ -318,7 +318,7 @@ impl Planner {
                 chrome += browser::QUERY_INSTRUCTIONS;
             }
             if edits {
-                chrome += browser::EDIT_INSTRUCTIONS;
+                chrome += browser::edit::INSTRUCTIONS;
             }
             if !skills.is_empty() {
                 chrome += &skills.index();
@@ -365,9 +365,11 @@ impl Planner {
         session.queries = queries;
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        // The last long reply must leave time for the answer after it.
+        let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let near_end = || {
             self.deadline
-                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
+                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < wrap_up_at)
         };
         for round in 1..=BROWSER_ROUNDS {
             if round > ROUNDS + skill_rounds && !session.used() {
@@ -397,7 +399,11 @@ impl Planner {
                 .client
                 .post(&self.endpoint)
                 .bearer_auth(key)
-                .timeout(if long && edits { LONG_WAIT } else { REPLY })
+                .timeout(if long && edits && !wrap_up {
+                    LONG_WAIT
+                } else {
+                    REPLY
+                })
                 .json(&request)
                 .send()
                 .map_err(|_| "planner transport failed")?;

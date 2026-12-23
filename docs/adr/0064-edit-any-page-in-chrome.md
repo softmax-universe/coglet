@@ -28,12 +28,15 @@ ADR-0049 forbids a guest's JavaScript in a page. That stays.
   the extension compares the controls that submit, send, buy, delete or take a secret with how they
   were, and takes the edit back if one is disguised. A part that holds such a control may be
   removed, unless it is the last one of its kind that buys, pays, authorizes or takes a secret. The barrier
-  for steps also remembers what a control said before an edit.
+  for steps also remembers what a control said before an edit. Style rules for a passing state, such as
+  `:hover`, may change colours only, slow changes are left out, and rules for another window size are
+  checked as if they applied.
 - New parts have no scripts, buttons or fields, and the page does not hear clicks on them.
 - No approval is asked. An edit changes only what this person's tab shows, can be undone, and goes
   away on reload. Softmax's own approvals are drawn by the app, so no edit reaches them.
 - Removed parts are hidden and not taken out, because sites built with React fail when their nodes
-  disappear.
+  disappear. A part can still be moved for real, because a copy would lose its buttons. A React site may
+  fail over that later, until it reloads.
 
 ## Alternatives
 
