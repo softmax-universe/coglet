@@ -1,11 +1,15 @@
 //! A cogent that Cogora runs, so that it is there when no tab is open. It keeps one
 //! conversation with its owner, whichever Babybear they talk to. A Babybear sends it
 //! `{"ask": TURN, "number": N}`, and it sends back `{"say": TEXT, "number": N}`, or
-//! `trouble` with why there is no answer.
+//! `trouble` with why there is no answer. If the question came with a page to act on, the
+//! answer can have `"do": [ACTION, ...]` next to the words.
+//!
+//! It also keeps a text for its pages, so that they look the same in every browser:
+//! `{"keep": TEXT}` replaces it, and `{"recall": true}` is answered with `{"place": TEXT}`.
 //!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
-use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read};
+use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
@@ -17,6 +21,8 @@ const HISTORY: usize = 24;
 const MAX_PAST: usize = 48 * 1024;
 /// Questions that may wait at once. The oldest is given up.
 const MAX_WAITING: usize = 16;
+const PLACE: &str = "/data/place";
+const MAX_PLACE: usize = 16 * 1024;
 
 #[derive(Default, Deserialize, Serialize)]
 struct Talk {
@@ -39,6 +45,13 @@ struct Asked {
     number: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Place {
+    Keep(String),
+    Recall(bool),
+}
+
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     let manifest = manifest(ctx)?;
@@ -49,6 +62,20 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         match event.kind.as_str() {
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
+                let from = payload["sender_path"].as_str().unwrap_or_default();
+                match serde_json::from_str(json) {
+                    Ok(Place::Keep(text)) if text.len() <= MAX_PLACE => {
+                        ctx.write_file(PLACE, text.as_bytes())?;
+                    }
+                    Ok(Place::Recall(true)) => {
+                        let place = ctx.read_file(PLACE)?.unwrap_or_default();
+                        let place = json!({"place": String::from_utf8_lossy(&place)});
+                        let args = json!({"target_path": from, "kind": "cogent.place",
+                            "correlation_id": "", "payload_json": place.to_string()});
+                        act(ctx, &manifest, "router.send", args, event)?;
+                    }
+                    _ => {}
+                }
                 let Ok(Asked { mut ask, number }) = serde_json::from_str(json) else {
                     continue;
                 };
@@ -58,7 +85,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let mut talk: Talk = read(ctx)?;
                 let id = ask_model(ctx, &manifest, instructions.trim(), &talk.past, &ask, event)?;
-                let from = payload["sender_path"].as_str().unwrap_or_default();
                 talk.waiting.push(Waiting {
                     id,
                     said: ask.text,
@@ -80,7 +106,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     Ok(text) => {
                         talk.past.push((asked.said, cut(&text).to_owned()));
                         forget(&mut talk.past);
-                        json!({"say": text})
+                        let (say, done) = split(&text);
+                        json!({"say": say, "do": done})
                     }
                     Err(why) => json!({"trouble": why}),
                 };
