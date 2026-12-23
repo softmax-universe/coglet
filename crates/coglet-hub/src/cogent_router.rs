@@ -11,10 +11,7 @@ pub(crate) fn initialize(tx: &Transaction<'_>) -> Result<()> {
          CREATE TABLE IF NOT EXISTS cogent_messages(sender TEXT, action TEXT, receiver TEXT NOT NULL, PRIMARY KEY(sender,action));",
     )?;
     let actor = format!("hub:{}", iroh::SecretKey::generate().public());
-    tx.execute(
-        "INSERT OR IGNORE INTO cogent_router VALUES(1,?1)",
-        [actor],
-    )?;
+    tx.execute("INSERT OR IGNORE INTO cogent_router VALUES(1,?1)", [actor])?;
     Ok(())
 }
 
@@ -37,7 +34,10 @@ impl CogentRouter {
         })
     }
 
-    fn with<T>(&self, work: impl FnOnce(&mut Store) -> Result<T>) -> std::result::Result<T, String> {
+    fn with<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+    ) -> std::result::Result<T, String> {
         let mut store = self.store.lock().map_err(|_| "unavailable")?;
         work(&mut store).map_err(|e| e.to_string())
     }

@@ -193,18 +193,10 @@ impl DeviceHandler {
         if let Some(database) = self.inner.databases.get(coglet) {
             database.validate(manifest, &grants, profile)?;
             return crate::admission::admit_manifest_permissions(
-                manifest,
-                &catalog,
-                &grants,
-                profile,
+                manifest, &catalog, &grants, profile,
             );
         }
-        crate::admission::admit_manifest_typed(
-            manifest,
-            &catalog,
-            &grants,
-            profile,
-        )
+        crate::admission::admit_manifest_typed(manifest, &catalog, &grants, profile)
     }
 
     /// Before recovery, so that it admits and binds with the listed names.

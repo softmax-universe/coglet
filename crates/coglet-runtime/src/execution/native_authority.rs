@@ -120,7 +120,9 @@ impl RuntimeService {
             for field in ["required_capabilities", "subscriptions"] {
                 let names = manifest[field].as_array_mut().ok_or("manifest names")?;
                 names.retain(|op| {
-                    let listed = op.as_str().filter(|op| self.state.message_names.contains(*op));
+                    let listed = op
+                        .as_str()
+                        .filter(|op| self.state.message_names.contains(*op));
                     if let Some(name) = listed
                         && field == "required_capabilities"
                         && granted.contains(name)

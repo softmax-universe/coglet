@@ -407,7 +407,9 @@ impl World {
 
     fn received(&self, n: u32) -> Vec<u64> {
         let rows = self.inbox(n);
-        let messages = rows.iter().filter(|row| !row["event"]["payload"]["n"].is_null());
+        let messages = rows
+            .iter()
+            .filter(|row| !row["event"]["payload"]["n"].is_null());
         messages
             .map(|row| row["event"]["payload"]["n"].as_u64().unwrap())
             .collect()
@@ -461,7 +463,12 @@ fn a_listed_message_passes_admission_at_both_ends() {
 
 #[test]
 fn message_cannot_imitate_a_host_reply() {
-    for name in ["llm.reply", "action.outcome", "runtime.inbox", "hub.receipt"] {
+    for name in [
+        "llm.reply",
+        "action.outcome",
+        "runtime.inbox",
+        "hub.receipt",
+    ] {
         let mut names = file(members());
         names["messages"] = json!([name]);
         assert!(parse(names.to_string().as_bytes()).is_err(), "{name}");
@@ -477,7 +484,10 @@ fn message_cannot_imitate_a_host_reply() {
         "seq": 1, "logical_time": NOW, "payload": {}, "correlation_id": hex32(0)});
     world.service(1).enqueue(tick).unwrap();
     // Without a grant, `emit` returns permission denied and stages nothing.
-    assert!(world.step(1, vec![json!({"op": "emit", "argument": argument, "result": 2})]));
+    assert!(world.step(
+        1,
+        vec![json!({"op": "emit", "argument": argument, "result": 2})]
+    ));
     world.deliver(NOW);
     assert!(world.inbox(2).is_empty());
     assert!(world.ended(1).is_empty());
@@ -598,10 +608,7 @@ fn full_receiver_blocks_only_its_own_messages() {
         "seq": 1, "logical_time": NOW, "payload": {}, "correlation_id": hex32(0)});
     world.service(2).enqueue(tick).unwrap();
     world.deliver(LATE);
-    assert_eq!(
-        world.ended(1).last(),
-        Some(&ended(8, "deadline_exceeded"))
-    );
+    assert_eq!(world.ended(1).last(), Some(&ended(8, "deadline_exceeded")));
     assert_eq!(world.received(2), [7]);
 }
 
@@ -632,10 +639,7 @@ fn id_is_accepted_only_for_a_matching_reply_between_current_members() {
     world.router = router;
     world.names["members"] = json!([member("factory", 2), member("memory", 3)]);
     world.deliver(NOW);
-    assert_eq!(
-        world.ended(2).last(),
-        Some(&ended(22, "permission_denied"))
-    );
+    assert_eq!(world.ended(2).last(), Some(&ended(22, "permission_denied")));
     assert_eq!(world.received(1), [20]);
 }
 
