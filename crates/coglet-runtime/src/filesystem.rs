@@ -549,25 +549,20 @@ mod tests {
     #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
     #[test]
     fn host_changes_carry_decoded_files_that_match_a_fresh_decode() {
-        let mut snapshot = Snapshot::new(BTreeMap::from([
+        fn check(next: Snapshot) -> Snapshot {
+            let decoded = next.4.get().expect("carried");
+            assert_eq!(decoded.export(), *next.files());
+            let fresh = Snapshot::new(next.files().clone()).unwrap();
+            assert_eq!(next.tree_hash().unwrap(), fresh.tree_hash().unwrap());
+            next
+        }
+        let next = Snapshot::new(BTreeMap::from([
             ("/code/bin/step.wasm".into(), "0061736d".into()),
             ("/data/inbox.jsonl".into(), "01".into()),
         ]))
         .unwrap();
-        snapshot.tree_hash().unwrap();
-        let mut check = |next: Snapshot| {
-            let decoded = next.4.get().expect("carried").clone();
-            assert_eq!(decoded.export(), *next.files());
-            let fresh = Snapshot::new(next.files().clone()).unwrap();
-            assert_eq!(next.tree_hash().unwrap(), fresh.tree_hash().unwrap());
-            snapshot = next;
-            snapshot.clone()
-        };
-        let next = check(
-            snapshot
-                .with_path("/data/inbox.jsonl", Some("0102"))
-                .unwrap(),
-        );
+        next.tree_hash().unwrap();
+        let next = check(next.with_path("/data/inbox.jsonl", Some("0102")).unwrap());
         let next = check(next.with_path("/data/new", Some("")).unwrap());
         let mut next = check(next.with_path("/data/inbox.jsonl", None).unwrap());
         next.append_host_log(b"one\n");
