@@ -35,7 +35,8 @@ Hosted and multi-coglet deployments need bounded per-session / per-coglet LLM sp
 
 - `crates/coglet-llm/src/inference_lease.rs`: single-flight, memory-only `LeaseManager`, 401/402 debounce (180 s), surfaced errors that drop the provider body, and a mandatory four-label `Attribution` sent as `x-coglet-attribution` by `HttpInferenceTransport`. Tests: `crates/coglet-llm/tests/inference_lease.rs`.
 - The optional Hub gateway worker (`crates/coglet-hub/src/gateway_worker.rs`) dispatches through it for its one pinned origin coglet, using `SecretLeaseController` over the token broker.
-- Still open: a spend-cap `LeaseController` (`SecretLeaseController` re-reads the broker key on expiry or decline and cannot renew a lease in place); a test that the key stays out of logs, exports and Wasm guest memory; and a test that real compaction and narrator coglet calls reach this boundary (current tests label calls with those purposes at `HostProvider`).
+- `crates/coglet-llm/tests/narrator_boundary.rs`: the compiled narrator guest stages its opt-in compaction `llm.complete` in the real runtime, and `Gateway` dispatches it through `HostProvider` and `LeaseManager` with a fake transport. The call carries the four labels, and a canary key is absent from guest linear memory at every host import, the journal, the trace export, the gateway ledger and surfaced errors (success, 401, 402 and broker failure).
+- Still open: a spend-cap `LeaseController` (`SecretLeaseController` re-reads the broker key on expiry or decline and cannot renew a lease in place); proof that the key stays out of Hub daemon logs and other exports; and an end-to-end run of the narrator through the Hub gateway worker and `HttpInferenceTransport` (the test above composes the boundary itself).
 
 ## Acceptance Criteria
 
