@@ -204,6 +204,16 @@ impl Snapshot {
         }
         self
     }
+    /// Host mutation of one file, not a guest import. Other files keep their
+    /// shared bytes and the hashes already computed for them.
+    pub fn host_replace(&mut self, path: &str, bytes: Option<&[u8]>) -> Result<()> {
+        if let Some(bytes) = bytes {
+            return self.put(path, bytes);
+        }
+        validate_path(path)?;
+        Arc::make_mut(&mut self.files).remove(path);
+        Ok(())
+    }
     fn put(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_destination(path)?;
         Arc::make_mut(&mut self.files).insert(path.to_owned(), Blob::new(bytes));

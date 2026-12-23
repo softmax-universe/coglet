@@ -103,15 +103,25 @@ pub(crate) fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
 
 pub(crate) use coglet_fs::reserved_collision;
 
-// A fixed-size reduction permits vectorization without short-circuiting each
-// byte. Every byte is still checked; chunks bound work before early rejection.
 fn valid_hex(text: &str) -> bool {
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    const fn all(byte: u8) -> u64 {
+        u64::from_ne_bytes([byte; 8])
+    }
+    // Eight bytes at a time. A snapshot's code is megabytes of hex, checked in
+    // every step, also where the target has no vector instructions. With every
+    // byte below 0x80, adding `0x80 - n` sets its high bit if it is `n` or more,
+    // and never carries into the next byte.
+    fn valid(word: u64) -> bool {
+        let from = |n: u8| word.wrapping_add(all(0x80 - n));
+        let digit = from(b'0') & !from(b'9' + 1);
+        let letter = from(b'a') & !from(b'f' + 1);
+        word & HIGH == 0 && (digit | letter) & HIGH == HIGH
+    }
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
     text.len().is_multiple_of(2)
-        && text.as_bytes().chunks(64).all(|chunk| {
-            chunk.iter().fold(0u8, |bad, &b| {
-                bad | u8::from(!((b.wrapping_sub(b'0') <= 9) | (b.wrapping_sub(b'a') <= 5)))
-            }) == 0
-        })
+        && words.iter().all(|word| valid(u64::from_ne_bytes(*word)))
+        && rest.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 impl Snapshot {
@@ -225,6 +235,14 @@ impl Snapshot {
         if path == "/data/inbox.jsonl" {
             next.3 = Default::default();
         }
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+        if let Some(mut decoded) = self.4.get().cloned()
+            && decoded
+                .host_replace(path, after.map(decode_hex).transpose()?.as_deref())
+                .is_ok()
+        {
+            let _ = next.4.set(decoded);
+        }
         Ok(next)
     }
 
@@ -321,7 +339,15 @@ impl Snapshot {
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
         #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
-        self.4.take();
+        if let Some(mut decoded) = self.4.take() {
+            let mut log = decoded
+                .read(coglet_fs::EVENTS)
+                .map_or(vec![], <[u8]>::to_vec);
+            log.extend_from_slice(line);
+            if decoded.host_replace(coglet_fs::EVENTS, Some(&log)).is_ok() {
+                let _ = self.4.set(decoded);
+            }
+        }
         std::sync::Arc::make_mut(&mut self.0)
             .entry("/logs/events.jsonl".into())
             .or_default()
@@ -518,5 +544,35 @@ mod tests {
             let roundtrip = Snapshot::from_fs(copy.decoded_fs().unwrap().clone()).unwrap();
             assert_eq!(roundtrip, copy);
         }
+    }
+
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    #[test]
+    fn host_changes_carry_decoded_files_that_match_a_fresh_decode() {
+        let mut snapshot = Snapshot::new(BTreeMap::from([
+            ("/code/bin/step.wasm".into(), "0061736d".into()),
+            ("/data/inbox.jsonl".into(), "01".into()),
+        ]))
+        .unwrap();
+        snapshot.tree_hash().unwrap();
+        let mut check = |next: Snapshot| {
+            let decoded = next.4.get().expect("carried").clone();
+            assert_eq!(decoded.export(), *next.files());
+            let fresh = Snapshot::new(next.files().clone()).unwrap();
+            assert_eq!(next.tree_hash().unwrap(), fresh.tree_hash().unwrap());
+            snapshot = next;
+            snapshot.clone()
+        };
+        let next = check(
+            snapshot
+                .with_path("/data/inbox.jsonl", Some("0102"))
+                .unwrap(),
+        );
+        let next = check(next.with_path("/data/new", Some("")).unwrap());
+        let mut next = check(next.with_path("/data/inbox.jsonl", None).unwrap());
+        next.append_host_log(b"one\n");
+        let mut next = check(next);
+        next.append_host_log(b"two\n");
+        check(next);
     }
 }
