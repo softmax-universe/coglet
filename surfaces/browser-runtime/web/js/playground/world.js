@@ -19,7 +19,7 @@ const START = {
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
   secret: [], // notes and spots of `words` that may hold what the person pasted
 };
-const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 4000, sign: 400, copy: 11_000, told: 7500 };
+const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 4000, sign: 400, copy: 11_000, told: 11_600 };
 const PLACES = "Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float.";
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,23}$/u;
 /** Where words can be replaced: a sign of the page, or a part of a text. */
@@ -32,14 +32,18 @@ function parts(text, pasted) {
   if (!pasted) return all;
   return all.flatMap((each) => {
     const made = [""];
-    for (const piece of each.split(/(?<=[.!?]\s+|[。！？\n])(?=\S)/)) for (let i = 0, signs = [...piece]; i < signs.length; i += LONG) {
-      const some = signs.slice(i, i + LONG).join("");
-      if (made.at(-1) && made.at(-1).length + some.length > LONG) made.push("");
-      made[made.length - 1] += some;
+    for (const sentence of each.split(/(?<=[.!?]["'”’»)\]]*\s+|[。！？\n])(?=\S)/)) {
+      for (let rest = [...sentence]; rest.length;) {
+        const space = rest.length > LONG ? rest.lastIndexOf(" ", LONG) + 1 : 0;
+        const some = rest.splice(0, space || LONG).join("");
+        if (made.at(-1) && made.at(-1).length + some.length > LONG) made.push("");
+        made[made.length - 1] += some;
+      }
     }
     return made.map((one) => one.trim()).filter((one, i) => one || !i);
   });
 }
+const bytes = (text) => new TextEncoder().encode(text).length;
 const within = (value, low, high) => Math.min(high, Math.max(low, value));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (id) => document.getElementById(id);
@@ -285,16 +289,25 @@ export class World extends EventTarget {
   #paragraphs(id = this.state.text, words = this.state.words) {
     return parts(id === "own" ? this.state.own : TEXTS[id].text, id === "own").map((own, i) => words[`${id} ${i + 1}`] ?? own);
   }
-  /** The open text for the Cogent. Of a long one it gets what it has not rewritten yet,
-   *  and as much of that as it can read. */
-  #told(words) {
-    const { text } = this.state, all = this.#paragraphs(text, words), size = (s) => new TextEncoder().encode(s).length;
-    if (size(all.join("\n\n")) <= MOST.told) return all.join("\n\n");
-    let left = MOST.told;
-    const told = all.map((each, i) => `(${i + 1}) ${words[`${text} ${i + 1}`] ? `Rewritten already: ${each.slice(0, 60).toWellFormed()}…` : each}`);
-    const fit = told.findIndex((each) => (left -= size(each)) < 0), seen = fit < 0 ? told.length : Math.max(1, fit);
-    return [`It is long, so its ${all.length} paragraphs have numbers.`, ...told.slice(0, seen),
-      seen < all.length ? `The paragraphs from ${seen + 1} on do not fit here. You get to see them once those before are rewritten. Do not make them up.` : ""].filter(Boolean).join("\n\n");
+  /** The open text for the Cogent, in at most `room` bytes. If it is longer, what has not
+   *  been rewritten comes first, and it is told what is missing. */
+  #told(words, room) {
+    const { text } = this.state, all = this.#paragraphs(text, words);
+    if (bytes(all.join("\n\n")) <= room) return all.join("\n\n");
+    const done = all.map((_, i) => Object.hasOwn(words, `${text} ${i + 1}`)), shown = new Set();
+    for (const i of [...all.keys()].sort((a, b) => done[a] - done[b])) {
+      room -= bytes(all[i]) + 10;
+      if (room < 0 && shown.size) break;
+      shown.add(i);
+    }
+    const told = [`It is long, so its ${all.length} paragraphs have numbers.`];
+    for (let i = 0; i < all.length; i++) {
+      if (shown.has(i)) { told.push(`(${i + 1}) ${all[i]}`); continue; }
+      const from = i;
+      while (i + 1 < all.length && !shown.has(i + 1) && done[i + 1] === done[from]) i++;
+      told.push(`(${from + 1}) to (${i + 1}): ${done[from] ? "rewritten already, and not shown to you now" : "not shown to you now, but you see them once those before are rewritten"}. Do not make up what they say.`);
+    }
+    return told.join("\n\n");
   }
   get #text() { return this.#paragraphs().join("\n\n"); }
   #title(id, words = this.state.words) { return words[`${id} title`] ?? TEXTS[id].title; }
@@ -609,7 +622,7 @@ export class World extends EventTarget {
   copy(at) {
     const { notes, words } = this.#written(false);
     const made = (words) => JSON.stringify({ ...this.state, at, own: "", marks: [], text: "bees", notes, words, secret: [] });
-    return new TextEncoder().encode(made(words)).length > MOST.copy ? made({}) : made(words);
+    return bytes(made(words)) > MOST.copy ? made({}) : made(words);
   }
 
   /** A copy from another browser, with what only this one has. */
@@ -640,9 +653,11 @@ export class World extends EventTarget {
       more,
       this.#log.length ? `Lately: ${this.#log.map(({ at, text, quoted }) => `${text}${own ? quoted : ""} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
       `Actions you can write:\n${this.#actions}`,
-      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${this.#title(state.text, words)}”`}${hidden ? "" : `\n${this.#told(words)}`}`,
-      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id]) => `Text that is not open, to open it write: read ${id}. “${this.#title(id, words)}”\n${this.#paragraphs(id, words).join("\n\n")}`),
-    ];
-    return parts.filter(Boolean).join("\n\n");
+      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${this.#title(state.text, words)}”`}`,
+    ].filter(Boolean);
+    // The Cogent reads 12 KiB of all this.
+    if (!hidden) parts[parts.length - 1] += `\n${this.#told(words, Math.max(2000, MOST.told - bytes(parts.join("\n\n"))))}`;
+    parts.push(...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id]) => `Text that is not open, to open it write: read ${id}. “${this.#title(id, words)}”\n${this.#paragraphs(id, words).join("\n\n")}`));
+    return parts.join("\n\n");
   }
 }

@@ -383,10 +383,14 @@ await check("it remarks by itself without what they pasted, and never over a que
   // Of a longer one it sees what is left, and knows that there is more.
   await dan.page.locator("#own").fill(Array.from({ length: 10 }, (_, i) => `№${i + 1} ${"ж".repeat(590)}`).join("\n\n"));
   await dan.say("Translate it.", "The first three.\n> write 1 One.\n> write 2 Two.\n> write 3 Three.");
-  assert.match(last(), /\(1\) №1 ж[^]*\(6\) №6 ж[^]*The paragraphs from 7 on do not fit here/);
+  assert.match(last(), /\(1\) №1 ж[^]*\(5\) №5 ж[^]*to \(10\): not shown to you now/);
   await until(async () => (await dan.page.locator("#text").innerText()).includes("Three."), "they are there");
   await dan.say("Go on.", "Here it goes on.");
-  assert.match(last(), /\(1\) Rewritten already: One\.…[^]*\(4\) №4 ж[^]*\(9\) №9 ж[^]*from 10 on do not fit here/);
+  assert.match(last(), /\(1\) to \(3\): rewritten already[^]*\(4\) №4 ж[^]*\(8\) №8 ж/);
+  await dan.say("And on.", `The rest.\n${[4, 5, 6, 7, 8, 9, 10].map((n) => `> write ${n} ${n} ${"я".repeat(700)}`).join("\n")}`);
+  await until(async () => (await dan.page.locator("#text").innerText()).includes("10 я"), "all is rewritten");
+  await dan.say("What does it say?", "This.");
+  assert.match(last(), /\(1\) One\.[^]*\(4\) 4 я[^]*to \(10\): rewritten already/, "it reads as much as it can of what it wrote");
   takes = 6500;
   answer = "The real answer.";
   await dan.field.fill("And now?");
@@ -394,7 +398,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   for (let i = 0; i < 9; i++) await titles.nth(i % 3).click();
   await dan.reads("The real answer.");
   takes = 0;
-  assert.equal(asked.length, before + 8);
+  assert.equal(asked.length, before + 10);
   await dan.context.close();
 });
 await check("who has the app's or the extension's bear sees no other, and that one can play", async () => {
