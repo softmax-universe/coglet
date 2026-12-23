@@ -69,6 +69,12 @@ app's `app_presence.openai_scope`. Both selectors serve the `openai_realtime`
 route and inject `OPENAI_API_KEY`; neither changes the server broker bridge or
 falls back between scopes.
 
+A route with `"intent": "transcription"` can also set `"language"`, such as `en-US`.
+Without it the provider guesses the language of each utterance, and short or noisy
+audio can be transcribed in the wrong one. `app_presence.language` takes the same
+form and sets the language of Babybear's replies. The Mac app fills in both from
+the first preferred language in System Settings.
+
 Models/endpoints remain reviewed host policy, not a promise of provider account
 availability. Mixed AWS/broker identities and cross-provider secret bindings fail
 startup. A bare subscription/text balancer is not a Realtime client-token mint

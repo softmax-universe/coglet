@@ -71,17 +71,20 @@ impl<S: SecretStore + Send + 'static> LlmRealtimeMinter<S> {
         Self::new_with_intents(
             routes
                 .into_iter()
-                .map(|c| (c, RouteIntent::Realtime))
+                .map(|c| (c, RouteIntent::Realtime, None))
                 .collect(),
             make_store,
         )
     }
     pub fn new_with_intents(
-        routes: Vec<(RealtimeTokenConfig, RouteIntent)>,
+        routes: Vec<(RealtimeTokenConfig, RouteIntent, Option<String>)>,
         mut make_store: impl FnMut() -> Result<S, String>,
     ) -> Result<Self, String> {
         let mut map = BTreeMap::new();
-        for (config, intent) in routes {
+        for (config, intent, language) in routes {
+            if language.is_some() && intent != RouteIntent::Transcription {
+                return Err("realtime language needs a transcription route".into());
+            }
             let route = config.provider.route();
             let minter = match intent {
                 RouteIntent::Realtime => RealtimeTokenMinter::new(config, make_store()?),
@@ -89,7 +92,7 @@ impl<S: SecretStore + Send + 'static> LlmRealtimeMinter<S> {
                     config,
                     make_store()?,
                     &coglet_llm::transcript_cleaner::VoiceContext::default(),
-                    None,
+                    language.as_deref(),
                     true,
                 ),
             }
@@ -198,6 +201,10 @@ pub struct RouteSettings {
     pub route: String,
     pub endpoint: String,
     pub model: String,
+    /// Expected speech language for a transcription route, such as `en-US`.
+    /// Absent means the provider detects it.
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default)]
     pub voice: Option<String>,
     pub secret_name: String,
@@ -240,6 +247,7 @@ impl RealtimeSettings {
                     timeout: Duration::from_secs(r.timeout_secs),
                 },
                 r.intent,
+                r.language,
             ));
         }
         LlmRealtimeMinter::new_with_intents(configs, || {

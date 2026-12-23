@@ -302,6 +302,34 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertNotNil((socket.sent.last?["realtimeInput"] as? [String: Any])?["activityEnd"])
     }
 
+    func testVoiceLanguageFollowsTheMacAndFallsBackToDetection() {
+        for (languages, tag) in [(["en-US", "ar"], "en-US"), (["en"], "en-US"), (["en-IL"], "en-US"), (["en-GB"], "en-GB"),
+                                 (["en-Latn-US"], "en-US"), (["fr_CA"], "fr-FR"), (["pt-PT"], "pt-PT")] {
+            XCTAssertEqual(VoiceLanguage.preferred(languages)?.tag, tag)
+        }
+        XCTAssertEqual(VoiceLanguage.preferred(["en-US"])?.code, "en")
+        for languages in [[], [""], ["tlh"], ["fil-PH"]] { XCTAssertNil(VoiceLanguage.preferred(languages)) }
+    }
+
+    func testTranscriptionNamesTheLanguageForBothProviders() async {
+        for (languages, code, tags) in [(["en-US"], "en", ["en-US"]), ([], nil, nil)] as [([String], String?, [String]?)] {
+            let language = VoiceLanguage.preferred(languages)
+            for transcriptionOnly in [true, false] {
+                let socket = FakeSocket()
+                OpenAIRealtimeTransport(session: session, ids: ids(), transcriptionOnly: transcriptionOnly)
+                    .attach(socket, instructions: "", voice: nil, language: language)
+                let update = socket.sent[0]["session"] as? [String: Any]
+                let input = (update?["audio"] as? [String: Any])?["input"] as? [String: Any]
+                XCTAssertEqual((input?["transcription"] as? [String: Any])?["language"] as? String, code)
+            }
+            let socket = FakeSocket()
+            GeminiLiveTransport(session: session, ids: ids(), transcriptionOnly: true)
+                .attach(socket, model: "m", instructions: "", language: language)
+            let setup = socket.sent[0]["setup"] as? [String: Any]
+            XCTAssertEqual((setup?["inputAudioTranscription"] as? [String: Any])?["languageCodes"] as? [String], tags)
+        }
+    }
+
     func testTokenReceiptAcceptsTranscriptionIntentAndGeminiV1beta() async throws {
         let now = Date(timeIntervalSince1970: 1000)
         func receipt(_ url: String, _ route: String) -> [String: Any] {
