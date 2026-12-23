@@ -933,7 +933,8 @@ owner's WAL when asked; it admits no event and stores nothing.
   then carries its `message_id`.
 - A reply file passes the private read gate: if its step also depended on input
   of unknown origin (an external boundary change or an unclassified file), the
-  whole read is refused.
+  whole read is refused. It is also refused while the owner has an unfinished
+  step or staged change, so a client retries `permission_denied`.
 
 Tool updates are not returned. A `messaging.chat_message` sent by the client has
 no `request_id`, so it gets no receipt.
