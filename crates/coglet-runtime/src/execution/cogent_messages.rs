@@ -232,9 +232,7 @@ impl CogentMessages {
                 return Ok(());
             };
             let arrived = lock(target)?.has_message(sender, id);
-            if arrived.inspect_err(|_| {
-                stuck.insert(receiver.clone());
-            })? {
+            if arrived.inspect_err(|_| _ = stuck.insert(receiver.clone()))? {
                 return self.succeed(service, action, now);
             }
         }
@@ -259,13 +257,14 @@ impl CogentMessages {
         if !stuck.insert(receiver.clone()) {
             return Ok(());
         }
+        // Record nothing for a receiver that is not open: it can still expire.
+        let Some(target) = services.get(&receiver) else {
+            return Ok(());
+        };
         if recorded.is_none() {
             let to = action["args"]["to"].as_str().unwrap_or_default();
             self.store.record(sender, id, to, &receiver)?;
         }
-        let Some(target) = services.get(&receiver) else {
-            return Ok(());
-        };
         {
             let mut target = lock(target)?;
             if !target.has_message(sender, id)? {
