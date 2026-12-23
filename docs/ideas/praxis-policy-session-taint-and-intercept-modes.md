@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 658
 source: praxis-proxy/policy (praxis-policy v0.8.0, Rust) & rossoctl/cortex
