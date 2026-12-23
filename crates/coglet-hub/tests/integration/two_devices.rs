@@ -20,8 +20,8 @@ async fn new_dispatch_requires_live_runtime_clock_before_attempt_marking() {
     let _serial = SERIAL.acquire().await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         let dir = tempfile::tempdir().unwrap();
-        let hub = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let device = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1))).unwrap();
         let actor = format!("hub:{}", hub.id());
         let source = format!("surface:{}", SecretKey::generate().public());
@@ -70,8 +70,8 @@ async fn stalled_dispatch_stops_when_trusted_authority_expires() {
     let _serial = SERIAL.acquire().await.unwrap();
     tokio::time::timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir().unwrap();
-        let hub = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let device = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let now = Arc::new(AtomicU64::new(1));
         let clock = {let now = now.clone(); Arc::new(move || Some(now.load(Ordering::SeqCst)))};
         let kernel = Kernel::open(dir.path(), hub.id(), clock).unwrap();
@@ -119,9 +119,9 @@ async fn stalled_peer_does_not_block_other_peer_or_its_own_revocation() {
     let _serial = SERIAL.acquire().await.unwrap();
     tokio::time::timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir().unwrap();
-        let hub = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let a = Endpoint::builder(presets::Minimal).bind().await.unwrap();
-        let b = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let a = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
+        let b = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1))).unwrap();
         let actor = format!("hub:{}", hub.id());
         let source = format!("surface:{}", SecretKey::generate().public());
@@ -187,8 +187,8 @@ async fn crashed_attempt_queries_original_scope_receipt_and_never_replays_unknow
     let _serial = SERIAL.acquire().await.unwrap();
     tokio::time::timeout(Duration::from_secs(20), async {
         let dir=tempfile::tempdir().unwrap();
-        let hub=Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let device=Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let device=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel=Kernel::open(dir.path(),hub.id(),Arc::new(||Some(1))).unwrap();
         let actor=format!("hub:{}",hub.id()); let ticket="aa".repeat(16);
         let source=format!("surface:{}",SecretKey::generate().public());
@@ -291,9 +291,9 @@ async fn two_devices_enroll_event_reaches_coglet_and_mapped_action_reaches_other
     let _serial = SERIAL.acquire().await.unwrap();
     tokio::time::timeout(Duration::from_secs(20),async {
         let dir=tempfile::tempdir().unwrap();
-        let hub=Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let a=Endpoint::builder(presets::Minimal).bind().await.unwrap();
-        let b=Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let a=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
+        let b=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel=Kernel::open(dir.path(),hub.id(),Arc::new(||Some(1))).unwrap();
         let actor=format!("hub:{}",hub.id()); let source=format!("surface:{}",SecretKey::generate().public());
         let ra=registration(&SecretKey::generate(),hub.id(),a.id(),&source,&actor);

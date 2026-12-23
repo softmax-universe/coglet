@@ -1,4 +1,9 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
+// Without `device`, most of the service layer has no caller; lint it in the `device` build.
+#![cfg_attr(
+    not(feature = "device"),
+    allow(dead_code, unused_imports, unused_variables, unreachable_code)
+)]
 #[cfg(all(feature = "integration-test-support", not(debug_assertions)))]
 compile_error!("integration-test-support is fixture-only and forbidden in release builds");
 mod admission;
@@ -9,6 +14,7 @@ pub mod intercept;
 pub mod intercept_chain;
 
 mod catalog;
+pub mod cogent_namespace;
 mod contract_profile;
 mod trusted_catalog;
 pub use contract_profile::ContractProfile;

@@ -32,6 +32,9 @@ pub const CAPABILITIES: &[&str] = &[
     "browser.save_text",
     "browser.watch",
     "browser.watches",
+    "browser.print",
+    "browser.load_more",
+    "browser.aloud",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -55,6 +58,8 @@ const ROUNDS: usize = 5;
 const CALLS: usize = 8;
 const BROWSER_ROUNDS: usize = 24;
 const BROWSER_CALLS: usize = 32;
+/// Rounds or calls left at which a Chrome turn is told to hurry.
+const FEW_LEFT: usize = 8;
 /// Time left at which a Chrome turn must answer instead of taking another step.
 const WRAP_UP: Duration = Duration::from_secs(60);
 /// How long one model reply may take. Edits to a page take longer to write out.
@@ -407,6 +412,9 @@ impl Planner {
             if names.values().any(|cap| cap == "browser.watch") {
                 chrome += browser::watch::INSTRUCTIONS;
             }
+            if names.values().any(|cap| cap == "browser.aloud") {
+                chrome += browser::output::INSTRUCTIONS;
+            }
             if codes {
                 chrome += browser::prompt::CODE_INSTRUCTIONS;
                 tools.push(browser::code::tool());
@@ -460,7 +468,13 @@ impl Planner {
                 "instructions_bytes":messages[0].to_string().len()})
         });
         let mut calls = 0;
+        let mut warned = false;
         let mut session = browser::Session::new(now);
+        session.about(text);
+        for (user, assistant) in history {
+            session.recall(user);
+            session.recall(assistant);
+        }
         session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
@@ -480,6 +494,15 @@ impl Planner {
             // A long Chrome task ends with an honest answer, not a dropped turn.
             let wrap_up =
                 session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
+            if wrap_up {
+                messages.push(json!({"role":"system","content":browser::prompt::LAST_ROUND}));
+            } else if session.used()
+                && !warned
+                && (BROWSER_ROUNDS - round).min(BROWSER_CALLS.saturating_sub(calls)) <= FEW_LEFT
+            {
+                warned = true;
+                messages.push(json!({"role":"system","content":browser::prompt::FEW_LEFT}));
+            }
             // A browser task needs room for long steps and a written-out answer.
             let long = session.used() || skills.used() || writing;
             // Edits hold the text or the parts of a page, written out.

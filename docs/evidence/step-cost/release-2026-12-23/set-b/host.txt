@@ -1,0 +1,24 @@
+nodename=ff229b36f50b
+kernel=Linux 6.18.57 #1-NixOS SMP PREEMPT_DYNAMIC Thu Oct 15 09:58:20 UTC 2026 x86_64
+boot_id=457dd9a8-7301-48fc-9568-fef94daef2bc
+model name	: Intel(R) Xeon(R) Platinum 8488C
+online_cpus=16
+MemTotal:       64781252 kB
+cgroup_cpu_max=max 100000
+virt_hypervisor_flag=1
+mount: / overlay rw,relatime
+TMPDIR=unset
+start utc=2026-12-23T13:02:38Z loadavg="4.73 7.25 8.53 1/727 213" host_cpu_busy_pct_5s=18.5
+quiet_wait_iterations=5 (10s each, threshold load1<4, max 18)
+run1-before utc=2026-12-23T13:03:23Z loadavg="3.93 6.78 8.32 1/719 226" host_cpu_busy_pct_5s=5.0
+run1-exit=0
+run1-after utc=2026-12-23T13:03:41Z loadavg="3.06 6.45 8.18 1/710 473" host_cpu_busy_pct_5s=2.9
+run1-report-exit=0
+run2-before utc=2026-12-23T13:03:46Z loadavg="2.81 6.34 8.14 2/725 477" host_cpu_busy_pct_5s=24.3
+run2-exit=0
+run2-after utc=2026-12-23T13:04:04Z loadavg="2.31 6.00 7.99 16/774 724" host_cpu_busy_pct_5s=11.7
+run2-report-exit=0
+run3-before utc=2026-12-23T13:04:09Z loadavg="2.12 5.90 7.94 1/763 728" host_cpu_busy_pct_5s=2.3
+run3-exit=0
+run3-after utc=2026-12-23T13:04:27Z loadavg="1.65 5.61 7.82 2/806 975" host_cpu_busy_pct_5s=2.3
+run3-report-exit=0

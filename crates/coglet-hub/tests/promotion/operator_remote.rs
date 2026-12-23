@@ -19,12 +19,18 @@ async fn operator_no_remote_listener() {
     let root = tempfile::tempdir().unwrap();
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let hub = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(SecretKey::generate())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(SecretKey::generate())
         .alpns(vec![ALPN.to_vec()])
         .bind()

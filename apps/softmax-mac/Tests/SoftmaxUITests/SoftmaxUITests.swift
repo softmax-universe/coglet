@@ -653,6 +653,11 @@ final class SoftmaxUITests: XCTestCase {
     @MainActor
     private func activateForAudit(_ app: XCUIApplication) throws {
         app.activate()
+        // The system's list of running apps can lag behind a launch.
+        let listed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app.proof").isEmpty
+        }, object: nil)
+        _ = XCTWaiter.wait(for: [listed], timeout: 5)
         let native = try XCTUnwrap(NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.softmax.app.proof").first)
         native.activate(options: [.activateIgnoringOtherApps])
@@ -1172,7 +1177,9 @@ final class SoftmaxUITests: XCTestCase {
         let screens = NSScreen.screens.enumerated().map { index, screen in
             "screen[\(index)] bounds=\(screen.frame) visibleBounds=\(screen.visibleFrame) backingScaleFactor=\(screen.backingScaleFactor)"
         }.joined(separator: "; ")
-        let details = "\(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame)); NSScreen.screens: \(screens)"
+        var pixels = "none"
+        if let element = issue.element { pixels = AuditPixels.describe(element) }
+        let details = "\(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame)); pixels: \(pixels); NSScreen.screens: \(screens)"
         XCTContext.runActivity(named: "Contrast failure and display scale") { activity in
             let attachment = XCTAttachment(string: details)
             attachment.name = "contrast-display-diagnostics"

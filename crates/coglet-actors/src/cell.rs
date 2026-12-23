@@ -237,6 +237,12 @@ impl<A: Actor> ManagedCell<A> {
         }
     }
 
+    /// Starts the cell from host-provisioned `/data`, such as a checked-out corpus tree.
+    pub fn with_data(mut self, data: BTreeMap<String, Vec<u8>>) -> Self {
+        self.data = data;
+        self
+    }
+
     pub fn with_granted_capabilities(mut self, granted: BTreeSet<CapName>) -> Self {
         self.granted_capabilities = Some(granted);
         self
@@ -299,14 +305,14 @@ impl<A: Actor> ManagedCell<A> {
         cap: &str,
         declared: &BTreeSet<&str>,
     ) -> Result<(), ActorException> {
-        if let Some(granted) = &self.granted_capabilities {
-            if !declared.contains(cap) || !granted.contains(cap) {
-                return Err(ActorException {
-                    kind: ExceptionKind::AdapterContractBreach,
-                    message: format!("capability `{cap}` missing from manifest or active grants"),
-                    retryable: false,
-                });
-            }
+        if let Some(granted) = &self.granted_capabilities
+            && (!declared.contains(cap) || !granted.contains(cap))
+        {
+            return Err(ActorException {
+                kind: ExceptionKind::AdapterContractBreach,
+                message: format!("capability `{cap}` missing from manifest or active grants"),
+                retryable: false,
+            });
         }
         Ok(())
     }

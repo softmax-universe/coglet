@@ -62,7 +62,8 @@ fn memory_operator_root_child() {
     }
 }
 async fn exercise_socket(privileged: bool) {
-    let root = tempfile::tempdir().unwrap();
+    // The operator socket must fit SUN_LEN, and sandbox TMPDIRs can exceed it.
+    let root = tempfile::tempdir_in(std::fs::canonicalize("/tmp").unwrap()).unwrap();
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let uid = std::fs::metadata(root.path()).unwrap().uid();
     let target = format!("coglet:{}", iroh::SecretKey::generate().public());

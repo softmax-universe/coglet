@@ -48,6 +48,9 @@ async fn qualify() {
     let key = SecretKey::generate();
     let device = key.public();
     let hub = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .alpns(vec![ALPN.to_vec(), PEERING_ALPN.to_vec()])
         .bind()
         .await

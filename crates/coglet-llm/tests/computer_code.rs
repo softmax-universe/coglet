@@ -473,3 +473,27 @@ fn rows_are_saved_as_a_table_that_spreadsheets_read() {
         "{out}"
     );
 }
+
+#[test]
+fn a_script_that_judges_by_words_or_guesses_addresses_is_told_so() {
+    let visit = |addresses: &str, rule: &str| {
+        let code = format!(
+            r#"let out = [];
+let list = open("https://shop.example/list");
+let links = query(list, "//li[contains(., 'Lamp')]", #{{columns: #{{url: ".//a/@href"}}}}).matches;
+for url in {addresses} {{ let p = open(url); let t = extract(p, "article").text; {rule} close(p); }}
+out"#
+        );
+        play(&code, shop).0["note"].to_string()
+    };
+    let real = "links.map(|link| `https://shop.example/${link.ref.sub_string(1)}`)";
+    let guessed = r#"["https://shop.example/mail/1", "https://shop.example/mail/2", "https://shop.example/mail/3"]"#;
+    let words = r#"if contains(t, "can you") { out.push(url); }"#;
+    assert!(visit(real, words).contains("by reading"));
+    assert_eq!(visit(real, "out.push(t);"), "null");
+    assert!(visit(guessed, "out.push(t);").contains("numbered addresses"));
+    // Not a judgement, and addresses that anybody can know.
+    let doubles = "if !out.contains(url) { out.push(url); }";
+    let known = r#"["https://a.example/s?k=kettle", "https://b.example/search?q=kettle", "https://c.example/find/kettle"]"#;
+    assert_eq!(visit(known, doubles), "null");
+}

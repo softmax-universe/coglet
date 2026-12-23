@@ -1,0 +1,64 @@
+name: hub-work-host
+# coglet-hub with `installed-work-host,private-ownership-foundation`. Both are off
+# by default, so no other job builds the installed Work host's conversation module
+# or runs its tests. A cold build cannot fit the 60s pull request budget: this
+# runs on main after a matching merge. Label a PR `hub-ci` or `full-ci` to run it
+# before merging.
+on:
+  push:
+    branches: [main]
+    # Whole source trees, so a new or moved hub dependency cannot slip past.
+    paths:
+      - '.cargo/**'
+      - '.github/actions/rust-cache/**'
+      - '.github/workflows/hub-work-host.yml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'ci/**'
+      - 'scripts/ci/**'
+      - 'codegen/**'
+      - 'coglets/**'
+      - 'conformance/**'
+      - 'crates/**'
+      - 'hosted-memory/**'
+      - 'sdk/**'
+      - 'sim/**'
+      - 'spec/**'
+      - 'tests/**'
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Finish the active main run. GitHub replaces only its pending successor.
+  group: hub-work-host-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  hub-work-host:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'hub-ci' || github.event.label.name == 'full-ci'
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 15
+    env:
+      FEATURES: installed-work-host,private-ownership-foundation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install pinned toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+      - uses: ./.github/actions/rust-cache
+        with:
+          use-mold: true
+          install-nextest: true
+          key: rust-hub-work-host
+      - name: Compile every coglet-hub target with the feature pair
+        run: cargo build --locked -p coglet-hub --features "$FEATURES" --all-targets
+      # The installed Work host module only, conversation ingress included. Some
+      # hub tests elsewhere fail with this pair, so this is not the full suite.
+      - name: Test the installed Work host with the feature pair
+        run: |
+          scripts/ci/cargo-test --locked -p coglet-hub --features "$FEATURES" --lib installed_work::

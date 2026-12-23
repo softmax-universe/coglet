@@ -91,6 +91,9 @@ struct FileConfig {
     /// ADR-0054 opt-in dynamic coglet target provisioning policy; absent = disabled.
     #[serde(default)]
     dynamic_targets: Option<DynamicTargetPolicy>,
+    /// Operator's cogent namespace file (`spec/cogent-namespace.md`); absent = none.
+    #[serde(default)]
+    cogent_namespace: Option<PathBuf>,
 }
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
@@ -195,6 +198,28 @@ async fn run_async_bytes(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    // An invalid namespace file stops startup before any state is opened.
+    // Nothing routes by name yet, so the validated value is not retained.
+    if let Some(path) = &config.cogent_namespace {
+        let names = crate::cogent_namespace::CogentNamespace::load(path, |coglet| {
+            config.targets.contains_key(coglet)
+        })?;
+        // A message name may not be an operation of any configured extension
+        // catalog, including the one dynamic targets would receive.
+        let dynamic = config.dynamic_targets.as_ref();
+        let dynamic = dynamic.map(|policy| policy.synthesize_pin("coglet:probe", 1, 1));
+        for pin in config.targets.values().chain(&dynamic) {
+            let catalog = pin.extension_catalog()?;
+            if let Some(name) = names
+                .messages()
+                .iter()
+                .find(|name| catalog.is_extension_operation(name))
+            {
+                let error = crate::cogent_namespace::adapter_operation(name);
+                return Err(format!("cogent namespace: {error}"));
+            }
+        }
+    }
     let browser_original = composition
         .as_ref()
         .and_then(|owner| owner.browser_original());

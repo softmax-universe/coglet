@@ -228,7 +228,7 @@ fn a_step_that_failed_brings_no_reminder_to_go_on() {
             .run("k", "open the menu on this page", &catalog(), |cap, _| {
                 Ok(match cap {
                     "browser.use_open_tab" => page(7, 3, "Size"),
-                    _ => json!({"tab_id":7,"nav_seq":3,"completed":0,"stop":stop,"snapshot":page(7, 3, "Size")}),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":u8::from(stop == "done"),"stop":stop,"snapshot":page(7, 3, "Size")}),
                 })
             })
             .unwrap();
@@ -236,6 +236,9 @@ fn a_step_that_failed_brings_no_reminder_to_go_on() {
         let acted = results(&requests.lock().unwrap()[2])[1].clone();
         assert_eq!(acted["stopped_because"], stop);
         assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+        // The page is the same as before, which matters only if the steps ran.
+        let noted = ["error", "done"].contains(&stop);
+        assert_eq!(acted.get("note").is_some(), noted, "{stop}");
     }
 }
 
@@ -533,6 +536,14 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         })
         .unwrap();
     server.join().unwrap();
+    // It is told when few steps are left, and that the last one has no tools.
+    let told = |words: &str| {
+        let requests = requests.lock().unwrap();
+        let has = |request: &Value| request["messages"].to_string().contains(words);
+        requests.iter().position(has)
+    };
+    assert_eq!(told("eight more tool calls"), Some(15));
+    assert_eq!(told("no more tools"), Some(23));
     // A summary may be long. It is cut to what one spoken reply can hold.
     assert_eq!(reply.len(), 4096);
     let last = results(requests.lock().unwrap().last().unwrap());
@@ -542,6 +553,37 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         .count();
     assert_eq!((last.len(), kept), (23, 2));
     assert_eq!(last[0]["note"], "older page view removed");
+}
+
+#[test]
+fn a_task_with_few_calls_left_is_told_too() {
+    let (planner, requests, server) = provider(8, |turn, request| {
+        if request["tool_choice"] == "none" {
+            say("Done.")
+        } else if turn == 0 {
+            calls(vec![call(
+                "chrome_open",
+                json!({"url":"https://a.example/"}),
+            )])
+        } else {
+            calls(
+                (0..6)
+                    .map(|_| call("chrome_snapshot", json!({"tab_id":1})))
+                    .collect(),
+            )
+        }
+    });
+    let app = |_: &str, _: Value| Ok(page(1, 1, "x"));
+    planner.run("k", "go", &catalog(), app).unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let warned = |request: &Value| {
+        let messages = request["messages"].to_string();
+        messages.matches("eight more tool calls").count()
+    };
+    // 25 of the 32 calls were used before the sixth request.
+    let counts: Vec<usize> = requests.iter().map(warned).collect();
+    assert_eq!(counts, [0, 0, 0, 0, 0, 1, 1, 1]);
 }
 
 #[test]
