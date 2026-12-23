@@ -5,13 +5,15 @@ reminder; the linked page is the full definition and wins if the two differ.
 Use these words in new prose. A word that only one document needs is defined in
 that document, not here.
 
-Many identifiers still use older words. [ADR-0020](adr/0020-vocabulary.md)
-renames the prose first and the identifiers later, one area at a time.
+Existing identifiers keep their older words, and the rename that
+[ADR-0020](adr/0020-vocabulary.md) planned for them is dropped or deferred (see the
+[plan](plan.md)). Use the prose words in new APIs too.
 
 | In identifiers | In prose |
 |---|---|
 | `surface` | adapter |
 | `hub` (as in `hub.*`, `coglet-hub`) | router |
+| `device` (as a protocol peer) | runtime |
 
 ## Parts
 
@@ -77,7 +79,8 @@ Anything a coglet is allowed to use, from an adapter or from the runtime. See
 
 ### manifest
 
-The list of capabilities a coglet asks for when it registers. See
+What a coglet declares when it registers: the events it subscribes to, the
+capabilities it needs, what it must own alone, and its budgets. See
 [Registering: the manifest](cogent-design/coglets-and-runtime.md#registering-the-manifest).
 
 ### presence
