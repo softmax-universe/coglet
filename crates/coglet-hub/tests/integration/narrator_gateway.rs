@@ -781,7 +781,12 @@ async fn narrate(wasm: &[u8], status: u16) {
         .expect("settled trace export");
     }
     rig.disconnect(s, receiver).await;
-    scan(&root, &canary);
+    // Setup steps export traces too, so every reply status has some to scan.
+    assert!(
+        scan(&root, &canary)
+            .iter()
+            .any(|p| p.to_string_lossy().ends_with(".trace.json"))
+    );
 }
 
 fn patch(key: &SecretKey, coglet: &str, files: &BTreeMap<String, String>, tree: &str) -> Vec<u8> {
