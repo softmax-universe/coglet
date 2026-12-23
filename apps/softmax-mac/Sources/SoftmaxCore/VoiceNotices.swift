@@ -8,6 +8,7 @@ public enum VoiceNotices {
     public static let stopped = "The router stopped before it finished replying."
     public static let silence = "Nothing was heard. Try again, a little closer to the microphone."
     public static let unavailable = "Speech recognition isn't available on this Mac. Click Babybear and type instead."
+    public static let textOnly = "Voice is set to text only. Choose another voice in Settings, or click Babybear and type."
     public static let provider = "The voice provider stopped before it finished. Try again."
     public static let microphone = "The microphone didn't work. Check it in System Settings, under Sound."
 

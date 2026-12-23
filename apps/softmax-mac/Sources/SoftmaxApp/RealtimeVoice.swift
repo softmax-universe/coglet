@@ -259,7 +259,7 @@ import SoftmaxCore
                 guard session.route != .text else {
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed(VoiceNotices.unavailable)
+                    shell.recordVoiceTurnFailed(shell.preferredVoiceRoute == .text ? VoiceNotices.textOnly : VoiceNotices.unavailable)
                     finishTurn(utterance.operationID, in: shell)
                     return
                 }

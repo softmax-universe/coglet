@@ -468,6 +468,8 @@ final class ShellModel: ObservableObject {
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
             self?.replies.presenter.clear()
+            // A new press is a new attempt: if the microphone fails again, say so again.
+            if self?.talkState == .error { self?.talkState = .idle }
             self?.onTalkWillStart?()
         }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
