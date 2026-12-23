@@ -227,3 +227,11 @@ export class Wasi {
     });
   }
 }
+
+/** Uint8Array.toHex, which Chrome has only since version 140. */
+export function hex(bytes) {
+  const digits = Array.from({ length: 256 }, (_, n) => n.toString(16).padStart(2, "0"));
+  const parts = new Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) parts[i] = digits[bytes[i]];
+  return parts.join("");
+}

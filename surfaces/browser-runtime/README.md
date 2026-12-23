@@ -57,7 +57,7 @@ compares the bytes of each launch with those, before anything is compiled. It re
 other with `not_packaged:` and its hash, and Cogora answers the launch with the code
 `not_packaged`. The manifest and the other files of a coglet still come from Cogora, as data.
 
-`build.sh` gives the same bytes on every computer, so the extension can take its copy from
+`build.sh` gives the same bytes wherever the repository is (compared on Linux only), so the extension can take its copy from
 the commit whose coglets Cogora has. To change one, ship the extension with the old and the
 new build, and store the new one in Cogora once that is out.
 

@@ -3,7 +3,7 @@
 // state. Everything here lasts as long as that connection.
 import { loadCore } from "./core.js";
 import { openSocket, openStream, signedOut } from "./link.js";
-import { MemoryFile } from "./wasi.js";
+import { hex, MemoryFile } from "./wasi.js";
 
 const asked = new URL(self.location.href).searchParams;
 const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
@@ -185,7 +185,7 @@ async function onlyPackaged() {
     if (url.origin !== self.location.origin) throw new Error(`${name} is not in this package`);
     const response = await fetch(url, { redirect: "error" });
     if (!response.ok) throw new Error(`${name} is not in this package`);
-    return new Uint8Array(await response.arrayBuffer()).toHex();
+    return hex(new Uint8Array(await response.arrayBuffer()));
   }));
   core.command({ op: "packaged", wasm });
 }
