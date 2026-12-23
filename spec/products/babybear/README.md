@@ -9,8 +9,10 @@ receiver/WAL path. They do not install a deployment or grant authority.
 
 Payload rules are the transitive, unchanged closed IR rules from Baby Bear
 `spec/products/babybear/app-identity.json` at
-`ed70061f1a53a33a20256c7af399142cf72b7701`. Only event names and catalog bindings
-change; the old `babybear.*` names are NOT private aliases.
+`ed70061f1a53a33a20256c7af399142cf72b7701`, plus the `ring` network added by
+[babybear#4129](https://github.com/softmax-universe/babybear/pull/4129). Only
+event names and catalog bindings change; the old `babybear.*` names are NOT
+private aliases.
 
 | Frozen BB name | Reserved event kind | Schema fragment |
 | --- | --- | --- |
@@ -39,7 +41,11 @@ grammar is widened.
 The frozen messaging network enum already includes `phone` alongside
 `discord`, `slack`, `signal`, and `whatsapp`. Phone messages therefore use the
 same `messaging.chat_*` kinds with `network: "phone"`; this is not a new dial,
-call-control, native phone, edit, or multipart schema. No unfrozen contact or
+call-control, native phone, edit, or multipart schema. `ring` is the Pebble ring:
+its transcripts are ordinary `messaging.chat_message` events with
+`network: "ring"`. The ring is input only and has no send adapter, and the record
+carries no button press, because the cogent decides where a message goes.
+Earlier pins of this catalog refuse `ring`. No unfrozen contact or
 roster snapshot payload is invented here: those product extensions must be
 separately closed and pinned under `people.*`, never `person.*`. `person.*`
 remains the distinct M5.4 private-store namespace.
