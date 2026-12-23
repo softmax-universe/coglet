@@ -308,3 +308,4 @@ include!("guest_read_tests/release.rs");
 include!("guest_read_tests/recovery.rs");
 include!("guest_read_tests/archive.rs");
 include!("guest_read_tests/code_cut.rs");
+include!("guest_read_tests/capacity.rs");
