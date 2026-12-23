@@ -122,6 +122,13 @@ fn a_click_that_changed_nothing_says_so() {
     assert!(act("click", "June 2027"));
     assert!(!act("scroll", "June 2027"));
     assert!(!act("click", "July 2027"));
+    // Only the wait ran.
+    let steps =
+        json!({"tab_id":1,"steps":[{"kind":"wait_for","text":"July"},{"kind":"click","ref":"e1"}]});
+    chrome.request("browser.batch", steps).unwrap();
+    let raw = json!({"completed":1,"stop":"navigated","snapshot":page(1, "July 2027")});
+    assert!(chrome.result("browser.batch", &raw)["note"].is_null());
+    chrome.begin_reply();
     // A new count in the title is a change that the model can see.
     let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
     for (title, noted) in [("(1) T", false), ("(1) T", true)] {

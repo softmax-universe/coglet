@@ -25,11 +25,11 @@ pub struct Hints {
     /// look from a guess.
     asked: String,
     loads: HashMap<String, u32>,
-    /// What each tab showed last, whether the newest page is the same again, and whether
-    /// the running steps should have changed it.
+    /// What each tab showed last, whether the newest page is the same again, and the first
+    /// of the running steps that should have changed it.
     shown: HashMap<u64, String>,
     same: bool,
-    presses: bool,
+    press: Option<u64>,
     /// The running call asked only for a part of the page.
     part: bool,
     /// The running edit also has them come back on later visits.
@@ -47,9 +47,10 @@ impl Hints {
                 .is_some_and(|edits| edits.last().is_some_and(|edit| edit["kind"] == "keep"));
         let steps = args.get("steps").and_then(Value::as_array);
         // Typing fails by itself when the text does not arrive.
-        self.presses = steps.into_iter().flatten().any(|step| {
+        let press = steps.into_iter().flatten().position(|step| {
             ["click", "check", "select"].contains(&step["kind"].as_str().unwrap_or(""))
         });
+        self.press = press.map(|at| at as u64);
         if capability == "browser.open" {
             let url = args
                 .get("url")
@@ -122,9 +123,10 @@ impl Hints {
         } else if ["done", "navigated"]
             .iter()
             .any(|stop| out["stopped_because"] == *stop)
-            && out["completed_steps"] != 0
             && self.same
-            && self.presses
+            && self
+                .press
+                .is_some_and(|at| out["completed_steps"].as_u64() > Some(at))
             && out["opened_tabs"].is_null()
         {
             out["note"] = json!(UNCHANGED);
