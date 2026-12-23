@@ -63,7 +63,7 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
       if (result !== 'ok') throw new Error('operator request failed');
     };
-    const options = { brand: 'Softmax', allowFreeformEvents: false };
+    const options = { brand: 'Softmax', allowFreeformEvents: false, overview: true };
     if (bridge) {
       options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
       options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });

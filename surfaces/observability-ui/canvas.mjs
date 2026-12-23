@@ -86,6 +86,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   let model = null;
   let cam = { x: 0, y: 0, z: 0.35 };
+  let showsWhole = true; // until the person moves the camera
   let vp = { left: 0, top: 0, width: 1200, height: 800 };
   let activeStreams = new Set(['data', 'policy', 'patches']);
   let showLoadBars = true;
@@ -192,6 +193,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function markInteracting() {
+    showsWhole = false;
     rootEl.classList.add('interacting');
     if (interactTimer) clearTimeout(interactTimer);
     interactTimer = setTimeout(() => { rootEl.classList.remove('interacting'); interactTimer = 0; }, 130);
@@ -205,7 +207,8 @@ export function createCanvas(rootEl, instId, callbacks) {
   function applyCamera() {
     if (!model) return;
     worldRoot.setAttribute('transform', `translate(${cam.x.toFixed(2)} ${cam.y.toFixed(2)}) scale(${cam.z.toFixed(4)})`);
-    const t1 = +smoothstep(0.42, 0.62, cam.z).toFixed(3);
+    // An overview shows what is inside groups at every zoom: a big picture is not empty boxes.
+    const t1 = callbacks.overview ? 1 : +smoothstep(0.42, 0.62, cam.z).toFixed(3);
     const t2 = +smoothstep(1.65, 2.25, cam.z).toFixed(3);
 
     if (t1 !== lastT1) {
@@ -392,12 +395,12 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitWholePicture(animate = false) {
-    if (model) fitBox(0, 0, model.worldW, model.worldH, 32, animate, false);
+    if (model) { fitBox(0, 0, model.worldW, model.worldH, 32, animate, false); showsWhole = true; }
   }
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ);
+    if (n) { showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
   }
 
   function buildScene(nextModel) {
@@ -703,6 +706,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     const r = minimapCard.getBoundingClientRect();
     const wx = ((e.clientX - r.left) / Math.max(1, r.width)) * model.worldW;
     const wy = ((e.clientY - r.top) / Math.max(1, r.height)) * model.worldH;
+    showsWhole = false;
     cam.x = vp.width / 2 - wx * cam.z;
     cam.y = vp.height / 2 - wy * cam.z;
     scheduleCameraFrame();
@@ -738,13 +742,15 @@ export function createCanvas(rootEl, instId, callbacks) {
         const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
       }
       resetBtn.hidden = offsets.size === 0;
+      const grown = model && (model.worldW !== nextModel.worldW || model.worldH !== nextModel.worldH);
       buildScene(nextModel);
       if (isNewScope) {
         selectedIds.clear();
         fitWholePicture(false);
       } else {
         for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
-        applyCamera();
+        if (callbacks.overview && grown && showsWhole) fitWholePicture(false);
+        else applyCamera();
       }
       syncSelection();
       // After the camera pass, so LOD and culling visibility are already settled.

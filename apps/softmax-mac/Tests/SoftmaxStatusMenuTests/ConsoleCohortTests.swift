@@ -110,6 +110,7 @@ final class ConsoleCohortTests: XCTestCase {
         cohort.cloud = .failed
         cohort.cloudCoglets = [cloud("/user/me/a")]
         XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["status"] as? String, "unknown", "an old answer is not shown as current")
+        XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["subtitle"] as? String, "last seen running")
         XCTAssertNil(nodes(ConsoleSnapshotBuilder.build(model: ShellModel(testing: true)))["cloud"])
     }
 

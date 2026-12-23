@@ -158,6 +158,8 @@ extension ConsoleCohort {
         var coglet: CloudCoglet?
         var children: [Folder] = []
         init(_ path: String) { self.path = path }
+        /// The coglets in it, itself included.
+        var count: Int { children.reduce(coglet == nil ? 0 : 1) { $0 + $1.count } }
         /// A folder with nothing but one entry is shown as part of that entry's name.
         var shortened: Folder {
             var end = self
@@ -192,12 +194,12 @@ extension ConsoleCohort {
             if let coglet = folder.coglet {
                 node["cogletType"] = "coglet"
                 node["status"] = fresh ? Self.status(coglet.status) : "unknown"
-                node["subtitle"] = "\(coglet.status) · \(coglet.waiting) waiting"
+                node["subtitle"] = fresh ? "\(coglet.status) · \(coglet.waiting) waiting" : "last seen \(coglet.status)"
                 node["description"] = [coglet.about, folder.path, coglet.owner].filter { !$0.isEmpty }.joined(separator: " · ")
             } else {
                 node["cogletType"] = "directory"
                 node["status"] = "idle"
-                node["subtitle"] = "folder"
+                node["subtitle"] = folder.count == 1 ? "1 coglet" : "\(folder.count) coglets"
                 node["description"] = folder.path
             }
             return node

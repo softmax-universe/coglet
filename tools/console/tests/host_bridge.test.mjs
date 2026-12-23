@@ -101,9 +101,9 @@ const spyHandler = (impl = async () => 'ok') => {
 };
 
 // ---- (1) no handlers --------------------------------------------------------
-test('without webkit handlers options carry only brand and allowFreeformEvents', async () => {
+test('without webkit handlers options carry only brand, allowFreeformEvents and overview', async () => {
   const h = await boot();
-  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false});
+  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false, overview: true});
   assert.equal('onSendEvent' in h.options, false);
   assert.equal('onJoinSession' in h.options, false);
   assert.equal('onQueryMemories' in h.options, false);
@@ -112,7 +112,7 @@ test('without webkit handlers options carry only brand and allowFreeformEvents',
 
 test('window.webkit present but with no known handler also yields no callbacks', async () => {
   const h = await boot({});
-  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand']);
+  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand', 'overview']);
 });
 
 // ---- (2) operator bridge ----------------------------------------------------
