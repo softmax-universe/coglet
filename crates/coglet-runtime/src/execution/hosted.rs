@@ -275,7 +275,7 @@ impl RuntimeService {
                 .as_str()
                 .ok_or("missing action capability")?
                 .to_owned();
-            if Self::work_publication_retired(&self.state, &action) {
+            if self.is_message(&action) || Self::work_publication_retired(&self.state, &action) {
                 continue;
             }
             if let Err(refusal) = self.hosted_require_catalog(&op, "action") {

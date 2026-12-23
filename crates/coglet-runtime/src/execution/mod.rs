@@ -5,6 +5,7 @@
 //! delivery, and deterministic runtime transitions without changing this API.
 
 mod checkpoint;
+pub(crate) mod cogent_messages;
 mod hosted;
 pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
@@ -336,6 +337,10 @@ struct ServiceState {
     clock_anchor: Option<clock::ClockAnchor>,
     #[serde(default)]
     dispatch_order: Vec<String>,
+    /// Listed message names, durable so that every stop path leaves those
+    /// actions to the router.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    message_names: std::collections::BTreeSet<String>,
     #[serde(default)]
     dispatches: BTreeMap<String, dispatch::Dispatch>,
     #[serde(default)]
@@ -418,6 +423,8 @@ mod wal_runtime_growth_tests;
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
     pub(crate) task_scope: Option<crate::task_scope::TaskScope>,
+    /// Set by the host that runs a message router; never restored from a WAL.
+    message_grants: Option<std::collections::BTreeSet<String>>,
     #[cfg(feature = "device")]
     pub(crate) transcript_export: crate::transcript_export::Slot,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,

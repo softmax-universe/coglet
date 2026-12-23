@@ -512,6 +512,8 @@ impl RuntimeService {
             .iter()
             .filter(|id| !next.dispatches.contains_key(*id))
             .filter_map(|id| runtime.pending_actions.get(id).cloned())
+            // Only the router ends a message: it may already have arrived.
+            .filter(|action| !Self::listed_in(&next.message_names, action))
             .collect();
         for action in pending {
             let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
