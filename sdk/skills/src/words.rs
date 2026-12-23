@@ -170,7 +170,7 @@ mod tests {
     fn apostrophes_split_words_but_not_contractions() {
         assert_eq!(tokens("what's"), tokens("what"));
         assert_eq!(tokens("l'article"), tokens("l article"));
-        assert_eq!(query_tokens("It’s my cart")["cart"], false);
+        assert!(!query_tokens("It’s my cart")["cart"]);
         assert!(query_tokens("It’s my cart")["it"]);
     }
 }
