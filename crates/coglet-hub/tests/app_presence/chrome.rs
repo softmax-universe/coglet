@@ -241,12 +241,12 @@ async fn naming_chrome_beats_the_game_in_front() {
             .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
             .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
             .collect();
-        if turns.len() == 3 {
+        if turns.len() == 4 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(turns.len(), 3);
+    assert_eq!(turns.len(), 4);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];
@@ -262,6 +262,8 @@ async fn naming_chrome_beats_the_game_in_front() {
         .map(|s| s["step"].as_str().unwrap())
         .collect();
     assert_eq!(steps, ["context", "model", "tool", "model"]);
+    // Which screen facts there were and their size, not what they said.
+    assert_eq!(web["steps"][0]["attention"], json!({"app_in_front":7}));
     assert_eq!(web["steps"][2]["tool"], "browser.open");
     assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
 }
