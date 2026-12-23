@@ -642,6 +642,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertNil(model.faceHost.hubConversation.turn, "a text reply leaves nothing playing")
         XCTAssertFalse(model.faceHost.speech.active)
         XCTAssertEqual(presenter.visibleText, "Written only.")
+        model.ptt.setState(.idle)
+        link.onConversation?(.speech(turn: "update", text: "Not now.", chunk: 0, final: true))
+        XCTAssertEqual(presenter.visibleText, "Written only.", "an update must not replace an answer being read")
+        XCTAssertEqual(link.cancelledTurns, ["update"])
 
         model.replies.text = false
         XCTAssertNil(presenter.visibleText)

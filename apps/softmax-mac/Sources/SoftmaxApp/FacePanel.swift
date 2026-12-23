@@ -66,6 +66,8 @@ final class FaceHost: ObservableObject {
         // Realtime/Live sessions or local runtime speech.
         hubConversation.allowProactive = { [weak self, weak shell] in
             guard let self, let shell else { return false }
+            // Text on screen is still being read; a rejected update waits as a dot on its app's icon.
+            guard shell.replies.modes.speaks || shell.replies.presenter.visibleText == nil else { return false }
             return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
                 && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
         }

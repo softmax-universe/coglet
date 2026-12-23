@@ -169,8 +169,9 @@ final class HubConversationPlaybackTests: XCTestCase {
 
     @MainActor func testTurningVoiceOffMidReplyStopsSoundAndKeepsReceivingWords() {
         let (conversation, _, device) = fixture()
-        var words: [String] = [], failures = 0
+        var words: [String] = [], failures = 0, audioOnly: [String] = []
         conversation.onText = { _, text, _ in words.append(text) }
+        conversation.onAudioOnly = { audioOnly.append($0) }
         conversation.onFailure = { failures += 1 }
         conversation.begin("a")
         conversation.receive(.caption(turn: "a", text: "one", chunk: 0))
@@ -181,13 +182,14 @@ final class HubConversationPlaybackTests: XCTestCase {
         conversation.receive(.audio(turn: "a", chunk: 0, seq: 1, frames: [frame], finalAudio: true, final: false))
         conversation.receive(.speech(turn: "a", text: "two", chunk: 1, final: true))
         XCTAssertNil(conversation.turn); XCTAssertEqual(device.scheduled, 1); XCTAssertEqual(failures, 0)
-        XCTAssertEqual(words, ["one", "two"])
+        XCTAssertEqual(words, ["one", "two"]); XCTAssertEqual(audioOnly, [])
         // Fully received but still playing: nothing else will arrive, so the turn ends here.
         conversation.begin("b")
         conversation.receive(.audio(turn: "b", chunk: 0, seq: 0, frames: [frame], finalAudio: true, final: true))
         XCTAssertEqual(conversation.turn, "b")
         conversation.silenceCurrentTurn()
         XCTAssertNil(conversation.turn); XCTAssertEqual(failures, 0)
+        XCTAssertEqual(audioOnly, ["b"], "no words came with this audio, so say so")
     }
 
     @MainActor func testSpokenTurnReportsWordsAndPlaysNormally() {
