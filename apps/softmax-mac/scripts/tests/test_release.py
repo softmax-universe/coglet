@@ -372,6 +372,29 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertEqual(next_rc_tag([tag+'0.9.0-rc3', tag+'0.10.0-rc1']), 'softmax-mac-v0.10.0-rc2')
         with self.assertRaises(ValueError): next_rc_tag(['refs/tags/v0.0.1-rc5'])
 
+    def test_cut_needs_a_main_commit_with_a_full_mac_run(self):
+        commit, main = 'a' * 40, 'b' * 40
+        jobs = 'macos-swift-packages macos-snapshots macos-runtime-conformance macos-app-release'
+        with tempfile.TemporaryDirectory() as d:
+            gh = Path(d) / 'gh'
+            gh.write_text('#!/bin/bash\ncase "$2" in\n*/compare/*) echo "$STATUS";;\n'
+                          '*/jobs*) echo "$JOBS";;\n*) echo "$RUNS";;\nesac\n')
+            gh.chmod(0o755)
+
+            def check(sha=commit, status='ahead', runs='7', passed=jobs):
+                env = {**os.environ, 'PATH': f'{d}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r',
+                       'STATUS': status, 'RUNS': runs, 'JOBS': passed}
+                done = subprocess.run(['bash', SCRIPTS/'check-cut-commit.sh', sha, main],
+                                      env=env, capture_output=True, text=True)
+                return done.returncode, done.stdout
+
+            self.assertEqual(check(), (0, f'commit={commit}\n'))
+            self.assertEqual(check(status='identical')[0], 0)
+            for refused in ({'sha': 'a' * 8}, {'status': 'diverged'}, {'status': 'behind'}, {'runs': ''},
+                            {'passed': 'changes softmax-mac-deep-gate'}):
+                with self.subTest(refused):
+                    self.assertEqual(check(**refused), (1, ''))
+
     def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
         with tempfile.TemporaryDirectory() as d:
             app = app_fixture(d)
