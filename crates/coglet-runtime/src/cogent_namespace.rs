@@ -166,7 +166,9 @@ impl CogentNamespace {
                 return Err(format!("invalid coglet ID for {path:?}"));
             }
             if !hosted(&coglet) {
-                return Err(format!("{path:?} names a coglet this runtime does not host"));
+                return Err(format!(
+                    "{path:?} names a coglet this runtime does not host"
+                ));
             }
             let domains = unique(domains, |domain| {
                 component(domain)
