@@ -50,14 +50,19 @@ final class FaceClockTests: XCTestCase {
         state.expression = "idle"
         spin(0.5)
 
+        // Reduce Motion paces the face at 4 fps instead of 20, so watch it for longer.
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let window = reduced ? 3.0 : 1.0
+        print("FaceClockTests: Reduce Motion \(reduced)")
         let settled = FaceStats.shared.cpuDraws
-        spin(1)
-        XCTAssertGreaterThan(FaceStats.shared.cpuDraws - settled, 5, "the face froze after its expression changed")
+        spin(window)
+        XCTAssertGreaterThan(FaceStats.shared.cpuDraws - settled, 5,
+                             "the face froze after its expression changed (Reduce Motion: \(reduced))")
 
         panel.orderOut(nil)
         spin(0.3)
         let hidden = FaceStats.shared.cpuDraws
-        spin(0.7)
+        spin(window)
         XCTAssertLessThanOrEqual(FaceStats.shared.cpuDraws - hidden, 1, "a hidden face must not tick")
     }
 
