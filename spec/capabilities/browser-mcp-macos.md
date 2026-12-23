@@ -61,6 +61,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   `{running: true | false | null}`, where `null` means unknown. A page uses this to
   leave Babybear to the app. `externally_connectable` MUST name only that origin.
   The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
+- **Babybear without the app:** While the app is not connected, the toolbar action MAY
+  open one small window with `/runtime/babybear.html` of that origin. The extension
+  MUST close it when the app connects, and MUST NOT open it unasked except to bring
+  back a window that it closed for the app.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
