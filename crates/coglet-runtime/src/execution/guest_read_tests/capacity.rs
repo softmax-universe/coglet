@@ -24,7 +24,12 @@ fn capacity_fixture() -> (
 #[test]
 fn guest_read_reply_at_capacity_waits_for_a_step() {
     let (_dir, service, mut session, raw) = capacity_fixture();
-    crate::execution::inbox_admission_tests::fill(&mut service.lock().unwrap().state, 0);
+    {
+        let mut locked = service.lock().unwrap();
+        crate::execution::inbox_admission_tests::fill(&mut locked.state, 0);
+        let filled = locked.state.clone();
+        locked.commit_dispatch(filled).unwrap();
+    }
     let snapshot = || serde_json::to_value(&service.lock().unwrap().state).unwrap();
     let before = snapshot();
     assert_eq!(session.send(&raw, 0), 1);
@@ -35,6 +40,7 @@ fn guest_read_reply_at_capacity_waits_for_a_step() {
     assert!(service.lock().unwrap().state.staged_boundary.is_none());
     assert_eq!(session.send(&raw, 0), 0);
     let messages = inbox(&service.lock().unwrap());
+    assert!(messages.len() > 1, "the filled rows were consumed, not lost");
     let reply = &messages.last().unwrap()["event"];
     assert_eq!(reply["kind"], guest_read::REPLY);
     assert_eq!(reply["payload"]["ok"], true);
@@ -116,6 +122,8 @@ fn socket_retry_runs_the_step_that_makes_room() {
                 retention_retired_at: None,
             },
         );
+        let filled = locked.state.clone();
+        locked.commit_dispatch(filled).unwrap();
     }));
     let raw = cbor(&json!({"type":"accept","body":{"id":id,"correlation_id":id,"accepted":false,
         "error":{"code":"unavailable","message":"offline","retryable":false}}}))

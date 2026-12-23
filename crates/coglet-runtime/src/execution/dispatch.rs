@@ -397,17 +397,6 @@ impl RuntimeService {
         *original = candidate;
         Ok(())
     }
-    pub(crate) fn dbg_last(&self) -> String {
-        let v = serde_json::to_value(&self.state).unwrap();
-        let mut s = format!("keys={:?}", v.as_object().unwrap().keys().collect::<Vec<_>>());
-        if let Some(r) = v["history"].as_array().and_then(|a| a.last()) {
-            s += &format!(" status={} fail={}", r["journal"]["status"], r["journal"]["failure"]);
-        }
-        s += &format!(" unresolved={}", self.state.runtime.unresolved_attempt.is_some());
-        s += &format!(" pending={:?} dispatches={}", self.state.runtime.pending_actions, v["dispatches"]);
-        s += &format!(" hist={}", v.to_string().matches("\"aborted\"").count());
-        s
-    }
     /// Staged rows that the next step will consume.
     pub(crate) fn has_staged_inbox(&self) -> bool {
         self.state.staged_boundary.is_some()
