@@ -24,7 +24,7 @@ fn capacity_fixture() -> (
 #[test]
 fn guest_read_reply_at_capacity_waits_for_a_step() {
     let (_dir, service, mut session, raw) = capacity_fixture();
-    crate::execution::inbox_admission_tests::fill(&mut service.lock().unwrap().state);
+    crate::execution::inbox_admission_tests::fill(&mut service.lock().unwrap().state, 0);
     let snapshot = || serde_json::to_value(&service.lock().unwrap().state).unwrap();
     let before = snapshot();
     assert_eq!(session.send(&raw, 0), 1);
@@ -72,17 +72,42 @@ fn socket_retry_runs_the_step_that_makes_room() {
     let action_id = id.clone();
     session.test_before_native_receipt = Some(Box::new(move || {
         let mut locked = filler.lock().unwrap();
-        crate::execution::inbox_admission_tests::fill(&mut locked.state);
+        crate::execution::inbox_admission_tests::fill(&mut locked.state, 0);
         let action = json!({"coglet":OWNER,"id":action_id,"capability":"expression.set",
             "args":{"channel":"face","value":{}},"deadline":500_000,"correlation_id":action_id});
+        let staged = locked.state.staged_boundary.as_mut().unwrap();
+        staged
+            .runtime
+            .pending_actions
+            .insert(action_id.clone(), action.clone());
+        staged
+            .runtime
+            .ledger
+            .entry("actions".into())
+            .or_default()
+            .insert(action_id.clone());
+        locked
+            .state
+            .runtime
+            .pending_actions
+            .insert(action_id.clone(), action.clone());
+        locked
+            .state
+            .runtime
+            .ledger
+            .entry("actions".into())
+            .or_default()
+            .insert(action_id.clone());
         locked.state.dispatches.insert(
             action_id.clone(),
             dispatch::Dispatch {
-                intent: action,
+                intent: action.clone(),
                 surface: SURFACE.into(),
                 browser_work: None,
                 browser_origin: None,
-                envelope_hex: String::new(),
+                envelope_hex: hex::encode(
+                    cbor(&json!({"type":"act","body":{"grant_epoch":1,"action":action}})).unwrap(),
+                ),
                 prepared_at: 0,
                 terminal_at: None,
                 accept: None,

@@ -327,7 +327,7 @@ fn oversized_step_output_aborts_deterministically_at_capacity() {
 }
 
 /// Stage hub rows until not even a tiny one is admitted.
-pub(super) fn fill(state: &mut ServiceState) {
+pub(super) fn fill(state: &mut ServiceState, now: u64) {
     let mut n = 0;
     for size in [60 * 1024, 1] {
         loop {
@@ -338,7 +338,7 @@ pub(super) fn fill(state: &mut ServiceState) {
             match RuntimeService::stage_inbox(
                 state,
                 row,
-                10,
+                now,
                 "hub.inbox",
                 &format!("hub:{}", "1".repeat(64)),
                 &json!(format!("{n:032x}")),
@@ -362,8 +362,9 @@ fn receipt_waits_for_drain(accepted: bool) {
     let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
     let surface = format!("surface:{}", "b".repeat(64));
     let id = "4".repeat(32);
-    fill(&mut service.state);
-    // Added after the fill, so no capacity was reserved for this receipt.
+    fill(&mut service.state, 10);
+    // Added after the fill, so no capacity was reserved for this receipt: the
+    // room is gone, as after earlier large receipts.
     let action = json!({"coglet":owner,"id":id,"capability":"expression.set",
         "args":{"channel":"face","value":{}},"deadline":5000,"correlation_id":id});
     service
@@ -378,6 +379,9 @@ fn receipt_waits_for_drain(accepted: bool) {
         .entry("actions".into())
         .or_default()
         .insert(id.clone());
+    let staged = service.state.staged_boundary.as_mut().unwrap();
+    staged.runtime.pending_actions = service.state.runtime.pending_actions.clone();
+    staged.runtime.ledger = service.state.runtime.ledger.clone();
     service.state.dispatches.insert(
         id.clone(),
         dispatch::Dispatch {

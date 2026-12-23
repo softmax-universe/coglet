@@ -802,7 +802,6 @@ impl SurfaceSession {
             return -2;
         }
         if let Err(error) = self.receive(raw, now) {
-            eprintln!("DBG {error} staged={}", self.has_staged_inbox());
             if error == OBSERVATION_BACKPRESSURE || self.awaits_inbox_drain(&error) {
                 return 1;
             }
