@@ -763,7 +763,12 @@ async fn alpn_proxy_terminates_on_live_policy_denial() -> Result<(), Error> {
         .alpns(vec![ALPN.to_vec(), b"test/browser/1".to_vec()])
         .bind()
         .await?;
-    let client_ep = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await?;
+    let client_ep = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let kernel = Kernel::open(root.path(), hub_ep.id(), Arc::new(move || Some(now)))?;
     kernel
