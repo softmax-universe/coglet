@@ -1,0 +1,63 @@
+# ADR-0062: Tell the router what the person is looking at
+
+- Status: Accepted
+- Date: 2026-12-23
+- Supersedes / superseded by: Amends ADR-0057 and ADR-0061 (Chrome tools for the paired router)
+
+## Context
+
+The paired router planned a request from its words alone. With a donation banner open in
+front of the person and part of its heading selected, "remove the ads" got the answer that
+there were no ads, and then an instruction to switch tabs and say "this tab". The person's
+app, tab, selection, mouse and clicks were known to the Mac or to Chrome, and nobody asked.
+
+Sending all of it with each request would put private page text in front of the model for
+requests that have nothing to do with the page. It would also let any open page write into
+the prompt, which ADR-0057 and ADR-0061 prevent.
+
+## Decision
+
+- Before it plans a request, the router asks the app for `context.now`. It waits at most
+  1.5 seconds and goes on without an answer. This is a capability that the app registers,
+  but the planner never offers it to the model as a tool.
+- The answer holds facts, and no words written by a page or a document:
+  - the app in front, and the app under the mouse;
+  - from the connected browser, the site of the front tab, how far it is scrolled, the kind,
+    place and size of what covers it, how many characters are selected, the kind of field in
+    use and the kind of thing under the mouse;
+  - up to 8 clicks from the last 5 minutes: age, app or site, and kind.
+- The router checks each of these again, against a fixed list of keys and fixed shapes for
+  their values. It gives them to the model as data, in a message before the request.
+- The page's own words come only when the planner takes the open tab for a request about it
+  (ADR-0061). Its answer then has an `attention` part: the selected text, the thing under
+  the mouse, the text of what covers the page, and what was clicked on that same tab and
+  site. The rule that a turn which has read a page loses its other Mac tools applies as before.
+- The planner no longer waits for the person to say "this tab". It takes the open tab when
+  the facts show one and the request makes sense for a page. The ban on using it for any
+  other request stays.
+- Clicks are kept in memory only, at most 20 for at most 10 minutes. They are never written
+  to disk. Settings has one switch, "Know what I'm looking at". Off forgets them and stops
+  the noting, in Chrome too. It is on by default, because the person asked for it.
+- Left out: Softmax's own windows, password managers, private browser windows, blocked sites
+  and sites that Chrome does not permit, password, payment and code fields, and what any
+  field holds. The Mac part uses no Accessibility or Screen Recording permission.
+- The request to the extension is the fixed `browser.tabs` read with a host-only field in its
+  private context. It starts no task and undoes no Stop, and an older extension ignores it.
+
+## Alternatives
+
+- A model tool that returns the facts: the model has to know that it is missing something
+  before it asks, and in the case above it did not.
+- Page title, selection and labels in every request: simpler, but it breaks the rule that a
+  page speaks only in a turn that is about it, and sends private text for unrelated requests.
+- A screenshot with every request: needs Screen Recording, and shows everything at once.
+
+## Consequences
+
+- The model provider learns the app and site in front, and where recent clicks were, with
+  each Computer request.
+- A page can choose its own layout, so it can make itself look covered. That can only make
+  the planner look at the page that the person already has open.
+- Outside the connected browser Softmax knows the app, not what is selected or under the
+  mouse in it. That would need Accessibility, and is left for later.
+- A page that is too busy to answer in time costs its part of the facts, not the request.

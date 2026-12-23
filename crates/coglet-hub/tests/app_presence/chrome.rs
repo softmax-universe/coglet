@@ -115,7 +115,7 @@ async fn naming_chrome_beats_the_game_in_front() {
     let mut app = register(
         root,
         json!({"kind":"register","domain":"computer","device":id,"match_rules":[],
-            "catalog":[{"name":"browser.open","parameters":{"type":"object"}}]}),
+            "catalog":[{"name":"browser.open","parameters":{"type":"object"}},{"name":"context.now","parameters":{"type":"object"}}]}),
     )
     .await;
     let mut game = register(
@@ -158,7 +158,20 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(finish(&mut c, "game").await, "On it.");
 
     say(&mut c, "web", "Open the shop in Chrome").await;
-    let (stream, _) = request(&llm, "/v1/chat/completions").await;
+    // Before planning, the hub asks what is on screen.
+    let asked = frame(&mut app).await;
+    assert_eq!(asked["capability"], "context.now");
+    socket::write(
+        &mut app,
+        &json!({"kind":"tool_result","id":asked["id"],"result":{"app_in_front":"Notes"}}),
+    )
+    .await
+    .unwrap();
+    let (stream, first) = request(&llm, "/v1/chat/completions").await;
+    let facts = first["messages"][first["messages"].as_array().unwrap().len() - 2]["content"]
+        .as_str()
+        .unwrap();
+    assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
     let open = json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{
         "id":"c1","type":"function",
         "function":{"name":"chrome_open","arguments":"{\"url\":\"https://shop.example/\"}"}}]}}]});
@@ -181,6 +194,15 @@ async fn naming_chrome_beats_the_game_in_front() {
     let done = json!({"choices":[{"message":{"role":"assistant","content":"The shop is open."}}]});
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "web").await, "The shop is open.");
+
+    // An app that does not answer costs the facts, not the turn.
+    say(&mut c, "mute", "Anything new in Chrome?").await;
+    assert_eq!(frame(&mut app).await["capability"], "context.now");
+    let (stream, seen) = request(&llm, "/v1/chat/completions").await;
+    assert!(!seen.to_string().contains("app_in_front is the app"));
+    let done = json!({"choices":[{"message":{"role":"assistant","content":"No."}}]});
+    response(stream, "application/json", done.to_string().as_bytes()).await;
+    assert_eq!(finish(&mut c, "mute").await, "No.");
 
     // Without Chrome control in the app, the game keeps the request.
     drop(app);

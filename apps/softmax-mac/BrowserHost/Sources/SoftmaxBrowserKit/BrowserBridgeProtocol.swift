@@ -162,6 +162,9 @@ public struct BrowserTaskContext: Sendable, Equatable {
     public var sensitiveOrigins: [String]
     /// Native-only mailbox identity; never a guest field or control grant.
     public var observationScope: String?
+    /// Native-only (ADR-0062): whether the extension notes where the person is looking, and
+    /// answers with it. Older extensions ignore it.
+    public var attention: Bool?
 
     public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
@@ -184,6 +187,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
         if allSites { fields["all_sites"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
+        if let attention { fields["attention"] = .bool(attention) }
         return .object(fields)
     }
 }

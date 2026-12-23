@@ -386,7 +386,8 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   manifest, and Settings shows "Waiting for the Softmax extension" until it connects. Softmax
   can then use the sites that the person allows in Chrome, except blocked ones (ADR-0060). Unsigned builds never pair. The extension's setup page links to `softmax://connect/chrome`, which only
   opens this settings section and never turns a browser on. After each connection the app sends one fixed
-  `browser.tabs` read, so the extension can show that it is connected. `BrowserTrustEntry.storePage` stays
+  `browser.tabs` read, so the extension can show that it is connected. The same read tells the
+  extension whether to note where the person is looking ("Know what I'm looking at" in Settings, ADR-0062). `BrowserTrustEntry.storePage` stays
   nil, which hides "Get the extension…", until the Chrome Web Store page is live.
 - `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
   Security.framework validation needs a signed build and is a release gate.

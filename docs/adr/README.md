@@ -67,6 +67,7 @@ and the other ADR status decisions remain separate.
 | 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Proposed; decision request, nothing installed |
 | 0060 | [Use every site the person allows in Chrome](0060-every-site-chrome-allows.md) | Accepted; replaces the default site list of ADR-0056 and ADR-0057 with Chrome's own permission and a blocked list |
 | 0061 | [Work in Chrome tabs that are already open](0061-chrome-tabs-that-are-already-open.md) | Accepted; amends ADR-0057 so a request can use the person's open tab or go on in an earlier one |
+| 0062 | [Tell the router what the person is looking at](0062-screen-facts-with-each-request.md) | Accepted; amends ADR-0057 and ADR-0061 so each request carries facts about the app, page, selection, mouse and clicks |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

@@ -92,6 +92,7 @@ final class ShellModel: ObservableObject {
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
+    let screenContext = ScreenContextObserver()
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
@@ -209,6 +210,7 @@ final class ShellModel: ObservableObject {
             self?.realtimeVoice?.activity()
         }
         foregroundObserver.start()
+        reconcileScreenContext()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     #if SOFTMAX_TEST_HOST

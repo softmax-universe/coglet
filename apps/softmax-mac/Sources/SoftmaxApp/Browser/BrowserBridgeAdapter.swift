@@ -544,6 +544,16 @@ public actor BrowserBridgeAdapter {
         try await frameStore.dereference(frameID: frameID, ownerID: ownerID)
     }
 
+    /// Host-only (ADR-0062): turns the extension's notes about where the person is looking on
+    /// or off, and returns them. A fixed read: it starts no task, undoes no Stop, and a
+    /// timeout stops nothing. An older extension answers without them.
+    public func attention(_ on: Bool) async throws -> BrowserJSON? {
+        var asking = context("softmax.setup", nil)
+        asking.attention = on
+        let result = try sanitize("browser.tabs", try await request("browser.tabs", args: .object([:]), context: asking))
+        return on ? result["attention"] : nil
+    }
+
     // MARK: Policy
 
     private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil,

@@ -1461,3 +1461,45 @@ private final class LockedCounter: @unchecked Sendable {
         return v
     }
 }
+
+// MARK: - Screen context (ADR-0062)
+
+final class ScreenContextTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    func testClicksAreFewAndShortLived() {
+        var clicks = ScreenContextClicks()
+        clicks.add(bundleID: "a", app: "Old", at: now.addingTimeInterval(-601))
+        clicks.add(bundleID: "a", app: "Older than shown", at: now.addingTimeInterval(-301))
+        clicks.add(bundleID: "a", app: "New", at: now.addingTimeInterval(-5))
+        XCTAssertEqual(clicks.recent(now: now).map(\.app), ["New"])
+        for _ in 0..<50 { clicks.add(bundleID: "a", app: "Many", at: now) }
+        XCTAssertEqual(clicks.recent(now: now).count, ScreenContextClicks.kept)
+        clicks.clear()
+        XCTAssertTrue(clicks.recent(now: now).isEmpty)
+    }
+
+    func testFactsLeaveOutPasswordManagersAndMergeTheBrowser() throws {
+        let chrome = ScreenContextObserver.App(bundleID: "com.google.Chrome", name: "Google Chrome")
+        let vault = ScreenContextObserver.App(bundleID: "com.apple.Passwords", name: "Passwords")
+        func click(_ app: ScreenContextObserver.App) -> ScreenContextClicks.Click {
+            var clicks = ScreenContextClicks()
+            clicks.add(bundleID: app.bundleID, app: app.name, at: now.addingTimeInterval(-9))
+            return clicks.recent(now: now)[0]
+        }
+        let clicks = [click(chrome), click(vault), click(.init(bundleID: "com.apple.finder", name: "Finder"))]
+        let browser: [String: Any] = ["tab": "open", "site": "www.wikipedia.org", "clicks": [["seconds_ago": 2, "site": "www.wikipedia.org", "kind": "link"]]]
+        let facts = ScreenContextObserver.facts(front: chrome, mouse: (chrome, now), clicks: clicks,
+                                                browser: browser, browserBundleID: chrome.bundleID, now: now)
+        XCTAssertEqual(facts["app_in_front"] as? String, "Google Chrome")
+        XCTAssertEqual((facts["chrome"] as? [String: Any])?.keys.sorted(), ["site", "tab"])
+        let rows = try XCTUnwrap(facts["clicks"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["app"] as? String ?? $0["site"] as? String }, ["Finder", "www.wikipedia.org"])
+        // Without the extension, the app's own note about Chrome is all there is.
+        let plain = ScreenContextObserver.facts(front: vault, mouse: (vault, now), clicks: clicks,
+                                                browser: nil, browserBundleID: chrome.bundleID, now: now)
+        XCTAssertEqual(plain.keys.sorted(), ["clicks"])
+        XCTAssertEqual((plain["clicks"] as? [[String: Any]])?.count, 2)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(facts))
+    }
+}

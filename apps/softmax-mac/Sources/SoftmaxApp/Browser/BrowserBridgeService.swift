@@ -49,6 +49,11 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
             }
         }
     }
+    /// On by default: a request may say where the person is looking (ADR-0062).
+    public var sharesAttention: Bool {
+        get { lock.withLock { defaults.object(forKey: "context.enabled") as? Bool ?? true } }
+        set { lock.withLock { defaults.set(newValue, forKey: "context.enabled") } }
+    }
     public var allowedOrigins: [String] { get { list("browser.allowed") } set { set(newValue, forKey: "browser.allowed") } }
     public var blockedOrigins: [String] { get { list("browser.blocked") } set { set(newValue, forKey: "browser.blocked") } }
     public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { set(newValue, forKey: "browser.sensitive") } }
@@ -263,6 +268,24 @@ public final class BrowserBridgeService: ObservableObject {
         message = nil
     }
 
+    /// The browser that is connected, as macOS names it.
+    public var connectedBundleID: String? { connectedBrowser.flatMap { trust.entry(for: $0)?.bundleID } }
+
+    /// What the person is looking at in the connected browser, or nothing (ADR-0062).
+    public func attention() async -> [String: Any]? {
+        guard store.sharesAttention, connectedBrowser != nil,
+              let value = try? await adapter.attention(true), store.sharesAttention,
+              let data = try? value.serialized() else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+    /// The switch in Settings. Off makes the extension forget and stop at once.
+    public func setSharesAttention(_ on: Bool) {
+        store.sharesAttention = on
+        guard connectedBrowser != nil else { return }
+        let adapter = self.adapter
+        Task { _ = try? await adapter.attention(on) }
+    }
+
     /// Settings "Stop browser control" and runtime Kill.
     public func kill(reason: String = "runtime_kill") {
         revokeRuntimeLeases()
@@ -352,7 +375,9 @@ public final class BrowserBridgeService: ObservableObject {
                     // The extension cannot tell an open native port from a missing host
                     // until something arrives. This fixed read starts no task and lets its
                     // setup page show "Connected". The reply arrives in the loop below.
-                    Task { _ = try? await adapter.perform("browser.tabs", args: .object([:]), cogletID: "softmax.setup") }
+                    // It also tells the extension whether to note where the person is looking.
+                    let attends = self.store.sharesAttention
+                    Task { _ = try? await adapter.attention(attends) }
                     for await data in stream { await adapter.receive(data, generation: generation) }
                     lease.revoke()
                     await adapter.transportClosed(generation: generation)

@@ -192,6 +192,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         defer { first.0.close() }
         let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
         XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        XCTAssertEqual(probe["context"]?["attention"], .bool(true))
         XCTAssertEqual(service.setupState(.chrome), .connected)
 
         service.disable(.chrome)

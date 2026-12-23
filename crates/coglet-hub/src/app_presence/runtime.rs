@@ -401,6 +401,26 @@ struct TurnRequest<'a> {
     stopped: Arc<AtomicBool>,
 }
 
+/// What the person is looking at, asked of the app before planning. Any failure
+/// only means a turn without it.
+async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
+    use coglet_llm::computer::context::{CAPABILITY, WAIT};
+    if !catalog.iter().any(|entry| entry["name"] == CAPABILITY) {
+        return Value::Null;
+    }
+    let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
+    let asked = async {
+        bridge
+            .request("computer", call)
+            .await?
+            .next_within(WAIT)
+            .await
+    };
+    match tokio::time::timeout(WAIT, asked).await {
+        Ok(Ok(value)) if value["kind"] == "tool_result" => value["result"].clone(),
+        _ => Value::Null,
+    }
+}
 async fn run_turn(
     backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
@@ -425,6 +445,7 @@ async fn run_turn(
             .recent_and_held_domain_updates()
             .await
             .map_err(|_| "domain updates unavailable")?;
+        let context = screen_context(bridge, &catalog).await;
         let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),
@@ -441,6 +462,7 @@ async fn run_turn(
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
+                .with_context(&context)
                 .with_deadline(deadline);
             planner
                 .run_while_with_modality(

@@ -254,6 +254,18 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      been read in the turn, the app refuses, so that a page cannot steer the router to it.
      The person's own tab from an earlier turn is refused then too.
   3. The same barriers apply as in any other task tab.
+- **Where the person is looking:** The Mac app MAY ask what the person has in front of them
+  ([ADR-0062](../../docs/adr/0062-screen-facts-with-each-request.md)). It sends
+  `attention: true` in the private context of a `browser.tabs` request, and the answer then
+  has an `attention` field. This is a host decision and never part of a guest's result:
+  1. Without that field the extension MUST NOT note anything. `attention: false`, a lost
+     connection or a restart MUST make it forget.
+  2. The answer MUST NOT hold words that a page wrote. Those come only with a tab that a task
+     has joined, and pass the same redaction as a snapshot.
+  3. It MUST leave out private windows, blocked and unpermitted sites, password, payment
+     and code fields, and what any field holds.
+  4. It keeps at most 20 clicks for at most 10 minutes, in memory only. Events that a page
+     made up MUST NOT count.
 - **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
   own last 8 browser tasks kept open or had joined. It names those tasks itself. The
   extension MUST refuse a tab that has since been closed, moved to another window or

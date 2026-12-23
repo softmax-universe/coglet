@@ -235,6 +235,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
     }
     nonisolated(unsafe) static let catalog: [[String: Any]] = [
+        // The router asks for this itself before it plans. It is never offered to the model.
+        tool("context.now", "What the person is looking at", [:]),
         tool("screen.active_window", "Read metadata for the user-enabled current window", [:]),
         tool("overlay.card", "Show a text card", ["id": text, "title": text, "markdown": text,
             "display_id": display, "x_milli": coordinate, "y_milli": coordinate, "pinnable": boolean],
