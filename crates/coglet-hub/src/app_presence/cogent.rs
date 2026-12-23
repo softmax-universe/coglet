@@ -116,8 +116,14 @@ impl Cogent {
         })
     }
     /// The conversation for the planner. `here` is what this app remembers by itself, and says
-    /// where the person was. Before the cogent has answered once, that is all there is.
-    pub fn joined(&self, here: Past, places: Vec<Option<Value>>) -> (Past, Vec<Option<Value>>) {
+    /// where the person was. Before the cogent has answered once, that is all there is. `withheld`
+    /// says which of `here` the cogent was never told, so they stay next to what came before them.
+    pub fn joined(
+        &self,
+        here: Past,
+        places: Vec<Option<Value>>,
+        withheld: &[bool],
+    ) -> (Past, Vec<Option<Value>>) {
         let talk = self.talk.lock().unwrap();
         let Some(known) = &talk.known else {
             return (here, places);
@@ -132,15 +138,39 @@ impl Cogent {
         // From the end, because the same words can come twice.
         let mut joined: Vec<_> = all.into_iter().skip(old).rev().collect();
         let joined = joined.drain(..).map(|(said, answer)| {
-            let own = here.iter_mut().rev().find(|own| {
+            let own = here.iter_mut().enumerate().rev().find(|(_, own)| {
                 own.as_ref()
                     .is_some_and(|((s, a), _)| is_cut(&said, s) && is_cut(&answer, a))
             });
-            own.and_then(Option::take).unwrap_or(((said, answer), None))
+            match own.and_then(|(n, own)| own.take().map(|own| (Some(n), own))) {
+                Some(own) => own,
+                None => (None, ((said, answer), None)),
+            }
         });
         let mut joined: Vec<_> = joined.collect();
         joined.reverse();
-        joined.into_iter().unzip()
+        for (n, own) in here.into_iter().enumerate() {
+            let Some(own) = own.filter(|_| withheld.get(n) == Some(&true)) else {
+                continue;
+            };
+            let before = joined
+                .iter()
+                .rposition(|(at, _)| at.is_some_and(|at| at < n));
+            let after = || {
+                joined
+                    .iter()
+                    .position(|(at, _)| at.is_some_and(|at| at > n))
+            };
+            let at = before
+                .map(|at| at + 1)
+                .or_else(after)
+                .unwrap_or(joined.len());
+            joined.insert(at, (Some(n), own));
+        }
+        let old = joined
+            .len()
+            .saturating_sub(coglet_llm::computer::HISTORY_TURNS);
+        joined.into_iter().skip(old).map(|(_, own)| own).unzip()
     }
     /// One request, unless `done` says that none is needed.
     fn exchange(
@@ -453,12 +483,12 @@ mod tests {
             "no turn waits again at once"
         );
         let own = vec![pair("Open it", "Done.")];
-        assert_eq!(cogent.joined(own.clone(), vec![None]).0, own);
+        assert_eq!(cogent.joined(own.clone(), vec![None], &[]).0, own);
         let secret = "sk-abcdefghijklmnopqrstuvwxyz";
         cogent.note("2".into(), "And that", &format!("It is {secret}."));
         cogent.tell().unwrap();
         cogent.tell().unwrap(); // Nothing waits, so nothing is sent.
-        assert_eq!(cogent.joined(vec![], vec![]).0, [pair("Hi", "Hello.")]);
+        assert_eq!(cogent.joined(vec![], vec![], &[]).0, [pair("Hi", "Hello.")]);
 
         let (head, _) = told.recv().unwrap();
         assert!(head.starts_with("get /v1/connect/cogent "));
@@ -543,7 +573,7 @@ mod tests {
         let known = vec![pair("In Chrome", "Yes."), pair("On the Mac", "Done.")];
         let here = vec![pair("On the Mac", "Done."), pair("Just now", "Sure.")];
         let (all, places) =
-            cogent(known, &[("Just now", "Sure.")]).joined(here, vec![place.clone(), None]);
+            cogent(known, &[("Just now", "Sure.")]).joined(here, vec![place.clone(), None], &[]);
         assert_eq!(
             all,
             [
@@ -559,18 +589,22 @@ mod tests {
         let mut known = app[1..5].to_vec();
         known.push(pair("C1", "c"));
         known.extend_from_slice(&app[5..]);
-        let (all, places) = cogent(known.clone(), &[]).joined(app, vec![place; 8]);
+        let (all, places) = cogent(known.clone(), &[]).joined(app, vec![place; 8], &[]);
         assert_eq!(all, known);
         assert_eq!((places.len(), places[4].is_none()), (8, true));
         let elsewhere: Past = (0..8).map(|n| pair(&format!("C{n}"), "c")).collect();
-        let (all, _) = cogent(elsewhere.clone(), &[]).joined(vec![pair("A1", "a")], vec![None]);
+        let (all, _) =
+            cogent(elsewhere.clone(), &[]).joined(vec![pair("A1", "a")], vec![None], &[]);
         assert_eq!(all, elsewhere);
-        let (all, _) = cogent(elsewhere, &[("new", "b")]).joined(vec![], vec![]);
+        let (all, _) = cogent(elsewhere, &[("new", "b")]).joined(vec![], vec![], &[]);
         assert_eq!((all.len(), all.last()), (8, Some(&pair("new", "b"))));
 
         let long = "x".repeat(4096);
-        let (all, _) =
-            cogent(vec![pair("q", &long[..4000])], &[]).joined(vec![pair("q", &long)], vec![None]);
+        let (all, _) = cogent(vec![pair("q", &long[..4000])], &[]).joined(
+            vec![pair("q", &long)],
+            vec![None],
+            &[],
+        );
         assert_eq!(all, [pair("q", &long)]);
     }
 
@@ -655,5 +689,34 @@ mod tests {
         ] {
             assert!(!valid_home(path), "{path}");
         }
+    }
+
+    #[test]
+    fn what_the_cogent_was_not_told_stays_in_the_conversation() {
+        let known = vec![pair("Hi", "Hello."), pair("Web", "w"), pair("Bye", "b")];
+        let here = vec![
+            pair("Hi", "Hello."),
+            pair("What's next?", "The clinic."),
+            pair("Bye", "b"),
+            pair("And then?", "Lunch."),
+            pair("Gone there", "g"),
+        ];
+        let place = json!({"app": "Mail"});
+        let mut places = vec![None; 5];
+        places[1] = Some(place.clone());
+        let withheld = [false, true, false, true, false];
+        let (all, places) = cogent(known, &[]).joined(here, places, &withheld);
+        assert_eq!(
+            all.iter()
+                .map(|(said, _)| said.as_str())
+                .collect::<Vec<_>>(),
+            ["Hi", "What's next?", "Web", "Bye", "And then?"]
+        );
+        assert_eq!(places, [None, Some(place), None, None, None]);
+
+        let full = (0..8).map(|n| pair(&n.to_string(), "a")).collect();
+        let (all, places) = cogent(full, &[]).joined(vec![pair("Mine", "m")], vec![None], &[true]);
+        assert_eq!((all.len(), places.len()), (8, 8));
+        assert_eq!(all[7], pair("Mine", "m"));
     }
 }
