@@ -119,9 +119,7 @@ fn invalid_files_stop_startup() {
     for (case, file) in &invalid {
         assert!(parse(file.to_string().as_bytes()).is_err(), "{case}");
     }
-    let repeated = valid
-        .to_string()
-        .replacen('{', r#"{"name":"alice","#, 1);
+    let repeated = valid.to_string().replacen('{', r#"{"name":"alice","#, 1);
     assert!(parse(repeated.as_bytes()).is_err(), "duplicate field");
 
     for case in [&invalid[0].1, &invalid[1].1, &plus(member("memory", 100))] {
