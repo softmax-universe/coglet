@@ -31,6 +31,7 @@ pub const CAPABILITIES: [&str; 36] = [
     "browser.extract",
     "browser.query",
     "browser.edit",
+    "browser.kept",
     "browser.batch",
     "browser.keep",
     "browser.close",

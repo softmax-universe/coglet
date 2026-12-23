@@ -205,7 +205,8 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit"
+        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit",
+        "browser.kept"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
@@ -288,6 +289,13 @@ public enum BrowserOperationPolicy {
                 throw BrowserBridgeError.invalidArgument("edits must hold 1..20 entries")
             }
             for edit in edits { try validateEdit(edit) }
+        case "browser.kept":
+            try closed(fields, required: ["action"], optional: ["id"])
+            let action = try text(fields["action"], min: 1, max: 16, name: "action")
+            guard ["list", "on", "off", "forget"].contains(action), (action == "list") == (fields["id"] == nil) else {
+                throw BrowserBridgeError.invalidArgument("action")
+            }
+            if fields["id"] != nil { _ = try text(fields["id"], min: 1, max: 64, name: "id") }
         case "browser.batch":
             try closed(fields, required: ["tab_id", "nav_seq", "steps"], optional: [])
             _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
@@ -373,6 +381,9 @@ public enum BrowserOperationPolicy {
         case "undo":
             try closed(fields, required: ["kind"], optional: ["steps"])
             if fields["steps"] != nil { _ = try range(fields, "steps", 1...1_000) }
+        case "keep":
+            try closed(fields, required: ["kind", "for", "name"], optional: [])
+            try one("for", of: ["page", "site"]); _ = try text(fields["name"], min: 1, max: 80, name: "name")
         default:
             throw BrowserBridgeError.invalidArgument("unknown edit kind")
         }

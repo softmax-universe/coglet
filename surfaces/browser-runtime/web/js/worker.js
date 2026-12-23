@@ -2,21 +2,21 @@
 // to Cogora, so a busy page cannot stall them and page code never touches their
 // state. Everything here lasts as long as that connection.
 import { loadCore } from "./core.js";
+import { openSocket, openStream } from "./link.js";
 import { MemoryFile } from "./wasi.js";
 
-const SOCKET = new URL("/v1/runtimes/ws", import.meta.url);
-SOCKET.protocol = SOCKET.protocol.replace("http", "ws");
+const COGORA = new URL(new URL(self.location.href).searchParams.get("cogora") ?? "/", import.meta.url);
+const open = COGORA.origin === self.location.origin ? openSocket : openStream;
 const LONGEST_WAIT = 30_000; // Between two tries to connect.
 const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 
 const coglets = new Map(); // id -> {name, wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
-let core, socket;
+let core, send;
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
 const status = (event, detail = {}) => post({ type: "status", event, ...detail });
-const send = (frame) => socket.send(JSON.stringify(frame));
 
 function launch({ coglet_id: id, path, launch }) {
   const name = `${id.replace(/^coglet:/, "")}.wal`;
@@ -151,28 +151,26 @@ const fromPage = {
 function connection() {
   return new Promise((resolve) => {
     let registered = false;
-    socket = new WebSocket(SOCKET);
-    socket.onopen = () => send({
-      type: "register", compute_mode: "browser-block-fuel-v1", namespaces: ["page"],
+    const register = { type: "register", compute_mode: "browser-block-fuel-v1", namespaces: ["page"] };
+    send = open(COGORA, register, {
+      frame(message) {
+        registered ||= message.type === "registered";
+        fromCogora[message.type]?.(message);
+      },
+      closed() {
+        // Cogora has forgotten these coglets, so nobody could reach them.
+        for (const id of [...coglets.keys()]) stop(id);
+        status("disconnected");
+        resolve(registered);
+      },
     });
-    socket.onmessage = ({ data }) => {
-      const message = JSON.parse(data);
-      registered ||= message.type === "registered";
-      fromCogora[message.type]?.(message);
-    };
-    socket.onclose = () => {
-      // Cogora has forgotten these coglets, so nobody could reach them.
-      for (const id of [...coglets.keys()]) stop(id);
-      status("disconnected");
-      resolve(registered);
-    };
   });
 }
 
 /** A failed WebSocket does not say why, so ask over HTTP. */
 async function signedIn() {
-  const options = { redirect: "manual", cache: "no-store" };
-  const response = await fetch(new URL("/v1/runtimes", SOCKET.href.replace("ws", "http")), options);
+  const options = { redirect: "manual", cache: "no-store", credentials: "include" };
+  const response = await fetch(new URL("/v1/runtimes", COGORA), options);
   return response.status !== 401 && response.type !== "opaqueredirect";
 }
 

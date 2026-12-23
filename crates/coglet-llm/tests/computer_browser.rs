@@ -1307,6 +1307,61 @@ fn an_answer_that_asks_for_the_tab_never_reaches_the_person() {
 }
 
 #[test]
+fn edits_can_be_kept_and_the_kept_ones_removed_later() {
+    let edits =
+        json!([{"kind":"look","look":"dark"},{"kind":"keep","for":"site","name":"Dark mode"}]);
+    let args = json!({"tab_id":7,"edits":edits});
+    let (planner, requests, server) = provider(5, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_edit", args.clone())]),
+        2 => calls(vec![call("chrome_kept", json!({"action":"list"}))]),
+        3 => calls(vec![call(
+            "chrome_kept",
+            json!({"action":"forget","id":"k1"}),
+        )]),
+        _ => say("Back to normal."),
+    });
+    let mut asked = Vec::new();
+    planner
+        .run(
+            "k",
+            "always show this site dark",
+            &catalog(),
+            |cap, args| {
+                let page = page(7, 3, "Come join us");
+                if cap == "browser.kept" {
+                    asked.push(args.clone());
+                    return Ok(
+                        json!({"kept":[{"id":"k1","site":"https://x.example","path":"/jobs",
+                    "name":"Dark mode","edits":1,"on":true,"extra":"no"}]}),
+                    );
+                }
+                if cap == "browser.edit" {
+                    return Ok(json!({"completed":2,"changed":2,"undoable":1,"stop":"done",
+                    "snapshot":page}));
+                }
+                Ok(page)
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        asked,
+        [
+            json!({"action":"list"}),
+            json!({"action":"forget","id":"k1"})
+        ]
+    );
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("end the edits with keep"));
+    assert_eq!(
+        results(&requests[3])[2]["untrusted_kept"],
+        json!([{"id":"k1","site":"https://x.example","page":"/jobs","name":"Dark mode","edits":1,"on":true}])
+    );
+}
+
+#[test]
 fn a_file_that_was_cut_off_as_the_first_step_gets_more_room() {
     let (planner, requests, server) = provider(3, |turn, _| match turn {
         0 => {

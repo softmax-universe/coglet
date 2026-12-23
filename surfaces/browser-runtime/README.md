@@ -28,6 +28,33 @@ The scope is the connection. Journals are in memory, and when the tab closes or
 the connection drops, the runtime and its coglets are gone. A tab that connects
 again registers as a new, empty runtime.
 
+## In a Chrome extension
+
+A page of the Softmax extension can be a runtime too. Cogora admits extensions by id
+(`--runtime-extensions`, by default only the Softmax extension). The extension needs:
+
+- the files of `build/web` in its package, and in its page:
+
+  ```html
+  <meta name="cogora" content="https://cogora.nexus.softmax.com">
+  <script type="module" src="runtime/js/coglet-runtime.js"></script>
+  ```
+
+- the host permission `https://cogora.nexus.softmax.com/*`. Without it Chrome leaves
+  the person's sign-in out of the requests.
+- `'wasm-unsafe-eval'` in `script-src` of its `content_security_policy`.
+
+The person has to be signed in to Cogora in that browser; otherwise the page gets the
+event `signed-out`. It connects over a stream instead of a WebSocket (`web/js/link.js`),
+because Chrome leaves the sign-in out of an extension's WebSockets. Two things differ:
+the connection ends when the sign-in expires, and Babybear cannot tell there whether
+the app runs or another page shows it.
+
+The Chrome Web Store
+[does not let](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
+an extension run code that it loads from a server, and a launched coglet is such code.
+So this is not for an extension in the store as it stands.
+
 ## What runs where
 
 | Part | Role |
@@ -38,6 +65,7 @@ again registers as a new, empty runtime.
 | `core/src/page.catalog.json` | What a coglet may do with the page |
 | `web/js/wasi.js` | The core's files, in memory |
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
+| `web/js/link.js` | The two ways to connect to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
 | `web/test.html` | Babybear in front of a cogent, to try it |
@@ -174,6 +202,9 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
+
+`node dev/extension.test.mjs PATH/TO/cogorad` tests a page of an extension, behind a
+stand-in for Cloudflare Access.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 
