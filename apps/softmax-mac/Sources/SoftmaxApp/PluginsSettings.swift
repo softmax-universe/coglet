@@ -23,7 +23,9 @@ struct PluginsSettings: View {
             ForEach(builtIn) { descriptor in
                 row(descriptor, subtitle: descriptor.summary)
                 if descriptor.id == MusicControlCore.pluginID, model.plugins.isEnabled(descriptor.id) {
-                    MusicAccessRow(music: model.music, model: model)
+                    MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
+                        model.openPrivacy("Privacy_Automation")
+                    }
                 }
             }
         }

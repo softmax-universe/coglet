@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SoftmaxAppSurface
 import SoftmaxCore
 import SoftmaxRuntime
 import SwiftUI
@@ -53,21 +54,23 @@ import SwiftUI
 /// Shows only after macOS has refused, where the person looks when music does not respond.
 struct MusicAccessRow: View {
     @ObservedObject var music: AppleScriptMusicController
-    let model: ShellModel
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+    let openAutomation: () -> Void
 
     var body: some View {
         if !music.refused.isEmpty {
             SettingsRow(title: Self.title(music.refused), subtitle: Self.subtitle) {
-                Button("Open Settings\u{2026}") { model.openPrivacy("Privacy_Automation") }
-                    .localOnlySetting(id: "settings.plugins.music-control.automation", registry: model.appControls,
-                        route: "plugins", label: "Open Automation Settings", failure: model.appControlFailure)
+                Button("Open System Settings\u{2026}", action: openAutomation)
+                    .localOnlySetting(id: "settings.plugins.music-control.automation", registry: registry,
+                        route: "plugins", label: "Open Automation Settings", failure: failure)
             }
         }
     }
 
-    static let subtitle = "Turn it on under Softmax in System Settings, Privacy & Security, Automation. Then ask again."
+    static let subtitle = "Turn on the player under Softmax in System Settings, Privacy & Security, Automation. Then ask again."
     static func title(_ refused: Set<MusicPlayer>) -> String {
         let names = MusicPlayer.allCases.filter(refused.contains).map(\.name).joined(separator: " or ")
-        return "macOS isn\u{2019}t letting Softmax control \(names)"
+        return "macOS refused to let Softmax control \(names)"
     }
 }
