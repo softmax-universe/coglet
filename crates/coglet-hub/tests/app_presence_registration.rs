@@ -65,6 +65,7 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
         },

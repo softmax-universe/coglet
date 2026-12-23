@@ -600,6 +600,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
         },

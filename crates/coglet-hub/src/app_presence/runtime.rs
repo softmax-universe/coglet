@@ -201,7 +201,7 @@ impl Runtime {
                             let history = history.clone();
                             let epoch = backend.computer_session();
                             let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
-                            let (backend,bridge,handle,resolver,model,llm_endpoint)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone());
+                            let (backend,bridge,handle,resolver,model,llm_endpoint,language)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone(),settings.language.clone());
                             turns.spawn(async move {
                                 let (target, foreground_name)=match target {
                                     Ok(target)=>target,
@@ -260,7 +260,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -418,6 +418,7 @@ struct TurnRequest<'a> {
     turn: &'a str,
     text: &'a str,
     modality: TurnModality,
+    language: Option<String>,
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
     log: TurnLog,
@@ -457,6 +458,7 @@ async fn run_turn(
         turn,
         text,
         modality,
+        language,
         history,
         stopped,
         log,
@@ -487,6 +489,7 @@ async fn run_turn(
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
                 .with_context(&context)
+                .with_language(language)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value));
             planner
