@@ -58,7 +58,9 @@ const AGAIN = "I could not make out what you said. Please say it again.";
 /** Without a key to let go, this pause in milliseconds ends what somebody says, and the
  *  second one what they never began. */
 const PAUSE = 1200, NOTHING = 8000;
-const PATIENCE = 5000; // Milliseconds that the text may take after the last word.
+/** Milliseconds that the text may take after the last word, from the browser, and from
+ *  Cogora, where the sound may have to be sent again. */
+const PATIENCE = 5000, LONGER = 12_000;
 
 let settled = false; // Some browsers say "prompt" even after the person said yes.
 /** Whether the browser just asked the person for the microphone. Throws if they said no. */
@@ -80,7 +82,7 @@ let failures = 0;
  *  far, and `cancel` without any. While the browser asks for the microphone nothing can
  *  be cancelled, because `done` still tells the person how that went. */
 export function listen({ held, deviceOnly }, hears, done) {
-  let recognition, talk, pause, local, text = "", began = false, sound = false, trouble, patience;
+  let recognition, talk, pause, local, text = "", again = false, began = false, sound = false, trouble, patience;
   const since = performance.now();
   let asking = true, finished = false, cancelled = false, over = false;
   const end = (why) => {
@@ -93,11 +95,12 @@ export function listen({ held, deviceOnly }, hears, done) {
   const wait = () => {
     patience = setTimeout(() => {
       if (local === "available" && !text) failures = 2;
+      if (talk) text = ""; // The last words are missing.
       end(local === "available" ? "The speech recognition on this computer does not answer." : TROUBLES.network);
       recognition?.abort();
-      if (talk && !text) stream.giveUp();
+      if (talk) stream.giveUp();
       talk?.cancel();
-    }, PATIENCE);
+    }, talk ? LONGER : PATIENCE);
   };
   /** Whether Cogora hears this. If the microphone does not work that way, the browser's
    *  own recognition still may. */
@@ -105,12 +108,15 @@ export function listen({ held, deviceOnly }, hears, done) {
     const rest = (ms) => { if (!held) { clearTimeout(pause); pause = setTimeout(finish, ms); } };
     talk = stream.talk({ slip: EARLY }, {
       text(now) {
-        if (over || now === text) return;
+        if (over || (now === text && !again)) return;
+        again = false;
         text = now;
         hears(text);
         if (text) rest(PAUSE);
       },
       full: () => finish(),
+      // No text comes for a while, which is no pause of the person.
+      again() { again = true; rest(NOTHING); },
       failed(error) {
         console.warn(`Babybear cannot listen through Cogora: ${error}`);
         stream.giveUp();
@@ -147,6 +153,7 @@ export function listen({ held, deviceOnly }, hears, done) {
       if (over) return;
       console.warn(`Babybear cannot listen through Cogora: ${error}`);
       stream.giveUp();
+      text = ""; // The last words are missing.
       why = AGAIN;
     }
     end(why ?? (talk.sound ? NO_WORDS : SILENCE));
