@@ -29,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, atomic::AtomicBool},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const ADAPTER0: u64 = 777_000;
@@ -322,8 +322,6 @@ fn fake_runtime_act_accept_outcome_then_restart_replay_and_stale_epoch() {
     assert_eq!((epoch, seq), (1, 1));
 
     // Restart: a NEW persisted grant epoch, no reuse of the connection/epoch.
-    let dir2 = tempfile::tempdir().unwrap();
-    private(dir2.path());
     let (_sock_dir2, lst, sock) = listener();
     let cfg = settings(WorkRole::Origin, &coglet, &sock);
     let (r2, c2) = (root.clone(), cfg.clone());
