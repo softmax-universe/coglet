@@ -206,8 +206,35 @@ fn an_open_menu_is_not_the_end_of_the_task() {
     assert!(seen.contains(r#"[e3] "option" "Large" [ ]"#), "{seen}");
     let next = opened["next"].as_str().unwrap();
     assert!(next.contains("An open menu is not a choice yet"));
+    assert!(next.contains("sending, buying, publishing and deleting stay the person's"));
     let chosen = results(&requests[3])[2]["untrusted_page"].clone();
     assert!(chosen.as_str().unwrap().contains(r#""Large" [x]"#));
+}
+
+#[test]
+fn a_step_that_failed_brings_no_reminder_to_go_on() {
+    for stop in ["error", "dialog", "navigated", "done"] {
+        let (planner, requests, server) = provider(3, |turn, _| match turn {
+            0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            1 => calls(vec![call(
+                "chrome_act",
+                json!({"tab_id":7,"steps":[{"kind":"click","ref":"e1"}]}),
+            )]),
+            _ => say("Stopped."),
+        });
+        planner
+            .run("k", "open the menu on this page", &catalog(), |cap, _| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":0,"stop":stop,"snapshot":page(7, 3, "Size")}),
+                })
+            })
+            .unwrap();
+        server.join().unwrap();
+        let acted = results(&requests.lock().unwrap()[2])[1].clone();
+        assert_eq!(acted["stopped_because"], stop);
+        assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+    }
 }
 
 #[test]
