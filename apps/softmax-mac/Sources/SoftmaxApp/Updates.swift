@@ -223,12 +223,14 @@ final class UpdateController: ObservableObject {
         guard context == nil else { throw ControlRegistryFailure.unsupported }
         if availability.automaticInstallation.isWaiting {
             // Already downloaded, and Sparkle has no window for it.
+            guard let window = NSApp.keyWindow else { return }
             let alert = NSAlert()
             alert.messageText = "An update is ready"
             alert.informativeText = "Softmax will restart to finish installing it. Otherwise it installs by itself once you stop using Softmax."
             alert.addButton(withTitle: "Install and Restart")
             alert.addButton(withTitle: "Later")
-            if alert.runModal() == .alertFirstButtonReturn { availability.installWaitingUpdate() }
+            // A sheet, not runModal: a modal loop here would stall every main-actor task.
+            if await alert.beginSheetModal(for: window) == .alertFirstButtonReturn { availability.installWaitingUpdate() }
             return
         }
         try await availability.command.run(context: context, available: {
