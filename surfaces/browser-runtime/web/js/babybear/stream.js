@@ -10,6 +10,14 @@ const SECOND = 32_000;
 const LONGEST = 110 * SECOND;
 /** Parts on their way at once. With more, the next ones only get longer. */
 const AT_ONCE = 4;
+/** Milliseconds before what was heard is sent the second time, and the third. */
+const WAITS = [100, 1000];
+/** Milliseconds after which Cogora is asked again whether it hears, if somebody still uses
+ *  the page. It then keeps a connection to the provider ready, which takes seconds to
+ *  open, for a little longer than this. */
+const ASK_AGAIN = 600_000;
+/** The same once it failed. */
+const REST = 120_000;
 /** Louder than this somebody makes a sound, and the room does not. */
 const LOUD = 500;
 /** Milliseconds that the microphone and the sound's first piece may take. */
@@ -18,10 +26,17 @@ const PATIENCE = 2000;
 const TAIL = 120;
 
 let offered = false, granted = false;
+let due = Infinity, wanted; // When to ask again, and whether anybody listens at all.
 let context, users = 0; // One for all talks. It rests while nobody uses it.
 
-/** Asks Cogora whether it can hear this person. Until then it cannot. */
-export async function offer() {
+const used = () => { if (performance.now() >= due && wanted()) offer(wanted); };
+for (const sign of ["pointermove", "pointerdown", "keydown", "focus"]) addEventListener(sign, used, { capture: true, passive: true });
+
+/** Asks Cogora whether it can hear this person. Until then it cannot. It is asked again
+ *  now and then while somebody uses the page and `still` returns true. */
+export async function offer(still) {
+  wanted = still;
+  due = performance.now() + ASK_AGAIN;
   const [answer, { state } = {}] = await Promise.all([
     fetch(HEAR, { credentials: "include" }).catch(() => {}),
     navigator.permissions.query({ name: "microphone" }).catch(() => {}),
@@ -32,8 +47,11 @@ export async function offer() {
 export const streams = () => offered;
 /** Whether the microphone starts at once, without a question to the person. */
 export const ready = () => offered && granted;
-/** From now on the browser's own recognition is used. */
-export const giveUp = () => { offered = false; };
+/** For a while the browser's own recognition is used. */
+export function giveUp() {
+  offered = false;
+  due = performance.now() + REST;
+}
 
 const late = (ms) => new Promise((_, reject) => setTimeout(reject, ms, new Error("it takes too long")));
 
@@ -107,42 +125,73 @@ async function open(takes, wants) {
 }
 
 /** Starts to listen. `on.text` gets the text so far, `on.full` is called when the talk is
- *  as long as it may be, and `on.failed` when Cogora does not take the sound. Nothing
- *  leaves this computer in the first `slip` milliseconds. */
+ *  as long as it may be, and `on.failed` when Cogora does not take the sound. The sound is
+ *  kept until the end, so before that all of it is sent anew, twice at most. Nothing leaves
+ *  this computer in the first `slip` milliseconds. */
 export function talk({ slip }, on) {
-  const name = crypto.randomUUID(), language = navigator.language.split("-")[0];
-  let waiting = [], size = 0, all = 0, part = 0, away = 0, newest = -1, held = true, over = false, failed, mic;
+  const language = navigator.language.split("-")[0];
+  const pieces = [];
+  let all = 0, held = true, over = false, cancelled = false, mic;
+  /** For Cogora each try is a talk of its own. `next` is the first piece that it did not
+   *  send, and `newest` the last part that was answered. */
+  const begin = () => ({ name: crypto.randomUUID(), next: 0, left: all, part: 0, away: 0, newest: -1 });
+  let now = begin(), tries = 1;
 
-  async function send(then) {
+  /** Sends what is left, but at most what one part may have. */
+  async function send(then, mine) {
+    const from = mine.next;
+    let size = 0;
+    while (mine.next < pieces.length && size + pieces[mine.next].byteLength <= SECOND) size += pieces[mine.next++].byteLength;
+    mine.left -= size;
     const body = new Int16Array(size / 2);
     let at = 0;
-    for (const piece of waiting) { body.set(piece, at); at += piece.length; }
-    [waiting, size] = [[], 0];
-    const mine = part++, url = new URL(`${HEAR}/${name}`);
-    url.search = new URLSearchParams({ part: mine, language, then });
-    away++;
+    for (const piece of pieces.slice(from, mine.next)) { body.set(piece, at); at += piece.length; }
+    const part = mine.part++, url = new URL(`${HEAR}/${mine.name}`);
+    url.search = new URLSearchParams({ part, language, then });
+    mine.away++;
     try {
       const response = await fetch(url, { method: "POST", credentials: "include", body, keepalive: then === "cancel" });
-      if (!response.ok) throw new Error(`Cogora answered ${response.status}`);
+      if (!response.ok) {
+        throw Object.assign(new Error(`Cogora answered ${response.status}`), { nobody: response.status === 404 });
+      }
       const { text } = await response.json();
-      if (mine > newest && (!over || then === "end")) on.text(text);
-      newest = Math.max(newest, mine);
+      // A new try begins without words, and those of the last one are still right.
+      const says = part > mine.newest && !over && (text || tries === 1);
+      if (mine === now && !cancelled && (says || then === "end")) on.text(text);
+      mine.newest = Math.max(mine.newest, part);
     } catch (error) {
-      failed ??= error;
+      mine.failed ??= error;
       throw error;
-    } finally { away--; }
+    } finally { mine.away--; }
   }
-  const more = () => send("more").then(pump, (error) => { if (!over) on.failed(error); });
+  /** Begins anew after `mine` failed. Returns false if that is of no use. */
+  async function again(mine) {
+    if (mine !== now) return true;
+    if (tries > WAITS.length || mine.failed.nobody) return false;
+    console.warn(`Babybear sends what it heard again: ${mine.failed}`);
+    now = begin();
+    const wait = WAITS[tries++ - 1];
+    now.waits = new Promise((resolve) => setTimeout(resolve, wait));
+    await now.waits;
+    now.waits = undefined;
+    return true;
+  }
   function pump() {
-    if (!held && !over && !failed && size && away < AT_ONCE) more();
+    while (!held && !over && !now.failed && !now.waits && now.left && now.away < AT_ONCE) more(now);
+  }
+  function more(mine) {
+    send("more", mine).then(pump, async (error) => {
+      if (over || mine !== now) return; // `end` sees to it, or somebody did.
+      if (await again(mine)) pump();
+      else if (!over) on.failed(error);
+    });
   }
   function takes(piece) {
     if (over) return;
     self.sound ||= piece.some((sample) => Math.abs(sample) > LOUD);
-    if (size + piece.byteLength > SECOND) more();
-    waiting.push(piece);
-    size += piece.byteLength;
+    pieces.push(piece);
     all += piece.byteLength;
+    now.left += piece.byteLength;
     pump();
     if (all > LONGEST) on.full();
   }
@@ -161,15 +210,25 @@ export function talk({ slip }, on) {
       await mic.end();
       if (over) return;
       over = true;
-      if (failed) throw failed;
-      await send("end");
+      while (!cancelled) {
+        await now.waits;
+        const mine = now;
+        try {
+          if (mine.failed) throw mine.failed;
+          while (mine.left > SECOND) await send("more", mine);
+          return await send("end", mine);
+        } catch (error) {
+          if (cancelled || !await again(mine)) throw error;
+        }
+      }
     },
     cancel() {
-      if (over) return;
-      over = true;
+      if (cancelled) return;
+      const ended = over;
+      over = cancelled = true;
       mic?.close();
-      [waiting, size] = [[], 0];
-      if (part) send("cancel").catch(() => {});
+      now.next = pieces.length;
+      if (!ended && now.part) send("cancel", now).catch(() => {});
     },
   };
   return self;

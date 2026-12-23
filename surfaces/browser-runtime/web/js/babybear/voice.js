@@ -58,7 +58,9 @@ const AGAIN = "I could not make out what you said. Please say it again.";
 /** Without a key to let go, this pause in milliseconds ends what somebody says, and the
  *  second one what they never began. */
 const PAUSE = 1200, NOTHING = 8000;
-const PATIENCE = 5000; // Milliseconds that the text may take after the last word.
+/** Milliseconds that the text may take after the last word, from the browser, and from
+ *  Cogora, where the sound may have to be sent again. */
+const PATIENCE = 5000, LONGER = 12_000;
 
 let settled = false; // Some browsers say "prompt" even after the person said yes.
 /** Whether the browser just asked the person for the microphone. Throws if they said no. */
@@ -97,7 +99,7 @@ export function listen({ held, deviceOnly }, hears, done) {
       recognition?.abort();
       if (talk && !text) stream.giveUp();
       talk?.cancel();
-    }, PATIENCE);
+    }, talk ? LONGER : PATIENCE);
   };
   /** Whether Cogora hears this. If the microphone does not work that way, the browser's
    *  own recognition still may. */

@@ -48,7 +48,7 @@ const browser = await chromium.launch({ args: [
 ] });
 
 async function until(test, what) {
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 600; i++) {
     const value = await test();
     if (value) return value;
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -97,7 +97,10 @@ async function open(attributes = "", also) {
   const bubble = bear.locator("#bubble"), face = bear.locator("#bear");
   return Object.assign(page, {
     offers, bear,
-    says: (text) => until(async () => await bubble.textContent() === text, `it says "${text}"`),
+    says: async (text) => {
+      try { return await until(async () => await bubble.textContent() === text, `it says "${text}"`); }
+      catch (error) { throw new Error(`${error.message}, and not "${await bubble.textContent()}"`); }
+    },
     looks: (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name),
     count: (what) => page.evaluate((what) => window[what], what),
     down: () => page.keyboard.down("Alt"), up: () => page.keyboard.up("Alt"),
@@ -277,6 +280,41 @@ await check("the microphone button ends by itself after a pause", async () => {
   assert.match(asked.at(-1), /Make it cozy\./);
   await page.close();
 });
+await check("when the provider breaks off, what was said is sent again", async () => {
+  heard.said = (pieces, over) => over ? "Make it cozy." : pieces ? "Make it" : "";
+  for (const [atEnd, breaks] of [[false, 1], [false, 2], [true, 1], [true, 2]]) {
+    const page = await open(), questions = asked.length, talks = heard.talks.length;
+    await offered(page, 204);
+    Object.assign(heard, { atEnd, breaks });
+    await page.down(); await page.looks("listening"); await page.waitForTimeout(2500); await page.up();
+    await page.says("Done.");
+    const tries = heard.talks.slice(talks);
+    assert.equal(tries.length, breaks + 1);
+    assert.ok(seconds(tries.at(-1)) > 2.2, `the last one has all: ${seconds(tries.at(-1))} s`);
+    assert.equal(asked.length, questions + 1, "the cogent is asked once");
+    assert.match(asked.at(-1), /Make it cozy\./);
+    assert.equal(await page.count("recognized"), 0);
+    await page.close();
+  }
+});
+await check("Cogora is asked again only while somebody uses the page", async () => {
+  const page = await open();
+  await offered(page, 204);
+  const later = (minutes) => page.evaluate((minutes) => {
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + minutes * 60_000;
+  }, minutes);
+  await page.mouse.move(5, 5); await later(9); await page.mouse.move(9, 9); await page.waitForTimeout(200);
+  assert.equal(page.offers.length, 1, "it was asked just now");
+  await later(2); await page.waitForTimeout(200);
+  assert.equal(page.offers.length, 1, "nobody is there");
+  await page.mouse.move(5, 5); await page.mouse.move(9, 9);
+  await until(() => page.offers.length === 2, "it is asked again");
+  await page.bear.evaluate((bear) => bear.setAttribute("on-device", ""));
+  await later(11); await page.mouse.move(5, 5); await page.waitForTimeout(200);
+  assert.equal(page.offers.length, 2, "nobody wants it");
+  await page.close();
+});
 await check("without words it says so", async () => {
   heard.said = () => "";
   const page = await open(), questions = asked.length;
@@ -318,6 +356,7 @@ await check("when Cogora does not answer, the browser takes over", async () => {
 });
 await check("when the provider refuses, one talk is lost and the browser takes over", async () => {
   heard.refuse = 403;
+  heard.drop(); // Those that the adapter keeps ready.
   const page = await open();
   await offered(page, 204);
   await page.down(); await page.says("I could not make out what you said. Please say it again."); await page.up();

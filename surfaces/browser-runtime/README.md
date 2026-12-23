@@ -156,10 +156,12 @@ Everywhere else the element is hidden and its coglet is stopped.
 - **Where the sound goes**: to Cogora while you talk, if the user's own Cogent
   (`<home>/cogent`) is bound to a chat adapter registered with `--hears`. That adapter has
   OpenRouter turn it into text, which is there about when you let go of the key. Cogora
-  stores neither the sound nor the text of it. Where the microphone is
-  already allowed it opens a tenth of a second after Option goes down, and the first
-  quarter of a second stays in the page, in case it was a slip.
-- **Without that**, or once it failed, speech is recognized on this computer if the browser can
+  stores neither the sound nor the text of it. The page keeps the sound until the text is
+  there, and sends it again, twice at most, if something breaks. While somebody uses the page
+  it tells Cogora every ten minutes, without any sound, so that a connection is ready. Where the microphone is
+  already allowed it opens a tenth of a second after Option goes down, or a quarter while
+  Babybear listens or answers. The first quarter stays in the page, in case it was a slip.
+- **Without that**, or for two minutes once it failed, speech is recognized on this computer if the browser can
   do that, which takes longer. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
   service, Chrome to Google's. With the attribute `on-device` the sound never
   leaves the computer, neither to Cogora nor to the browser's maker, and there is no

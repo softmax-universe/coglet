@@ -431,7 +431,8 @@ class Babybear extends HTMLElement {
         this.#reveal();
         if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
         if (this.#coglet?.id && this.#mayShow()) {
-          if (!this.hasAttribute("on-device")) offer().then(() => this.#offerMic());
+          const wanted = () => Boolean(this.isConnected && this.#coglet?.id && this.#mayShow() && !this.hasAttribute("on-device"));
+          if (wanted()) offer(wanted).then(() => this.#offerMic());
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;
           this.#waiting = undefined;
