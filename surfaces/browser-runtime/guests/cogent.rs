@@ -218,7 +218,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
-                    if chrome.tasks {
+                    // Then the page wrote the words, and only the person may ask for a task.
+                    let tasks = chrome.tasks && !turn.seen;
+                    if tasks {
                         rules += "\n\n";
                         rules += CHROME.trim();
                         rules += &in_front(&chrome.facts);
@@ -229,7 +231,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                     }
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
-                    (turn.text, chrome.tasks, id)
+                    (turn.text, tasks, id)
                 } else {
                     continue;
                 };

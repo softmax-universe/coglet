@@ -174,7 +174,9 @@ impl Cogent {
                 Ok(())
             }
             Err(why) => {
-                let long = matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
+                // One that has answered before is only busy or away for a while.
+                let long = talk.known.is_none()
+                    && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
                 talk.paused = Some((Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
                 Err(why)
             }
@@ -528,6 +530,17 @@ mod tests {
         assert_eq!(cogent.catch_up(), Err("no_answer"));
         assert_eq!(cogent.tell(), Err("paused"));
         assert_eq!(cogent.talk.lock().unwrap().waiting.len(), 1);
+
+        // One that has answered before is asked again soon.
+        let (url, _told) = cogora(vec![home(), past(json!([])), (409, String::new())]);
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+        });
+        cogent.catch_up().unwrap();
+        cogent.note("1".into(), "Hi", "Hello.");
+        assert_eq!(cogent.tell(), Err("nobody"));
+        assert_ne!(cogent.tell(), Err("paused"));
     }
 
     #[test]

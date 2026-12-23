@@ -109,7 +109,10 @@ try {
   answers.push("CHROME_TASK: Find a lamp.");
   onPage.ask.text = "Find me a lamp in a shop";
   assert.equal((await ask(onPage)).chrome_task.task, "Find a lamp.");
-  assert.deepEqual((await ask({ catch_up: {} })).past.at(-1), ["Make it evening", "Evening it is."], "and no action lines");
+  answers.push("CHROME_TASK: Find a lamp.");
+  const noticed = await ask({ ask: { ...onPage.ask, text: "They touched the sky.", seen: true } });
+  assert.equal(noticed.chrome_task, undefined, "a page can't ask for a task");
+  assert.deepEqual((await ask({ catch_up: {} })).past.at(-2), ["Make it evening", "Evening it is."], "and no action lines");
   console.log("cogent: ok");
 } finally {
   await cogora.close();
