@@ -2,6 +2,18 @@
 use super::*;
 
 impl SurfaceSession {
+    /// Staged rows that a step still has to consume.
+    pub(crate) fn has_staged_inbox(&self) -> bool {
+        self.service
+            .as_ref()
+            .is_some_and(|service| service.lock().is_ok_and(|s| s.has_staged_inbox()))
+    }
+    /// A full staged inbox empties at the next step. With nothing staged the
+    /// frame can never fit, so the refusal stays fatal instead of retrying.
+    pub(super) fn awaits_inbox_drain(&self, error: &str) -> bool {
+        error == crate::execution::INBOX_FULL && self.has_staged_inbox()
+    }
+
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn private_ingress_live(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         self.execution_live.clone()

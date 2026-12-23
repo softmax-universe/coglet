@@ -23,7 +23,15 @@ grows until the person moves the camera. `options.toolbar` is an element of the 
 
 ## The table
 
-One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. A node says
+One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
+tree, folded so far that it fits on a page. The row of a folder, or of a folded coglet, adds up everything in it and
+turns to FAULT if anything in it fails. **List** shows all coglets in one order instead; the choice is kept in
+`localStorage`, which the Softmax app empties when it quits.
+
+The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
+arrow keys, `Home` and `End`; `Enter` or a double click takes the first size back. Sizes are kept like that choice.
+
+A node says
 what it did in `stats`; every field is optional, and a column that no node fills is not shown:
 
 | Field | Meaning | Columns |
@@ -34,13 +42,15 @@ what it did in `stats`; every field is optional, and a column that no node fills
 | `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
 | `pid`, `owner`, `code` | | PID, OWNER, CODE |
 
-`node.note` is the ABOUT text; if it is left out, `subtitle` is. Rates cover the last minute of what the page has
+`node.role` says in one line what a coglet is for. It fills the ROLE column and stands below the name in the panel. If it
+is an empty string, both say that no role is stated. `node.note` takes its place in the column, for example with the
+reason of a fault. Without either the column has `subtitle`. Rates cover the last minute of what the page has
 seen, so the host calls `update()` with every reading, and the trend covers five minutes. A number that no
 host reported stays blank and is never shown as 0.
 
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
-`t` shows the tree, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
+`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
 
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 
@@ -57,7 +67,7 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 - **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
 - **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data.
 - **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move. Same-scope updates preserve manual offsets; a scope change clears them.
-- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `grid`, or a `treegrid` with `t`, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
+- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `treegrid`, or a `grid` as a list, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
 - **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
 
 ## Live router export adapter
@@ -162,7 +172,13 @@ functions `(normalizedNode) => descriptorArray`. Supported descriptors:
 - `{ type: 'pills', title?, items: [value, ...] }`
 - `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
 - `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
+- `{ type: 'metrics', title?, items: [{ name, label?, value, unit?, max?, level?, trend?, note? }, ...] }`:
+  one card per number. `max` adds a bar, `level` (`ok`, `warn` or `bad`) a colour, with a word for the last two, and
+  `trend` (numbers, oldest first) a line.
 - `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
+
+Any of them can have a `source`, a line beside the title for sections that repeat what somebody
+else wrote, such as the coglet itself. A host that passes such data on leaves out `action`.
 
 Values are strings, numbers, or booleans; nested objects/DOM nodes are not
 rendered. Unknown descriptors are ignored. Actions require `onViewAction`;

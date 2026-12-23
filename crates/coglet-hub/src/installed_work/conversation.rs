@@ -10,7 +10,9 @@ use crate::{
         socket::{OperatorSocket, StateLock, read_frame, write_response},
     },
 };
-use coglet_runtime::{DeviceHandler, SurfaceBinding, SurfaceSession, TargetPin};
+use coglet_runtime::{
+    DeviceHandler, PrivateIngressState, SurfaceBinding, SurfaceSession, TargetPin,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -27,13 +29,16 @@ use tokio::{sync::oneshot, task::JoinHandle};
 const CATALOG: &str = include_str!("../../../../spec/products/babybear/messaging.catalog.v1.json");
 const CATALOG_SHA256: &str =
     include_str!("../../../../spec/products/babybear/messaging.catalog.v1.sha256");
+const MESSAGE: &str = "messaging.chat_message";
+const SEND: &str = "messaging.chat_send";
 const RECEIPT: &str = "messaging.chat_receipt";
 /// What this source may emit. It never emits `chat_receipt`.
-const EVENTS: [&str; 2] = ["messaging.chat_message", "messaging.chat_send"];
+const EVENTS: [&str; 2] = [MESSAGE, SEND];
+/// The owner coglet answers request `<id>` by writing `<id>.json` here.
+const REPLIES: &str = "/data/conversation/replies";
+const MAX_REPLY_FILE: usize = 131_072;
 const GRANT_US: u64 = 365 * 24 * 3600 * 1_000_000;
 const BEAT: Duration = Duration::from_millis(500);
-const MAX_RECEIPTS: usize = 16;
-const MAX_RECORDS: usize = 4096;
 
 /// The one UID mapping. It is read only from the protected host configuration;
 /// no socket operation creates or changes it.
@@ -42,8 +47,8 @@ const MAX_RECORDS: usize = 4096;
 pub(super) struct Config {
     socket_dir: PathBuf,
     uid: u32,
-    owner: String,
-    source: String,
+    pub(super) owner: String,
+    pub(super) source: String,
     actor: String,
 }
 
@@ -53,6 +58,11 @@ fn service_uid() -> u32 {
 }
 
 impl Config {
+    /// What queued sends stay bound to across restarts.
+    pub(super) fn retained(&self) -> (String, String, String) {
+        (self.owner.clone(), self.source.clone(), self.actor.clone())
+    }
+
     /// The source and owner must be dedicated: a Work target's queue admits
     /// only Work events.
     pub(super) fn check(&self, work: &[TargetSettings]) -> Result<(), String> {
@@ -82,19 +92,31 @@ fn pins_messaging(pin: &TargetPin) -> bool {
         .any(|p| p.sha256 == wanted)
 }
 
-/// Newest first and bounded: only this source's receipts for this request.
-fn receipts(records: &[Value], source: &str, request: &Value) -> Vec<Value> {
-    records
-        .iter()
-        .rev()
-        .take(MAX_RECORDS)
-        .flat_map(|r| r["events"].as_array().into_iter().flatten().rev())
-        .filter(|e| {
-            e["source"] == source && e["kind"] == RECEIPT && &e["payload"]["request_id"] == request
-        })
-        .take(MAX_RECEIPTS)
-        .map(|e| e["payload"].clone())
-        .collect()
+/// The only reply shape disclosed: a catalog `chat_message` for the
+/// conversation that the request came from.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    network: String,
+    conversation_id: String,
+    message_id: String,
+    sender_id: String,
+    text: String,
+    received_ms: u64,
+}
+
+fn reply_message(file: &[u8], send: &Value) -> Option<Reply> {
+    if file.len() > MAX_REPLY_FILE {
+        return None;
+    }
+    let reply: Reply = serde_json::from_slice(file).ok()?;
+    let id = |v: &str| !v.is_empty() && v.chars().count() <= 256;
+    (send["network"] == reply.network.as_str()
+        && send["conversation_id"] == reply.conversation_id.as_str()
+        && id(&reply.message_id)
+        && id(&reply.sender_id)
+        && reply.text.len() <= 16_384)
+        .then_some(reply)
 }
 
 /// Single owner of the source session, on one blocking thread.
@@ -143,20 +165,24 @@ impl Owner {
             now,
             json!({"type":"capabilities","body":{"revision":1,"clock":now,"entries":[{"name":"messaging.store","events":EVENTS,"reads":[],"actions":[],"exclusive":[],"schemas":schemas}],"correlation_id":"b".repeat(32)}}),
         )?;
-        // One long grant: replacing it raises the epoch, which discards every
-        // queued unattempted event of this source.
-        let expires = now.checked_add(self.grant_us).ok_or(Error::Invalid)?;
-        send(
-            &mut s,
-            now,
-            json!({"type":"grants","body":{"epoch":epoch,"entries":[{"coglet":self.config.owner,"operations":EVENTS,"resources":[],"expires":expires}],"correlation_id":"c".repeat(32)}}),
-        )?;
+        // One long retained grant: replacing it raises the epoch, which
+        // discards every queued unattempted event of this source.
+        if !s.resume_retained_grant(now).map_err(|_| Error::Denied)? {
+            let expires = now.checked_add(self.grant_us).ok_or(Error::Invalid)?;
+            send(
+                &mut s,
+                now,
+                json!({"type":"grants","body":{"epoch":epoch,"entries":[{"coglet":self.config.owner,"operations":EVENTS,"resources":[],"expires":expires}],"correlation_id":"c".repeat(32)}}),
+            )?;
+            s.retain_grant(&self.config.owner, &self.config.actor, now)
+                .map_err(|_| Error::Unavailable)?;
+        }
         Ok(s)
     }
 
     /// Keep the session inside its inactivity bound and offer queued events to
-    /// the owner. Only a closed session is replaced, because closing one
-    /// discards what it had queued.
+    /// the owner. A closed session is replaced and
+    /// resumes the retained grant.
     fn beat(&mut self) -> crate::Result<()> {
         self.beaten = Instant::now();
         if self.session.as_ref().is_none_or(SurfaceSession::is_closed) {
@@ -235,6 +261,16 @@ impl Owner {
         if self.admitted(&event_id)? {
             return Ok(());
         }
+        // The reply file and the receipt are keyed by request_id alone.
+        if let Some(request) = value["params"]["payload"]["request_id"].as_str()
+            && self
+                .runtime
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .private_ingress_admitted(&self.config.source, SEND, request)
+        {
+            return Err(Error::Denied);
+        }
         self.beat()?;
         let now = self.now()?;
         let seq = self
@@ -280,34 +316,64 @@ impl Owner {
         }
     }
 
+    fn permit(&self, kind: &str) -> crate::Result<coglet_runtime::PrivateExportPermit> {
+        self.handler
+            .authorize_private_export(
+                &self.config.owner,
+                &self.config.source,
+                kind,
+                &self.config.actor,
+            )
+            .map_err(|_| Error::Denied)
+    }
+
+    /// The receipt and reply for one `chat_send`, produced from the owner's
+    /// WAL. Nothing while the request is unknown or still queued.
+    fn outcome(&self, request_id: &str) -> crate::Result<(Vec<Value>, Vec<Reply>)> {
+        let runtime = self.runtime.lock().map_err(|_| Error::Unavailable)?;
+        let Some((event, state)) =
+            runtime.private_ingress_outcome(&self.config.source, SEND, request_id)
+        else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let delivered = match state {
+            PrivateIngressState::Queued => return Ok((Vec::new(), Vec::new())),
+            PrivateIngressState::Committed => true,
+            PrivateIngressState::Dropped => false,
+        };
+        let mut receipt = json!({"request_id":request_id,"delivered":delivered});
+        let mut messages = Vec::new();
+        if delivered {
+            let path = format!("{REPLIES}/{request_id}.json");
+            let file = runtime
+                .private_derived_read(&self.config.actor, &path)
+                .map_err(|_| Error::Denied)?;
+            if let Some(reply) = file.and_then(|f| reply_message(&f, &event["payload"])) {
+                receipt["message_id"] = json!(reply.message_id);
+                messages.push(reply);
+            }
+        }
+        Ok((vec![receipt], messages))
+    }
+
     /// Read-only and not retained: polling must not consume operator quota, and
     /// private bytes are not copied into the Store.
     fn reply(&self, request: &Request) -> crate::Result<Value> {
         let value = request.value();
-        let permit = self
-            .handler
-            .authorize_private_export(
-                &self.config.owner,
-                &self.config.source,
-                RECEIPT,
-                &self.config.actor,
-            )
-            .map_err(|_| Error::Denied)?;
-        let found = receipts(
-            self.runtime
-                .lock()
-                .map_err(|_| Error::Unavailable)?
-                .records(),
-            &self.config.source,
-            &value["params"]["request_id"],
-        );
-        self.handler
-            .recheck_private_export(&permit)
-            .map_err(|_| Error::Denied)?;
+        let id = value["params"]["request_id"]
+            .as_str()
+            .ok_or(Error::Invalid)?;
+        let permits = [self.permit(RECEIPT)?, self.permit(MESSAGE)?];
+        let (receipts, messages) = self.outcome(id)?;
+        for permit in &permits {
+            self.handler
+                .recheck_private_export(permit)
+                .map_err(|_| Error::Denied)?;
+        }
         Ok(
             json!({"version":"local-3","operation_id":value["operation_id"],"op":value["op"],
             "receipt":{"operation_id":value["operation_id"],"state":"applied","step":0,"error":null},
-            "result":{"receipts":found},"error":null}),
+            "result":{"receipts":receipts,"messages":messages},"error":null}),
         )
     }
 }
@@ -382,7 +448,7 @@ impl Server {
             .provision_private_owner(
                 &config.owner,
                 &config.source,
-                vec![EVENTS[0].into(), RECEIPT.into(), EVENTS[1].into()],
+                vec![MESSAGE.into(), RECEIPT.into(), SEND.into()],
                 BTreeSet::from([config.actor.clone()]),
             )
             .await
@@ -424,7 +490,7 @@ impl Server {
                     eprintln!("installed Work conversation session refused");
                 }
             }
-            // Dropping a session does not purge what it queued; disconnect does.
+            // The retained grant keeps what this session queued.
             if let Some(mut session) = owner.session.take() {
                 session.disconnect();
             }
@@ -436,7 +502,21 @@ impl Server {
         })
     }
 
-    /// Ends the source session, discarding its queued unattempted events.
+    /// Conversation depends on no Work peer: if Work ended by itself, keep
+    /// serving until the host is stopped, then shut down.
+    pub(super) async fn outlive_work(
+        self,
+        work_ended: Option<&str>,
+        stop: &mut oneshot::Receiver<()>,
+    ) {
+        if let Some(reason) = work_ended {
+            eprintln!("installed Work ended: {reason}; conversation retained");
+            let _ = stop.await;
+        }
+        self.shutdown().await;
+    }
+
+    /// Ends the source session. Its queued events stay for the next start.
     pub(super) async fn shutdown(mut self) {
         self.stop.store(true, Ordering::Release);
         self.accept.abort();

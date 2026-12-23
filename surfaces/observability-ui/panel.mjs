@@ -7,6 +7,7 @@
  */
 
 import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor } from './model.mjs';
+import { NO_ROLE } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => {
@@ -56,14 +57,58 @@ async function dispatchHost(options, key, button, invoke) {
 }
 const dispatchKey = (kind, node, id = '') => JSON.stringify([kind, node.address, id]);
 const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+const SCALED = ['ms', '%', 'B'];
+/** 1234567 -> 1,234,567 and 0.123456 -> 0.1235; text stays as it is. */
+function shownValue(value, unit) {
+  if (typeof value !== 'number') return scalar(value) ? [scalar(value), unit].filter(Boolean).join(' ') : '—';
+  if (!Number.isFinite(value)) return '—';
+  if (SCALED.includes(unit)) return fmtRate(value, unit);
+  const text = value.toLocaleString('en-US', Number.isInteger(value) || Math.abs(value) >= 1000
+    ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 4 });
+  return unit ? `${text} ${unit}` : text;
+}
+const LEVELS = { warn: 'warning', bad: 'bad' };
+function metricCard(m) {
+  const level = typeof m.level === 'string' && Object.hasOwn(LEVELS, m.level) ? m.level : 'ok';
+  const card = el('div', { class: 'cv-metric', 'data-level': level });
+  const top = el('div', { class: 'cv-top' });
+  top.append(el('span', {}, scalar(m.label) || scalar(m.name)));
+  // The colour alone would not tell everybody.
+  if (level !== 'ok') top.append(el('span', { class: 'cv-level' }, LEVELS[level]));
+  const unit = scalar(m.unit), limited = Number.isFinite(m.value) && Number.isFinite(m.max) && m.max > 0;
+  // `3 of 8 jobs`, but `1.0 MiB of 2.0 GiB`.
+  const fixed = SCALED.includes(unit) ? unit : '';
+  card.append(top, el('span', { class: 'cv-value' }, limited
+    ? `${shownValue(m.value, fixed)} of ${shownValue(m.max, unit)}` : shownValue(m.value, unit)));
+  if (limited) {
+    const bar = el('div', { class: 'cv-bar' }), fill = el('div');
+    fill.style.width = `${Math.min(100, Math.max(0, (100 * m.value) / m.max))}%`;
+    bar.append(fill);
+    card.append(bar);
+  }
+  const trend = (Array.isArray(m.trend) ? m.trend.slice(-1000) : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
+  if (trend.filter(p => p.v !== null).length > 1) card.append(sparklineSvg(trend, 'currentColor'));
+  if (scalar(m.note)) card.append(el('span', { class: 'cv-note' }, scalar(m.note)));
+  return card;
+}
 export function renderDescriptors(descriptors, node, options = {}) {
   const wrap = el('div', { class: 'coglet-view' });
   for (const d of descriptors) {
     if (!d || Object.getPrototypeOf(d) !== Object.prototype
-      || !['kv', 'pills', 'table', 'sparkline', 'action'].includes(d.type)) continue;
+      || !['kv', 'pills', 'table', 'sparkline', 'metrics', 'action'].includes(d.type)) continue;
     const section = el('section', { class: 'sp-section declarative-view', 'data-view-type': d.type });
-    if (scalar(d.title)) section.append(el('h3', {}, scalar(d.title)));
-    if (d.type === 'kv') {
+    const title = scalar(d.title), source = scalar(d.source);
+    if (title || source) {
+      const head = el('div', { class: 'sp-section-head' });
+      if (title) head.append(el('h3', {}, title));
+      if (source) head.append(el('span', { class: 'cv-source' }, source));
+      section.append(head);
+    }
+    if (d.type === 'metrics') {
+      const grid = el('div', { class: 'cv-metrics' });
+      for (const m of Array.isArray(d.items) ? d.items : []) if (m && typeof m === 'object') grid.append(metricCard(m));
+      section.append(grid);
+    } else if (d.type === 'kv') {
       const dl = el('dl');
       for (const pair of Array.isArray(d.items) ? d.items : []) {
         if (!Array.isArray(pair)) continue;
@@ -109,6 +154,76 @@ export function renderDescriptors(descriptors, node, options = {}) {
   return wrap;
 }
 
+/**
+ * An edge that is dragged to resize something: also with the arrow keys, and a double click takes the first
+ * size back. The size is the CSS variable `name` on the root, in px, so that it outlasts a panel drawn again.
+ * @param {object} o `name`, `label`, `initial`, `min`, `max` (a function), `axis` ('x' or 'y') and
+ *   `grows` (1 if it gets larger to the right or down, -1 if to the left or up); `size` tells the size on
+ *   the page where that can be less, as with a list of few lines
+ */
+export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows, size = null }) {
+  const key = `coglet-console${name}`;
+  const edge = el('div', { class: `obs-edge obs-edge-${axis}`, role: 'separator', tabindex: '0', 'aria-label': label,
+    'aria-orientation': axis === 'x' ? 'vertical' : 'horizontal', title: `${label}: drag, or double-click for the first size` });
+  const most = () => Math.max(min, Math.round(max()));
+  const wanted = () => parseFloat(rootEl.style.getPropertyValue?.(name)) || initial;
+  const now = () => Math.min(most(), wanted());
+  const shown = () => size?.() || now();
+  const tell = (px = shown()) => { edge.setAttribute('aria-valuemin', String(min)); edge.setAttribute('aria-valuemax', String(most())); edge.setAttribute('aria-valuenow', String(px)); };
+  const set = (px) => { rootEl.style.setProperty?.(name, `${Math.round(Math.max(min, Math.min(most(), px)))}px`); tell(); };
+  const keep = () => { try { localStorage.setItem(key, String(wanted())); } catch { /* the page may keep nothing */ } };
+  const reset = () => {
+    rootEl.style.removeProperty?.(name); tell();
+    try { localStorage.removeItem(key); } catch { /* nothing was kept */ }
+  };
+  if (!rootEl.style.getPropertyValue?.(name)) {
+    let kept = NaN;
+    try { kept = parseFloat(localStorage.getItem(key)); } catch { /* the page may keep nothing */ }
+    // A small window shows less of it; the size itself is for the next large one.
+    if (kept >= min) rootEl.style.setProperty?.(name, `${kept}px`);
+  }
+  edge.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    edge.focus({ preventScroll: true });
+    const at = ev => (axis === 'x' ? ev.clientX : ev.clientY), from = at(e), start = shown();
+    let moved = false;
+    // On the window, because an update may draw the panel again meanwhile.
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (ev.buttons === 0 || !rootEl.isConnected) { end(ev); return; }
+      if (!moved && Math.abs(at(ev) - from) < 3) return;
+      moved = true;
+      set(start + (at(ev) - from) * grows);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      rootEl.classList.remove('resizing-x', 'resizing-y');
+      if (moved && rootEl.isConnected) keep();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    rootEl.classList.add(`resizing-${axis}`);
+  });
+  edge.addEventListener('dblclick', (e) => { e.stopPropagation(); reset(); });
+  edge.addEventListener('focus', () => tell());
+  edge.addEventListener('keydown', (e) => {
+    const step = { x: { ArrowLeft: -20, ArrowRight: 20 }, y: { ArrowUp: -20, ArrowDown: 20 } }[axis][e.key];
+    if (step) set(shown() + step * grows);
+    else if (e.key === 'Home') set(min);
+    else if (e.key === 'End') set(most());
+    else if (e.key === 'Enter') { reset(); e.preventDefault(); return; }
+    else return;
+    e.preventDefault(); e.stopPropagation(); keep();
+  });
+  tell(now()); // it is on no page yet
+  return edge;
+}
+
 export function createPanel(rootEl, callbacks, options = {}) {
   const state = {
     tab: 'overview',
@@ -125,6 +240,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
     lastSelectedIds: new Set(),
   };
 
+  // One element for all drawings of the panel, so that an update does not take the focus from it.
+  const logsEdge = resizeEdge(rootEl, {
+    name: '--logs', label: 'Height of the logs', initial: 200, min: 80, axis: 'y', grows: 1,
+    max: () => Math.max(600, rootEl.clientHeight || 0), size: () => logsEdge.previousElementSibling?.offsetHeight,
+  });
   const aside = el('aside', { class: 'obs-panel', hidden: '', 'aria-label': 'Coglet telemetry and details' });
   const header = el('div', { class: 'sp-header' });
   const eyebrow = el('div', { class: 'sp-eyebrow' });
@@ -133,10 +253,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
   closeBtn.addEventListener('click', () => callbacks.onClearSelection());
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
+  const roleEl = el('p', { class: 'sp-role' });
   const descEl = el('p', { class: 'sp-sub' });
   const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, descEl, statusEl, actionsEl);
+  header.append(eyebrow, titleEl, roleEl, descEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
@@ -172,7 +293,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
     tabbar.append(button);
     return button;
   });
-  aside.append(header, tabbar, toolbar, body);
+  aside.append(header, tabbar, toolbar, body, resizeEdge(rootEl, {
+    name: '--side', label: 'Width of the details', initial: 420, min: 300, axis: 'x', grows: -1,
+    // The table keeps 320 px next to it, or it covers a small page.
+    max: () => { const all = rootEl.clientWidth || 1280; return all >= 900 ? all - 320 : all - 12; },
+  }));
   rootEl.append(aside);
 
   // Container-scoped Find dialog
@@ -342,7 +467,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     inp.addEventListener('input', () => { state.logQuery = inp.value; drawLogs(); });
     warnBtn.addEventListener('click', () => { state.logWarnOnly = !state.logWarnOnly; warnBtn.classList.toggle('active', state.logWarnOnly); drawLogs(); });
     row.append(inp, warnBtn);
-    sec.append(row, list);
+    sec.append(row, list, logsEdge);
     drawLogs();
     return sec;
   }
@@ -488,10 +613,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
     const caret = filter && filter === body.getRootNode?.().activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
+    const onEdge = logsEdge === body.getRootNode?.().activeElement;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
     draw(model, selectedIds, key);
     if (!same || tab !== state.tab || aside.hidden) return;
     for (const d of body.querySelectorAll('details[data-key]')) d.open = opened.has(d.dataset.key);
+    if (onEdge) logsEdge.focus({ preventScroll: true });
     if (caret) {
       const next = body.querySelector('.log-filter-input');
       next?.focus({ preventScroll: true });
@@ -520,7 +647,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const n = selNodes[0];
       addrEl.textContent = n.address;
       titleEl.textContent = n.label;
-      descEl.textContent = n.description || n.subtitle || n.kind;
+      const role = n.role ?? null;
+      roleEl.hidden = role === null;
+      roleEl.textContent = role || NO_ROLE;
+      roleEl.classList.toggle('unstated', !role);
+      // The role says what it is; without one something else has to.
+      descEl.textContent = n.description || (role === null ? n.subtitle || n.kind : '');
+      descEl.hidden = !descEl.textContent;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);
@@ -538,6 +671,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     } else {
       addrEl.textContent = `${selNodes.length} selected nodes`;
       titleEl.textContent = 'Multi-Select Flow Isolation';
+      roleEl.hidden = true;
+      descEl.hidden = false;
       descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
       const sec = el('section', { class: 'sp-section' });
       const pills = el('div', { class: 'multi-pill-list' });
@@ -586,7 +721,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!state.lastModel) return;
     const q = searchInput.value.trim().toLowerCase();
     const matches = [...state.lastModel.nodes.values()].filter(n => !q
-      || `${n.address} ${n.label} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
+      || `${n.address} ${n.label} ${n.role ?? ''} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
     for (const n of matches) {
       const btn = el('button', { type: 'button', class: 'obs-search-item' });
       btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));

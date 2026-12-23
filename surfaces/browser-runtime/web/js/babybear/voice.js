@@ -1,8 +1,11 @@
-// What a browser offers in place of the Softmax app's voice: its own speech for the
-// answers, and its own speech recognition. That runs on this computer if the browser
-// can do it there. If not, or once that failed, the browser sends the sound to its
-// maker, in Chrome to Google. A page that does not want this asks for recognition on
-// the device only.
+// What a page has in place of the Softmax app's voice: the browser's own speech for the
+// answers, and two ways to turn speech into text. If Cogora can hear, the sound goes there
+// while somebody talks (stream.js), which is quicker. Else the browser recognizes it, on
+// this computer if it can do it there. If not, or once that failed, the browser sends the
+// sound to its maker, in Chrome to Google. A page that wants the sound to stay on the
+// computer asks for recognition on the device only.
+import * as stream from "./stream.js";
+
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const options = () => ({ langs: [navigator.language], processLocally: true });
 
@@ -33,8 +36,13 @@ async function onDevice() {
   try { return await Recognition.available(options()); } catch { return "unavailable"; }
 }
 export async function canListen(deviceOnly) {
+  if (!deviceOnly && stream.streams()) return true;
   return Boolean(Recognition) && (!deviceOnly || await onDevice() !== "unavailable");
 }
+/** Milliseconds before anybody can know that a key is held on purpose at which `listen`
+ *  may be called already, because it then keeps the sound here for that long. */
+export const early = (deviceOnly) => !deviceOnly && stream.ready() ? EARLY : 0;
+const EARLY = 150;
 
 const DENIED = "I may not use the microphone here. You can allow it in the browser's settings for this page.";
 const SILENCE = "I heard no sound. Is the right microphone chosen, and is it on?";
@@ -46,7 +54,13 @@ const TROUBLES = {
   network: "I cannot reach the service that turns speech into text.",
   "language-not-supported": `This browser does not understand speech in the language ${navigator.language}.`,
 };
-const PATIENCE = 5000; // Milliseconds that the text may take after the last word.
+const AGAIN = "I could not make out what you said. Please say it again.";
+/** Without a key to let go, this pause in milliseconds ends what somebody says, and the
+ *  second one what they never began. */
+const PAUSE = 1200, NOTHING = 8000;
+/** Milliseconds that the text may take after the last word, from the browser, and from
+ *  Cogora, where the sound may have to be sent again. */
+const PATIENCE = 5000, LONGER = 12_000;
 
 let settled = false; // Some browsers say "prompt" even after the person said yes.
 /** Whether the browser just asked the person for the microphone. Throws if they said no. */
@@ -68,21 +82,89 @@ let failures = 0;
  *  far, and `cancel` without any. While the browser asks for the microphone nothing can
  *  be cancelled, because `done` still tells the person how that went. */
 export function listen({ held, deviceOnly }, hears, done) {
-  let recognition, local, text = "", began = false, sound = false, trouble, patience;
+  let recognition, talk, pause, local, text = "", again = false, began = false, sound = false, trouble, patience;
+  const since = performance.now();
   let asking = true, finished = false, cancelled = false, over = false;
   const end = (why) => {
     if (over) return;
     over = true;
     clearTimeout(patience);
+    clearTimeout(pause);
     done(cancelled ? "" : text.trim(), why);
   };
   const wait = () => {
     patience = setTimeout(() => {
       if (local === "available" && !text) failures = 2;
+      if (talk) text = ""; // The last words are missing.
       end(local === "available" ? "The speech recognition on this computer does not answer." : TROUBLES.network);
       recognition?.abort();
-    }, PATIENCE);
+      if (talk) stream.giveUp();
+      talk?.cancel();
+    }, talk ? LONGER : PATIENCE);
   };
+  /** Whether Cogora hears this. If the microphone does not work that way, the browser's
+   *  own recognition still may. */
+  async function streamed() {
+    const rest = (ms) => { if (!held) { clearTimeout(pause); pause = setTimeout(finish, ms); } };
+    talk = stream.talk({ slip: EARLY }, {
+      text(now) {
+        if (over || (now === text && !again)) return;
+        again = false;
+        text = now;
+        hears(text);
+        if (text) rest(PAUSE);
+      },
+      full: () => finish(),
+      // No text comes for a while, which is no pause of the person.
+      again() { again = true; rest(NOTHING); },
+      failed(error) {
+        console.warn(`Babybear cannot listen through Cogora: ${error}`);
+        stream.giveUp();
+        if (finished) return; // Then `finish` tells.
+        text = "";
+        end(AGAIN);
+        talk.cancel();
+      },
+    });
+    try { await talk.began; } catch (error) {
+      talk.cancel();
+      talk = undefined;
+      if (over) return true;
+      if (error.name === "NotAllowedError") end(DENIED);
+      else if (error.name === "NotFoundError") end(TROUBLES["audio-capture"]);
+      else {
+        console.warn(`Babybear cannot listen through Cogora: ${error}`);
+        stream.giveUp();
+        // The browser may send the sound away, so the key first has to be held on purpose.
+        if (held) await new Promise((resolve) => setTimeout(resolve, EARLY - (performance.now() - since)));
+        return false;
+      }
+      return true;
+    }
+    if (over) return true;
+    began = true;
+    if (finished) { talk.cancel(); end(TOO_SHORT); }
+    else { if (!text) hears(""); rest(NOTHING); }
+    return true;
+  }
+  async function stopTalk() {
+    let why;
+    try { await talk.end(); } catch (error) {
+      if (over) return;
+      console.warn(`Babybear cannot listen through Cogora: ${error}`);
+      stream.giveUp();
+      text = ""; // The last words are missing.
+      why = AGAIN;
+    }
+    end(why ?? (talk.sound ? NO_WORDS : SILENCE));
+  }
+  function finish() {
+    if (finished) return;
+    finished = true;
+    recognition?.stop();
+    if (began && talk) stopTalk();
+    if (!asking) wait();
+  }
   (async () => {
     try {
       // The question takes the keyboard, so nobody can go on holding a key.
@@ -91,6 +173,9 @@ export function listen({ held, deviceOnly }, hears, done) {
     asking = false;
     if (cancelled) return end();
     if (finished) wait();
+    if (!deviceOnly && stream.streams() && await streamed()) return;
+    if (over) return;
+    if (!Recognition) return end("This browser cannot turn speech into text. Click me to type.");
     try {
       local = failures > 1 && !deviceOnly ? "unavailable" : await onDevice();
       if (local !== "available" && local !== "unavailable") {
@@ -114,7 +199,17 @@ export function listen({ held, deviceOnly }, hears, done) {
       recognition.onsoundstart = recognition.onspeechstart = () => { sound = true; };
       recognition.onresult = ({ results }) => {
         text = [...results].map(([best]) => best.transcript).join("");
-        if (!over) hears(text);
+        if (over) return;
+        hears(text);
+        // The browser takes its time to say that this was all.
+        clearTimeout(pause);
+        if (finished && text && [...results].every((result) => result.isFinal)) {
+          pause = setTimeout(() => {
+            if (local === "available") failures = 0;
+            end();
+            recognition.abort();
+          }, 250);
+        }
       };
       recognition.onerror = ({ error }) => {
         console.warn(`Babybear cannot listen${local === "available" ? " on this computer" : ""}: ${error}`);
@@ -133,18 +228,15 @@ export function listen({ held, deviceOnly }, hears, done) {
     }
   })();
   return {
-    finish() {
-      if (finished) return;
-      finished = true;
-      recognition?.stop();
-      if (!asking) wait();
-    },
+    finish,
+    get finished() { return finished; },
     /** Whether it did. */
     cancel() {
       cancelled = true;
       if (asking) return false;
       end();
       recognition?.abort();
+      talk?.cancel();
       return true;
     },
   };

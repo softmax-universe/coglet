@@ -134,9 +134,13 @@ fn read_until(
             .checked_duration_since(Instant::now())
             .filter(|d| !d.is_zero())
             .ok_or_else(failure)?;
-        socket
-            .set_read_timeout(Some(remaining))
-            .map_err(|_| failure())?;
+        match socket.set_read_timeout(Some(remaining)) {
+            Ok(()) => {}
+            // Darwin returns EINVAL once the peer has shut down. The reply may
+            // still be buffered, and reading it can no longer block.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {}
+            Err(_) => return Err(failure()),
+        }
         match socket.read(bytes) {
             Ok(0) => return Err(failure()),
             Ok(n) => {

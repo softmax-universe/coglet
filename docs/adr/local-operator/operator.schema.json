@@ -67,8 +67,19 @@
       "properties": {"request_id": {"$ref": "#/$defs/id"}}
     },
     "conversation-reply-result": {
-      "type": "object", "additionalProperties": false, "required": ["receipts"],
-      "properties": {"receipts": {"type": "array", "maxItems": 16, "items": {
+      "type": "object", "additionalProperties": false, "required": ["receipts", "messages"],
+      "properties": {"messages": {"type": "array", "maxItems": 1, "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["network", "conversation_id", "message_id", "sender_id", "text", "received_ms"],
+        "properties": {
+          "network": {"enum": ["discord", "slack", "signal", "whatsapp", "phone", "ring"]},
+          "conversation_id": {"type": "string", "minLength": 1, "maxLength": 256},
+          "message_id": {"type": "string", "minLength": 1, "maxLength": 256},
+          "sender_id": {"type": "string", "minLength": 1, "maxLength": 256},
+          "text": {"type": "string", "maxLength": 16384},
+          "received_ms": {"$ref": "#/$defs/uint"}
+        }
+      }}, "receipts": {"type": "array", "maxItems": 1, "items": {
         "type": "object", "additionalProperties": false, "required": ["request_id", "delivered"],
         "properties": {"request_id": {"$ref": "#/$defs/id"}, "delivered": {"type": "boolean"}, "message_id": {"type": "string", "minLength": 1}}
       }}}

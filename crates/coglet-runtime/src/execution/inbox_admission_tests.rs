@@ -325,3 +325,187 @@ fn large_host_bytes_rejected_calls_are_bounded_and_abort_cleanly() {
 fn oversized_step_output_aborts_deterministically_at_capacity() {
     burst_with(false, Mode::Oversized, 64_000_000, WASM_3_MIB);
 }
+
+/// Stage hub rows until not even a tiny one is admitted.
+pub(super) fn fill(state: &mut ServiceState, now: u64) {
+    let mut n = 0;
+    for size in [60 * 1024, 1] {
+        loop {
+            let mut row = event(n);
+            row["payload"]["text"] = json!("x".repeat(size));
+            n += 1;
+            assert!(n < 400, "inbox never filled");
+            match RuntimeService::stage_inbox(
+                state,
+                row,
+                now,
+                "hub.inbox",
+                &format!("hub:{}", "1".repeat(64)),
+                &json!(format!("{n:032x}")),
+            ) {
+                Ok(()) => {}
+                Err(error) => {
+                    assert!(error.contains("resource_exhausted"), "{error}");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// A surface receipt refused by a full inbox is held, then admitted after a step.
+fn receipt_waits_for_drain(accepted: bool, over_socket: bool) {
+    let mut setup = setup();
+    setup["manifest"]["budgets"]["max_events"] = json!(512);
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = RuntimeService::open(&dir.path().join("state.wal"), &setup, 512).unwrap();
+    let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
+    let surface = format!("surface:{}", "b".repeat(64));
+    let id = "4".repeat(32);
+    fill(&mut service.state, 10);
+    // The transport reads the supervised clock, which needs an anchor before
+    // any dispatch exists.
+    #[cfg(all(unix, feature = "native-engine"))]
+    if over_socket {
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("capacity".into(), 0))));
+        service.supervised_now().unwrap();
+    }
+    // Added after the fill, so no capacity was reserved for this receipt: the
+    // room is gone, as after earlier large receipts.
+    let action = json!({"coglet":owner,"id":id,"capability":"expression.set",
+        "args":{"channel":"face","value":{}},"deadline":5000,"correlation_id":id});
+    service
+        .state
+        .runtime
+        .pending_actions
+        .insert(id.clone(), action.clone());
+    service
+        .state
+        .runtime
+        .ledger
+        .entry("actions".into())
+        .or_default()
+        .insert(id.clone());
+    let staged = service.state.staged_boundary.as_mut().unwrap();
+    staged.runtime.pending_actions = service.state.runtime.pending_actions.clone();
+    staged.runtime.ledger = service.state.runtime.ledger.clone();
+    service.state.dispatches.insert(
+        id.clone(),
+        dispatch::Dispatch {
+            intent: action.clone(),
+            surface: surface.clone(),
+            browser_work: None,
+            browser_origin: None,
+            envelope_hex: hex::encode(
+                cbor(&json!({"type":"act","body":{"grant_epoch":1,"action":action}})).unwrap(),
+            ),
+            prepared_at: 0,
+            terminal_at: None,
+            accept: accepted.then(|| json!({"id":id,"correlation_id":id,"accepted":true})),
+            outcome: None,
+            stopped: false,
+            retention_retired_at: None,
+        },
+    );
+    let service = std::sync::Arc::new(std::sync::Mutex::new(service));
+    let mut session = crate::SurfaceSession::with_service(
+        crate::SurfaceBinding::new(surface.clone(), vec![owner]).unwrap(),
+        service.clone(),
+    )
+    .unwrap();
+    let frame = |kind: &str, body: Value| cbor(&json!({"type":kind,"body":body})).unwrap();
+    for (kind, body) in [
+        (
+            "hello",
+            json!({"surface":surface,"offer":{"versions":["0.1"]},"clock":1000,"correlation_id":"1".repeat(32)}),
+        ),
+        (
+            "capabilities",
+            json!({"revision":1,"clock":1000,"entries":[],"correlation_id":"2".repeat(32)}),
+        ),
+        (
+            "grants",
+            json!({"epoch":1,"entries":[],"correlation_id":"3".repeat(32)}),
+        ),
+    ] {
+        assert_eq!(session.send(&frame(kind, body), 0), 0, "{kind}");
+    }
+    let error = json!({"code":"unavailable","message":"offline","retryable":false});
+    let raw = if accepted {
+        frame(
+            "event",
+            json!({"source":surface,"kind":"action.outcome","seq":1,"logical_time":1000,"correlation_id":id,
+                "payload":{"id":id,"correlation_id":id,"status":"failed","error":error}}),
+        )
+    } else {
+        frame(
+            "accept",
+            json!({"id":id,"correlation_id":id,"accepted":false,"error":error}),
+        )
+    };
+    let snapshot = || serde_json::to_value(&service.lock().unwrap().state).unwrap();
+    let before = snapshot();
+    assert_eq!(session.send(&raw, 1000), 1);
+    assert!(!session.is_closed());
+    assert!(snapshot() == before, "refusal advanced state");
+
+    let mut context = setup["inputs"].clone();
+    context["budgets"]["max_events"] = json!(512);
+    let script = setup["guest_script"].clone();
+    let stepper = service.clone();
+    let drain = move || {
+        let result = stepper
+            .lock()
+            .unwrap()
+            .run_next(&context, &mut MockEngine::new(script.clone()))
+            .unwrap();
+        if let Some(result) = result {
+            assert_eq!(result["journal"]["status"], "committed");
+        }
+    };
+    if over_socket {
+        // Header and body reads each pump once. Only the refused frame's retry
+        // pumps again before the send succeeds.
+        #[cfg(all(unix, feature = "native-engine"))]
+        {
+            use std::io::Write;
+            let mut pumps = 0;
+            session.test_set_pump_hook(Box::new(move |_, _| {
+                pumps += 1;
+                if pumps > 2 {
+                    drain();
+                }
+            }));
+            let (mut server, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            peer.write_all(&u32::try_from(raw.len()).unwrap().to_be_bytes())
+                .unwrap();
+            peer.write_all(&raw).unwrap();
+            peer.shutdown(std::net::Shutdown::Write).unwrap();
+            crate::socket::serve_prepared_test_session(&mut server, &mut session).unwrap();
+        }
+    } else {
+        drain();
+        assert_eq!(session.send(&raw, 1000), 0);
+    }
+    assert!(
+        service.lock().unwrap().state.dispatches[&id]
+            .terminal_at
+            .is_some()
+    );
+}
+
+#[test]
+fn rejected_accept_at_capacity_waits_for_a_step() {
+    receipt_waits_for_drain(false, false);
+}
+
+#[test]
+fn action_outcome_at_capacity_waits_for_a_step() {
+    receipt_waits_for_drain(true, false);
+}
+
+#[cfg(all(unix, feature = "native-engine"))]
+#[test]
+fn socket_retry_at_capacity_runs_the_step_that_makes_room() {
+    receipt_waits_for_drain(false, true);
+}

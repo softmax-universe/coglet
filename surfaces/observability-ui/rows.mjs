@@ -3,6 +3,9 @@
  * No DOM. A number that no host reported stays null and is never shown as 0.
  */
 
+/** Said of a coglet that has no role where others have one. */
+export const NO_ROLE = 'No role stated';
+
 const MINUTE = 60_000;
 const KEPT_MS = 5 * MINUTE; // how far back the trend goes
 const APART_MS = 4_000; // samples closer than this replace each other
@@ -101,7 +104,16 @@ function valuesOf(n, rates) {
   return { ...v, ms: stepMs(v) };
 }
 
-/** One row per node, in the order of the tree. `sum` is a row's values with everything below it. */
+/** What a folder says of everything in it: one failure counts most, then that something runs. */
+const LOUDEST = ['failing', 'running', 'paused', 'unknown', 'idle', 'stopped'];
+const louder = (a, b) => (LOUDEST.indexOf(b.group) < LOUDEST.indexOf(a.group) ? b : a);
+/** The groups of a folder that has something to say itself. */
+const AMISS = ['failing', 'paused', 'unknown'];
+
+/**
+ * One row per node, in the order of the tree. `sum` is a row's values with everything below it,
+ * and `branch` the state (`word`, `group`) that stands for all of that.
+ */
 export function rowsOf(model, rates) {
   const rows = new Map();
   const visit = (id, depth, prefix) => {
@@ -110,10 +122,11 @@ export function rowsOf(model, rates) {
     const own = valuesOf(n, rates);
     const row = {
       id, depth, kids, prefix, name: n.label, word, group, own, sum: own, below: 0,
-      parent: n.parentId,
+      parent: n.parentId, branch: { word, group },
       // It only holds others, so it is no process itself.
       container: kids.length > 0 && !n.stats && n.cogletType !== 'coglet' && ['cogent', 'group', 'location'].includes(n.kind),
-      type: n.cogletType || n.kind, note: n.note ?? n.subtitle, owner: n.stats?.owner || '', code: n.stats?.code || '',
+      type: n.cogletType || n.kind, note: n.note ?? (n.role === null ? n.subtitle : n.role || NO_ROLE), role: n.role ?? '',
+      unstated: n.note === null && n.role === '', owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
     };
     // What is outside, such as an adapter, is listed and is no coglet, unless it reports numbers like one.
@@ -123,11 +136,14 @@ export function rowsOf(model, rates) {
     if (kids.length) {
       // What a container says of itself is about what it holds already.
       const sum = row.container ? Object.fromEntries(SUMMED.map(k => [k, null])) : { ...own };
+      let loudest = null;
       for (const k of kids) {
         const kid = visit(k, depth + 1, inside);
         for (const key of SUMMED) sum[key] = add(sum[key], kid.sum[key]);
-        row.below += kid.below + (kid.container ? 0 : 1);
+        row.below += kid.below + (kid.counted ? 1 : 0);
+        loudest = loudest ? louder(loudest, kid.branch) : kid.branch;
       }
+      if (loudest.group === 'failing' || (row.container && !AMISS.includes(group))) row.branch = loudest;
       if (row.container) for (const key of SUMMED) sum[key] ??= own[key];
       row.sum = { ...sum, ms: stepMs(sum) };
     }
@@ -151,6 +167,38 @@ export function summaryOf(rows) {
 const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r.own.tokens > 0
   || r.group === 'failing' || (r.own.steps === null && r.own.time === null && r.group === 'running');
 
+/** Whether only some rows are asked for. Then the tree shows every match, folded or not. */
+export const isNarrowed = view => view.query.trim() !== '' || !!view.group || view.activeOnly;
+
+/**
+ * Folds branches that were not in `known` before, so that the tree has about `most` rows. The way down
+ * to the first choice is open, however much is there. Below it, level by level, the largest branches
+ * stay folded until the others fit. Those of one size are treated alike.
+ */
+export function foldToFit(rows, collapsed, known, most) {
+  let level = [...rows.values()].filter(r => r.parent === null), count = level.length;
+  const open = new Set();
+  for (let top = true; level.length;) {
+    const inside = list => list.flatMap(r => r.kids.map(k => rows.get(k)));
+    const old = inside(level.filter(r => known.has(r.id) && !collapsed.has(r.id)));
+    let fresh = level.filter(r => r.kids.length && !known.has(r.id));
+    const fits = () => count + old.length + inside(fresh).length <= most;
+    top &&= level[0].parent === null || level.length === 1;
+    while (!top && fresh.length && !fits()) {
+      const largest = Math.max(...fresh.map(r => r.kids.length));
+      fresh = fresh.filter(r => r.kids.length < largest);
+    }
+    for (const r of fresh) open.add(r.id);
+    level = [...old, ...inside(fresh)];
+    count += level.length;
+  }
+  for (const r of rows.values()) {
+    if (!r.kids.length || known.has(r.id)) continue;
+    known.add(r.id);
+    if (!open.has(r.id)) collapsed.add(r.id);
+  }
+}
+
 /**
  * The rows to show, in order.
  * @param {object} view `sort` (column key), `down` (largest first), `tree`, `query`, `group`,
@@ -162,12 +210,13 @@ export function shownRows(rows, view) {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+    const text = `${r.prefix}${r.name} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
     return words.every(w => text.includes(w));
   };
-  const narrowed = words.length > 0 || !!view.group || view.activeOnly;
+  const narrowed = isNarrowed(view);
   const column = COLUMNS.find(c => c.key === view.sort) ?? COLUMNS[0];
-  const valueIn = r => column.value(r, view.tree && (r.container || view.collapsed.has(r.id)) ? r.sum : r.own);
+  // A branch stands where all that is in it puts it, so it does not jump when it is folded.
+  const valueIn = r => (!view.tree ? column.value(r, r.own) : column.key === 'word' ? r.branch.word : column.value(r, r.sum));
   const compare = (a, b) => {
     if (view.held) {
       const d = (view.held.get(a.id) ?? Infinity) - (view.held.get(b.id) ?? Infinity);
@@ -182,7 +231,7 @@ export function shownRows(rows, view) {
   };
   if (!view.tree) {
     // A folder is no process, but one that says something is wrong is worth a row.
-    return [...rows.values()].filter(r => (!r.container || ['failing', 'paused', 'unknown'].includes(r.group)) && fits(r)).sort(compare);
+    return [...rows.values()].filter(r => (!r.container || AMISS.includes(r.group)) && fits(r)).sort(compare);
   }
   const wanted = new Set();
   if (narrowed) {
@@ -253,7 +302,7 @@ export const COLUMNS = Object.freeze([
   word('type', 'TYPE', 10, 14, 'What it is', { varied: true }),
   word('owner', 'OWNER', 16, 15, 'Owner', { varied: true }),
   word('code', 'CODE', 9, 16, 'Revision of the code it runs', { show: v => v.slice(0, 8) }),
-  word('note', 'ABOUT', 18, 9, 'What it is or says about itself'),
+  word('note', 'ROLE', 18, 9, 'What it is for, or what is wrong with it'),
 ]);
 
 /** The columns that say something about these rows and fit into `space` characters. */

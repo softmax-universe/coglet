@@ -25,6 +25,8 @@ pub(super) const PAUSE: Duration = Duration::from_secs(60);
 const LONG_PAUSE: Duration = Duration::from_secs(600);
 /// Exchanges that wait while the cogent can't be reached. It takes 8 at once.
 const MAX_WAITING: usize = 8;
+/// How long the answer to who their cogent is counts. They can pick another one.
+const WHOSE: Duration = Duration::from_secs(300);
 const MAX_REPLY: u64 = 512 * 1024;
 
 /// Present only once the person chose to share the conversation.
@@ -67,7 +69,8 @@ struct Talk {
 struct State {
     client: Option<reqwest::blocking::Client>,
     token: Option<String>,
-    home: Option<String>,
+    /// The path of their cogent, and when Cogora said so.
+    path: Option<(String, Instant)>,
     number: u64,
 }
 
@@ -159,7 +162,7 @@ impl Cogent {
         // A token that ran out is replaced once. cloudflared may hold a newer one.
         let past = match self.ask(&mut state, &told) {
             Err("signed_out") if state.token.take().is_some() => {
-                state.home = None;
+                state.path = None;
                 self.ask(&mut state, &told)
             }
             other => other,
@@ -186,26 +189,28 @@ impl Cogent {
         if state.token.is_none() {
             state.token = Some(self.token()?);
         }
-        if state.home.is_none() {
-            let body = json!({"command": "pwd"});
-            let answer = self.post(state, "/v1/commands", &body)?;
-            let answer: Value = answer.json().map_err(|_| "invalid_answer")?;
-            let home = answer["cwd"].as_str().filter(|path| valid_home(path));
-            state.home = Some(home.ok_or("nobody")?.to_owned());
-        }
+        let path = match &state.path {
+            Some((path, at)) if at.elapsed() < WHOSE => path.clone(),
+            _ => {
+                let path = self.whose(state)?;
+                state.path = Some((path.clone(), Instant::now()));
+                path
+            }
+        };
         state.number += 1;
         let number = state.number;
-        let path = format!(
-            "/v1/coglets{}/cogent:ask",
-            state.home.as_deref().unwrap_or_default()
-        );
+        let path = format!("/v1/coglets{path}:ask");
         let told: Vec<_> = told
             .iter()
             .map(|e| json!({"id": e.id, "said": e.said, "answer": e.answer}))
             .collect();
         let body = json!({"kind": "cogent.ask", "timeout_ms": REQUEST.as_millis() as u64,
             "body": {"catch_up": {"told": told}, "number": number}});
-        let answer = self.post(state, &path, &body)?;
+        let answer = self.post(state, &path, &body).inspect_err(|why| {
+            if *why == "nobody" {
+                state.path = None;
+            }
+        })?;
         // A cogent with older code says nothing to this, and the stream ends.
         for line in BufReader::new(answer.take(MAX_REPLY)).lines() {
             let line = line.map_err(|_| "unreachable")?;
@@ -220,11 +225,45 @@ impl Cogent {
         }
         Err("no_answer")
     }
+    /// The path of the person's own cogent.
+    fn whose(&self, state: &mut State) -> Result<String, &'static str> {
+        let answer = self.send(state, "/v1/connect/cogent", None)?;
+        let found = answer.status().is_success();
+        if !found && answer.status().as_u16() != 404 {
+            return Err(refused(answer.status().as_u16()));
+        }
+        let answer: Value = answer.json().unwrap_or_default();
+        if found {
+            let path = answer["path"].as_str().filter(|path| valid_cogent(path));
+            return Ok(path.ok_or("invalid_answer")?.to_owned());
+        }
+        if answer["code"] == "no_cogent" {
+            return Err("nobody");
+        }
+        // An older Cogora doesn't say, and there it has this name.
+        let answer = self.post(state, "/v1/commands", &json!({"command": "pwd"}))?;
+        let answer: Value = answer.json().map_err(|_| "invalid_answer")?;
+        let home = answer["cwd"].as_str().filter(|path| valid_home(path));
+        Ok(format!("{}/cogent", home.ok_or("nobody")?))
+    }
     fn post(
         &self,
         state: &mut State,
         path: &str,
         body: &Value,
+    ) -> Result<reqwest::blocking::Response, &'static str> {
+        let response = self.send(state, path, Some(body))?;
+        match response.status().as_u16() {
+            200 => Ok(response),
+            status => Err(refused(status)),
+        }
+    }
+    /// A `POST` if there is a body, and a `GET` if there is none.
+    fn send(
+        &self,
+        state: &mut State,
+        path: &str,
+        body: Option<&Value>,
     ) -> Result<reqwest::blocking::Response, &'static str> {
         if state.client.is_none() {
             let _ = rustls::crypto::ring::default_provider().install_default();
@@ -237,22 +276,18 @@ impl Cogent {
             state.client = Some(client.map_err(|_| "unreachable")?);
         }
         let client = state.client.as_ref().ok_or("unreachable")?;
-        let response = client
-            .post(format!("{}{path}", self.settings.url))
+        let url = format!("{}{path}", self.settings.url);
+        let request = match body {
+            Some(body) => client.post(url).json(body),
+            None => client.get(url),
+        };
+        request
             .header(
                 "cf-access-token",
                 state.token.as_deref().unwrap_or_default(),
             )
-            .json(body)
             .send()
-            .map_err(|_| "unreachable")?;
-        match response.status().as_u16() {
-            200 => Ok(response),
-            300..=399 | 401 => Err("signed_out"),
-            403 => Err("denied"),
-            404 | 409 => Err("nobody"),
-            _ => Err("unreachable"),
-        }
+            .map_err(|_| "unreachable")
     }
     fn token(&self) -> Result<String, &'static str> {
         let app = format!("--app={}", self.settings.url);
@@ -296,15 +331,30 @@ impl Cogent {
     }
 }
 
+fn refused(status: u16) -> &'static str {
+    match status {
+        300..=399 | 401 => "signed_out",
+        403 => "denied",
+        404 | 409 => "nobody",
+        _ => "unreachable",
+    }
+}
+
 /// `/user/NAME`, and nothing that would lead elsewhere in an address.
 fn valid_home(path: &str) -> bool {
-    path.strip_prefix("/user/").is_some_and(|name| {
-        !name.is_empty()
-            && !name.starts_with('.')
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    })
+    path.strip_prefix("/user/").is_some_and(valid_name)
+}
+/// `/user/NAME/NAME`, in the same way.
+fn valid_cogent(path: &str) -> bool {
+    path.rsplit_once('/')
+        .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
+}
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 /// Whether the cogent's `told` is this app's `own` text, or the start of it if that is long.
@@ -350,7 +400,7 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
-                let body: Value = serde_json::from_slice(&body).unwrap();
+                let body: Value = serde_json::from_slice(&body).unwrap_or_default();
                 let reply = reply.replace("NUMBER", &body["body"]["number"].to_string());
                 write!(stream, "HTTP/1.1 {status} X\r\nconnection: close\r\nlocation: /login\r\ncontent-length: {}\r\n\r\n{reply}", reply.len()).unwrap();
                 tell.send((head, body)).unwrap();
@@ -362,6 +412,12 @@ mod tests {
         let path = dir.path().join("cloudflared");
         std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // A process that another test starts meanwhile holds the file open for a moment, and
+        // until then it can't run.
+        while let Err(e) = Command::new(&path).stdout(Stdio::null()).status() {
+            assert_eq!(e.kind(), std::io::ErrorKind::ExecutableFileBusy);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         path
     }
     fn past(pairs: Value) -> (u16, String) {
@@ -373,15 +429,15 @@ mod tests {
             ),
         )
     }
-    fn home() -> (u16, String) {
-        (200, json!({"cwd": "/user/dana"}).to_string())
+    fn whose() -> (u16, String) {
+        (200, json!({"path": "/user/dana/cogent-web"}).to_string())
     }
 
     #[test]
     fn exchanges_reach_the_cogent_once_it_can_be_reached() {
         let dir = tempfile::tempdir().unwrap();
         let (url, told) = cogora(vec![
-            home(),
+            whose(),
             (503, String::new()),
             past(json!([["Hi", "Hello."]])),
         ]);
@@ -405,11 +461,11 @@ mod tests {
         assert_eq!(cogent.joined(vec![], vec![]).0, [pair("Hi", "Hello.")]);
 
         let (head, _) = told.recv().unwrap();
-        assert!(head.starts_with("post /v1/commands "));
+        assert!(head.starts_with("get /v1/connect/cogent "));
         assert!(head.contains("cf-access-token: aa.bb.cc"));
         told.recv().unwrap();
         let (head, body) = told.recv().unwrap();
-        assert!(head.starts_with("post /v1/coglets/user/dana/cogent:ask "));
+        assert!(head.starts_with("post /v1/coglets/user/dana/cogent-web:ask "));
         let ids = body["body"]["catch_up"]["told"].as_array().unwrap().iter();
         assert_eq!(
             ids.map(|t| t["id"].as_str().unwrap()).collect::<Vec<_>>(),
@@ -422,9 +478,9 @@ mod tests {
     fn a_token_that_ran_out_is_replaced_once_and_follows_no_redirect() {
         let dir = tempfile::tempdir().unwrap();
         let (url, told) = cogora(vec![
-            home(),
+            whose(),
             (302, String::new()),
-            home(),
+            whose(),
             past(json!([])),
             (302, String::new()),
             (302, String::new()),
@@ -436,14 +492,14 @@ mod tests {
         cogent.catch_up().unwrap();
         assert_eq!(cogent.catch_up(), Err("signed_out"));
         for path in [
-            "commands", "coglets", "commands", "coglets", "coglets", "commands",
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/",
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/",
+            "post /v1/coglets/",
+            "get /v1/connect/cogent ",
         ] {
-            assert!(
-                told.recv()
-                    .unwrap()
-                    .0
-                    .starts_with(&format!("post /v1/{path}"))
-            );
+            assert!(told.recv().unwrap().0.starts_with(path));
         }
     }
 
@@ -521,7 +577,7 @@ mod tests {
     #[test]
     fn a_cogent_with_older_code_is_left_alone_for_longer() {
         let dir = tempfile::tempdir().unwrap();
-        let (url, _told) = cogora(vec![home(), (200, "event: end\ndata: {}\n\n".into())]);
+        let (url, _told) = cogora(vec![whose(), (200, "event: end\ndata: {}\n\n".into())]);
         let cogent = Cogent::new(Settings {
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
@@ -532,7 +588,7 @@ mod tests {
         assert_eq!(cogent.talk.lock().unwrap().waiting.len(), 1);
 
         // One that has answered before is asked again soon.
-        let (url, _told) = cogora(vec![home(), past(json!([])), (409, String::new())]);
+        let (url, _told) = cogora(vec![whose(), past(json!([])), (409, String::new())]);
         let cogent = Cogent::new(Settings {
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
@@ -541,6 +597,47 @@ mod tests {
         cogent.note("1".into(), "Hi", "Hello.");
         assert_eq!(cogent.tell(), Err("nobody"));
         assert_ne!(cogent.tell(), Err("paused"));
+    }
+
+    #[test]
+    fn it_talks_to_the_cogent_that_they_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |replies| {
+            let (url, told) = cogora(replies);
+            let cloudflared = tool(&dir, "echo aa.bb.cc");
+            (Cogent::new(Settings { cloudflared, url }), told)
+        };
+        // One without that route, and a pick that is asked for again after a while.
+        let home = (200, json!({"cwd": "/user/dana"}).to_string());
+        let old = (404, String::new());
+        let (cogent, told) = start(vec![old, home, past(json!([])), whose(), past(json!([]))]);
+        cogent.catch_up().unwrap();
+        let ago = Instant::now().checked_sub(WHOSE).unwrap();
+        cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
+        cogent.catch_up().unwrap();
+        for path in [
+            "get /v1/connect/cogent ",
+            "post /v1/commands ",
+            "post /v1/coglets/user/dana/cogent:ask ",
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/user/dana/cogent-web:ask ",
+        ] {
+            assert!(told.recv().unwrap().0.starts_with(path), "{path}");
+        }
+
+        // Without a cogent nothing is made up.
+        let nobody = json!({"error": "no Cogent yet", "code": "no_cogent"});
+        let (cogent, _told) = start(vec![(404, nobody.to_string())]);
+        assert_eq!(cogent.catch_up(), Err("nobody"));
+        let elsewhere = json!({"path": "/user/dana/../sam/cogent"});
+        let (cogent, _told) = start(vec![(200, elsewhere.to_string())]);
+        assert_eq!(cogent.catch_up(), Err("invalid_answer"));
+
+        // One that is gone is looked for again.
+        let (cogent, _told) = start(vec![whose(), past(json!([])), (404, String::new())]);
+        cogent.catch_up().unwrap();
+        assert_eq!(cogent.catch_up(), Err("nobody"));
+        assert!(cogent.state.lock().unwrap().path.is_none());
     }
 
     #[test]

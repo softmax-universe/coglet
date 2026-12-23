@@ -86,7 +86,7 @@ def main():
                 grid = page.locator('.tp-grid')
                 expect(grid).to_be_visible()
                 expect(page.locator('.obs-viewport')).to_be_hidden()
-                expect(grid).to_have_attribute('role', 'grid')
+                expect(grid).to_have_attribute('role', 'treegrid')
                 page.evaluate("""() => {
                     const kid = i => ({ id: `k${i}`, label: `w${i}`, kind: 'coglet', status: i ? 'running' : 'faulted',
                         stats: { at: 1000, steps: i, failed: i % 2, busySeconds: i / 10, waiting: 0 } });
@@ -96,6 +96,40 @@ def main():
                         status: 'healthy', children: [0, 1, 2, 3].map(lane) } });
                     __many();
                 }""")
+                # It opens as a tree, folded so far that it fits, and a branch says that something in it fails.
+                expect(grid).to_have_attribute('aria-rowcount', '6')
+                lane0 = page.locator('.tp-row[data-node-id="lane0"]')
+                expect(lane0).to_have_attribute('aria-expanded', 'false')
+                expect(lane0).to_contain_text('FAULT')
+                expect(page.locator('.obs-statusbar')).to_contain_text('1000 shown')
+                lane0.locator('.tp-fold').click()
+                expect(grid).to_have_attribute('aria-rowcount', '256')
+                page.evaluate('__many()')
+                expect(grid).to_have_attribute('aria-rowcount', '256')  # an update folds nothing again
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                # With a filter nothing is folded. The row found with it stays in view without it.
+                box = page.locator('.tp-filter')
+                box.fill('w997')
+                expect(page.locator('.tp-row[data-node-id="lane3"]')).to_have_attribute('aria-expanded', 'true')
+                page.locator('.tp-row[data-node-id="lane3"] .tp-fold').click()
+                box.press('Enter')
+                page.keyboard.press('End')
+                box.press('Escape')
+                expect(page.locator('.tp-row[data-node-id="k997"]')).to_be_visible()
+                expect(grid).to_have_attribute('aria-rowcount', '506')
+                # An update that puts the row in a new folder does not take it out of view.
+                page.evaluate("""() => { const kids = Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, label: `m${i}`, kind: 'coglet', status: 'running' }));
+                    window.__moved = inside => __obsUI.update({ scope: 'moved', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy',
+                        children: inside ? [{ id: 'team', label: 'team', kind: 'group', status: 'idle', children: kids }, { id: 'x', label: 'x', kind: 'coglet', status: 'idle' }] : kids } });
+                    __moved(false); }""")
+                grid.focus()
+                page.keyboard.press('End')
+                at = page.locator('.tp-row.cursor').get_attribute('data-node-id')
+                page.evaluate('__moved(true)')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('data-node-id', at)
+                page.evaluate('__many()')
+                page.get_by_role('button', name='List', exact=True).click()
+                expect(grid).to_have_attribute('role', 'grid')
                 expect(grid).to_have_attribute('aria-rowcount', '1001')
                 assert page.locator('.tp-body .tp-row').count() < 80, 'only the rows on screen exist'
                 # In the order they are seen: rows are placed by a transform, not by their order in the page.
@@ -131,6 +165,8 @@ def main():
                 page.keyboard.press('t')
                 expect(grid).to_have_attribute('role', 'treegrid')
                 page.keyboard.press('Home')
+                page.keyboard.press('*')  # opens the rest
+                expect(grid).to_have_attribute('aria-rowcount', '1006')
                 page.keyboard.press('ArrowDown')
                 page.keyboard.press('ArrowLeft')
                 expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'false')
@@ -157,6 +193,7 @@ def main():
                 page.locator('.obs-view-toggle').click()
                 page.reload(wait_until='networkidle')
                 page.locator('.obs-view-toggle').click()
+                expect(grid).to_have_attribute('role', 'grid')  # the choice of the list was kept
                 page.locator('.obs-view-toggle').click()
 
                 # Keyboard focus ring on toolbar controls; none on plain mouse focus.
@@ -463,6 +500,61 @@ def main():
                     }""", node)
                     assert shown, node
                 page.evaluate("() => window.__obsUI.clearSelection()")
+
+                # 12. Panels are resized by dragging an edge, or with the keys, and keep their size.
+                def drag(edge, dx, dy):
+                    box = edge.bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x + dx / 2, y + dy / 2)
+                    page.evaluate("s => window.__obsUI.update(s)", snap)  # an update meanwhile does not end it
+                    page.mouse.move(x + dx, y + dy)
+                    page.mouse.up()
+                snap = page.evaluate("async () => (await import('./demo-fixture.mjs')).createDemoSnapshot()")
+                size = lambda sel, side: round(page.locator(sel).bounding_box()[side])
+                page.evaluate("s => { window.__obsUI.update(s); window.__obsUI.select('alpha.rcv'); }", snap)
+                page.wait_for_timeout(400)
+                side = page.get_by_role('separator', name='Width of the details')
+                mini, camera = page.locator('.obs-minimap .obs-edge'), page.locator('.obs-minimap rect').last.get_attribute('x')
+                assert size('.obs-panel', 'width') == 408
+                drag(side, -150, 0)
+                assert size('.obs-panel', 'width') == 558
+                drag(mini, 92, 0)
+                assert (size('.obs-minimap', 'width'), size('.obs-minimap', 'height')) == (276, 156)
+                assert page.locator('.obs-minimap rect').last.get_attribute('x') == camera, 'the map stays where it is'
+                logs = page.get_by_role('separator', name='Height of the logs')
+                logs.scroll_into_view_if_needed()
+                before = size('.log-list', 'height')
+                drag(logs, 0, 60)
+                assert size('.log-list', 'height') == before + 60
+                # A smaller window leaves the map its room; the size is back in the larger one.
+                wide = page.viewport_size
+                drag(side, -3000, 0)
+                page.set_viewport_size({'width': 1000, 'height': 600})
+                assert size('.obs-panel', 'width') == 668
+                page.set_viewport_size(wide)
+                assert size('.obs-panel', 'width') == wide['width'] - 332
+                side.dblclick()
+                drag(side, -150, 0)
+                # The table has the same panel, next to it.
+                page.locator('.obs-view-toggle').click()
+                table = lambda: size('.obs-table', 'width')
+                assert (size('.obs-panel', 'width'), table() + 570) == (570, page.viewport_size['width'])
+                drag(side, -3000, 0)
+                assert table() == 320
+                side.focus()
+                page.keyboard.press('ArrowRight')
+                assert table() == 340
+                page.reload(wait_until='networkidle')
+                page.evaluate("window.__obsUI.select('alpha.rcv')")
+                page.wait_for_timeout(400)
+                if not page.locator('.obs-table').is_visible():
+                    page.locator('.obs-view-toggle').click()
+                assert table() == 340
+                side.dblclick()
+                assert size('.obs-panel', 'width') == 420
+                assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
 
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')

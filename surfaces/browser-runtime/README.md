@@ -153,9 +153,18 @@ Everywhere else the element is hidden and its coglet is stopped.
   while the app runs use the left one.
 - **What it heard** shows above the bear while you talk. If nothing came of it, the
   bear says why.
-- **Where the sound goes**: speech is recognized on this computer if the browser can
-  do that. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
-  service, Chrome to Google's. With the attribute `on-device` that never happens, and there is no
+- **Where the sound goes**: to Cogora while you talk, if the user's own Cogent
+  (`<home>/cogent`) is bound to a chat adapter registered with `--hears`. That adapter has
+  OpenRouter turn it into text, which is there about when you let go of the key. Cogora
+  stores neither the sound nor the text of it. The page keeps the sound until the text is
+  there, and sends it again, twice at most, if something breaks. While somebody uses the page
+  it tells Cogora every ten minutes, without any sound, so that a connection is ready. Where the microphone is
+  already allowed it opens a tenth of a second after Option goes down, or a quarter while
+  Babybear listens or answers. The first quarter stays in the page, in case it was a slip.
+- **Without that**, or for two minutes once it failed, speech is recognized on this computer if the browser can
+  do that, which takes longer. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
+  service, Chrome to Google's. With the attribute `on-device` the sound never
+  leaves the computer, neither to Cogora nor to the browser's maker, and there is no
   microphone where the browser cannot do without.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
   its flat bear in a browser without a graphics processor. `build.sh` copies the
@@ -221,7 +230,8 @@ It puts a frame with `web/connect.html` in the corner.
 `home.html` on the public host is Softmax's home page with the same script. There holding
 Option works wherever the keyboard is, the bear cannot be hidden, and speech goes to the
 browser's maker if the browser cannot recognize it on the computer. On other sites it never
-does, and neither if one of them has that page in a frame.
+does, and neither if one of them has that page in a frame. If the visitor's Cogent has an
+adapter that hears, speech goes there instead, on this host only.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari
@@ -278,7 +288,7 @@ texts to read, and the Cogent can use all of them.
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
 
 That test has a stand-in for the model. To try the Cogent's character with the real one,
-`dev/character.mjs` writes down what it is asked in three made-up visits,
+`dev/character.mjs` writes down what it is asked in five made-up visits,
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 
@@ -322,6 +332,9 @@ on two sites, with cookies of framed sites shared and kept apart.
 
 `node dev/extension.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests pages of an
 extension, one of them hidden, behind a stand-in for Cloudflare Access.
+
+`node dev/hear.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests talking with Cogora
+hearing it, from a made-up microphone to a stand-in for the transcription.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 

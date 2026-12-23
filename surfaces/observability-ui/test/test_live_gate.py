@@ -125,6 +125,8 @@ def main():
                 expect(page.locator('.obs-reset-layout')).to_be_hidden()
 
                 page.locator('.obs-view-toggle').click()
+                expect(page.locator('.tp-body .tp-row')).to_have_count(7)  # the tree has the hub and both devices too
+                page.get_by_role('button', name='List', exact=True).click()
                 expect(page.locator('.tp-body .tp-row')).to_have_count(5)  # 4 coglets and the device that is away
                 page.locator(f'.tp-row[data-node-id="coglet:{"c2" * 32}"]').click()
                 expect(page.locator('.obs-panel')).to_be_visible()

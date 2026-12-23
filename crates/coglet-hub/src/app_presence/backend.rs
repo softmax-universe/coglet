@@ -526,11 +526,6 @@ impl AppPresenceBackend {
         drop(_writer);
         Ok((domain_badge(domain).label, texts))
     }
-    pub async fn pending_domain_updates(&self) -> Result<Vec<PendingDomainUpdate>> {
-        let _writer = self.writer.lock().await;
-        let cogent = self.cogent.clone();
-        self.store(move |s| unread::pending(s, &cogent)).await
-    }
     pub(super) async fn publish_presence_update(
         &self,
         revision: u64,

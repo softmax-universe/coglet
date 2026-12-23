@@ -41,6 +41,8 @@ mod mcp_gateway_process;
 mod mcp_gateway_streaming;
 #[path = "integration/mini_hub.rs"]
 mod mini_hub;
+#[path = "integration/narrator_gateway.rs"]
+mod narrator_gateway;
 #[path = "integration/observation_startup.rs"]
 mod observation_startup;
 #[path = "integration/peer_pin_cli.rs"]

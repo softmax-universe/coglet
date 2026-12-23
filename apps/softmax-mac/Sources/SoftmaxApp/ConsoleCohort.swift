@@ -42,6 +42,8 @@ struct ConsoleCohort: Equatable, Sendable {
         var path: String
         var status: String
         var owner = ""
+        /// What it is for, if somebody said.
+        var role = ""
         var about = ""
         var waiting = 0
         var counts: Counts?
@@ -102,7 +104,7 @@ extension ConsoleCohort {
                 failed: count("steps_trapped") + count("steps_aborted") + count("steps_budget_exceeded"),
                 busySeconds: max(0, metrics["total_step_seconds"] as? Double ?? 0), sent: count("routed_sent"))
             return CloudCoglet(id: id, path: path, status: text(row["status"]) ?? "unknown",
-                               owner: text(row["owner"]) ?? "", about: text(row["description"]) ?? "",
+                               owner: text(row["owner"]) ?? "", role: text(row["role"]) ?? "", about: text(row["description"]) ?? "",
                                waiting: count("queue_depth"), counts: counts,
                                revision: text(links["revision"]) ?? "", manager: text(links["managed_by"]),
                                targets: (links["route_targets"] as? [Any] ?? []).prefix(200).compactMap { text($0) })
@@ -148,22 +150,22 @@ extension ConsoleCohort {
 
     private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
-        func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, _ about: String,
+        func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
                  pid: Int32? = nil, hubActive: Bool?) {
             var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
-                                       "subtitle": subtitle, "description": about]
+                                       "subtitle": subtitle, "role": role, "description": about]
             if let pid { node["stats"] = Self.stats(of: pid, programs.first { $0.pid == pid }?.use) }
             children.append(node)
             if let hubActive { edges.append(Self.wire("sub.hub", id, "data", active: hubActive)) }
         }
         if let hub {
             add("local.face", "Babybear", hub.facePresent ? "running" : "idle",
-                hub.facePresent ? "connected" : "not connected", "The face you talk to. \(hub.face)", hubActive: hub.facePresent)
+                hub.facePresent ? "connected" : "not connected", role: "The face you talk to", hub.face, hubActive: hub.facePresent)
             add("local.attention", "Attention", "running", "in the hub",
-                "Follows which app you are using. \(hub.attention)", hubActive: true)
+                role: "Follows which app you are using", hub.attention, hubActive: true)
             for domain in hub.domains {
                 add("local.app.\(domain.name)", domain.label, "running", domain.inFront ? "connected · in front" : "connected",
-                    "Coglet of the app domain \(domain.name). \(domain.coglet)",
+                    role: "Coglet of the app domain \(domain.name)", domain.coglet,
                     pid: domain.pid, hubActive: domain.inFront)
             }
         }
@@ -172,7 +174,7 @@ extension ConsoleCohort {
         for program in programs where !connected.contains(program.pid) {
             add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
                 "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
-                "Runs its own coglets, apart from this app's hub. \((program.path as NSString).abbreviatingWithTildeInPath)",
+                role: "Runs its own coglets, apart from this app's hub", (program.path as NSString).abbreviatingWithTildeInPath,
                 pid: program.pid, hubActive: nil)
         }
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
@@ -233,7 +235,9 @@ extension ConsoleCohort {
                 node["cogletType"] = "coglet"
                 node["status"] = fresh ? Self.status(coglet.status) : "unknown"
                 node["subtitle"] = fresh ? "\(coglet.status) · \(coglet.waiting) waiting" : "last seen \(coglet.status)"
-                node["note"] = coglet.about
+                node["role"] = coglet.role
+                // The best there is where nobody stated a role.
+                if coglet.role.isEmpty, !coglet.about.isEmpty { node["note"] = coglet.about }
                 // An old answer says nothing about now.
                 if fresh { node["stats"] = stats(of: coglet) }
                 node["description"] = [coglet.about, folder.path, coglet.owner].filter { !$0.isEmpty }.joined(separator: " · ")

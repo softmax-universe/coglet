@@ -4,33 +4,23 @@
 const RETURNED = 0, HOST_ABORT = 1, TRAP = 2, STACK = 3, BAD_ALLOC = 4, REFUSED = 5;
 const FUEL = "__coglet_fuel";
 
-/** A plain loop: `every` with a callback costs milliseconds per megabyte. */
-function same(a, b) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 class HostAbort extends Error {}
 
 export class GuestEngine {
   #core = null;
   #guest = null;
-  /** Compiled modules by content, so steps after the first skip compilation. */
+  /** Compiled modules by the core's id, so steps after the first skip compilation. */
   #compiled = new Map();
 
   attach(core) { this.#core = core; }
 
-  #compile(bytes) {
-    // The core passes identical bytes for one coglet every step. Comparing them
-    // is cheap next to compiling, and avoids trusting an address as a key.
-    for (const [known, module] of this.#compiled) {
-      if (same(known, bytes)) return module;
-    }
-    const copy = bytes.slice();
-    const module = new WebAssembly.Module(copy);
+  #compile(id, bytes) {
+    // The core never gives an id to other code.
+    let module = this.#compiled.get(id);
+    if (module) return module;
+    module = new WebAssembly.Module(bytes);
     if (this.#compiled.size >= 16) this.#compiled.delete(this.#compiled.keys().next().value);
-    this.#compiled.set(copy, module);
+    this.#compiled.set(id, module);
     return module;
   }
 
@@ -61,13 +51,13 @@ export class GuestEngine {
       guest_write: (ptr, len, from) =>
         new Uint8Array(memory(), ptr >>> 0, len >>> 0)
           .set(new Uint8Array(core().memory.buffer, from >>> 0, len >>> 0)),
-      guest_run: (wasm, wasmLen, attempt, events, eventsLen, step, time, seed, fuel, left, detail) => {
+      guest_run: (id, wasm, wasmLen, attempt, events, eventsLen, step, time, seed, fuel, left, detail) => {
         const buffer = () => core().memory.buffer;
         const input = new Uint8Array(buffer(), events, eventsLen).slice();
         let code, returned = 0;
         if (this.#guest) throw new Error("guest steps never nest");
         try {
-          const module = this.#compile(new Uint8Array(buffer(), wasm, wasmLen));
+          const module = this.#compile(id, new Uint8Array(buffer(), wasm, wasmLen));
           let exports;
           // Imports run only after instantiation: admission refuses start sections.
           try {

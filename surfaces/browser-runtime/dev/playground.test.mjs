@@ -140,10 +140,13 @@ await check("the first words get them a Cogent, which knows the page and what ha
 });
 await check("it moves things, wears them, and leaves out what the page does not offer", async () => {
   await ann.say("Go wild.", ["Wild!", "> move boat 40 20", "> move moon 1 1", "> move star 500 -9", "> wear crown", "> open https://example.com",
-    "> move ball x 3", "> weather __proto__", "> read constructor", "> name Boss<b>", "> look homes", "> go den", "> hop snail"].join("\n"));
+    "> move ball x 3", "> weather __proto__", "> read constructor", "> name Boss<b>", "> look homes", "> go den", "> size snail big", "> size honey huge", "> feel warm", "> hop snail"].join("\n"));
   await until(async () => await ann.page.locator("#hat [data-thing=crown]").count(), "the crown is on its head");
   assert.deepEqual(await ann.at("boat"), [40, 20]);
   assert.deepEqual(await ann.at("star"), [98, 6]);
+  const grown = (id) => ann.thing(id).evaluate((e) => e.style.getPropertyValue("--grown"));
+  await until(async () => await grown("snail") === "1.7", "the snail is big");
+  assert.equal(await grown("honey"), "1");
   assert.equal(await ann.page.locator("#name").inputValue(), "");
   assert.equal(await ann.page.locator("#world").getAttribute("data-place"), "field");
   assert.equal(ann.context.pages().length, 1);
@@ -159,6 +162,8 @@ await check("it knows what they point at, also while they speak", async () => {
   await over("mushroom");
   await page.locator("coglet-babybear input").click();
   await ann.say("What is this?", "A mushroom.");
+  assert.match(last(), /- snail: Gerald, a very slow snail, at \d+ \d+, big\n/);
+  assert.match(last(), /What you say is in the language of the person/);
   assert.match(last(), /pointer is on mushroom \(a mushroom with a spotted cap\) \(\d+ s ago\)\. Before that it was on .*cup/);
   await over("cup");
   await page.keyboard.down("Alt");
@@ -192,7 +197,7 @@ await check("it reads with them, and what it writes is only text", async () => {
 });
 await check("it rewrites the page in place, and the original comes back", async () => {
   const text = ann.page.locator("#text"), before = await text.innerText();
-  await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title Как пчёлы показывают дорогу\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.");
+  await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title “Как пчёлы показывают дорогу”\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.");
   await until(async () => (await ann.page.locator("#title h1.shared").innerText()).includes("Этому"), "the sign is rewritten");
   assert.match(await text.innerText(), /^Когда пчела находит цветы, <b>она<\/b> танцует\.\n\nThe dance is a map/);
   assert.equal(await ann.page.locator("#titles [value=bees]").innerText(), "Как пчёлы показывают дорогу");
@@ -248,6 +253,7 @@ await check("adopting leads to the den, with the same Cogent and the same things
   assert.ok(await ann.page.locator("#certificate").isVisible());
   assert.match(await ann.page.locator("#homes").textContent(), /Chrome.*Coming soon/s);
   assert.deepEqual(await ann.at("boat"), [40, 20]);
+  assert.equal(await ann.thing("snail").evaluate((e) => e.style.getPropertyValue("--grown")), "1.7");
   await ann.picture("4-den");
   await ann.say("Do you remember me?", "Of course.");
   assert.match(asked.at(-1)[0].content, /the cogent of the person you talk to/);
@@ -386,6 +392,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   assert.match(last(), /\(1\) №1 ж[^]*\(5\) №5 ж[^]*to \(10\): not shown to you now/);
   await until(async () => (await dan.page.locator("#text").innerText()).includes("Three."), "they are there");
   await dan.say("Go on.", "Here it goes on.");
+  assert.match(last(), /without a title, 10 paragraphs, of which 1, 2, 3 are rewritten\./);
   assert.match(last(), /\(1\) to \(3\): rewritten already[^]*\(4\) №4 ж[^]*\(8\) №8 ж/);
   await dan.say("And on.", `The rest.\n${[4, 5, 6, 7, 8, 9, 10].map((n) => `> write ${n} ${n} ${"я".repeat(700)}`).join("\n")}`);
   await until(async () => (await dan.page.locator("#text").innerText()).includes("10 я"), "all is rewritten");
@@ -612,6 +619,11 @@ await check("it fits a phone, and works with the keyboard", async () => {
   await eve.thing("cup").focus();
   await eve.page.keyboard.press("ArrowRight");
   assert.equal((await eve.at("cup"))[0], x + 2);
+  const grown = () => eve.thing("cup").evaluate((e) => e.style.getPropertyValue("--grown"));
+  for (const [key, size] of [["+", "1.7"], ["+", "1.7"], ["-", "1"], ["-", "0.6"]]) {
+    await eve.page.keyboard.press(key);
+    assert.equal(await grown(), size);
+  }
   await eve.picture("6-phone");
   await eve.context.close();
 });

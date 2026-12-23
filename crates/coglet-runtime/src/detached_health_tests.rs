@@ -216,7 +216,7 @@ fn healthy_peer_during_recovery(sync: bool) {
     assert!(
         observe_service(&shared)
             .pending_surface_purges
-            .contains(&(RETIRING.into(), 1))
+            .contains(&(RETIRING.into(), 1, false))
     );
     let server = std::thread::spawn(move || {
         let result = crate::socket::serve_prepared_test_session(&mut stream, &mut session);

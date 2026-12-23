@@ -98,8 +98,9 @@ impl RuntimeService {
                 drop(locked);
                 let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let mut changed = false;
-                    for (surface, epoch) in &purges {
-                        if let Some(purged) = Self::purged_surface_state(next, surface, *epoch)? {
+                    for (surface, epoch, keep) in &purges {
+                        let purged = Self::purged_surface_state(next, surface, *epoch, *keep)?;
+                        if let Some(purged) = purged {
                             *next = purged;
                             changed = true;
                         }

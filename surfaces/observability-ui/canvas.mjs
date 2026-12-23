@@ -8,6 +8,7 @@
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, fmtRate } from './model.mjs';
+import { resizeEdge } from './panel.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -80,7 +81,10 @@ export function createCanvas(rootEl, instId, callbacks) {
   const minimapCard = document.createElement('div');
   minimapCard.className = 'obs-minimap';
   const minimapSvg = sEl('svg', { preserveAspectRatio: 'xMidYMid meet' });
-  minimapCard.append(minimapSvg);
+  minimapCard.append(minimapSvg, resizeEdge(rootEl, {
+    name: '--minimap', label: 'Size of the small map', initial: 184, min: 120, axis: 'x', grows: 1,
+    max: () => Math.min(640, (rootEl.clientWidth || 1280) - 24, ((rootEl.clientHeight || 820) - 180) * 1.77),
+  }));
 
   rootEl.append(hudTop, marqueeEl, viewport, minimapCard);
 
@@ -377,11 +381,12 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const availW = Math.max(200, vp.width - (reservePanel ? 420 : 0) - pad * 2);
+    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320)) : 0;
+    const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
     const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
     const target = {
-      x: (vp.width - (reservePanel ? 420 : 0) - w * z) / 2 - x * z,
+      x: (vp.width - side - w * z) / 2 - x * z,
       y: (vp.height - h * z) / 2 - y * z,
       z,
     };

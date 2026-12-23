@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSnapshot } from '../model.mjs';
-import { Rates, bytes, clock, columnsFor, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
+import { NO_ROLE, Rates, bytes, clock, columnsFor, foldToFit, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
 
 const coglet = (id, stats, more = {}) => ({ id, label: id, kind: 'coglet', status: 'running', stats, ...more });
 const folder = (id, children, more = {}) => ({ id, label: id, kind: 'group', status: 'idle', children, ...more });
@@ -116,6 +116,20 @@ test('the flat list has the coglets without the folders, and unknown values last
   assert.deepEqual(ids(broken, view({ sort: 'name', down: false })), ['cloud', 'a'], 'a folder with something to say has a row');
 });
 
+test('a row says what a coglet is for, unless something else matters more', () => {
+  const { rows } = polled([
+    coglet('a', null, { role: ' Fixes tests ', subtitle: 'running' }),
+    coglet('b', null, { role: 'Fixes lints', note: 'Failed: no tokens' }),
+    coglet('c', null, { role: '', subtitle: 'running' }),
+    coglet('d', null, { role: '', note: 'An old description' }),
+    coglet('e', null, { subtitle: 'pid 7' }),
+  ]);
+  const said = id => [rows.get(id).note, rows.get(id).unstated];
+  assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(said), [
+    ['Fixes tests', false], ['Failed: no tokens', false], [NO_ROLE, true], ['An old description', false], ['pid 7', false]]);
+  assert.deepEqual(ids(rows, view({ query: 'fixes', sort: 'name', down: false })), ['a', 'b'], 'found by its role also when it failed');
+});
+
 test('the tree keeps children under their parent, and a folded row counts for what it hides', () => {
   const { rows } = polled(FLEET);
   const tree = more => ids(rows, view({ sort: 'time', tree: true, ...more }));
@@ -124,6 +138,58 @@ test('the tree keeps children under their parent, and a folded row counts for wh
   assert.deepEqual(tree({ query: 'lint', collapsed: new Set(['team']) }), ['root', 'team', 'x'], 'a match is shown with what it is in');
   assert.equal(rows.get('team').sum.time, 10);
   assert.equal(rows.get('team').below, 2);
+});
+
+test('a branch stands where all that is in it puts it, folded or not', () => {
+  const { rows } = polled([
+    coglet('boss', { at: 1, steps: 0, busySeconds: 0 }, { cogletType: 'coglet', children: [coglet('w', { at: 1, steps: 1, busySeconds: 9 })] }),
+    coglet('z', { at: 1, steps: 1, busySeconds: 5 }),
+  ]);
+  const tree = more => ids(rows, view({ sort: 'time', tree: true, ...more }));
+  assert.deepEqual(tree(), ['root', 'boss', 'w', 'z']);
+  assert.deepEqual(tree({ collapsed: new Set(['boss']) }), ['root', 'boss', 'z']);
+  const states = polled([folder('a', [coglet('ok', null)]), folder('b', [coglet('bad', null, { status: 'faulted' })])]).rows;
+  assert.deepEqual(ids(states, view({ sort: 'word', down: false, tree: true, collapsed: new Set(['a', 'b']) })), ['root', 'b', 'a'], 'by the state that is shown');
+});
+
+test('a branch says that something in it fails, and a folder what runs in it', () => {
+  const kid = (id, status) => coglet(id, { steps: 1 }, { status });
+  const word = (folderStatus, ...kids) => polled([folder('f', kids.map((s, i) => kid(`k${i}`, s)), { status: folderStatus })]).rows.get('f').branch.word;
+  assert.equal(word('idle', 'running', 'paused'), 'run');
+  assert.equal(word('idle', 'paused', 'stopped'), 'paused');
+  assert.equal(word('idle', 'running', 'faulted'), 'FAULT');
+  assert.equal(word('attention', 'running'), 'check', 'a folder with something to say says that');
+  assert.equal(word('attention', 'faulted'), 'FAULT');
+  const boss = status => polled([coglet('b', { steps: 1 }, { cogletType: 'coglet', status: 'paused', children: [kid('w', status)] })]).rows;
+  assert.equal(boss('running').get('b').branch.word, 'paused', 'a coglet has a state of its own');
+  assert.equal(boss('faulted').get('root').branch.word, 'FAULT');
+});
+
+test('a tree opens level by level as far as it fits, and later only new branches are folded', () => {
+  const lanes = (n, size) => Array.from({ length: n }, (_, l) => folder(`l${l}`, Array.from({ length: size }, (_, i) => coglet(`${l}.${i}`, null))));
+  const collapsed = new Set(), known = new Set(), fold = (children, most) => foldToFit(polled(children).rows, collapsed, known, most);
+  fold(lanes(3, 5), 19);
+  assert.deepEqual([...collapsed], [], 'root, three lanes and 15 coglets fit');
+  collapsed.clear(); known.clear();
+  fold(lanes(3, 5), 18);
+  assert.deepEqual([...collapsed], ['l0', 'l1', 'l2'], 'a level opens as a whole or not at all');
+  collapsed.delete('l1'); // somebody opens it
+  fold(lanes(4, 5), 10);
+  assert.deepEqual([...collapsed].sort(), ['l0', 'l2', 'l3']);
+  fold(lanes(4, 5), 100);
+  assert.deepEqual([...collapsed].sort(), ['l0', 'l2', 'l3'], 'what is folded stays so');
+  collapsed.clear(); known.clear();
+  fold([folder('team', lanes(3, 5))], 4);
+  assert.deepEqual([...collapsed].sort(), ['l0', 'l1', 'l2'], 'the way to the first choice is open');
+  collapsed.clear(); known.clear();
+  fold([folder('x', lanes(1, 60)[0].children)], 40);
+  assert.deepEqual([...collapsed], [], 'also when a lot is there');
+  collapsed.clear(); known.clear();
+  fold([folder('big', lanes(1, 60)[0].children), folder('small', [coglet('s', null)])], 40);
+  assert.deepEqual([...collapsed], ['big'], 'a large branch does not keep the small ones folded');
+  collapsed.clear(); known.clear();
+  fold([folder('mid', lanes(1, 18)[0].children), ...lanes(4, 6).slice(1)], 40);
+  assert.deepEqual([...collapsed], ['mid'], 'nor does one of medium size');
 });
 
 test('filters by words, state and activity', () => {

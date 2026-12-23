@@ -9,7 +9,10 @@ use coglet_engine::{
     Engine, Error, GuestMemory, Host, Instance, Limits, Metadata, Result, StepBudget, StepInput,
     StepOutcome, admit, guest_range,
 };
-use std::time::Instant;
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    time::Instant,
+};
 use wasmparser::{FuncType, Parser, Payload, TypeRef, ValType};
 
 pub const COMPUTE_MODE: &str = "browser-block-fuel-v1";
@@ -21,6 +24,7 @@ unsafe extern "C" {
     /// left at the end is stored through `fuel_left`.
     #[allow(clippy::too_many_arguments)]
     fn guest_run(
+        module: u32,
         wasm: *const u8,
         wasm_len: usize,
         attempt: *mut Attempt<'static>,
@@ -190,12 +194,17 @@ unsafe extern "C" fn coglet_guest_call(
 pub struct Browser;
 
 pub struct Module {
+    /// Names this module's code to JavaScript, which compiles it once.
+    id: u32,
     original: Vec<u8>,
-    metered: Vec<u8>,
+    metered: std::rc::Rc<[u8]>,
+    /// The limits that admission read when the module was loaded.
+    admitted: (u32, u32),
     imports: std::rc::Rc<[Import]>,
 }
 pub struct BrowserInstance {
-    metered: Vec<u8>,
+    id: u32,
+    metered: std::rc::Rc<[u8]>,
     imports: std::rc::Rc<[Import]>,
     limits: Limits,
 }
@@ -263,17 +272,27 @@ impl Engine for Browser {
     fn load(&self, wasm: &[u8], limits: &Limits) -> Result<Module> {
         check(limits)?;
         admit(wasm, limits)?;
+        static LOADED: AtomicU32 = AtomicU32::new(0);
         Ok(Module {
+            id: LOADED.fetch_add(1, Ordering::Relaxed),
             original: wasm.to_vec(),
-            metered: meter::meter(wasm).map_err(|_| Error::UnqualifiedModule)?,
+            metered: meter::meter(wasm)
+                .map_err(|_| Error::UnqualifiedModule)?
+                .into(),
+            admitted: (limits.memory_pages, limits.runtime_bytes),
             imports: imports(wasm)?.into(),
         })
     }
     fn instantiate(&self, module: &Module, limits: Limits) -> Result<BrowserInstance> {
         check(&limits)?;
-        // Limits may be tighter than at load.
-        admit(&module.original, &limits)?;
+        // Admission reads these two limits, both as upper bounds, and the code,
+        // which has not changed. So only a tighter one can change its answer.
+        let (memory_pages, runtime_bytes) = module.admitted;
+        if limits.memory_pages < memory_pages || limits.runtime_bytes < runtime_bytes {
+            admit(&module.original, &limits)?;
+        }
         Ok(BrowserInstance {
+            id: module.id,
             metered: module.metered.clone(),
             imports: module.imports.clone(),
             limits,
@@ -311,6 +330,7 @@ impl Instance for BrowserInstance {
         // pointer when `guest_run` returns.
         let code = unsafe {
             guest_run(
+                self.id,
                 self.metered.as_ptr(),
                 self.metered.len(),
                 (&raw mut attempt).cast(),

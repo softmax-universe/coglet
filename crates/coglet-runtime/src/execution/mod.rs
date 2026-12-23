@@ -11,6 +11,7 @@ pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
 pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
+pub(crate) use inbox_admission::FULL as INBOX_FULL;
 #[cfg(test)]
 mod inbox_admission_tests;
 mod record_history;
@@ -164,6 +165,9 @@ pub(crate) use private_store_tests::publication_seed::{seed_store_history, store
 #[cfg(feature = "native-engine")]
 mod detached;
 
+mod durable_ingress;
+#[cfg(feature = "private-ownership-foundation")]
+pub use durable_ingress::PrivateIngressState;
 #[cfg(feature = "native-engine")]
 mod native_authority;
 #[cfg(feature = "native-engine")]
@@ -345,6 +349,9 @@ struct ServiceState {
     dispatches: BTreeMap<String, dispatch::Dispatch>,
     #[serde(default)]
     surface_epochs: BTreeMap<String, u64>,
+    /// Sources whose queued private events outlive session and process.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retained_grants: BTreeMap<String, durable_ingress::RetainedGrant>,
     #[serde(default)]
     staged_boundary: Option<StagedBoundary>,
     /// Local classification of unentered runtime.heard changes by audit ID.
@@ -430,7 +437,7 @@ pub struct RuntimeService {
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,
-    pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
+    pending_surface_purges: std::collections::BTreeSet<(String, u64, bool)>,
     // Explicit process-local selection; historical admission rows are not permits.
     active_work_request: Option<String>,
     #[cfg(feature = "native-engine")]
