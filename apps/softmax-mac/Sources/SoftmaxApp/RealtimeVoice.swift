@@ -1,5 +1,6 @@
 import AppKit
 import Network
+import OSLog
 import Speech
 import SoftmaxCore
 
@@ -15,7 +16,10 @@ import SoftmaxCore
 /// Connects the existing PTT capture and FaceAudioKit render owners. Warming
 /// sockets cannot open capture. All background callbacks are generation fenced.
 @MainActor final class AppRealtimeVoice: WarmEarsMicrophone {
+    private static let log = Logger(subsystem: "com.softmax.app", category: "voice")
     private weak var shell: ShellModel?
+    /// The router turn the current timings belong to.
+    private var timedTurn: String?
     let session: RealtimeVoiceSession
     private(set) var browserWork: BrowserWorkSettingsOwner!
     private var timer: Timer?
@@ -55,9 +59,17 @@ import SoftmaxCore
         }
         session.onReady = { [weak self] in self?.warm.connected() }
         session.onWarmFailed = { [weak self] in self?.warm.warmFailed() }
-        // Monotonic actual milestones; the line holds only names and ms offsets.
-        session.onTiming = { [weak shell] line in shell?.voiceTimingDiagnostics = line }
-        shell.ptt.onMilestone = { [weak self] milestone in self?.session.mark(milestone) }
+        // Monotonic actual milestones; the line holds only names and ms offsets. Read them back with
+        // `log show --predicate 'subsystem == "com.softmax.app" && category == "voice"'`.
+        session.onTiming = { line in Self.log.notice("turn \(line, privacy: .public)") }
+        shell.ptt.onMilestone = { [weak self] milestone in
+            if milestone == .keyDown { self?.timedTurn = nil }
+            self?.session.mark(milestone)
+        }
+        shell.faceHost.hubConversation.onMilestone = { [weak self] turn, milestone in
+            guard let self, turn == timedTurn else { return }
+            session.mark(milestone)
+        }
         // Live upload rides the existing PTT/FaceAudioKit capture; no second engine.
         shell.ptt.onLiveFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
         session.onAudio = { [weak self, weak shell] frames in
@@ -217,6 +229,7 @@ import SoftmaxCore
             finishWarmTurn()
         }
     }
+    func routerTurnSent(_ turn: String) { timedTurn = turn; session.mark(.sent) }
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
         localTask?.cancel(); shell?.recognizer.cancel()
@@ -243,6 +256,7 @@ import SoftmaxCore
     func close() {
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
         shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
+        shell?.faceHost.hubConversation.onMilestone = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil
         pathMonitor?.cancel(); pathMonitor = nil
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
@@ -270,6 +284,7 @@ import SoftmaxCore
                     return
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
+                session.mark(.transcript)
                 try await shell.deliverConversation(text, source: .voice, generation: generation)
                 guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 shell.recordVoiceTurnDelivered()
