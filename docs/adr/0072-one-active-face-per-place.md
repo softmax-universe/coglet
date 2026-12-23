@@ -2,8 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
-- Supersedes / superseded by: Builds on ADR-0036 (presence). Amends ADR-0056 (the
-  extension without the app).
+- Supersedes / superseded by: Builds on ADR-0036 (presence).
 
 ## Context
 
@@ -73,9 +72,12 @@ the rest of the conversation, which is a good start.
 - A page in the extension's place, such as Connect's, must ask before it draws. In a browser
   without the extension nobody can tell, so there the page's own face shows, even while the app
   runs.
-- Not covered: the extension in two Chrome profiles or two browsers. Each has its own bear while
-  the app is away, and the app keeps only the newest connection, so the other profile takes the
-  app to be away. Only `SoftmaxBrowserHost` sees both, so the fix belongs there.
+- A page asks again after Chrome has stopped the extension's idle worker, at the latest after
+  30 seconds. If a better face came up in between, two show until then.
+- Not covered: the extension in two Chrome profiles or two browsers. The app receives a
+  connection from each and keeps the newest, so the other one takes the app to be away and shows
+  its bear. That can be fixed in the app's `BrowserBridgeService`. While the app is away, nothing
+  sees both profiles, and each has its own bear.
 
 ## Verification
 

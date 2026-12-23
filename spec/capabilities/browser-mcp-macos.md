@@ -60,8 +60,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   `https://cogora.nexus.softmax.com` and `https://cogent.softmax.com`, also in a frame on
   another site, whether a better face than theirs has their tab, as
   `{running: true | false | null}`. `true` means that the Softmax app is connected, or
-  that it is away and the tab is one for the extension's own Babybear. `false` means
-  neither, and `null` that nobody can tell. The extension sends it again when it changes.
+  that the extension's own Babybear is on the tab or, while the app is away, belongs
+  there. `false` means neither, and `null` that nobody can tell. The extension sends it again when it changes.
   A page MUST NOT draw a face or listen to the talk key before the first answer, or
   while the answer is `true`. If it can't connect to the extension, it may do both.
   `externally_connectable` MUST name only those two origins. The extension MUST NOT tell a
@@ -69,7 +69,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
 - **Babybear without the app:** While the app is away, the extension MAY show its own
   Babybear in the corner of the tab in front. Where Chrome lets no extension draw, the
   toolbar action MAY open one small window with it instead. Both MUST go when the app
-  connects, and the window MUST NOT open unasked.
+  connects, or once the extension's own Chrome task has ended and its answer was there to
+  read. The window MUST NOT open unasked.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
