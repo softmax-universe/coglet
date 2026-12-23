@@ -61,6 +61,7 @@ fn start_with(namespace: &Value, configure: impl FnOnce(&mut Value)) -> String {
         "catalog": {}, "grants": {}, "targets": targets,
         "cogent_namespace": path,
     });
+    configure(&mut config);
     router_service::run_with_composition_bytes(&serde_json::to_vec(&config).unwrap(), None)
         .unwrap_err()
 }
