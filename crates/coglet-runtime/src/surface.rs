@@ -803,6 +803,11 @@ impl SurfaceSession {
         }
         if let Err(error) = self.receive(raw, now) {
             eprintln!("DBG {error} staged={} now={now}", self.has_staged_inbox());
+            if let Some(s) = &self.service {
+                let s = s.lock().unwrap();
+                eprintln!("DBG pending={:?}", s.receiver_snapshot().pending_actions.keys().collect::<Vec<_>>());
+                eprintln!("DBG last={:?}", s.dbg_last());
+            }
             if error == OBSERVATION_BACKPRESSURE || self.awaits_inbox_drain(&error) {
                 return 1;
             }
