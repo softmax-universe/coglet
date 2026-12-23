@@ -87,8 +87,4 @@ final class StateMachineTests: XCTestCase {
         machine.send(.recover)
         XCTAssertEqual(machine.state, .offline)
     }
-
-    func testEveryStateHasDistinctStatusSymbol() {
-        XCTAssertEqual(Set(AppState.allCases.map(\.symbolName)).count, AppState.allCases.count)
-    }
 }

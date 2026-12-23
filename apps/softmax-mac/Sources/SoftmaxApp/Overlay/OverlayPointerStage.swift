@@ -238,10 +238,6 @@ public final class OverlayPointerStage {
         self.reduceMotionProvider = reduceMotionProvider
     }
 
-    public var isReduceMotionEnabled: Bool {
-        reduceMotionProvider()
-    }
-
     public var isPaused: Bool {
         globalPaused
     }

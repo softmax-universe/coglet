@@ -22,7 +22,6 @@ final class FaceHost: ObservableObject {
     }
     @Published var revision = 0
     @Published var compact = false
-    @Published var demo = false
     @Published private(set) var voiceStatus: String?
     /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
     @Published private(set) var routerInjured = false
@@ -32,7 +31,6 @@ final class FaceHost: ObservableObject {
     private var conversationVisible = false
     private var orbVisible = false
     var renderingActive: Bool { timer != nil }
-    private var demoStart = 0.0
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
     let hubConversation: HubConversationPlayback
@@ -85,11 +83,6 @@ final class FaceHost: ObservableObject {
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
         hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
-        runtimeSpeech.willBegin = { [weak self] in
-            // A mood may precede its first speech chunk. Only demo teardown
-            // resets expression; ordinary playback must preserve that mood.
-            if let self, self.demo { self.stopDemo() }
-        }
     }
     func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
         switch action.capability {
@@ -133,7 +126,7 @@ final class FaceHost: ObservableObject {
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
     func beginSpeech() -> UUID {
-        stopDemo()
+        driver.reset()
         let token = playback.begin()
         shell?.stopFacePlayback = { [weak self] in self?.playback.stop() }
         return token
@@ -149,15 +142,10 @@ final class FaceHost: ObservableObject {
         try? speech.finish(token: token)
     }
     func stopRealtime() { realtimeToken = nil; playback.stop() }
-    func startDemo() {
-        shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
-    }
-    func stopDemo() { demo = false; driver.reset() }
     /// Option key-down: show `.listening` on the first rendered frame, before
     /// audio start completes. A failed start fires onTalkChange ->
     /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.
     func primeListening() {
-        if demo { stopDemo() }
         guard !speech.active else { return }
         voiceStatus = nil
         driver.setState(.listening(level: 0))
@@ -173,8 +161,7 @@ final class FaceHost: ObservableObject {
         case .offline: voiceStatus = "Hub disconnected · check Settings"
         default: voiceStatus = nil
         }
-        if shell.state == .listening && demo { stopDemo() }
-        guard !demo, !speech.active else { return }
+        guard !speech.active else { return }
         switch shell.state {
         case .listening: driver.setState(.listening(level: Double(shell.level)))
         case .thinking: driver.setState(.thinking)
@@ -200,11 +187,10 @@ final class FaceHost: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.driver.tick(); self.speech.tick()
-                if self.demo { DemoFaceDriver(driver: self.driver).step(seconds: ProcessInfo.processInfo.systemUptime - self.demoStart) }
             }
         }
     }
-    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor
