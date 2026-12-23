@@ -57,8 +57,18 @@ import Glibc
                 } catch { discoveryFailed = true }
             }
         } catch { discoveryFailed = true }
-        for manifest in manifests.values where isEnabled(manifest) { launch(manifest.id) }
+        for manifest in manifests.values {
+            // `launch` reaps for enabled adapters; a disabled one must not linger either.
+            if isEnabled(manifest) { launch(manifest.id) } else { reapStale(manifest) }
+        }
         publish()
+    }
+
+    private func reapStale(_ manifest: ExternalAdapterManifest) {
+        #if canImport(Darwin)
+        StaleAdapterReaper.reap(directory: root.appendingPathComponent(manifest.id),
+            executableName: (manifest.executable as NSString).lastPathComponent)
+        #endif
     }
 
     private func isEnabled(_ manifest: ExternalAdapterManifest) -> Bool {
