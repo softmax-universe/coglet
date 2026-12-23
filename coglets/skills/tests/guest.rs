@@ -408,6 +408,43 @@ fn a_forgetting_checkpoint_restarts_the_cursor() {
 }
 
 #[test]
+fn a_maximum_length_sender_keeps_the_cursor() {
+    // The longest `source-id` the schema allows.
+    let sender = format!("coglet:{}", "f".repeat(64));
+    let widen = |files: &mut Files| {
+        let mut wide = Vec::new();
+        for row in files[INBOX]
+            .split(|b| *b == b'\n')
+            .filter(|r| !r.is_empty())
+        {
+            let mut row: Value = serde_json::from_slice(row).unwrap();
+            row["sender"] = json!(sender);
+            row["event"]["source"] = json!(sender);
+            wide.extend(serde_json::to_vec(&row).unwrap());
+            wide.push(b'\n');
+        }
+        files.insert(INBOX.into(), wide);
+    };
+    let mut files = initial_files();
+    let wakes: Vec<Value> = (0..2)
+        .map(|n| inbox_row(&mut files, n, summary()))
+        .collect();
+    widen(&mut files);
+    let first = native_step(files, &wakes, 0, 1_000_000);
+    assert!(first.ok);
+    assert_eq!(cursor(&first.files).last_id, wakes[1]["payload"]["id"]);
+    let mut files = first.files;
+    let wake = inbox_row(&mut files, 2, summary());
+    widen(&mut files);
+    let second = native_step(files, std::slice::from_ref(&wake), 1, 2_000_000);
+    assert!(second.ok);
+    let replied = replies(&second.files);
+    assert_eq!(replied.len(), 1, "{replied:?}");
+    assert_eq!(replied[0]["inbox_id"], wake["payload"]["id"]);
+    assert!(output(&replied[0], "Summary").is_object());
+}
+
+#[test]
 fn an_oversized_last_row_keeps_the_cursor() {
     let mut files = initial_files();
     let big = json!({"version":1,"command":"x".repeat(70 * 1024)});
