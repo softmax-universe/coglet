@@ -928,8 +928,7 @@ impl SurfaceSession {
                     self.enqueue(self.health(now, &body["correlation_id"])?)?;
                 }
                 "kill" => {
-                    // Stop first: only the acknowledgement waits for the WAL.
-                    self.killed = true;
+                    self.killed = true; // stop first; only the ack waits for the WAL
                     self.grants.clear();
                     self.stopped = true;
                     self.expire_reads(now);
