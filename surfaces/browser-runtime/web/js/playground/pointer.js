@@ -65,11 +65,11 @@ export class Pointer {
       return { key: text, text, thing: true };
     }
     const button = on("button, a");
-    if (button) return { key: button.textContent, text: `the button ${quote(button.textContent)}`, thing: true };
+    if (button) return { key: button.textContent, text: "a button", more: ` ${quote(button.textContent)}`, thing: true };
     if (on("#own")) return { key: "own", text: "their own text" };
     if (on("#text")) return { key: "text", text: "the text that is open", more: words(x, y) };
     const said = on("#notes li, h1, h2, h3, p, label, li");
-    if (said) return { key: said.textContent, text: `${on("#notes") ? "your note" : "the words"} ${quote(said.textContent)}` };
+    if (said) return { key: said.textContent, text: on("#notes") ? "a note of yours" : "words of the page", more: ` ${quote(said.textContent)}` };
     if (on("#world")) {
       const { left, top, width, height } = this.#world.getBoundingClientRect();
       const X = Math.round((x - left) / width * 100), Y = Math.round((y - top) / height * 100);
@@ -82,11 +82,11 @@ export class Pointer {
   }
 
   /** In words, for a question that was spoken, or typed, or for a remark. Without
-   *  `quotes` nothing of an open text is in it. */
+   *  `quotes` it has no words of the page, which may be made of a text of the person. */
   describe({ voice = false, quotes = true } = {}) {
     const now = performance.now(), say = ({ text, more }) => `${text}${quotes && more ? more : ""}`;
     const ago = ({ to }) => to >= now ? "now" : `${Math.max(1, Math.round((now - to) / 1000))} s ago`;
-    const spoke = voice ? this.#spoke : undefined;
+    const spoke = voice && now - (this.#spoke?.to ?? 0) < 15_000 ? this.#spoke : undefined; // Not with the microphone's button.
     let meant = [], before = this.#on.filter(({ to }) => now - to < LONG);
     if (spoke) {
       meant = before.filter(({ from, to }) => to >= spoke.from - 300 && from <= spoke.to);
@@ -99,7 +99,7 @@ export class Pointer {
     return [
       spoke ? `While the person spoke, their pointer was on ${meant.slice(-4).map(say).join(", then on ")}.`
         : `The person's pointer is on ${say(meant[0])} (${ago(meant[0])}).`,
-      before.length ? `Before that it was on ${before.map((each) => `${each.text} (${ago(each)})`).join(", ")}.` : "",
+      before.length ? `Before that it was on ${before.map((each) => `${say(each)} (${ago(each)})`).join(", ")}.` : "",
     ].filter(Boolean).join(" ");
   }
 }

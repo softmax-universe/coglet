@@ -77,7 +77,7 @@ async function person(options = {}, runs = false) {
     const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
       (window.apps ??= []).push(tell);
       window.tellApp = (running) => { for (const each of window.apps) each({ running }); };
-      setTimeout(tell, 0, { running: runs });
+      setTimeout(() => tell({ running: window.appRuns ?? runs }));
     } } });
     Object.defineProperty(window.chrome ??= {}, "runtime", { value: { connect } });
     window.heard = 0;
@@ -257,6 +257,11 @@ await check("adopting leads to the den, with the same Cogent and the same things
   await until(async () => await ann.page.locator("#world").getAttribute("data-place") === "field", "they are outside");
 });
 await check("in another browser it still has its name and its things, but not what was pasted", async () => {
+  await ann.page.locator("#titles [value=own]").click();
+  await ann.page.locator("#own").fill("Dinner is at eight.");
+  await ann.say("Sum it up.", "Done.\n> note Dinner\n> write intro Dinner");
+  const dinner = (who) => who.page.locator("#notes li, #title p", { hasText: "Dinner" }).count();
+  await until(async () => await dinner(ann) === 2, "both are there");
   await ann.page.waitForTimeout(8500); // It is left with the Cogent once nothing changes for a while.
   const there = await person();
   await there.page.locator("#have").click({ trial: true });
@@ -265,7 +270,15 @@ await check("in another browser it still has its name and its things, but not wh
   await until(async () => (await there.at("boat"))[0] === 40, "the boat is where it was");
   assert.equal(await there.page.locator("#title h1.owner").textContent(), "Pip");
   assert.equal(await there.page.locator("#own").inputValue(), "");
+  assert.equal(await dinner(there), 0);
+  const lit = await there.page.locator("#switch").getAttribute("aria-checked");
+  await there.page.locator("#switch").click();
+  await there.page.waitForTimeout(8500);
   await there.context.close();
+  await ann.page.reload();
+  await until(async () => await ann.page.locator("#switch").getAttribute("aria-checked") !== lit, "the first browser follows");
+  assert.equal(await ann.page.locator("#own").inputValue(), "Dinner is at eight.");
+  assert.equal(await dinner(ann), 2);
 });
 await check("what somebody does before their things have come does not replace them", async () => {
   const hasty = await person();
@@ -332,22 +345,30 @@ await check("a new account brings along what somebody only played with", async (
 await check("it remarks by itself without what they pasted, and never over a question", async () => {
   const dan = await person();
   await dan.say("Hi", "Hey!");
-  const titles = dan.page.locator("#titles button"), before = asked.length;
+  const titles = dan.page.locator("#titles button"), note = dan.page.locator("#notes li");
   await dan.page.locator("#titles [value=own]").click();
   await dan.page.locator("#own").fill("SECRET " + "ж".repeat(5900));
-  for (const i of [0, 1, 3]) await titles.nth(i).click();
+  // What it made of that is as private.
+  await dan.say("Sum it up.", "Here.\n> note SUMMARY\n> write sign SUMMARY\n> read bees\n> write title SUMMARY\n> write 1 SUMMARY\n> mark SUMMARY");
+  await until(async () => await dan.page.locator("#text mark").count(), "it is done");
+  assert.equal(await dan.page.locator("#title h1.ours").textContent(), "SUMMARY");
+  await note.click();
+  const before = asked.length;
+  for (const i of [0, 1, 0, 3]) await titles.nth(i).click();
   await dan.page.locator("#own").evaluate((own) => { own.focus(); own.select(); });
   answer = "Busy paws!";
   await dan.reads("Busy paws!");
   assert.equal(asked.length, before + 1);
   assert.match(last(), /What the person just did:\]/);
-  assert.ok(!last().includes("SECRET"));
+  assert.match(last(), /clicked on a note of yours/);
+  assert.ok(!/SECRET|SUMMARY/.test(last()));
   await dan.say("What is this?", "A secret.");
   assert.match(last(), /SECRET/);
+  assert.match(last(), /Your notes: “SUMMARY”/);
   assert.match(last(), /- wear THING/, "a long text does not push the actions out");
   await dan.page.locator("#own").fill("“蜜蜂”\n".repeat(1200));
   await dan.say("And this?", `Bees.\n> note ${"b".repeat(279)}🐝`);
-  await until(async () => await dan.page.locator("#notes li").count(), "the note is there");
+  await until(async () => await note.count() > 1, "the note is there");
   await dan.say("Still there?", "Yes, with half a bee.");
   assert.match(last(), /蜜蜂/);
   takes = 6500;
@@ -395,6 +416,46 @@ await check("who has the app's or the extension's bear sees no other, and that o
   assert.ok(await bob.thing("crown").isVisible(), "the crown is back in the world");
   await page.evaluate(() => tellApp(false));
   await bob.say("Still there?", "Always.");
+  // The app starts while the bear thinks.
+  takes = 1500;
+  const asks = asked.length;
+  await bob.field.fill("Anything new?");
+  await bob.field.press("Enter");
+  await until(() => asked.length > asks, "the model is asked");
+  await page.evaluate(() => tellApp(true));
+  await page.locator("coglet-babybear").waitFor({ state: "hidden" });
+  await page.waitForTimeout(2000);
+  takes = 0;
+  await page.evaluate(() => tellApp(false));
+  await bob.reads("Please ask me again.");
+  // Or while the coglet starts, with a question that waits.
+  let starts = 0;
+  await page.route("**/v1/runtimes/*/coglets", async (route) => {
+    if (!starts++) {
+      await bob.field.fill("Where are you?");
+      await bob.field.press("Enter");
+      await page.evaluate(() => tellApp(true));
+    }
+    await route.continue();
+  });
+  answer = "Here I am.";
+  await page.addInitScript(() => { window.appRuns = false; });
+  await page.reload();
+  await until(() => starts, "it starts");
+  await page.waitForTimeout(1500);
+  assert.equal(asked.length, asks + 1, "nobody asks while the other bear is there");
+  await page.evaluate(() => tellApp(false));
+  await bob.reads("Here I am.");
+  assert.equal(asked.length, asks + 2);
+  // With the app there from the start, nothing is on a head that is not there.
+  await bob.say("Again.", "Hat!\n> wear crown");
+  await until(async () => await page.locator("#hat [data-thing=crown]").count(), "it wears the crown");
+  await page.waitForTimeout(300);
+  await page.addInitScript(() => { window.appRuns = true; });
+  await page.reload();
+  await page.locator("body[data-bear=theirs]").waitFor();
+  await page.locator("body.ready").waitFor();
+  assert.ok(await bob.thing("crown").isVisible(), "the crown is in the world");
   await bob.context.close();
 });
 await check("two quick questions make one Cogent, without room for one the page still plays, and one that fails to start is started again", async () => {

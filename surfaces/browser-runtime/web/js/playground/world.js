@@ -17,8 +17,9 @@ const START = {
   place: "field", hour: 18.7, weather: "clear", lamp: false, tune: "off", hat: null,
   things: Object.fromEntries(Object.entries(THINGS).map(([id, { at }]) => [id, at])),
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
+  secret: [], // notes and spots of `words` that may hold what the person pasted
 };
-const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 1500, copy: 11_000 };
+const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 4000, copy: 11_000 };
 const PLACES = "Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float.";
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,23}$/u;
 /** Where words can be replaced: a sign of the page, or a part of a text. */
@@ -42,12 +43,13 @@ function sound(saved) {
   state.own = text(s.own, MOST.own) ?? "";
   if (Object.hasOwn(TEXTS, s.text ?? "") || (s.text === "own" && state.own)) state.text = s.text;
   if (NAME.test(s.name ?? "")) state.name = s.name;
-  for (const [spot, words] of Object.entries(s.words ?? {}).slice(0, 60)) {
+  for (const [spot, words] of Object.entries(s.words ?? {}).slice(0, 120)) {
     if (SPOT.test(spot) && text(words, MOST.words)?.trim()) state.words[spot] = text(words, MOST.words);
   }
   for (const [list, most] of [["marks", MOST.note], ["notes", MOST.note], ["deeds", 60]]) {
     if (Array.isArray(s[list])) state[list] = s[list].map((v) => text(v, most)).filter(Boolean).slice(0, MOST[list]);
   }
+  if (Array.isArray(s.secret)) state.secret = s.secret.filter((v) => state.notes.includes(v) || Object.hasOwn(state.words, v ?? ""));
   return state;
 }
 
@@ -176,6 +178,7 @@ export class World extends EventTarget {
   }
 
   #wear(id) {
+    if (this.#alone) id = null;
     const before = this.state.hat;
     this.state.hat = id;
     document.body.classList.toggle("hatted", Boolean(id));
@@ -256,16 +259,28 @@ export class World extends EventTarget {
       this.state.own = $("own").value.slice(0, MOST.own);
       this.state.marks = [];
       this.#forget("own ");
-      this.#read();
+      this.#read(); this.#say();
       this.dispatchEvent(new Event("change"));
     });
   }
   /** A text as it reads now, in paragraphs. */
-  #paragraphs(id = this.state.text) {
-    return (id === "own" ? this.state.own : TEXTS[id].text).split(/\n\s*\n/).map((words, i) => this.state.words[`${id} ${i + 1}`] ?? words);
+  #paragraphs(id = this.state.text, words = this.state.words) {
+    return (id === "own" ? this.state.own : TEXTS[id].text).split(/\n\s*\n/).map((own, i) => words[`${id} ${i + 1}`] ?? own);
   }
   get #text() { return this.#paragraphs().join("\n\n"); }
-  #title(id) { return this.state.words[`${id} title`] ?? TEXTS[id].title; }
+  #title(id, words = this.state.words) { return words[`${id} title`] ?? TEXTS[id].title; }
+  /** Something was written. While there is a text of the person, it may be made of that,
+   *  whichever text is open. */
+  #wrote(what) {
+    const { state } = this, rest = state.secret.filter((each) => each !== what && (state.notes.includes(each) || Object.hasOwn(state.words, each)));
+    state.secret = state.own ? [...rest, what] : rest;
+  }
+  /** The notes and rewritten words that have nothing of the person's text, or only those
+   *  that may have. */
+  #written(secret) {
+    const is = (each) => (this.state.secret.includes(each) || each.startsWith("own ")) === secret;
+    return { notes: this.state.notes.filter(is), words: Object.fromEntries(Object.entries(this.state.words).filter(([spot]) => is(spot))) };
+  }
   #forget(start) {
     for (const spot of Object.keys(this.state.words)) if (spot.startsWith(start)) delete this.state.words[spot];
   }
@@ -338,9 +353,10 @@ export class World extends EventTarget {
 
   // ------------------------------------------------------------------- what happens
 
-  /** Remembers what somebody did, for the next question. */
-  saw(told, who = "the person") {
-    this.#log.push({ at: Date.now(), text: `${who} ${told}` });
+  /** Remembers what somebody did, for the next question. `quoted` are words of the page
+   *  that go along only with a question. */
+  saw(told, who = "the person", quoted = "") {
+    this.#log.push({ at: Date.now(), text: `${who} ${told}`, quoted });
     this.#log.splice(0, this.#log.length - MOST.log);
   }
   /** Carries out one step, whoever does it, and tells about it. */
@@ -389,17 +405,17 @@ export class World extends EventTarget {
         break;
       case "mark":
         state.marks = [...state.marks.filter((m) => m !== to), to].slice(-MOST.marks); this.#read();
-        told = state.text === "own" ? "marked a passage in the person's text" : `marked “${to.slice(0, 60)}”`;
+        told = state.text === "own" ? "marked a passage in the person's text" : TEXTS[state.text].text.includes(to) ? `marked “${to.slice(0, 60)}”` : "marked a passage in the text";
         deed = state.text === "own" ? "Read something of yours" : `Read about ${{ bees: "dancing bees", octopus: "octopuses", voyager: "a record in space" }[state.text]}`;
         break;
       case "note":
-        state.notes = [to, ...state.notes].slice(0, MOST.notes); this.#notes();
+        state.notes = [to, ...state.notes].slice(0, MOST.notes); this.#wrote(to); this.#notes();
         told = "pinned a note";
         deed = "Took notes";
         break;
       case "write": {
         const text = Boolean(thing.match(/title$|\d$/));
-        state.words[thing] = to; this.#read(); this.#say();
+        state.words[thing] = to; this.#wrote(thing); this.#read(); this.#say();
         told = text ? `rewrote ${thing.endsWith("title") ? "the title" : "a paragraph"} of the text` : `rewrote the ${thing.split(" ")[1]}`;
         deed = "Rewrote this page";
         break;
@@ -519,7 +535,8 @@ export class World extends EventTarget {
       } else this.#do("cogent", step);
       await paw.carry(goal, 0.8 * pace);
       element.classList.remove("carried");
-      if (what === "wear") this.#do("cogent", step);
+      if (what === "wear" && this.#alone) this.#lay(thing); // The bear left meanwhile.
+      else if (what === "wear") this.#do("cogent", step);
       return;
     }
     if (what === "write") return this.#rewrite(step, pace);
@@ -560,32 +577,40 @@ export class World extends EventTarget {
   /** What the Cogent keeps, for other browsers. What the person pasted stays in this one,
    *  and so does what was made of it. */
   copy(at) {
-    const words = Object.fromEntries(Object.entries(this.state.words).filter(([spot]) => !spot.startsWith("own ")));
-    const made = (words) => JSON.stringify({ ...this.state, at, own: "", marks: [], text: "bees", words });
+    const { notes, words } = this.#written(false);
+    const made = (words) => JSON.stringify({ ...this.state, at, own: "", marks: [], text: "bees", notes, words, secret: [] });
     return new TextEncoder().encode(made(words)).length > MOST.copy ? made({}) : made(words);
   }
 
+  /** A copy from another browser, with what only this one has. */
+  joined(copy) {
+    const { own, secret } = this.state, { notes, words } = this.#written(true), list = (v) => Array.isArray(v) ? v : [];
+    return { ...copy, own, secret, notes: [...notes, ...list(copy.notes)], words: { ...words, ...copy.words } };
+  }
+
   /** What the Cogent gets to know about the page with every question. Without `own` it
-   *  does not get the text that the person pasted. The texts come last, because the Cogent
+   *  does not get the text that the person pasted, nor what was made of it. The texts come last, because the Cogent
    *  reads only the beginning of a very long page. It gets them all, so that it can open
    *  one and mark something in it in the same answer. */
   describe(more = "", own = true) {
-    const { state } = this, mine = state.text === "own", hidden = mine && !own, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
+    const { state } = this, { notes, words } = own ? state : this.#written(false);
+    const text = this.#paragraphs(state.text, words).join("\n\n"), marks = state.marks.filter((mark) => own || text.includes(mark));
+    const mine = state.text === "own", hidden = mine && !own, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
     const parts = [
       `You are in ${state.place === "den" ? "your den, the warm room you got when you were adopted" : "a field, a small toy world on Softmax's page"}. ${PLACES} X above 75 with Y above 45 is behind you and your words.`,
       `Things:\n${this.#thingsNow}`,
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
-      `Signs on the page: ${[...this.#shown].map(([name, sign]) => `${name} “${sign.textContent}”`).join(", ")}.${Object.keys(state.words).length ? " Some words on the page are rewritten." : ""}`,
-      state.marks.length && !hidden ? `Marked in it: ${state.marks.map((m) => `“${m}”`).join(", ")}` : "",
-      state.notes.length ? `Your notes: ${state.notes.map((n) => `“${n}”`).join(", ")}` : "",
+      `Signs on the page: ${[...this.#shown].map(([name, sign]) => `${name} “${words[sign.dataset.words] ?? this.#signs.get(sign)}”`).join(", ")}.${Object.keys(state.words).length ? " Some words on the page are rewritten." : ""}`,
+      marks.length && !hidden ? `Marked in it: ${marks.map((m) => `“${m}”`).join(", ")}` : "",
+      notes.length ? `Your notes: ${notes.map((n) => `“${n}”`).join(", ")}` : "",
       this.home ? `The person adopted you${state.name ? ` and calls you ${state.name}` : ""}.`
         : `The adoption papers below say: name ${state.name || "still empty"}. Only the person can sign them.`,
       state.deeds.length ? `You did together: ${state.deeds.join(", ")}.` : "",
       more,
-      this.#log.length ? `Lately: ${this.#log.map(({ at, text }) => `${text} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
+      this.#log.length ? `Lately: ${this.#log.map(({ at, text, quoted }) => `${text}${own ? quoted : ""} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
       `Actions you can write:\n${this.#actions}`,
-      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${this.#title(state.text)}”`}${hidden ? "" : `\n${this.#text}`}`,
-      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id]) => `Text that is not open, to open it write: read ${id}. “${this.#title(id)}”\n${this.#paragraphs(id).join("\n\n")}`),
+      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${this.#title(state.text, words)}”`}${hidden ? "" : `\n${text}`}`,
+      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id]) => `Text that is not open, to open it write: read ${id}. “${this.#title(id, words)}”\n${this.#paragraphs(id, words).join("\n\n")}`),
     ];
     return parts.filter(Boolean).join("\n\n");
   }

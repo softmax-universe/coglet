@@ -6,7 +6,6 @@ import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
 import { Pointer } from "./playground/pointer.js";
 import { World } from "./playground/world.js";
-import { watchSoftmaxApp } from "./softmax-app.js";
 
 // In a frame of another site there is only the small bear, and that site's rules hold.
 if (top !== self) {
@@ -94,7 +93,7 @@ let notices = 0, since = [], soon;
 function notice(told) {
   since.push(told);
   clearTimeout(soon);
-  if (!running || notices >= NOTICES || since.length < 4 * (notices + 1)) return;
+  if (away || !running || notices >= NOTICES || since.length < 4 * (notices + 1)) return;
   soon = setTimeout(() => {
     if (busy() || document.hidden) return;
     notices += 1;
@@ -125,7 +124,7 @@ for (const id of ["reading", "papers", "homes"]) new IntersectionObserver(([{ is
 addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (!detail || !(target instanceof Element) || target.closest("coglet-babybear, #box")) return;
   const on = pointer.name(target, clientX, clientY);
-  if (on && !on.thing) world.saw(`clicked on ${on.text}`); // The world tells about the rest.
+  if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
@@ -175,7 +174,7 @@ bear.addEventListener("cogent-wanted", () => {
 /** It cannot start. For a question that waits it tries once more. */
 bear.addEventListener("cogent-lost", () => {
   running = false;
-  if (!bear.waits || meeting) return;
+  if (away || !bear.waits || meeting) return;
   if (!tried) { tried = true; return void meet(); }
   tried = false;
   bear.giveUp();
@@ -193,7 +192,7 @@ bear.addEventListener("cogent-ready", async () => {
   let there;
   try { there = JSON.parse(kept); } catch { /* It has kept nothing yet. */ }
   synced = true;
-  if (there?.at > at) load({ ...there, own: world.state.own });
+  if (there?.at > at) load(world.joined(there));
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
 watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
@@ -217,16 +216,15 @@ function save() {
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
   behind = true;
   clearTimeout(later);
-  later = setTimeout(leave, 8000);
+  if (!away) later = setTimeout(leave, 8000);
 }
 /** Leaves a copy with the Cogent. What the person pasted stays in this browser, unless they
  *  talk about it. */
 function leave() {
   clearTimeout(later);
   later = undefined;
-  if (!running || !synced) return;
-  behind = false;
-  bear.keep(world.copy(at));
+  if (away || !running || !synced) return;
+  behind = !bear.keep(world.copy(at));
 }
 function load(state) {
   at = Number(state?.at) || 0;
@@ -310,7 +308,8 @@ async function hello() {
   greeted = true;
   const { name, deeds } = world.state;
   await wait(0.6);
-  if (touched || away) return;
+  if (away) { greeted = false; return; } // It says hello when it is back.
+  if (touched) return;
   if (came === "adopted") {
     party();
     bear.feel("love");
@@ -327,13 +326,18 @@ async function hello() {
   await world.act(["move ball 52 90", "hop ball"]);
 }
 const known = new Promise((resolve) => {
-  watchSoftmaxApp((runs) => {
-    away = Boolean(runs);
+  const turn = () => {
+    if (bear.theirs === undefined) return;
+    away = bear.theirs;
     document.body.dataset.bear = away ? "theirs" : "ours";
     world.alone = away;
-    if (away) { running = false; clearTimeout(soon); $("how").textContent = world.guide(); }
-    else if (ready) hello();
     resolve();
-  });
+    if (away) { clearTimeout(soon); $("how").textContent = world.guide(); return; }
+    if (behind) leave();
+    if (bear.waits && bear.lost) meet();
+    if (ready) hello();
+  };
+  bear.addEventListener("cogent-turn", turn);
+  turn();
 });
 begin();

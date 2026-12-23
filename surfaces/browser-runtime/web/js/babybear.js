@@ -46,6 +46,8 @@
 //   question fires `cogent-asked`. `waits` is whether one waits for the coglet, and
 //   `giveUp()` forgets it. `cogent-lost` says that the coglet will not come before the page
 //   connects again, and `lost` is whether that is so.
+// - `theirs` is whether another face is there instead of this one, undefined until that is
+//   known, and `cogent-turn` says that it changed.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
@@ -81,6 +83,8 @@ class Babybear extends HTMLElement {
   #lost; // what to say once there is a connection again
   #waiting; // the arguments of the last #ask, while no coglet runs
   #down = false; // whether the runtime gave up
+  #seen; // whether the last question was only about what the person did
+  #turn; // what `theirs` was last
   #awaits = 0; // until when an answer may still come, in milliseconds
   #speaks = false;
   #recalled; // resolves recall()
@@ -164,9 +168,13 @@ class Babybear extends HTMLElement {
   get waits() { return Boolean(this.#waiting); }
   get lost() { return this.#down || Boolean(this.#coglet?.failed); }
   giveUp() { this.#waiting = undefined; }
+  /** Whether another bear is there instead, or undefined until that is known. When it
+   *  changes, `cogent-turn` fires. */
+  get theirs() { return this.hasAttribute("always") ? false : this.#appRuns || this.#inWindow || (this.#appRuns === undefined || this.#inWindow === undefined ? undefined : false); }
   head() { return this.#button.getBoundingClientRect(); }
   look(x, y) { Object.assign(this.#gaze, { toX: x, toY: y }); }
-  keep(text) { if (this.#coglet?.id) this.#submit({ keep: text }); }
+  /** Whether it could. */
+  keep(text) { if (this.#coglet?.id) this.#submit({ keep: text }); return Boolean(this.#coglet?.id); }
   recall() {
     if (!this.#coglet?.id) return Promise.reject(new Error("it does not run"));
     return new Promise((resolve, reject) => {
@@ -289,6 +297,7 @@ class Babybear extends HTMLElement {
     this.#quiet();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
     this.#awaits = performance.now() + 90_000;
+    this.#seen = seen;
     this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice) });
   }
 
@@ -358,6 +367,10 @@ class Babybear extends HTMLElement {
   /** Make the coglet run here exactly while it should, one request at a time. */
   async #settle() {
     this.#reveal();
+    if (this.theirs !== this.#turn) {
+      this.#turn = this.theirs;
+      this.dispatchEvent(new CustomEvent("cogent-turn"));
+    }
     if (this.#busy) return;
     this.#busy = true;
     try {
@@ -368,7 +381,7 @@ class Babybear extends HTMLElement {
         if (tab === this.#tab) this.#coglet = change;
         this.#reveal();
         if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
-        if (this.#coglet?.id) {
+        if (this.#coglet?.id && this.#mayShow()) {
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;
           this.#waiting = undefined;
@@ -409,6 +422,8 @@ class Babybear extends HTMLElement {
   async #stop() {
     this.#quiet();
     const { url } = this.#coglet;
+    if (performance.now() < this.#awaits && !this.#seen) this.#lost = "I had to go before I could answer. Please ask me again.";
+    this.#awaits = 0;
     this.#coglet = undefined; // What is asked from now on waits for the next one.
     if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
