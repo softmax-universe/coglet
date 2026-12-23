@@ -14,8 +14,15 @@ struct FaceTimeline<Content: View>: View {
 
     #if os(macOS)
     @State private var now = Date().timeIntervalSinceReferenceDate
+    /// The latest tick, drawn or skipped. A state change redraws the face between ticks, and its blend must start
+    /// from here: the last drawn time can be a second old, which would skip the whole blend.
+    @State private var latest = LatestTick()
     var body: some View {
-        content(now).background(FaceTicker(policy: policy) { if moved?($0) ?? true { now = $0 } })
+        let _ = now
+        content(latest.time).background(FaceTicker(policy: policy) {
+            latest.time = $0
+            if moved?($0) ?? true { now = $0 }
+        })
     }
     #else
     var body: some View {
@@ -26,6 +33,8 @@ struct FaceTimeline<Content: View>: View {
 
 #if os(macOS)
 import AppKit
+
+private final class LatestTick { var time = Date().timeIntervalSinceReferenceDate }
 
 private struct FaceTicker: NSViewRepresentable {
     let policy: FacePolicy

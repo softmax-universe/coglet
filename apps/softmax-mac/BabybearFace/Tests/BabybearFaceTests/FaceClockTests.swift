@@ -22,6 +22,21 @@ private struct Face: View {
     }
 }
 
+/// A face whose clock skips every redraw; `ages` records how old each drawn time was.
+private struct SkippingFace: View {
+    final class Ages { var all: [Double] = [] }
+    @ObservedObject var state: FaceState
+    let policy: FacePolicy
+    let ages: Ages
+    var body: some View {
+        let _ = state.expression
+        FaceTimeline(policy: policy, moved: { _ in false }) { time in
+            let _ = ages.all.append(Date().timeIntervalSinceReferenceDate - time)
+            Color.clear
+        }
+    }
+}
+
 @MainActor
 final class FaceClockTests: XCTestCase {
     /// Pumps app events, not just the run loop: window visibility arrives as an event.
@@ -64,6 +79,27 @@ final class FaceClockTests: XCTestCase {
         let hidden = FaceStats.shared.cpuDraws
         spin(window)
         XCTAssertLessThanOrEqual(FaceStats.shared.cpuDraws - hidden, 1, "a hidden face must not tick")
+    }
+
+    /// A blend starts at the drawn time, so a stale one after skipped redraws would drop the 0.22 s cross-fade.
+    func testStateChangeAfterSkippedRedrawsDrawsTheCurrentTime() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let panel = NSPanel(contentRect: NSRect(x: 40, y: 40, width: 68, height: 68),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.level = .floating
+        let state = FaceState(), ages = SkippingFace.Ages()
+        let canvas = FencedCanvas(rootView: SkippingFace(state: state, policy: FacePolicy(), ages: ages))
+        canvas.sizingOptions = []
+        panel.contentView = canvas
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        spin(1.5)
+        let before = ages.all.count
+        state.expression = "idle"
+        spin(0.3)
+        XCTAssertGreaterThan(ages.all.count, before)
+        XCTAssertLessThan(try XCTUnwrap(ages.all.dropFirst(before).first), 0.5)
     }
 
     /// Follows the live clock: draw only when the pose has visibly moved since the last one drawn.
