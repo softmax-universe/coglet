@@ -353,6 +353,23 @@ impl BrowserEdit9 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserEdit10 {
+    pub kind: String,
+    #[serde(rename = "for")]
+    pub for_: String,
+    pub name: String,
+}
+impl BrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserEdit {
     Variant1(BrowserEdit1),
@@ -364,6 +381,7 @@ pub enum BrowserEdit {
     Variant7(BrowserEdit7),
     Variant8(BrowserEdit8),
     Variant9(BrowserEdit9),
+    Variant10(BrowserEdit10),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -512,6 +530,56 @@ impl BrowserKeep {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser-keep", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserKeptArgs {
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+impl BrowserKeptArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-kept-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-kept-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserKeptEdit {
+    pub id: String,
+    pub site: BrowserBrowserUrl,
+    pub name: String,
+    pub edits: u64,
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+impl BrowserKeptEdit {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-kept-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-kept-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserKeptResult {
+    pub kept: Vec<BrowserBrowserKeptEdit>,
+}
+impl BrowserKeptResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-kept-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-kept-result", raw)
     }
 }
 pub type BrowserMilli = u64;
@@ -1362,6 +1430,23 @@ impl BrowserBrowserEdit9 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserEdit10 {
+    pub kind: String,
+    #[serde(rename = "for")]
+    pub for_: String,
+    pub name: String,
+}
+impl BrowserBrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserBrowserEdit {
     Variant1(BrowserBrowserEdit1),
@@ -1373,6 +1458,7 @@ pub enum BrowserBrowserEdit {
     Variant7(BrowserBrowserEdit7),
     Variant8(BrowserBrowserEdit8),
     Variant9(BrowserBrowserEdit9),
+    Variant10(BrowserBrowserEdit10),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1521,6 +1607,56 @@ impl BrowserBrowserKeep {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-keep", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserKeptArgs {
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+impl BrowserBrowserKeptArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-kept-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-kept-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserKeptEdit {
+    pub id: String,
+    pub site: BrowserBrowserUrl,
+    pub name: String,
+    pub edits: u64,
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+impl BrowserBrowserKeptEdit {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-kept-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-kept-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserKeptResult {
+    pub kept: Vec<BrowserBrowserKeptEdit>,
+}
+impl BrowserBrowserKeptResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-kept-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-kept-result", raw)
     }
 }
 pub type BrowserBrowserMilli = u64;

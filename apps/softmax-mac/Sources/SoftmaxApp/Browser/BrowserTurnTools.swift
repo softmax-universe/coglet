@@ -28,6 +28,7 @@ public final class BrowserTurnTools {
         "browser.watches": "List or stop what is being watched",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
+        "browser.kept": "List, switch off or remove the person's kept page edits",
         "browser.batch": "Run steps in a task tab",
         "browser.keep": "Leave a task tab open after the task",
         "browser.close": "Close a task tab",
