@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 43] = [
+pub const CAPABILITIES: [&str; 44] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -48,6 +48,7 @@ pub const CAPABILITIES: [&str; 43] = [
     "browser.add_bookmark",
     "browser.delete_cookies",
     "browser.add_script",
+    "browser.attach_file",
     browser::TASK,
 ];
 /// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
@@ -421,6 +422,9 @@ impl Planner {
             }
             if names.values().any(|cap| cap == "browser.add_script") {
                 chrome += browser::script::INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.attach_file") {
+                chrome += browser::attach::INSTRUCTIONS;
             }
             if offers_skills {
                 let before = history.last().map(|(user, _)| user.as_str());

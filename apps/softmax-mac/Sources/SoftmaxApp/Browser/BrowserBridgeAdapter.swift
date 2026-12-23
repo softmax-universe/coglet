@@ -126,6 +126,8 @@ private final class BrowserEventRelay: @unchecked Sendable {
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
     public static let requestTimeoutNs: UInt64 = 30_000_000_000
+    /// The extension's file card closes by itself after two minutes, and reading the files takes a while.
+    public static let fileCardNs: UInt64 = 140_000_000_000
     public static let maxFrameStoreOwners = 64
 
     private let policy: @Sendable () -> BrowserPolicySnapshot
@@ -133,6 +135,7 @@ public actor BrowserBridgeAdapter {
     private let consent: any BrowserConsentPresenting
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
+    private let fileCardNs: UInt64
     private nonisolated let eventRelay: BrowserEventRelay
     private let toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)?
 
@@ -153,6 +156,7 @@ public actor BrowserBridgeAdapter {
         consent: any BrowserConsentPresenting,
         frameStore: PrivateFrameStore = PrivateFrameStore(),
         requestTimeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs,
+        fileCardNs: UInt64 = BrowserBridgeAdapter.fileCardNs,
         eventHandler: BrowserEventHandler? = nil,
         policyAuthority: (any BrowserPolicyAuthority)? = nil,
         toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil
@@ -163,6 +167,7 @@ public actor BrowserBridgeAdapter {
         self.consent = consent
         self.frameStore = frameStore
         self.requestTimeoutNs = requestTimeoutNs
+        self.fileCardNs = fileCardNs
         self.eventRelay = BrowserEventRelay(eventHandler)
     }
 
@@ -692,7 +697,13 @@ public actor BrowserBridgeAdapter {
         let data = try BrowserEnvelope.encodeRequest(id: id, operation: operation, args: args, context: context)
         // Fixed-read refreshes share the native execution lane with effects.
         // Never hold physical control behind a 30-second cache request.
-        let timeout = operation == "browser.tabs" ? min(requestTimeoutNs, 500_000_000) : requestTimeoutNs
+        let timeout: UInt64
+        switch operation {
+        case "browser.tabs": timeout = min(requestTimeoutNs, 500_000_000)
+        // The person looks for a file while this waits (ADR-0075).
+        case "task.attach_file": timeout = requestTimeoutNs + fileCardNs
+        default: timeout = requestTimeoutNs
+        }
         let result: BrowserJSON = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Swift.Error>) in
                 pending[id] = continuation

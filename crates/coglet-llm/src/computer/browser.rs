@@ -10,6 +10,7 @@ use std::{
 };
 
 mod act;
+pub mod attach;
 mod attention;
 pub mod code;
 mod hints;
@@ -24,9 +25,10 @@ pub mod watch;
 pub use task::{INSTRUCTIONS as TASK_INSTRUCTIONS, MAY_HAVE_ACTED, ONE_TASK, TASK};
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
-/// route never submits, sends or buys anything. The app turns the four in
-/// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 29] = [
+/// route never submits, sends or buys anything. The app turns four of
+/// those in `CARD_EACH_TIME` into one fixed kind of commit step, with its own card. For
+/// `browser.attach_file` the extension shows the card.
+pub const OPERATIONS: [&str; 30] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -56,12 +58,14 @@ pub const OPERATIONS: [&str; 29] = [
     "browser.add_bookmark",
     "browser.delete_cookies",
     "browser.add_script",
+    "browser.attach_file",
 ];
-pub const CARD_EACH_TIME: [&str; 4] = [
+pub const CARD_EACH_TIME: [&str; 5] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
     "browser.add_script",
+    "browser.attach_file",
 ];
 const CARD_ONCE_PER_TASK: [&str; 2] = ["browser.history", "browser.cookies"];
 pub const MAX_PAGE_BYTES: usize = 12_000;
@@ -227,7 +231,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             .or_else(|| edit::tool(capability))
             .or_else(|| output::tool(capability))
             .or_else(|| hints::tool(capability))
-            .or_else(|| script::tool(capability))?,
+            .or_else(|| script::tool(capability))
+            .or_else(|| attach::tool(capability))?,
     };
     Some((
         name,
@@ -584,6 +589,10 @@ impl Session {
                 self.hints.scripted(&mut out);
                 out
             }
+            "browser.attach_file" => {
+                self.read_page = true;
+                attach::result(raw)
+            }
             "browser.delete_cookies" => {
                 json!({"ok": true, "note": "Chrome does not say whether each name existed."})
             }
@@ -750,6 +759,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("tab_lost", _) => "That tab can no longer be used. Open the page again without tab_id.",
         (code, "browser.add_script") if script::advice(capability, code).is_some() => {
             script::advice(capability, code).unwrap_or_default()
+        }
+        (code, "browser.attach_file") if attach::advice(capability, code).is_some() => {
+            attach::advice(capability, code).unwrap_or_default()
         }
         ("declined", _) => {
             "The person said no, or did not answer the card. Do not ask for this again in this task."
