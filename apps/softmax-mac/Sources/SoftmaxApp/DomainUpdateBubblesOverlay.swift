@@ -325,7 +325,7 @@ final class DomainUpdateBubblesOverlay {
         created.isReleasedWhenClosed = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let hosting = FirstMouseHostingView(
-            rootView: SoftmaxWindowRoot {
+            rootView: SoftmaxWindowRoot(paintsBackground: false) {
                 DomainUpdateBubblesView(
                     state: state,
                     onSelectIcon: { [weak self] in self?.selectIcon($0) },
