@@ -105,7 +105,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      progress and a fresh snapshot) any step targeting or triggering
      `button[type="submit"]`, a `button` without a type that belongs to a form, a `button` without a
      type and without a form whose name has a word on the extension's list of
-     answers and actions (such as Confirm, Subscribe or Refund) or is not in English,
+     answers and actions (such as Confirm, Subscribe or Refund), has no letters or
+     digits, or has characters outside the Latin script, or if the page names another
+     language than English,
      `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
@@ -130,8 +132,11 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      language than English or names none and shows no sign of English. In a dialog
      that asks a question in its heading, or whose text is about money, a sign-in or a
      step that is hard to undo, only the names on a fixed list work: those that leave
-     it, and those that choose a day, size, color or filter. In any other dialog, a
-     button without a name, or whose name is an action, is refused.
+     it, those that choose a day, size, color or filter, and "Learn more" or "Details".
+     A name that would agree instead is refused, such as Cancel in "Cancel your booking?".
+     Options, tabs, ticks, toggles and menu openers work there too, unless their name
+     has a listed action word. In any other dialog, a button without a name, or whose
+     name has a listed action word, is refused.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
