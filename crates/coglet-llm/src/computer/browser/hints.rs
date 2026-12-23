@@ -1,10 +1,11 @@
 //! Reminders that come with a result, at the moment they matter. The same rules in the
 //! prompt were read and forgotten in live runs.
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may be longer than what has loaded, so call chrome_load_more and look again. Other pages of it, such as Next, were not searched either. Parts in another site's frame can't be seen.";
 const SAME_PAGE: &str = "This is the same page that you have already read, not a new one. The address was a guess that this site ignores, so nothing past the first page has been read yet. Go back to chrome_act and click the page's own link, such as Next.";
+const TOO_OFTEN: &str = "You have opened this address three times or more, and it says the same each time. For the next page of a list, click the page's own link, such as Next, with chrome_act in this tab. Otherwise answer from what you have.";
 pub const CUT: &str = "that address is not complete: the part after ? is left out of lists of links. Press the link itself with chrome_act";
 const NOT_KEPT: &str = "This tab closes when you finish, and the edits with it. If the person should see it, call chrome_keep with why \"result\".";
 const COUNT: &str =
@@ -17,9 +18,9 @@ pub struct Hints {
     closing: BTreeSet<u64>,
     /// What the running call is about.
     tab: Option<u64>,
-    /// Addresses that were asked for, to tell a second look from a guess.
-    asked: HashSet<String>,
-    again: bool,
+    /// How often each address was asked for, to tell a second look from a guess.
+    asked: HashMap<String, u32>,
+    times: u32,
 }
 
 impl Hints {
@@ -31,7 +32,9 @@ impl Hints {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            self.again = !self.asked.insert(url);
+            let times = self.asked.entry(url).or_default();
+            *times += 1;
+            self.times = *times;
         }
     }
 
@@ -47,8 +50,12 @@ impl Hints {
             self.closing.extend(out["tab_id"].as_u64());
         }
         let page = out["untrusted_page"].as_str().unwrap_or("");
-        if !page.is_empty() && !self.pages.insert(page.to_owned()) && !self.again {
-            out["note"] = json!(SAME_PAGE);
+        if !page.is_empty() && !self.pages.insert(page.to_owned()) {
+            match self.times {
+                0 | 1 => out["note"] = json!(SAME_PAGE),
+                2 => {}
+                _ => out["note"] = json!(TOO_OFTEN),
+            }
         }
     }
 

@@ -20,6 +20,8 @@ fn a_page_that_was_read_before_says_so() {
     // The same address again is a second look.
     let again = open(&mut chrome, 3, "https://s.example/parts");
     assert!(again.get("note").is_none());
+    let third = open(&mut chrome, 4, "https://s.example/parts");
+    assert!(third["note"].as_str().unwrap().contains("three times"));
     assert!(guessed["note"].as_str().unwrap().contains("own link"));
 }
 
