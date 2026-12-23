@@ -38,6 +38,8 @@ fn presence_frame(s: &FacePresenceSnapshot, active_app: &str) -> Value {
     })
 }
 struct Peer {
+    /// The program that registered, so the Console does not list it a second time.
+    pid: Option<i32>,
     generation: u64,
     sender: mpsc::Sender<Value>,
     catalog: Vec<Value>,
@@ -142,6 +144,21 @@ impl Bridge {
             .await
             .map_err(|_| "registration timeout")?
             .map_err(|_| "registration failed")?;
+        // The Console asks what is connected. That registers nothing.
+        if raw == json!({"kind":"cohort"}) {
+            let mut cohort = self.backend.cohort();
+            if let Some(domains) = cohort["domains"].as_array_mut() {
+                let peers = self.peers.lock().unwrap();
+                for domain in domains {
+                    let peer = domain["domain"].as_str().and_then(|name| peers.get(name));
+                    domain["pid"] = json!(peer.and_then(|peer| peer.pid));
+                }
+            }
+            socket::write(&mut stream, &cohort)
+                .await
+                .map_err(|_| "cohort write failed")?;
+            return Ok(());
+        }
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register"
             || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len()
@@ -163,6 +180,7 @@ impl Bridge {
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             sender: tx,
+            pid: stream.peer_cred().ok().and_then(|peer| peer.pid()),
             catalog: reg.catalog,
             pending: Mutex::new(BTreeMap::new()),
         });

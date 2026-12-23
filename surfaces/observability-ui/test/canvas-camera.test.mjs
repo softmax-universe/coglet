@@ -119,6 +119,7 @@ const walk = (node, fn) => { fn(node); node.children.forEach(c => walk(c, fn)); 
 const findAll = (root, pred) => { const out = []; walk(root, n => { if (pred(n)) out.push(n); }); return out; };
 
 function installEnv() {
+  const env = {};
   const raf = { next: 1, pending: new Map(), cancelled: [] };
   const timers = { next: 1, pending: new Map(), cleared: [] };
   const winListeners = new Map();
@@ -132,7 +133,7 @@ function installEnv() {
     },
   };
   class FakeResizeObserver {
-    constructor(cb) { this.cb = cb; }
+    constructor(cb) { this.cb = cb; env.resize = cb; }
     observe() {}
     disconnect() {}
   }
@@ -150,7 +151,7 @@ function installEnv() {
   set('clearTimeout', id => { timers.cleared.push(id); timers.pending.delete(id); });
   set('performance', { now: () => now });
   set('ResizeObserver', FakeResizeObserver);
-  return {
+  return Object.assign(env, {
     raf, timers,
     advance(ms) { now += ms; },
     /** Run every currently-pending rAF callback at the given timestamp. */
@@ -167,18 +168,19 @@ function installEnv() {
         if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
       }
     },
-  };
+  });
 }
 
 const { createCanvas } = await import('../canvas.mjs');
 
-function setup() {
+function setup(extra = {}) {
   const env = installEnv();
   const rootEl = new FakeNode('div');
   const log = { zoom: [], selection: [] };
   const callbacks = {
     onZoomChange: pct => log.zoom.push(pct),
     onSelectionChange: (ids, visible) => log.selection.push({ ids: new Set(ids), visible }),
+    ...extra,
   };
   const canvas = createCanvas(rootEl, 't', callbacks);
   const viewport = findAll(rootEl, n => n.classList.contains('obs-viewport'))[0];
@@ -193,9 +195,9 @@ function setup() {
 
 const freshModel = () => normalizeSnapshot(createDemoSnapshot());
 
-function withCanvas(fn) {
+function withCanvas(fn, extra) {
   return async () => {
-    const ctx = setup();
+    const ctx = setup(extra);
     try { await fn(ctx); } finally { ctx.env.restore(); }
   };
 }
@@ -796,4 +798,42 @@ test('Enter and Space on a node box select it; Shift/Meta/Ctrl+Enter toggle mult
   ev = child.dispatch('keydown', { key: 'Enter' });
   assert.equal(ev.defaultPrevented, false);
   assert.equal(log.selection.length, n, 'no selection change for ignored keys');
+}));
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+const wider = () => {
+  const s = createDemoSnapshot();
+  s.root.children.push(...Array.from({ length: 6 }, (_, i) => ({ id: `new.${i}`, label: `New ${i}`, kind: 'coglet' })));
+  return normalizeSnapshot(s);
+};
+
+test('an overview refits a picture that grew until the person moves the camera, and always shows insides', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup } = ctx;
+  canvas.setModel(freshModel(), true);
+  const first = canvas.getCamera();
+  const container = [...freshModel().nodes.values()].find(n => n.depth === 1 && n.kind !== 'external' && freshModel().childrenMap.get(n.id)?.length);
+  canvas.setModel(wider(), false);
+  const grown = canvas.getCamera();
+  assert.notDeepEqual(grown, first, 'refitted');
+  canvas.fitWholePicture();
+  assert.deepEqual(canvas.getCamera(), grown, 'to the whole picture');
+  viewport.rect = { left: 0, top: 0, width: 600, height: 800 };
+  ctx.env.resize();
+  assert.ok(canvas.getCamera().z < grown.z, 'and to a smaller window');
+  setZoom(ctx, 0.2);
+  assert.equal(+lodPair(nodeGroup, container.id).second.getAttribute('opacity'), 1);
+  viewport.dispatch('wheel', { clientX: 5, clientY: 5, deltaY: -50 });
+  const moved = canvas.getCamera();
+  canvas.setModel(freshModel(), false);
+  assert.deepEqual(canvas.getCamera(), moved, 'a camera the person moved stays');
+}, { overview: true }));
+
+test('without overview an update never moves the camera', withCanvas(({ canvas }) => {
+  canvas.setModel(freshModel(), true);
+  const c = canvas.getCamera();
+  canvas.setModel(wider(), false);
+  assert.deepEqual(canvas.getCamera(), c);
 }));
