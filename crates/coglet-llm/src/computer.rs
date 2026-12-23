@@ -298,6 +298,7 @@ impl Planner {
             }
         };
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
+        let offers_skills = !skills.is_empty();
         let codes = browser::code::NEEDS
             .iter()
             .all(|need| names.values().any(|cap| cap == need));
@@ -314,9 +315,10 @@ impl Planner {
                 chrome += browser::CODE_INSTRUCTIONS;
                 tools.push(browser::code::tool());
             }
-            if !skills.is_empty() {
-                chrome += &skills.index();
-                tools.push(skills.tool());
+            if offers_skills {
+                let before = history.last().map(|(user, _)| user.as_str());
+                chrome += &skills.index(text, before);
+                tools.extend(skills::Skills::tools());
             }
         }
         let language = self.language.as_ref().map_or_else(String::new, |tag| match modality {
@@ -439,8 +441,10 @@ impl Planner {
             }
             messages.push(message);
             session.begin_reply();
-            let is_skill =
-                |call: &Value| !skills.is_empty() && call["function"]["name"] == skills::TOOL;
+            let is_skill = |call: &Value| {
+                let name = call["function"]["name"].as_str().unwrap_or("");
+                offers_skills && skills::Skills::is_tool(name)
+            };
             if skills.can_read() && pending.iter().all(is_skill) {
                 skill_rounds += 1;
             }
@@ -448,7 +452,7 @@ impl Planner {
                 let name = call["function"]["name"]
                     .as_str()
                     .ok_or("invalid tool call")?;
-                let skill = !skills.is_empty() && name == skills::TOOL;
+                let skill = is_skill(&call);
                 if !skill || !skills.can_read() {
                     calls += 1;
                 }
@@ -456,7 +460,7 @@ impl Planner {
                 // Skills use shorter tool names, so a copied one is told, not fatal.
                 let cap = match names.get(name) {
                     Some(cap) => cap.as_str(),
-                    None if code || !skills.is_empty() => "",
+                    None if code || offers_skills => "",
                     None => return Err("unknown tool call".into()),
                 };
                 let is_browser = browser::is_browser(cap);
@@ -484,7 +488,7 @@ impl Planner {
                     json!({"error":"tool_budget_exceeded","note":"Answer now."})
                 } else if skill {
                     // Our own text, so it is fine after a page has been read.
-                    skills.read(&args)
+                    skills.answer(name, &args)
                 } else if code {
                     let stop = || {
                         if !active() {
