@@ -11,6 +11,7 @@ const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not 
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
+const UNCHANGED: &str = "The page reads the same as before these steps. Compare its own words with the request. A button may lead the other way, or do nothing here, so try another one. Some changes show only in colours: then say what you pressed and that you could not see the result. Never say that something is chosen or done unless the page shows it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -24,6 +25,11 @@ pub struct Hints {
     /// look from a guess.
     asked: String,
     loads: HashMap<String, u32>,
+    /// What each tab showed last, whether the newest page is the same again, and whether
+    /// the running steps should have changed it.
+    shown: HashMap<u64, String>,
+    same: bool,
+    presses: bool,
     /// The running edit also has them come back on later visits.
     stored: bool,
 }
@@ -36,6 +42,10 @@ impl Hints {
                 .get("edits")
                 .and_then(Value::as_array)
                 .is_some_and(|edits| edits.last().is_some_and(|edit| edit["kind"] == "keep"));
+        let steps = args.get("steps").and_then(Value::as_array);
+        self.presses = steps.into_iter().flatten().any(|step| {
+            ["click", "check", "select", "type"].contains(&step["kind"].as_str().unwrap_or(""))
+        });
         if capability == "browser.open" {
             let url = args
                 .get("url")
@@ -78,6 +88,24 @@ impl Hints {
         .join(" ");
         if !note.trim().is_empty() {
             out["note"] = json!(note.trim());
+        }
+    }
+
+    /// Every page that the model gets to see goes through here.
+    pub fn shows(&mut self, page: &Value, text: &str) {
+        let tab = page["tab_id"].as_u64().unwrap_or(0);
+        self.same = self.shown.insert(tab, text.to_owned()).as_deref() == Some(text);
+    }
+
+    pub fn acted(&self, out: &mut Value) {
+        if out["stopped_because"] == "error" {
+            out["note"] = json!(STOPPED);
+        } else if out["stopped_because"] == "done"
+            && self.same
+            && self.presses
+            && out["opened_tabs"].is_null()
+        {
+            out["note"] = json!(UNCHANGED);
         }
     }
 
@@ -162,10 +190,15 @@ pub(super) fn loaded(raw: &Value) -> Value {
     json!({"tab_id": raw["tab_id"].as_u64(), "grew": grew, "note": note})
 }
 
-pub fn stopped(out: &mut Value) {
-    if out["stopped_because"] == "error" {
-        out["note"] = json!(STOPPED);
-    }
+/// The same for a page: the lines of a PDF keep the tabs between the cells of a table.
+pub fn table(page: &Value) -> Option<&'static str> {
+    let nodes = page["nodes"].as_array().into_iter().flatten();
+    let rows = nodes.filter(|node| {
+        node["name"]
+            .as_str()
+            .is_some_and(|name| name.contains('\t'))
+    });
+    (rows.count() > 3).then_some(COUNT)
 }
 
 /// `text` is an extract: tables have cells between tabs, and lists of links an address.

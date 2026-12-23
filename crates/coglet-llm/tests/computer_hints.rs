@@ -102,3 +102,34 @@ fn a_page_with_a_next_link_says_which_one_it_is() {
     assert!(!part("button", "Next", true).contains("e9"));
     assert!(!part("link", "Next to the station", true).contains("e9"));
 }
+
+#[test]
+fn a_click_that_changed_nothing_says_so() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    chrome.result("browser.open", &page(1, "June 2027"));
+    chrome.begin_reply();
+    let mut act = |kind: &str, text: &str| {
+        let steps = json!({"tab_id":1,"steps":[{"kind":kind,"ref":"e1"}]});
+        chrome.request("browser.batch", steps).unwrap();
+        let raw = json!({"completed":1,"stop":"done","snapshot":page(1, text)});
+        let note = chrome.result("browser.batch", &raw)["note"].clone();
+        chrome.begin_reply();
+        note.as_str()
+            .is_some_and(|note| note.contains("same as before"))
+    };
+    assert!(act("click", "June 2027"));
+    assert!(!act("scroll", "June 2027"));
+    assert!(!act("click", "July 2027"));
+}
+
+#[test]
+fn a_table_in_a_pdf_is_for_a_script() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    chrome.queries = true;
+    let mut pdf = page(1, "page 1: 2 March\tTrain\t41.50");
+    let row = pdf["nodes"][0].clone();
+    assert!(chrome.result("browser.snapshot", &pdf)["note"].is_null());
+    pdf["nodes"] = json!([row, row, row, row]);
+    let out = chrome.result("browser.snapshot", &pdf);
+    assert!(out["note"].as_str().unwrap().contains("chrome_code"));
+}
