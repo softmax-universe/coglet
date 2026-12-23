@@ -72,6 +72,7 @@ and the other ADR status decisions remain separate.
 | 0064 | [Edit any page in Chrome](0064-edit-any-page-in-chrome.md) | Accepted; amends ADR-0049 and ADR-0057 with edits to what a page shows, as checked CSS and HTML, with undo |
 | 0065 | [Find and tidy the person's own tabs](0065-tidy-the-persons-tabs.md) | Accepted; amends ADR-0061 so a request can list, show, close, group and move the tabs the person has open |
 | 0066 | [Keep page edits for the next visit](0066-keep-page-edits.md) | Accepted; amends ADR-0064 so an edit can come back when the page or site is opened again, with a list to switch off and remove |
+| 0067 | [Videos, pictures, saved text and watched pages in Chrome tasks](0067-videos-pictures-and-saved-text-in-chrome.md) | Accepted; amends ADR-0057 with video controls, one picture of a page, new text files in Downloads and pages that Chrome looks at again |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

@@ -1456,6 +1456,57 @@
    "inline_payload": "1. Read the rules on the page, and find out how a move is made and how the page answers. If the board is a picture, you cannot see it: say so, and ask the person to read it out.\n2. Write the state down in your reply before each move: the board, what is ruled out, whose turn it is.\n3. Think before you press. Choose the move that rules out the most, not the first that is allowed.\n4. Make one move, then look at the answer:\n\n```call\nact {\"tab_id\": 7, \"steps\": [{\"kind\": \"type\", \"ref\": \"e3\", \"text\": \"50\"}, {\"kind\": \"click\", \"ref\": \"e4\"}]}\n```\n\n5. Correct the state from what the page says, and go on. Put several steps into one call only if no answer comes between them.\n\n## What to know\n\n- Your steps take a second or more. Games against the clock or that need the arrow keys all the time will not work.\n- If they asked for help and not for a solution, give a hint and wait.\n- Against other people, tell the person that playing for them may be against the rules, and only advise.\n- Nothing with a stake of money.\n\n## Done when\n\nThe page says that it is won, lost or finished, or the person has the next move and the reason.\n"
   },
   {
+   "path": "browser/print-page",
+   "canonical_path": "browser/print-page",
+   "category": "browser",
+   "title": "Print a page or save it as a PDF",
+   "description": "Print a web page or save it as a PDF, also without the advertisements, menus and other parts nobody wants on paper.",
+   "tags": [
+    "print",
+    "printer",
+    "pdf",
+    "save as pdf",
+    "paper",
+    "export",
+    "recipe",
+    "receipt",
+    "invoice",
+    "ticket"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.print"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.query",
+    "browser.edit",
+    "browser.keep"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. Get the page. If the site has its own \"Print\" page or a \"Download PDF\" link, that looks better: prefer it.\n2. If they want only a part (\"just the recipe\"), or the page is full of other things, take the rest away first with `edit` remove. It comes back when the page reloads.\n3. `print` with the tab. Chrome's print window opens once you have answered, with the page in front.\n4. Tell them what to do there: press Print, or choose \"Save as PDF\" as the destination and press Save.\n\n## Rules\n\n- You only open the window. Never say that it was printed or saved.\n- One page for each request. For several, open the first and offer the next.\n- For the text alone, a file from `save_text` can serve them better. Offer it if they want to edit the text.\n\n## Done when\n\nThe right page is ready, and they know that the print window opens and which button to press.\n"
+  },
+  {
    "path": "browser/query-page",
    "canonical_path": "browser/query-page",
    "category": "browser",
@@ -1551,6 +1602,56 @@
    "code_sha256": null,
    "runtime_target": null,
    "inline_payload": "1. Find the exact account or post. Names are easy to imitate, so check the handle, the picture's description or the number of followers, and say which one you took.\n2. Look at the button's state before you press it. \"Following\", \"Liked\" or `[x]` means that it is done already, and pressing would undo it.\n3. Other people see most of these, so each one is a commit. Say what it is and who will see it:\n\n```call\ncommit {\"tab_id\": 7, \"step\": {\"kind\": \"click\", \"ref\": \"e14\"}, \"summary\": \"Like Ana Costa's post of 20 Dec about the bakery\"}\n```\n\n4. Look again: the button should have changed. If it did not, look at the list of likes or follows before trying again.\n\n## Rules\n\n- For more than about five, show the list and the number first. Many in a row can get an account locked.\n- Saving to a private list or playlist shows nobody anything, but check that the list is private.\n- Never vote, rate or review for the person unless they gave you the words or the number.\n\n## Done when\n\nEach item shows its new state, and you listed any that did not work.\n"
+  },
+  {
+   "path": "browser/read-aloud",
+   "canonical_path": "browser/read-aloud",
+   "category": "browser",
+   "title": "Read a page aloud",
+   "description": "Read a page, an article, a selection or a summary to the person with a voice, and pause, go on or stop.",
+   "tags": [
+    "read aloud",
+    "read to me",
+    "listen",
+    "voice",
+    "speak",
+    "audio",
+    "hear",
+    "narrate",
+    "pause reading",
+    "stop reading"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.extract",
+     "browser.aloud"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.edit"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. A whole page or article: get the tab, then `aloud` with action speak, its tab_id and `lang` as the page's language, such as \"de\". Do not write the text out yourself: that is slow.\n2. A selection, one part or a summary: `aloud` with action speak and the text. Leave out menus, \"Share\", footnote numbers and web addresses.\n3. If the page is full of other things, take them away first with `edit` remove, or speak only the part that matters.\n4. Say in one short line what you are reading. Do not repeat the text in your answer.\n\n**A long article.** One call reads up to 60,000 letters, about an hour. For a very long page ask whether a spoken summary would do.\n\n**Pause, go on, stop.** `aloud` with that action, without looking at a page. Faster or slower needs speak again with another `speed`, in percent.\n\n## Rules\n\n- Never read out codes, passwords or card numbers.\n- unavailable means that this computer has no voice for it. Say so, and that macOS has more voices in System Settings under Accessibility, Spoken Content.\n\n## Done when\n\nThe state is speaking, or it is silent because they asked you to stop.\n"
   },
   {
    "path": "browser/read-feed",

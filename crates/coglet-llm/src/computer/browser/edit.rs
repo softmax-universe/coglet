@@ -1,4 +1,5 @@
 //! What the model is told about changing a page with `browser.edit`.
+use super::{clip, text};
 use serde_json::{Value, json};
 
 /// Added when the app offers `browser.edit`.
@@ -30,12 +31,54 @@ pub fn schema() -> Value {
     })
 }
 
-pub const KEPT: &str = "The person's kept edits on all sites, which come back when a page opens. list shows them. off, on and forget switch one off, on or remove it, also in open tabs, and return the list. Only as the person asks.";
+type Tool = (&'static str, &'static str, Value, Value);
 
-pub fn kept_schema() -> Value {
+pub fn tool(capability: &str) -> Option<Tool> {
+    Some(match capability {
+        "browser.edit" => (
+            "chrome_edit",
+            "Change what the page last shown for tab_id looks like or says, until it reloads, or for good with keep. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
+            json!({"tab_id": {"type": "integer"}, "edits": {"type": "array", "items": schema()}}),
+            json!(["tab_id", "edits"]),
+        ),
+        "browser.kept" => (
+            "chrome_kept",
+            "The person's kept edits on all sites, which come back when a page opens. list shows them. off, on and forget switch one off, on or remove it, also in open tabs, and return the list. Only as the person asks.",
+            json!({
+                "action": {"type": "string", "enum": ["list", "off", "on", "forget"]},
+                "id": {"type": "string", "description": "From the list. For off, on and forget."}
+            }),
+            json!(["action"]),
+        ),
+        _ => return None,
+    })
+}
+
+/// How an edit ended, next to the page as it is then.
+pub fn outcome(raw: &Value, out: &mut Value) {
+    out["completed_edits"] = json!(raw["completed"].as_u64());
+    out["changed"] = json!(raw["changed"].as_u64());
+    out["undoable"] = json!(raw["undoable"].as_u64());
+    let stops = ["done", "error", "navigated"];
+    out["stopped_because"] = json!(stops.into_iter().find(|stop| raw["stop"] == *stop));
+    if let Some(reason) = raw["reason"].as_str() {
+        // A fixed code. Anything else did not come from the extension's own list.
+        let plain = |c: char| c.is_ascii_lowercase() || c == '_';
+        let known = reason.len() <= 64 && reason.chars().all(plain);
+        let reason = if known { reason } else { "unknown" };
+        out["reason"] = json!(reason);
+        out["note"] = json!(advice(reason));
+    }
+}
+
+pub fn kept_row(row: &Value) -> Value {
     json!({
-        "action": {"type": "string", "enum": ["list", "off", "on", "forget"]},
-        "id": {"type": "string", "description": "From the list. For off, on and forget."}
+        "id": text(row, "id", 64),
+        "site": text(row, "site", 2048),
+        "page": row["path"].as_str().map(|path| clip(path, 512)),
+        "name": text(row, "name", 80),
+        "edits": row["edits"].as_u64(),
+        "on": row["on"] == true,
     })
 }
 

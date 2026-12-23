@@ -21,6 +21,11 @@ public final class BrowserTurnTools {
         "browser.arrange_tabs": "Show, close, reopen, group, pin, mute or move the person's own tabs",
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
+        "browser.media": "Play, pause or adjust a video or sound in a task tab",
+        "browser.picture": "Look at one picture on a task tab's page",
+        "browser.save_text": "Save text as a new file in Downloads",
+        "browser.watch": "Look at a part of a page again later and notify the person",
+        "browser.watches": "List or stop what is being watched",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
         "browser.kept": "List, switch off or remove the person's kept page edits",
@@ -41,8 +46,17 @@ public final class BrowserTurnTools {
         "browser.add_bookmark": ("bookmark", ["url", "title"]),
         "browser.delete_cookies": ("delete_cookies", ["origin", "names"])
     ]
-    /// What `browser.arrange_tabs` may be given. The extension checks the values.
-    private nonisolated static let arrangeFields: Set<String> = ["action", "tab_ids", "name", "color", "place"]
+    /// Operations that exist on this route alone, and what each may be given. The extension
+    /// checks the values.
+    private nonisolated static let hostOnly: [String: (operation: String, fields: Set<String>)] = [
+        "browser.list_tabs": ("task.list_tabs", []),
+        "browser.arrange_tabs": ("task.arrange_tabs", ["action", "tab_ids", "name", "color", "place"]),
+        "browser.media": ("task.media", ["tab_id", "action", "player", "value"]),
+        "browser.picture": ("task.picture", ["tab_id", "ref"]),
+        "browser.save_text": ("task.save_text", ["name", "text"]),
+        "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
+        "browser.watches": ("task.watches", ["action", "id"])
+    ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [
         "browser.open": "url", "browser.start_download": "url", "browser.add_bookmark": "url",
@@ -161,13 +175,13 @@ public final class BrowserTurnTools {
             if operation == "browser.continue_tab", earlier.isEmpty { return Self.failure("not_found") }
         }
         let tidies = operation == "browser.list_tabs" || operation == "browser.arrange_tabs"
+        let hostOnly = Self.hostOnly[operation]
+        if let hostOnly, !arguments.keys.allSatisfy(hostOnly.fields.contains) { return Self.failure("invalid_argument") }
         if tidies {
-            let lists = operation == "browser.list_tabs"
-            guard arguments.keys.allSatisfy({ !lists && Self.arrangeFields.contains($0) }) else { return Self.failure("invalid_argument") }
             // As above: a page that was read could be asking to see or close the person's tabs.
             if task.hasReadPage { return Self.failure("after_page") }
             // Tabs are named by the list from this turn. Only reopening needs no names.
-            if !lists, !task.hasListed, args["action"]?.stringValue != "reopen" { return Self.failure("not_listed") }
+            if operation == "browser.arrange_tabs", !task.hasListed, args["action"]?.stringValue != "reopen" { return Self.failure("not_listed") }
         }
         task.callsInFlight += 1
         defer { task.callsInFlight -= 1 }
@@ -185,10 +199,9 @@ public final class BrowserTurnTools {
                                                 openedOnly: task.hasRead,
                                                 cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                 unlessStoppedSince: generation, authorized: { fence.isOpen })
-            } else if tidies {
-                result = try await adapter.personTabs(arrange: operation == "browser.arrange_tabs" ? args : nil,
-                                                      cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
-                                                      unlessStoppedSince: generation, authorized: { fence.isOpen })
+            } else if let hostOnly {
+                result = try await adapter.hostOnly(hostOnly.operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
+                                                    taskID: task.id, unlessStoppedSince: generation, authorized: { fence.isOpen })
                 if operation == "browser.list_tabs" { task.hasListed = true }
             } else {
                 let call = try Self.adapterCall(operation, args)
@@ -196,7 +209,7 @@ public final class BrowserTurnTools {
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             }
-            if operation != "browser.keep", operation != "browser.close" {
+            if !["browser.keep", "browser.close", "browser.save_text"].contains(operation) {
                 task.hasRead = true
                 if !tidies { task.hasReadPage = true }
             }
@@ -207,7 +220,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies)
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text" || operation == "browser.watches")
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {

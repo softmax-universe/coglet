@@ -54,6 +54,7 @@ struct SoftmaxSearchFieldFrame: ViewModifier {
 /// JSON-generated values are compiled directly from Design/DesignTokens.swift.
 /// Increased contrast uses native semantic foregrounds and explicit group outlines.
 struct SoftmaxTheme: ViewModifier {
+    var paintsBackground = true
     @ScaledMetric(relativeTo: .body) private var bodySize = SoftmaxDesignTokens.fontBody
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -64,7 +65,7 @@ struct SoftmaxTheme: ViewModifier {
             .font(.system(size: bodySize * scale))
             .foregroundStyle(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink))
             .tint(scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent)
-            .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
+            .background(!paintsBackground ? Color.clear : scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
     }
 }
 
@@ -101,9 +102,11 @@ struct DesignGroup<Content: View>: View {
 struct SoftmaxWindowRoot<Content: View>: View {
     @AppStorage("appearance") private var appearance = "System"
     @AppStorage("textScale") private var textScale = 1.0
+    /// Off for clear panels that draw their own rounded bubble; the window background would show at its corners.
+    var paintsBackground = true
     @ViewBuilder var content: Content
     var body: some View {
-        content.modifier(SoftmaxTheme())
+        content.modifier(SoftmaxTheme(paintsBackground: paintsBackground))
             .environment(\.softmaxTextScale, textScale)
             .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
     }

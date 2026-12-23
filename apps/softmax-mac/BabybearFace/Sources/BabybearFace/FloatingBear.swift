@@ -110,7 +110,7 @@ private struct FloatingClock<Content: View>: View {
         let visible = BearFaceView.isVisible(shown: shown, scenePhase: scenePhase, luminanceReduced: luminanceReduced, sceneVisibleOverride: sceneVisibleOverride)
         return Group {
             if time == nil && enabled && visible {
-                TimelineView(FaceSchedule(policy: policy)) { content($0.date.timeIntervalSinceReferenceDate) }
+                FaceTimeline(policy: policy, content: content)
             } else { content(time ?? 0) }
         }
         .onAppear { shown = true }

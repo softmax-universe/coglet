@@ -1050,7 +1050,7 @@ fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
         0 => {
             let system = request["messages"][0]["content"].as_str().unwrap();
-            assert!(system.contains(browser::CARD_INSTRUCTIONS));
+            assert!(system.contains(browser::prompt::CARD_INSTRUCTIONS));
             calls(vec![call("chrome_history", json!({}))])
         }
         1 => calls(vec![call("apps_launch", json!({"app":"Terminal"}))]),
@@ -1305,4 +1305,66 @@ fn edits_can_be_kept_and_the_kept_ones_removed_later() {
         results(&requests[3])[2]["untrusted_kept"],
         json!([{"id":"k1","site":"https://x.example","page":"/jobs","name":"Dark mode","edits":1,"on":true}])
     );
+}
+
+#[test]
+fn a_file_that_was_cut_off_as_the_first_step_gets_more_room() {
+    let (planner, requests, server) = provider(3, |turn, _| match turn {
+        0 => {
+            let mut cut = call("chrome_save_text", json!({}));
+            cut["function"]["arguments"] = json!("{\"name\":\"a.md\",\"text\":\"# On");
+            calls(vec![cut])
+        }
+        1 => calls(vec![call(
+            "chrome_save_text",
+            json!({"name":"a.md","text":"# One"}),
+        )]),
+        _ => say("Saved."),
+    });
+    let mut saved = Vec::new();
+    planner
+        .run("k", "save this in Chrome", &catalog(), |cap, args| {
+            saved.push((cap.to_owned(), args));
+            Ok(json!({"file":"a.md","bytes":5}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(saved.len(), 1);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
+    let note = &results(&requests[1])[0]["note"];
+    assert!(note.as_str().unwrap().contains("Send it whole"));
+}
+
+#[test]
+fn the_model_sees_the_last_pictures_and_no_older_ones() {
+    let (planner, requests, server) = provider(5, |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://shop.example/"}),
+        )]),
+        1..=3 => calls(vec![call("chrome_picture", json!({"tab_id":7}))]),
+        _ => say("A red kite."),
+    });
+    let mut taken = 0;
+    planner
+        .run("k", "what is in this photo in Chrome", &catalog(), |cap, _| {
+            if cap != "browser.picture" {
+                return Ok(page(7, 3, "Kites"));
+            }
+            taken += 1;
+            Ok(json!({"tab_id":7,"nav_seq":3,"kind":"image","name":"Kite","data":format!("AAA{taken}"),"others":[]}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let messages = requests[4]["messages"].as_array().unwrap();
+    let last = messages.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert_eq!(
+        last["content"][2]["image_url"]["url"],
+        "data:image/jpeg;base64,AAA3"
+    );
+    let all = serde_json::to_string(messages).unwrap();
+    assert!(!all.contains("AAA1") && all.contains("AAA2"));
 }
