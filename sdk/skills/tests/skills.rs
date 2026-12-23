@@ -297,7 +297,10 @@ fn search_takes_a_request_the_way_a_person_says_it() {
         first("the policy on this page").as_deref(),
         Some("web/terms")
     );
-    assert_eq!(first("can it"), None);
+    // A filler word finds a skill only when nothing better does.
+    assert_eq!(first("what").as_deref(), Some("web/page"));
+    assert_eq!(first("what policy").as_deref(), Some("web/terms"));
+    assert_eq!(first("zzzqqq"), None);
 }
 
 #[test]
