@@ -491,6 +491,8 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
     func testMenuShowsOrHidesBabybearWhicheverApplies() throws {
         let model = ShellModel(testing: true)
+        model.appSurfaceRoute = { [weak model] in $0 == "menu_bar" && model?.menuBarOpen == true ? "menu" : nil }
+        model.appInteractionAllowed = { $0 == "menu_bar" }
         var calls: [String] = []
         let owner = SoftmaxStatusMenu(model: model, summonCoglet: { calls.append("show") },
             settings: {}, about: {}, quit: {}, searchCommands: {}, dismissOverlay: {},
@@ -533,10 +535,17 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         face.show()
         model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
         model.orbEnabled = true
-        face.orbChanged { XCTFail("the orb replaces Babybear") }
+        face.place { XCTFail("the orb replaces Babybear") }
         XCTAssertFalse(model.faceHost.visible)
+        XCTAssertTrue(face.watchesEscape)
         XCTAssertNotNil(model.faceHost.hubConversation.turn, "swapping how Babybear is drawn must not stop a reply")
-        model.faceHost.hubConversation.stop()
+        model.ptt.setState(.listening)
+        face.handleGlobalEscape()
+        XCTAssertNotEqual(model.ptt.state, .listening, "Escape cancels unsent speech with the orb on")
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        model.orbEnabled = false
+        face.place {}
+        XCTAssertFalse(face.watchesEscape)
     }
 
     @MainActor

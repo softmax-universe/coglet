@@ -265,6 +265,16 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             catch { shell.appControlFailure(.invalidRegistration) }
         }
         onChange?()
+        watchEscape()
+    }
+    /// Watches while Babybear is on screen, drawn here or by the orb.
+    private func watchEscape() {
+        guard host.visible || shell.orbEnabled else {
+            if let localEscape { NSEvent.removeMonitor(localEscape) }
+            if let globalEscape { NSEvent.removeMonitor(globalEscape) }
+            localEscape = nil; globalEscape = nil
+            return
+        }
         guard localEscape == nil else { return }
         // Escape stops the current turn but never hides Babybear. Hiding is an explicit
         // menu choice, so a stray Escape cannot make the app look closed.
@@ -299,12 +309,15 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         !testing && !headless && state != .onboarding && !orbEnabled
     }
     /// The orb and this panel both draw Babybear, so switching one swaps the other: never two, never none.
-    func orbChanged(show: () -> Void) {
+    /// Also runs at launch, when neither is up yet.
+    func place(show: () -> Void) {
         if shell.orbEnabled {
             if host.visible { hide(stoppingTurn: false) }
         } else if Self.showsAtLaunch(testing: shell.testing, headless: shell.headlessRoomHost,
                                      state: shell.state, orbEnabled: false) { show() }
+        watchEscape()
     }
+    var watchesEscape: Bool { localEscape != nil }
     private func contextMenu() -> NSMenu {
         let menu = NSMenu()
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem), keyEquivalent: "")
@@ -326,9 +339,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         onHide?()
         if stoppingTurn { host.cancel() }
         host.setVisible(false); panel.orderOut(nil)
-        if let localEscape { NSEvent.removeMonitor(localEscape) }
-        if let globalEscape { NSEvent.removeMonitor(globalEscape) }
-        localEscape = nil; globalEscape = nil
+        watchEscape()
         onChange?()
     }
     func windowDidMove(_ notification: Notification) {

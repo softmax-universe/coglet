@@ -6,7 +6,10 @@ public enum VoiceNotices {
     public static let runtime = "That wasn't sent, because this Mac's runtime couldn't take it. Check Runtime & logs in Settings."
     public static let speech = "That speech wasn't recognized. Try again, or click Babybear and type."
     public static let stopped = "The router stopped before it finished replying."
-    public static let silence = "Nothing was heard. Hold the key while you talk, then let go."
+    public static let silence = "Nothing was heard. Try again, a little closer to the microphone."
+    public static let unavailable = "Speech recognition isn't available on this Mac. Click Babybear and type instead."
+    public static let provider = "The voice provider stopped before it finished. Try again."
+    public static let microphone = "The microphone didn't work. Check it in System Settings, under Sound."
 
     /// Why the chosen voice route is not the one in use. Codes come from the voice session.
     public static func fallback(_ code: String) -> String {

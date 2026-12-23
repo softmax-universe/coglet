@@ -91,6 +91,7 @@ import SoftmaxCore
             if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
             if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
         }
+        session.onTurnLost = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.provider) }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
         shell.faceHost.observedPlayback.onRendered = { [weak self] frames in self?.session.renderedFrames(frames) }
         // Runtime event forwarding is installed separately; it never invokes an
@@ -255,7 +256,13 @@ import SoftmaxCore
             guard let self, let shell, shell.ptt.operationID == utterance.operationID else { return }
             let generation = shell.runtime.generation
             do {
-                guard session.route != .text else { throw HubError.unavailable }
+                guard session.route != .text else {
+                    shell.activeVoiceRoute = .text
+                    shell.voiceRouteReason = "local_speech_unavailable"
+                    shell.recordVoiceTurnFailed(VoiceNotices.unavailable)
+                    finishTurn(utterance.operationID, in: shell)
+                    return
+                }
                 let text: String
                 do {
                     text = try await transcribe(utterance)
@@ -285,9 +292,7 @@ import SoftmaxCore
                     shell.voiceRouteReason = "router_conversation_unavailable"
                     shell.recordVoiceTurnFailed(VoiceNotices.router)
                 } else {
-                    shell.activeVoiceRoute = .text
-                    shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed(VoiceNotices.speech)
+                    shell.recordVoiceTurnFailed(VoiceNotices.runtime)
                 }
                 finishTurn(utterance.operationID, in: shell)
             }

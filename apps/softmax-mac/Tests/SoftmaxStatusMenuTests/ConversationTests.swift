@@ -819,8 +819,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(bubbles.state.unread?.domain, "minecraft")
         XCTAssertFalse(bubbles.isFloating, "text holds still")
         XCTAssertTrue(link.consumedUpdates.isEmpty, "expanding must not start a readout")
-        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height)
-        bubbles.selectIcon("minecraft")
+        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height); bubbles.selectIcon("minecraft")
         XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(bubbles.visibleFrame, collapsedFrame)
         bubbles.selectIcon("minecraft")
@@ -838,7 +837,9 @@ final class ConversationTests: XCTestCase {
         XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(link.consumedUpdates.count, 1)
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
-        XCTAssertTrue(bubbles.handleReadoutEscape())
+        faceController.place {}
+        XCTAssertTrue(faceController.watchesEscape, "the orb is Babybear too")
+        faceController.handleGlobalEscape()
         XCTAssertNil(model.faceHost.hubConversation.turn)
 
         bubbles.sync(apps: apps, updates: [], anchor: nil)

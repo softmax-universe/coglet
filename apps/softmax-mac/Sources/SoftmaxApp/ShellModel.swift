@@ -487,6 +487,7 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .error { cues.play(.error) }
             }
             if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
+            if ptt.state == .error && talkState != .error { replies.presenter.notice(VoiceNotices.microphone) }
             realtimeVoice?.stateChanged()
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()

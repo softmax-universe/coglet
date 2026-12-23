@@ -344,7 +344,9 @@ struct SettingsView: View {
                     }, failure: model.appControlFailure)
             }
             if let reason = model.voiceRouteReason {
-                Text("\(model.voiceRouteLabel) is in use for now, because \(VoiceNotices.fallback(reason)).")
+                Text(model.activeVoiceRoute == model.preferredVoiceRoute
+                    ? "The last voice turn had a problem: \(VoiceNotices.fallback(reason))."
+                    : "\(model.voiceRouteLabel) is in use for now, because \(VoiceNotices.fallback(reason)).")
             }
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
