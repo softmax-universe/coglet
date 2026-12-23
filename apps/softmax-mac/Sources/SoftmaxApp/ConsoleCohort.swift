@@ -21,6 +21,21 @@ struct ConsoleCohort: Equatable, Sendable {
     struct Program: Equatable, Sendable {
         var pid: Int32
         var path: String
+        var use: Use?
+    }
+    /// What a program has used of this Mac.
+    struct Use: Equatable, Sendable {
+        /// Milliseconds since 1970.
+        var at: Double
+        var cpuSeconds: Double
+        var residentBytes: Double
+    }
+    /// What Cogora counted of a coglet since Cogora started.
+    struct Counts: Equatable, Sendable {
+        var steps = 0
+        var failed = 0
+        var busySeconds = 0.0
+        var sent = 0
     }
     struct CloudCoglet: Equatable, Sendable {
         var id: String
@@ -29,6 +44,8 @@ struct ConsoleCohort: Equatable, Sendable {
         var owner = ""
         var about = ""
         var waiting = 0
+        var counts: Counts?
+        var revision = ""
         /// A path or a coglet id.
         var manager: String?
         var targets: [String] = []
@@ -41,6 +58,8 @@ struct ConsoleCohort: Equatable, Sendable {
     var cloud: Cloud = .loading
     /// The last list that Cogora gave. After a failed read it stays, with every status unknown.
     var cloudCoglets: [CloudCoglet] = []
+    /// When that list was read, in milliseconds since 1970.
+    var cloudReadAt: Double?
 
     static let mostCloudCoglets = 1_000
 }
@@ -77,9 +96,15 @@ extension ConsoleCohort {
                   path.contains(where: { $0 != "/" }) else { return nil }
             let links = row["links"] as? [String: Any] ?? [:]
             let metrics = links["metrics"] as? [String: Any] ?? [:]
+            func count(_ key: String) -> Int { max(0, metrics[key] as? Int ?? 0) }
+            let counts = metrics["steps_committed"] == nil ? nil : Counts(
+                steps: count("steps_committed"),
+                failed: count("steps_trapped") + count("steps_aborted") + count("steps_budget_exceeded"),
+                busySeconds: max(0, metrics["total_step_seconds"] as? Double ?? 0), sent: count("routed_sent"))
             return CloudCoglet(id: id, path: path, status: text(row["status"]) ?? "unknown",
                                owner: text(row["owner"]) ?? "", about: text(row["description"]) ?? "",
-                               waiting: metrics["queue_depth"] as? Int ?? 0, manager: text(links["managed_by"]),
+                               waiting: count("queue_depth"), counts: counts,
+                               revision: text(links["revision"]) ?? "", manager: text(links["managed_by"]),
                                targets: (links["route_targets"] as? [Any] ?? []).prefix(200).compactMap { text($0) })
         }
         return (coglets, text(page["next_cursor"], 4096))
@@ -123,9 +148,12 @@ extension ConsoleCohort {
 
     private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
-        func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, _ about: String, hubActive: Bool?) {
-            children.append(["id": id, "label": label, "kind": "coglet", "status": status,
-                             "subtitle": subtitle, "description": about])
+        func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, _ about: String,
+                 pid: Int32? = nil, hubActive: Bool?) {
+            var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
+                                       "subtitle": subtitle, "description": about]
+            if let pid { node["stats"] = Self.stats(of: pid, programs.first { $0.pid == pid }?.use) }
+            children.append(node)
             if let hubActive { edges.append(Self.wire("sub.hub", id, "data", active: hubActive)) }
         }
         if let hub {
@@ -135,7 +163,8 @@ extension ConsoleCohort {
                 "Follows which app you are using. \(hub.attention)", hubActive: true)
             for domain in hub.domains {
                 add("local.app.\(domain.name)", domain.label, "running", domain.inFront ? "connected · in front" : "connected",
-                    "Coglet of the app domain \(domain.name). \(domain.coglet)", hubActive: domain.inFront)
+                    "Coglet of the app domain \(domain.name). \(domain.coglet)",
+                    pid: domain.pid, hubActive: domain.inFront)
             }
         }
         // A program that connected a coglet to the hub is there already, as that coglet.
@@ -144,12 +173,17 @@ extension ConsoleCohort {
             add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
                 "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
                 "Runs its own coglets, apart from this app's hub. \((program.path as NSString).abbreviatingWithTildeInPath)",
-                hubActive: nil)
+                pid: program.pid, hubActive: nil)
         }
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
                  "status": hub == nil ? "unknown" : "healthy",
                  "subtitle": hub == nil ? "Softmax's hub isn't answering" : "connected to the hub, and other coglet programs",
                  "children": children], edges)
+    }
+
+    private static func stats(of pid: Int32, _ use: Use?) -> [String: Any] {
+        guard let use else { return ["pid": Int(pid)] }
+        return ["pid": Int(pid), "at": use.at, "busySeconds": use.cpuSeconds, "rssBytes": use.residentBytes]
     }
 
     private static func wire(_ source: String, _ target: String, _ stream: String, active: Bool) -> [String: Any] {
@@ -199,6 +233,9 @@ extension ConsoleCohort {
                 node["cogletType"] = "coglet"
                 node["status"] = fresh ? Self.status(coglet.status) : "unknown"
                 node["subtitle"] = fresh ? "\(coglet.status) · \(coglet.waiting) waiting" : "last seen \(coglet.status)"
+                node["note"] = coglet.about
+                // An old answer says nothing about now.
+                if fresh { node["stats"] = stats(of: coglet) }
                 node["description"] = [coglet.about, folder.path, coglet.owner].filter { !$0.isEmpty }.joined(separator: " · ")
             } else {
                 node["cogletType"] = "directory"
@@ -207,6 +244,14 @@ extension ConsoleCohort {
                 node["description"] = folder.path
             }
             return node
+        }
+        func stats(of coglet: CloudCoglet) -> [String: Any] {
+            var stats: [String: Any] = ["waiting": coglet.waiting, "owner": coglet.owner, "code": String(coglet.revision.prefix(12))]
+            if let counts = coglet.counts, let cloudReadAt {
+                stats.merge(["at": cloudReadAt, "steps": counts.steps, "failed": counts.failed,
+                             "busySeconds": counts.busySeconds, "sent": counts.sent]) { $1 }
+            }
+            return stats
         }
         func drawAll(_ folder: Folder) -> [[String: Any]] {
             folder.children.map(\.shortened).sorted { $0.path < $1.path }.map { draw($0, under: folder.path) }

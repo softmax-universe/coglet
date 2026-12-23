@@ -2,7 +2,7 @@
 
 Drives console-adapter.mjs -> createObservabilityUI against a synthetic router `console.json`
 (hub + 2 devices + 4 coglets: running / faulted / paused / health-less) and checks metrics,
-anomalies, Tree View, `location` container + drag, Patches/Memories, Send Event, Join Session,
+anomalies, the table, `location` container + drag, Patches/Memories, Send Event, Join Session,
 scope fencing and dark+light rendering. Needs Playwright + Chromium (see test_browser.py).
 
     uv run --with playwright python surfaces/observability-ui/test/test_live_gate.py [--screenshots DIR]
@@ -103,7 +103,7 @@ def main():
                 expect(page.locator('.event-row .ev-type')).to_have_text(['sensor.tick'])
                 expect(page.locator('.event-row .ev-payload')).to_have_count(0)
 
-                # Tree View + location container drag (promote device b1 to a runtime location).
+                # Table + location container drag (promote device b1 to a runtime location).
                 page.evaluate("""() => { const s = snap(); s.root.children[0].kind = 'location'; __ui.update(s); }""")
                 dev = page.locator('g.node-box[data-node-id^="device:"]').first
                 kid = node(page, 'c1')
@@ -124,11 +124,11 @@ def main():
                 page.evaluate("__ui.update(snap('%s'))" % ('ff' * 32))  # new producer session -> new scope
                 expect(page.locator('.obs-reset-layout')).to_be_hidden()
 
-                page.locator('.obs-tree-toggle').click()
-                expect(page.locator('.obs-tree-row')).to_have_count(7)
-                page.locator(f'.obs-tree-row[data-node-id="coglet:{"c2" * 32}"]').click()
+                page.locator('.obs-view-toggle').click()
+                expect(page.locator('.tp-body .tp-row')).to_have_count(5)  # 4 coglets and the device that is away
+                page.locator(f'.tp-row[data-node-id="coglet:{"c2" * 32}"]').click()
                 expect(page.locator('.obs-panel')).to_be_visible()
-                page.locator('.obs-tree-toggle').click()
+                page.locator('.obs-view-toggle').click()
                 page.keyboard.press('Escape')
 
                 # Host hooks: Patches / Memories / Send Event / Join Session.
