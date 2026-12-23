@@ -92,7 +92,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (!shown.length) empty.textContent = rows.size > 1 ? 'Nothing matches the filter.' : 'Nothing is here yet.';
     if (!shown.some(r => r.id === cursor)) cursor = shown.find(r => selected.has(r.id))?.id ?? null;
     drawRows();
-    const all = summaryOf(rows).count, seen = shown.filter(r => !r.container).length;
+    const all = summaryOf(rows).count, seen = shown.filter(r => r.counted).length;
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
   }
 
