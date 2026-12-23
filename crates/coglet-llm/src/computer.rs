@@ -120,6 +120,9 @@ fn client() -> Result<reqwest::blocking::Client> {
     }
     let client = reqwest::blocking::Client::builder()
         .timeout(REPLY)
+        // Long enough for the next request, short enough that a change of network or a
+        // sleep rarely leaves a dead connection behind.
+        .pool_idle_timeout(Duration::from_secs(20))
         .build()
         .map_err(|_| "planner setup failed")?;
     Ok(SHARED.get_or_init(|| client).clone())
