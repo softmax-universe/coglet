@@ -19,7 +19,10 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
 
 - The router asks the app for `context.now` as a request arrives, since the request may then
   wait for an earlier one or for the voice clean-up while the person moves on. Planning
-  waits at most 1.5 seconds for the answer and goes on without it. This is a capability that the app registers,
+  waits at most 1.5 seconds for the answer and goes on without it. The app answers one call
+  at a time. An answer that took over 2 seconds describes a later moment, so it is dropped.
+  Then the model only learns whether Chrome or another app was in front as the person asked,
+  which the hub knows by itself, and that the request waited. This is a capability that the app registers,
   but the planner never offers it to the model as a tool.
 - The answer holds facts, and no words written by a page or a document:
   - the app in front, and the app under the mouse;
@@ -41,10 +44,13 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
 - With a page in front, the message with the facts also says to take the open tab. A reply
   that still asks which tab or page is meant, or for certain words, before any tool was
   used is sent back to the model once. It costs one more model call, only for such replies.
-- If the tab taken is on another site than the one the request was made from, the planner
-  is told that the person has moved on.
+  If that call fails, the first reply stands. With another app in front, or the switch off,
+  asking is right and nothing is sent back.
+- The facts carry the number of the front tab, for the host alone. If the tab taken is
+  another one, or on another site, the planner is told that the person has moved on.
 - The conversation keeps, with each of its last 8 requests, the site or app that the person
-  was looking at then, so that a follow-up can mean it. It ends with the conversation.
+  was looking at then, so that a follow-up can mean it. The model gets these places with the
+  facts, as data. They end with the conversation or when the switch is turned off.
 - Clicks are kept in memory only, at most 20 for at most 10 minutes. They are never written
   to disk. Settings has one switch, "Know what I'm looking at". Off forgets them and stops
   the noting, in Chrome too. It is on by default, because the person asked for it.
@@ -74,4 +80,6 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   the planner look at the page that the person already has open.
 - Outside the connected browser Softmax knows the app, not what is selected or under the
   mouse in it. That would need Accessibility, and is left for later.
+- The person can open another page in the same tab and site while a request waits. Only the
+  mark that the request waited warns the planner of that.
 - A page that is too busy to answer in time costs its part of the facts, not the request.
