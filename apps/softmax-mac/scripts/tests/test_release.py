@@ -372,6 +372,53 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertEqual(next_rc_tag([tag+'0.9.0-rc3', tag+'0.10.0-rc1']), 'softmax-mac-v0.10.0-rc2')
         with self.assertRaises(ValueError): next_rc_tag(['refs/tags/v0.0.1-rc5'])
 
+    def test_cut_needs_an_unreleased_main_commit_with_a_full_mac_run(self):
+        jobs = 'macos-swift-packages macos-snapshots macos-runtime-conformance macos-app-release'
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / 'repo'
+            (repo / '.github/workflows').mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                                      cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(path, text):
+                (repo / path).write_text(text)
+                git('add', '-A'); git('commit', '-qm', text)
+                return git('rev-parse', 'HEAD')
+
+            git('init', '-q', '-b', 'main')
+            older = commit('app', '1')
+            released = commit('app', '2')
+            git('tag', 'softmax-mac-v0.0.1-rc1')
+            before_workflow = commit('app', '3')
+            tested = commit('.github/workflows/w.yml', '4')
+            main = commit('app', '5')
+            git('checkout', '-q', '-b', 'side', tested)
+            side = commit('app', '6')
+            gh = Path(d) / 'gh'
+            gh.write_text('#!/bin/bash\ncase "$2" in */jobs*) echo "$JOBS";; *) echo "$RUNS";; esac\n')
+            gh.chmod(0o755)
+
+            def check(sha=tested, runs='7', passed=jobs):
+                env = {**os.environ, 'PATH': f'{d}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r',
+                       'RUNS': runs, 'JOBS': passed}
+                done = subprocess.run(['bash', SCRIPTS/'check-cut-commit.sh', sha, main],
+                                      cwd=repo, env=env, capture_output=True, text=True)
+                return done.returncode, done.stdout, done.stderr
+
+            self.assertEqual(check()[:2], (0, f'commit={tested}\n'))
+            self.assertEqual(check(sha=main)[0], 0)
+            for refused, reason in (({'sha': tested[:8]}, 'full commit SHA'), ({'sha': side}, 'not on main'),
+                                    ({'sha': released}, 'already released'), ({'sha': older}, 'already released'),
+                                    ({'sha': before_workflow}, 'workflow files changed'),
+                                    ({'runs': ''}, 'no passing full Mac run'),
+                                    ({'passed': jobs.replace('macos-snapshots ', '')}, 'no passing full Mac run')):
+                with self.subTest(refused):
+                    code, out, err = check(**refused)
+                    self.assertEqual((code, out), (1, ''))
+                    self.assertIn(reason, err)
+
     def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
         with tempfile.TemporaryDirectory() as d:
             app = app_fixture(d)

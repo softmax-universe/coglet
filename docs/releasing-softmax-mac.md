@@ -228,12 +228,20 @@ file the single specific credential ask described in the task, then use this
 explicit proof mode while leaving production closed.
 
 To release main without pushing a tag by hand, dispatch the same workflow on `main`
-with `cut_rc=true` (leave `adhoc=true`). It runs the proof on that commit, tags it as
-the next RC, then dispatches the signed release on the tag. Nothing is tagged if the
-proof fails. Stable versions still need a tag pushed by a person.
+with `cut_rc=true` (leave `adhoc=true`). It runs the proof on the chosen commit, tags it
+as the next RC, then dispatches the signed release on the tag. `commit` names the main
+commit to release, and defaults to the newest, which usually has no finished Mac run yet.
+The cut refuses a commit that:
+
+- is not on main, or is in an earlier release;
+- has no passing Softmax Mac deep run with all of its Mac jobs. Dispatch
+  `softmax-mac-deep.yml` on `main` to get one; merges to main can continue meanwhile;
+- has different workflow files from main. GitHub does not let the workflow token tag it.
+
+Nothing is tagged if the proof fails. Stable versions still need a tag pushed by a person.
 
 ```sh
-gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true
+gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true -f commit=FULL_SHA
 ```
 
 Portable checks:
