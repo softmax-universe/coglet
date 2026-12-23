@@ -870,9 +870,13 @@ impl coglet_runtime::router_service::Composition for Host {
                 tokio::pin!(dial);
                 let mut dial_ended = false;
                 let primary = peer;
+                let mut stopped = false;
                 let reason = loop {
                     tokio::select! {
-                        _ = &mut stop => break "Work host stopped",
+                        _ = &mut stop => {
+                            stopped = true;
+                            break "Work host stopped";
+                        },
                         _ = &mut dial => {
                             dial_ended = true;
                             break "Work configured peer ended";
@@ -910,8 +914,16 @@ impl coglet_runtime::router_service::Composition for Host {
                 while tasks.join_next().await.is_some() {}
                 #[cfg(feature = "private-ownership-foundation")]
                 if let Some(conversation) = conversation {
+                    // Conversation does not depend on any Work peer. It serves
+                    // until the host is stopped.
+                    if !stopped {
+                        eprintln!("installed Work ended: {reason}; conversation retained");
+                        let _ = (&mut stop).await;
+                    }
                     conversation.shutdown().await;
                 }
+                // Without the feature nothing reads it.
+                let _ = stopped;
                 Err(reason.into())
             }
         })

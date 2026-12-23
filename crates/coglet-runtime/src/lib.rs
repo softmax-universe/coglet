@@ -40,6 +40,8 @@ pub use device::{
 #[cfg(feature = "private-ownership-foundation")]
 pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
 #[cfg(feature = "private-ownership-foundation")]
+pub use execution::PrivateIngressState;
+#[cfg(feature = "private-ownership-foundation")]
 pub use execution::private_ingress::{PrivateIngressContext, PrivateIngressReceipt};
 #[cfg(feature = "private-ownership-foundation")]
 mod receiver_publication;

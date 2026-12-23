@@ -347,6 +347,64 @@ impl SurfaceSession {
             .checked_add(now.checked_sub(runtime).ok_or("runtime clock rollback")?)
             .ok_or("surface clock overflow".into())
     }
+    /// Trusted in-process hosts only: keep this session's grant for `coglet`,
+    /// so queued private events survive disconnect and restart until it
+    /// expires or the source gets a newer epoch.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn retain_grant(&self, coglet: &str, now: u64) -> Result<()> {
+        let grant = self.grants.get(coglet).ok_or("permission_denied")?;
+        let remaining = grant["expires"]
+            .as_u64()
+            .ok_or("grant expiry")?
+            .checked_sub(self.surface_now(now)?)
+            .ok_or("expired grant")?;
+        let expires = now.checked_add(remaining).ok_or("grant expiry overflow")?;
+        self.service
+            .as_ref()
+            .ok_or("permission_denied")?
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .retain_surface_grant(self.surface(), self.epoch, expires, grant.clone())
+    }
+    /// Reinstall the retained grant at its original epoch and expiry, after
+    /// hello and capabilities. `false`: there is none still current, so the
+    /// caller sends a new grant epoch, which discards what was queued.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn resume_retained_grant(&mut self, now: u64) -> Result<bool> {
+        let clock = self.surface_now(now)?;
+        let Some(service) = &self.service else {
+            return Ok(false);
+        };
+        let retained = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .retained_surface_grant(self.surface(), self.epoch);
+        let Some((expires, mut grant)) = retained else {
+            return Ok(false);
+        };
+        let Some(remaining) = expires.checked_sub(now).filter(|left| *left > 0) else {
+            return Ok(false);
+        };
+        let coglet = grant["coglet"].as_str().ok_or("missing coglet")?.to_owned();
+        if self.killed
+            || self.revision == 0
+            || !self.binding.permitted_coglets.contains(&coglet)
+            || !grant["operations"]
+                .as_array()
+                .ok_or("missing operations")?
+                .iter()
+                .all(|op| op.as_str().is_some_and(|op| self.operations.contains_key(op)))
+        {
+            return Ok(false);
+        }
+        grant["expires"] = clock
+            .checked_add(remaining)
+            .ok_or("grant expiry overflow")?
+            .into();
+        self.grants = BTreeMap::from([(coglet, grant)]);
+        self.stopped = false;
+        Ok(true)
+    }
     pub(super) fn install_capabilities(&mut self, body: &Value, now: u64) -> Result<()> {
         let revision = body["revision"].as_u64().ok_or("missing revision")?;
         let clock = body["clock"].as_u64().ok_or("missing clock")?;

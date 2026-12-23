@@ -27,6 +27,11 @@ pub(super) struct EventLease {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) provenance: Option<PrivateProvenance>,
 }
+impl EventLease {
+    pub(super) fn retained(&self, state: &ServiceState) -> bool {
+        self.provenance.is_some() && RuntimeService::retains(state, &self.surface, self.epoch)
+    }
+}
 impl RuntimeService {
     pub(super) fn validate_private_events(state: &ServiceState) -> Result<()> {
         for (ordinal, lease) in &state.private_events {

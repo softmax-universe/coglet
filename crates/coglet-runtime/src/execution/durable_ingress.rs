@@ -8,6 +8,7 @@ use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "private-ownership-foundation"), allow(dead_code))]
 pub(super) struct RetainedGrant {
     epoch: u64,
     /// Runtime logical time. Resuming never moves it.
@@ -16,6 +17,7 @@ pub(super) struct RetainedGrant {
 }
 
 /// What the WAL shows about one admitted private event.
+#[cfg(feature = "private-ownership-foundation")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrivateIngressState {
     /// Still queued, so no step has committed it.
@@ -34,6 +36,12 @@ impl RuntimeService {
             .is_some_and(|r| r.epoch == epoch)
     }
 
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn retains_surface_grant(&self, surface: &str, epoch: u64) -> bool {
+        Self::retains(&self.state, surface, epoch)
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn retain_surface_grant(
         &mut self,
         surface: &str,
@@ -59,6 +67,7 @@ impl RuntimeService {
         self.commit_dispatch(next)
     }
 
+    #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn retained_surface_grant(&self, surface: &str, epoch: u64) -> Option<(u64, Value)> {
         self.state
             .retained_grants
@@ -69,12 +78,9 @@ impl RuntimeService {
 
     /// Committed before the queue is purged: a crash between the two leaves
     /// events that restart then discards.
-    pub(super) fn drop_retained_grant(&mut self, surface: &str, epoch: u64) -> Result<()> {
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn drop_retained_grant(&mut self, surface: &str, epoch: u64) -> Result<()> {
         if !Self::retains(&self.state, surface, epoch) {
-            return Ok(());
-        }
-        if self.recovery_in_progress() {
-            self.pending_retention_drops.insert((surface.into(), epoch));
             return Ok(());
         }
         let mut next = self.state.clone();
@@ -82,6 +88,7 @@ impl RuntimeService {
         self.commit_dispatch(next)
     }
 
+    #[cfg(feature = "private-ownership-foundation")]
     /// The newest event of `kind` that `source` admitted with this
     /// `payload.request_id`. Custody only: the caller applies disclosure policy.
     pub fn private_ingress_outcome(
@@ -104,7 +111,7 @@ impl RuntimeService {
             .clone();
         let state = if self.state.router.events().any(|e| *e == event) {
             PrivateIngressState::Queued
-        } else if self.records().iter().any(|r| {
+        } else if self.store.record_heads().iter().any(|r| {
             r["status"] == "committed"
                 && r["events"]
                     .as_array()
@@ -117,6 +124,7 @@ impl RuntimeService {
         Some((event, state))
     }
 
+    #[cfg(feature = "private-ownership-foundation")]
     /// One guest-derived file, only if every private source it can depend on is
     /// currently exportable to `actor`. `None` if the file does not exist. The
     /// caller also holds the export permit of what it discloses.

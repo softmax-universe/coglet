@@ -177,6 +177,9 @@ pub(crate) mod private_ingress;
 pub(crate) mod receiver;
 mod recovery;
 mod speech_temporal;
+mod durable_ingress;
+#[cfg(feature = "private-ownership-foundation")]
+pub use durable_ingress::PrivateIngressState;
 mod surface_events;
 mod trace;
 #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
@@ -345,6 +348,9 @@ struct ServiceState {
     dispatches: BTreeMap<String, dispatch::Dispatch>,
     #[serde(default)]
     surface_epochs: BTreeMap<String, u64>,
+    /// Sources whose queued private events outlive session and process.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retained_grants: BTreeMap<String, durable_ingress::RetainedGrant>,
     #[serde(default)]
     staged_boundary: Option<StagedBoundary>,
     /// Local classification of unentered runtime.heard changes by audit ID.

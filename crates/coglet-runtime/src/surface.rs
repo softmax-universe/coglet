@@ -695,7 +695,13 @@ impl SurfaceSession {
             && let Ok(mut service) = service.lock()
             && (!self.is_native_mcp() || service.surface_epoch(self.surface()) == self.epoch)
         {
-            let _ = service.purge_surface_events(self.surface(), self.epoch);
+            #[cfg(feature = "private-ownership-foundation")]
+            let retained = service.retains_surface_grant(self.surface(), self.epoch);
+            #[cfg(not(feature = "private-ownership-foundation"))]
+            let retained = false;
+            if !retained {
+                let _ = service.purge_surface_events(self.surface(), self.epoch);
+            }
         }
         #[cfg(unix)]
         {
@@ -931,10 +937,12 @@ impl SurfaceSession {
                     if self.owns_surface_epoch()
                         && let Some(service) = &self.service
                     {
-                        service
-                            .lock()
-                            .map_err(|_| "runtime service poisoned")?
-                            .purge_surface_events(self.surface(), self.epoch)?;
+                        let mut service =
+                            service.lock().map_err(|_| "runtime service poisoned")?;
+                        // A killed grant must never be resumed.
+                        #[cfg(feature = "private-ownership-foundation")]
+                        service.drop_retained_grant(self.surface(), self.epoch)?;
+                        service.purge_surface_events(self.surface(), self.epoch)?;
                     }
                     self.killed = true;
                     self.grants.clear();
