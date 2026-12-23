@@ -4,6 +4,7 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+use super::turn_log::scrub;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -18,8 +19,10 @@ pub const COGORA: &str = "https://cogora.nexus.softmax.com";
 pub(super) const WAIT: Duration = Duration::from_millis(1500);
 const REQUEST: Duration = Duration::from_secs(6);
 const TOOL: Duration = Duration::from_secs(5);
-/// After a failure, such as a missing sign-in, nothing is tried for so long.
-const PAUSE: Duration = Duration::from_secs(60);
+/// After a failure no turn asks for so long, and what waits is told again.
+pub(super) const PAUSE: Duration = Duration::from_secs(60);
+/// The same for a failure that will hardly pass by itself, such as a cogent with older code.
+const LONG_PAUSE: Duration = Duration::from_secs(600);
 /// Exchanges that wait while the cogent can't be reached. It takes 8 at once.
 const MAX_WAITING: usize = 8;
 const MAX_REPLY: u64 = 512 * 1024;
@@ -44,22 +47,36 @@ impl Settings {
 
 pub(super) type Past = Vec<(String, String)>;
 
+#[derive(Clone)]
+struct Exchange {
+    id: String,
+    said: String,
+    answer: String,
+}
+
+#[derive(Default)]
+struct Talk {
+    /// The latest exchanges as the cogent last told them, once it has.
+    known: Option<Past>,
+    /// Those that it has not confirmed yet, the latest last.
+    waiting: VecDeque<Exchange>,
+    paused: Option<(Instant, Duration)>,
+}
+
 #[derive(Default)]
 struct State {
     client: Option<reqwest::blocking::Client>,
     token: Option<String>,
     home: Option<String>,
-    waiting: VecDeque<Value>,
-    paused: Option<Instant>,
     number: u64,
 }
 
 pub(super) struct Cogent {
     settings: Settings,
-    /// One request at a time, so that exchanges arrive in order.
+    /// Held during a request, so there is one at a time.
     state: Mutex<State>,
-    /// The latest exchanges as the cogent last told them.
-    known: Mutex<Past>,
+    /// Never held for longer than a moment.
+    talk: Mutex<Talk>,
 }
 
 impl Cogent {
@@ -67,49 +84,103 @@ impl Cogent {
         Self {
             settings,
             state: Mutex::default(),
-            known: Mutex::default(),
+            talk: Mutex::default(),
         }
     }
-    pub fn known(&self) -> Past {
-        self.known.lock().unwrap().clone()
-    }
-    /// Tells the cogent about a finished exchange. Blocks; call it on a blocking worker.
-    /// `id` must be new for each exchange, because the cogent keeps each id once.
-    pub fn tell(&self, id: &str, said: &str, answer: &str) -> Result<(), &'static str> {
-        let mut state = self.state.lock().unwrap();
-        if state.waiting.len() == MAX_WAITING {
-            state.waiting.pop_front();
+    /// Notes a finished exchange, without what looks like a secret. `tell` sends it. `id` must
+    /// be new for each, because the cogent keeps each id once.
+    pub fn note(&self, id: String, said: &str, answer: &str) {
+        let mut talk = self.talk.lock().unwrap();
+        if talk.waiting.len() == MAX_WAITING {
+            talk.waiting.pop_front();
         }
-        let told = json!({"id": id, "said": said, "answer": answer});
-        state.waiting.push_back(told);
-        self.exchange(&mut state)
+        let (said, answer) = (scrub(said), scrub(answer));
+        talk.waiting.push_back(Exchange { id, said, answer });
+    }
+    /// Tells the cogent what waits. Blocks; call it on a blocking worker.
+    pub fn tell(&self) -> Result<(), &'static str> {
+        // No turn waits for this, so it is worth a try unless it can hardly work.
+        self.exchange(|talk| match talk.paused {
+            Some((at, long)) if long == LONG_PAUSE && at.elapsed() < long => Some(Err("paused")),
+            _ => talk.waiting.is_empty().then_some(Ok(())),
+        })
     }
     /// Gets what was said in other faces. Blocks; call it on a blocking worker.
     pub fn catch_up(&self) -> Result<(), &'static str> {
-        self.exchange(&mut self.state.lock().unwrap())
+        self.exchange(|talk| match talk.paused {
+            Some((at, long)) if at.elapsed() < long => Some(Err("paused")),
+            _ => None,
+        })
     }
-    fn exchange(&self, state: &mut State) -> Result<(), &'static str> {
-        if state.paused.is_some_and(|at| at.elapsed() < PAUSE) {
-            return Err("paused");
+    /// The conversation for the planner. `here` is what this app remembers by itself, and says
+    /// where the person was. Before the cogent has answered once, that is all there is.
+    pub fn joined(&self, here: Past, places: Vec<Option<Value>>) -> (Past, Vec<Option<Value>>) {
+        let talk = self.talk.lock().unwrap();
+        let Some(known) = &talk.known else {
+            return (here, places);
+        };
+        let waiting = talk.waiting.iter();
+        let waiting = waiting.map(|e| (e.said.clone(), e.answer.clone()));
+        let all: Past = known.iter().cloned().chain(waiting).collect();
+        let old = all
+            .len()
+            .saturating_sub(coglet_llm::computer::HISTORY_TURNS);
+        let mut here: Vec<_> = here.into_iter().zip(places).map(Some).collect();
+        // From the end, because the same words can come twice.
+        let mut joined: Vec<_> = all.into_iter().skip(old).rev().collect();
+        let joined = joined.drain(..).map(|(said, answer)| {
+            let own = here.iter_mut().rev().find(|own| {
+                own.as_ref()
+                    .is_some_and(|((s, a), _)| is_cut(&said, s) && is_cut(&answer, a))
+            });
+            own.and_then(Option::take).unwrap_or(((said, answer), None))
+        });
+        let mut joined: Vec<_> = joined.collect();
+        joined.reverse();
+        joined.into_iter().unzip()
+    }
+    /// One request, unless `done` says that none is needed.
+    fn exchange(
+        &self,
+        done: impl Fn(&Talk) -> Option<Result<(), &'static str>>,
+    ) -> Result<(), &'static str> {
+        // Before waiting for another request, and again after it.
+        if let Some(result) = done(&self.talk.lock().unwrap()) {
+            return result;
         }
-        let result = self.try_exchange(state);
-        state.paused = result.is_err().then(Instant::now);
-        result
-    }
-    fn try_exchange(&self, state: &mut State) -> Result<(), &'static str> {
+        let mut state = self.state.lock().unwrap();
+        let told: Vec<_> = {
+            let talk = self.talk.lock().unwrap();
+            if let Some(result) = done(&talk) {
+                return result;
+            }
+            talk.waiting.iter().cloned().collect()
+        };
         // A token that ran out is replaced once. cloudflared may hold a newer one.
-        let past = match self.ask(state) {
+        let past = match self.ask(&mut state, &told) {
             Err("signed_out") if state.token.take().is_some() => {
                 state.home = None;
-                self.ask(state)
+                self.ask(&mut state, &told)
             }
             other => other,
-        }?;
-        state.waiting.clear();
-        *self.known.lock().unwrap() = past;
-        Ok(())
+        };
+        let mut talk = self.talk.lock().unwrap();
+        match past {
+            Ok(past) => {
+                talk.waiting
+                    .retain(|waits| told.iter().all(|t| t.id != waits.id));
+                talk.known = Some(past);
+                talk.paused = None;
+                Ok(())
+            }
+            Err(why) => {
+                let long = matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
+                talk.paused = Some((Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                Err(why)
+            }
+        }
     }
-    fn ask(&self, state: &mut State) -> Result<Past, &'static str> {
+    fn ask(&self, state: &mut State, told: &[Exchange]) -> Result<Past, &'static str> {
         if state.token.is_none() {
             state.token = Some(self.token()?);
         }
@@ -126,8 +197,12 @@ impl Cogent {
             "/v1/coglets{}/cogent:ask",
             state.home.as_deref().unwrap_or_default()
         );
+        let told: Vec<_> = told
+            .iter()
+            .map(|e| json!({"id": e.id, "said": e.said, "answer": e.answer}))
+            .collect();
         let body = json!({"kind": "cogent.ask", "timeout_ms": REQUEST.as_millis() as u64,
-            "body": {"catch_up": {"told": state.waiting}, "number": number}});
+            "body": {"catch_up": {"told": told}, "number": number}});
         let answer = self.post(state, &path, &body)?;
         // A cogent with older code says nothing to this, and the stream ends.
         for line in BufReader::new(answer.take(MAX_REPLY)).lines() {
@@ -230,47 +305,11 @@ fn valid_home(path: &str) -> bool {
     })
 }
 
-/// The conversation for the planner: the cogent's exchanges, then those of this app that it
-/// has not told back yet. The second list says where the person was, as far as this app knows.
-pub(super) fn joined(
-    past: Past,
-    here: Vec<(String, String)>,
-    places: Vec<Option<Value>>,
-) -> (Past, Vec<Option<Value>>) {
-    let mut here: Vec<_> = here.into_iter().zip(places).map(Some).collect();
-    let (mut all, mut where_) = (Vec::new(), Vec::new());
-    for (said, answer) in past {
-        // The cogent puts a note in front of the app's answers, which can cut off their end.
-        let same = here.iter_mut().find(|own| {
-            own.as_ref().is_some_and(|((s, a), _)| {
-                *s == said && (answer.ends_with(a.as_str()) || cut_end(&answer, a))
-            })
-        });
-        match same.and_then(Option::take) {
-            Some((own, place)) => {
-                all.push(own);
-                where_.push(place);
-            }
-            None => {
-                all.push((said, answer));
-                where_.push(None);
-            }
-        }
-    }
-    for (own, place) in here.into_iter().flatten() {
-        all.push(own);
-        where_.push(place);
-    }
-    let old = all
-        .len()
-        .saturating_sub(coglet_llm::computer::HISTORY_TURNS);
-    (all.split_off(old), where_.split_off(old))
-}
-
-/// Whether `told` ends in the middle of `answer`.
-fn cut_end(told: &str, answer: &str) -> bool {
-    told.find(") ")
-        .is_some_and(|at| !told[at + 2..].is_empty() && answer.starts_with(&told[at + 2..]))
+/// Whether the cogent's `told` is this app's `own` text, or the start of it if that is long.
+fn is_cut(told: &str, own: &str) -> bool {
+    let own = scrub(own);
+    let own = own.trim();
+    told == own || told.len() > 1024 && own.starts_with(told)
 }
 
 #[cfg(all(test, unix))]
@@ -348,13 +387,20 @@ mod tests {
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
         });
-        assert_eq!(cogent.tell("1", "Open it", "Done."), Err("unreachable"));
-        assert_eq!(cogent.catch_up(), Err("paused"), "not again at once");
-        assert!(cogent.known().is_empty());
-        cogent.state.lock().unwrap().paused = None;
-        cogent.tell("2", "And that", "Done too.").unwrap();
-        assert_eq!(cogent.known(), [pair("Hi", "Hello.")]);
-        assert!(cogent.state.lock().unwrap().waiting.is_empty());
+        cogent.note("1".into(), "Open it", "Done.");
+        assert_eq!(cogent.tell(), Err("unreachable"));
+        assert_eq!(
+            cogent.catch_up(),
+            Err("paused"),
+            "no turn waits again at once"
+        );
+        let own = vec![pair("Open it", "Done.")];
+        assert_eq!(cogent.joined(own.clone(), vec![None]).0, own);
+        let secret = "sk-abcdefghijklmnopqrstuvwxyz";
+        cogent.note("2".into(), "And that", &format!("It is {secret}."));
+        cogent.tell().unwrap();
+        cogent.tell().unwrap(); // Nothing waits, so nothing is sent.
+        assert_eq!(cogent.joined(vec![], vec![]).0, [pair("Hi", "Hello.")]);
 
         let (head, _) = told.recv().unwrap();
         assert!(head.starts_with("post /v1/commands "));
@@ -367,6 +413,7 @@ mod tests {
             ids.map(|t| t["id"].as_str().unwrap()).collect::<Vec<_>>(),
             ["1", "2"]
         );
+        assert!(!body.to_string().contains(secret));
     }
 
     #[test]
@@ -419,15 +466,26 @@ mod tests {
         assert_eq!(missing.catch_up(), Err("no_tool"));
     }
 
+    /// A cogent that said `known`, and has not heard `waiting` yet.
+    fn cogent(known: Past, waiting: &[(&str, &str)]) -> Cogent {
+        let cogent = Cogent::new(Settings {
+            cloudflared: "/nowhere".into(),
+            url: COGORA.into(),
+        });
+        cogent.talk.lock().unwrap().known = Some(known);
+        for (said, answer) in waiting {
+            cogent.note((*said).into(), said, answer);
+        }
+        cogent
+    }
+
     #[test]
-    fn both_conversations_become_one() {
-        let place = json!({"site": "shop.example"});
-        let past = vec![
-            pair("In Chrome", "Yes."),
-            pair("On the Mac", "(From the Mac.) Done."),
-        ];
+    fn both_conversations_become_one_in_their_order() {
+        let place = Some(json!({"site": "shop.example"}));
+        let known = vec![pair("In Chrome", "Yes."), pair("On the Mac", "Done.")];
         let here = vec![pair("On the Mac", "Done."), pair("Just now", "Sure.")];
-        let (all, places) = joined(past, here, vec![Some(place.clone()), None]);
+        let (all, places) =
+            cogent(known, &[("Just now", "Sure.")]).joined(here, vec![place.clone(), None]);
         assert_eq!(
             all,
             [
@@ -436,16 +494,40 @@ mod tests {
                 pair("Just now", "Sure.")
             ]
         );
-        assert_eq!(places, [None, Some(place), None]);
+        assert_eq!(places, [None, place.clone(), None]);
 
-        let many: Past = (0..8).map(|n| pair(&n.to_string(), "a")).collect();
-        let (all, places) = joined(many, vec![pair("new", "b")], vec![None]);
-        assert_eq!((all.len(), places.len()), (8, 8));
-        assert_eq!(all.last(), Some(&pair("new", "b")));
+        // What the cogent has confirmed and no longer lists is old, and must not look new.
+        let app: Past = (1..9).map(|n| pair(&format!("A{n}"), "a")).collect();
+        let mut known = app[1..5].to_vec();
+        known.push(pair("C1", "c"));
+        known.extend_from_slice(&app[5..]);
+        let (all, places) = cogent(known.clone(), &[]).joined(app, vec![place; 8]);
+        assert_eq!(all, known);
+        assert_eq!((places.len(), places[4].is_none()), (8, true));
+        let elsewhere: Past = (0..8).map(|n| pair(&format!("C{n}"), "c")).collect();
+        let (all, _) = cogent(elsewhere.clone(), &[]).joined(vec![pair("A1", "a")], vec![None]);
+        assert_eq!(all, elsewhere);
+        let (all, _) = cogent(elsewhere, &[("new", "b")]).joined(vec![], vec![]);
+        assert_eq!((all.len(), all.last()), (8, Some(&pair("new", "b"))));
+
         let long = "x".repeat(4096);
-        let told = format!("(Note.) {}", &long[..4000]);
-        let (all, _) = joined(vec![pair("q", &told)], vec![pair("q", &long)], vec![None]);
+        let (all, _) =
+            cogent(vec![pair("q", &long[..4000])], &[]).joined(vec![pair("q", &long)], vec![None]);
         assert_eq!(all, [pair("q", &long)]);
+    }
+
+    #[test]
+    fn a_cogent_with_older_code_is_left_alone_for_longer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _told) = cogora(vec![home(), (200, "event: end\ndata: {}\n\n".into())]);
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+        });
+        cogent.note("1".into(), "Hi", "Hello.");
+        assert_eq!(cogent.catch_up(), Err("no_answer"));
+        assert_eq!(cogent.tell(), Err("paused"));
+        assert_eq!(cogent.talk.lock().unwrap().waiting.len(), 1);
     }
 
     #[test]

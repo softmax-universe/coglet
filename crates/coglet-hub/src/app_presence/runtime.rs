@@ -295,7 +295,7 @@ impl Runtime {
                                         _ => "late",
                                     };
                                     log.set("cogent", json!(state));
-                                    cogent::joined(cogent.known(), prior, places)
+                                    cogent.joined(prior, places)
                                 } else { (prior, places) };
                                 let result = tokio::select! {
                                     biased;
@@ -324,8 +324,14 @@ impl Runtime {
                                     if let Some(cogent) = cogent {
                                         // An app that starts again may use a turn's id again.
                                         let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
-                                        let (said, answer) = (text.clone(), reply.clone());
-                                        tokio::task::spawn_blocking(move || cogent.tell(&id, &said, &answer));
+                                        cogent.note(id, &text, &reply);
+                                        tokio::spawn(async move {
+                                            let telling = cogent.clone();
+                                            if tokio::task::spawn_blocking(move || telling.tell()).await.is_ok_and(|told| told.is_ok()) { return; }
+                                            // The person may go on in another face, with no turn here to try again.
+                                            tokio::time::sleep(cogent::PAUSE).await;
+                                            let _ = tokio::task::spawn_blocking(move || cogent.tell()).await;
+                                        });
                                     }
                                     let mut history = history.lock().unwrap();
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {

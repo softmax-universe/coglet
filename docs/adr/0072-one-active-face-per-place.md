@@ -71,7 +71,9 @@ face is available."
 on their Mac. Cogora keeps the conversation, and has no way yet to clear it or let it expire,
 while the app's own logs stay on the Mac for 30 days at most. The setting is
 `cogent.shareConversation`, off by default. It shares what the person said and the answer, and no
-screen facts, pictures or tool results. Only the app's own computer conversation is shared, not
+screen facts, pictures or tool results. What looks like a key or password is taken out, as in the
+app's own log. A change of the setting counts once the app starts its router again, at the latest
+when the app itself starts. Only the app's own computer conversation is shared, not
 those of apps with a coglet of their own, such as Minecraft.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
@@ -116,8 +118,8 @@ the rest of the conversation, which is a good start.
   sees both profiles, and each has its own bear.
 - Until the person turns sharing on, the app's bear is still an assistant of its own, without the
   cogent's memory.
-- If the app quits while Cogora can't be reached, the exchanges that wait are lost to the cogent.
-  At most eight wait.
+- An exchange that could not be told is tried again after a minute and with the next turn. If the
+  app quits before that, it is lost to the cogent. At most eight wait.
 - The cogent keeps the app's exchanges like all others. To let them expire, Cogora has to drop
   them from the cogent's state and from the history of its commits.
 
