@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 26] = [
+pub const CAPABILITIES: [&str; 27] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -22,6 +22,7 @@ pub const CAPABILITIES: [&str; 26] = [
     "browser.continue_tab",
     "browser.snapshot",
     "browser.extract",
+    "browser.query",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -297,6 +298,7 @@ impl Planner {
             }
         };
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
+        let queries = names.values().any(|cap| cap == "browser.query");
         let mut chrome = String::new();
         if self.context.is_some() {
             chrome += context::INSTRUCTIONS;
@@ -305,6 +307,9 @@ impl Planner {
             chrome += browser::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::CARD_INSTRUCTIONS;
+            }
+            if queries {
+                chrome += browser::QUERY_INSTRUCTIONS;
             }
             if !skills.is_empty() {
                 chrome += &skills.index();
@@ -348,19 +353,20 @@ impl Planner {
         });
         let mut calls = 0;
         let mut session = browser::Session::new(now);
+        session.queries = queries;
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        let near_end = || {
+            self.deadline
+                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
+        };
         for round in 1..=BROWSER_ROUNDS {
             if round > ROUNDS + skill_rounds && !session.used() {
                 break;
             }
             // A long Chrome task ends with an honest answer, not a dropped turn.
-            let wrap_up = session.used()
-                && (round == BROWSER_ROUNDS
-                    || calls >= BROWSER_CALLS
-                    || self
-                        .deadline
-                        .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP));
+            let wrap_up =
+                session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
             // A browser task needs room for long steps and a written-out answer.
             let long = session.used() || skills.used();
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
@@ -486,7 +492,9 @@ impl Planner {
                 } else {
                     execute(cap, args)?
                 };
-                if result.get("untrusted_page").is_some() || result.get("untrusted_text").is_some()
+                if browser::PAGE_KEYS
+                    .iter()
+                    .any(|key| result.get(key).is_some())
                 {
                     pages.push(messages.len());
                 }

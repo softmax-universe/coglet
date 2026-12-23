@@ -50,7 +50,7 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
             }
         }
     }
-    /// On by default: a request may say where the person is looking (ADR-0062).
+    /// On by default: a request may say where the person is looking (ADR-0063).
     public var sharesAttention: Bool {
         get { lock.withLock { defaults.object(forKey: "context.enabled") as? Bool ?? true } }
         set { lock.withLock { defaults.set(newValue, forKey: "context.enabled") } }
@@ -278,7 +278,7 @@ public final class BrowserBridgeService: ObservableObject {
     /// The browser that is connected, as macOS names it.
     public var connectedBundleID: String? { connectedBrowser.flatMap { trust.entry(for: $0)?.bundleID } }
 
-    /// What the person is looking at in the connected browser, or nothing (ADR-0062).
+    /// What the person is looking at in the connected browser, or nothing (ADR-0063).
     public func attention() async -> [String: Any]? {
         guard store.sharesAttention, connectedBrowser != nil,
               let value = try? await adapter.attention(true), store.sharesAttention,

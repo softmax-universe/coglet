@@ -556,7 +556,7 @@ public actor BrowserBridgeAdapter {
         try await frameStore.dereference(frameID: frameID, ownerID: ownerID)
     }
 
-    /// Host-only (ADR-0062): turns the extension's notes about where the person is looking on
+    /// Host-only (ADR-0063): turns the extension's notes about where the person is looking on
     /// or off, and returns them. A fixed read: it starts no task, undoes no Stop, and a
     /// timeout stops nothing. An older extension answers without them.
     public func attention(_ on: Bool) async throws -> BrowserJSON? {

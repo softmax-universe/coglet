@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 
 /// The person's recent clicks outside Softmax: which app and when, never what was clicked.
-/// Few, short-lived and only in memory (ADR-0062).
+/// Few, short-lived and only in memory (ADR-0063).
 public struct ScreenContextClicks: Sendable {
     public struct Click: Sendable, Equatable {
         public let at: Date
@@ -27,7 +27,7 @@ public struct ScreenContextClicks: Sendable {
     public mutating func clear() { clicks = [] }
 }
 
-/// What the person has in front of them, for the paired router (ADR-0062). Workspace
+/// What the person has in front of them, for the paired router (ADR-0063). Workspace
 /// notifications and mouse events outside Softmax need no macOS permission, and nothing here
 /// reads a window's title or content. Password managers are left out.
 @MainActor

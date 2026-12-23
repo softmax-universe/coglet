@@ -1,7 +1,7 @@
 import SwiftUI
 import SoftmaxAppSurface
 
-/// The router's `context.now` (ADR-0062). The router asks for it before it plans a request.
+/// The router's `context.now` (ADR-0063). The router asks for it before it plans a request.
 @MainActor
 extension ShellModel {
     static let screenContextCapability = "context.now"

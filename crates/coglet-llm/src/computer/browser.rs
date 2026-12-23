@@ -10,12 +10,13 @@ use std::{
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 15] = [
+pub const OPERATIONS: [&str; 16] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
     "browser.snapshot",
     "browser.extract",
+    "browser.query",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -34,7 +35,15 @@ const CARD_EACH_TIME: [&str; 3] = [
 ];
 const CARD_ONCE_PER_TASK: [&str; 2] = ["browser.history", "browser.cookies"];
 pub const MAX_PAGE_BYTES: usize = 12_000;
-/// Page views kept in the conversation. Older ones have stale refs anyway.
+/// Results that hold what a page says.
+pub const PAGE_KEYS: [&str; 4] = [
+    "untrusted_page",
+    "untrusted_text",
+    "untrusted_matches",
+    "untrusted_value",
+];
+/// Page views always kept in the conversation. Short ones, such as an answer to
+/// a query, stay longer: as long as all of them fit in the size of this many.
 const KEPT_PAGES: usize = 2;
 /// Downloads, bookmarks, visits or cookies in one answer.
 pub const MAX_LIST_BYTES: usize = 8_000;
@@ -66,6 +75,10 @@ You can also do tasks in the person's Chrome browser with the chrome_ tools. Use
 - Never type or ask for passwords, one-time codes or payment details. If a page needs them, call chrome_keep with why "waiting" and tell the person what to do in that tab.
 - You cannot submit, send, buy, publish or delete anything on a page. If the person asked for that, leave the page ready, keep it as "waiting" and name the button they should press.
 - An error means the call did not work, unless its note says otherwise. Never look for a way around site_not_allowed, site_blocked, not_permitted_in_chrome or permission_denied."#;
+
+/// Added when the app offers `browser.query`.
+pub const QUERY_INSTRUCTIONS: &str = r#"
+- To find something that chrome_snapshot does not show, or to learn how a page is built, use chrome_query. It searches the whole page. Never say that something is not on a page before you have looked for it that way."#;
 
 /// Added when the app offers any operation that asks the person first.
 pub const CARD_INSTRUCTIONS: &str = r#"
@@ -141,6 +154,18 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             "Read a tab's main text, tables or links in full. Returns no refs.",
             json!({"tab_id": tab, "mode": {"type": "string", "enum": ["article", "tables", "links"]}}),
             json!(["tab_id", "mode"]),
+        ),
+        "browser.query" => (
+            "chrome_query",
+            "Find parts of a tab's page with an XPath 1.0 expression, such as //button[contains(., 'Close')] or //dialog. Searches all of <body>, also what chrome_snapshot left out, and returns refs. Not there: <title> and <meta>, frames, and attributes such as style, onclick and most data- ones. With depth 1 to 8 it outlines what is inside each match: start with //body and depth 3 to learn how a page is built. columns gives one row per match.",
+            json!({
+                "tab_id": tab,
+                "xpath": {"type": "string", "description": "At most 1024 bytes. Element and attribute names are lower case. count(//tr) and string(//h1) give a value."},
+                "ref": {"type": "string", "description": "Start at this element instead of the whole page. Then write a relative path, such as .//a or ancestor::li[1]."},
+                "columns": {"type": "object", "additionalProperties": {"type": "string"}, "description": "1 to 12 names, each with an XPath relative to the match, such as {\"name\": \".//h2\", \"link\": \".//a/@href\"}."},
+                "depth": {"type": "integer", "description": "Levels to show below each match, 0 to 8."}
+            }),
+            json!(["tab_id", "xpath"]),
         ),
         "browser.batch" => (
             "chrome_act",
@@ -226,8 +251,12 @@ pub struct Session {
     shown: BTreeMap<u64, u64>,
     /// Tabs that are the person's own.
     persons: BTreeSet<u64>,
+    /// Names for the columns of the query that is running, in the order sent.
+    columns: Vec<String>,
     read_page: bool,
     used: bool,
+    /// Whether the model has `chrome_query`.
+    pub queries: bool,
 }
 impl Session {
     pub fn new(now: SystemTime) -> Self {
@@ -236,8 +265,10 @@ impl Session {
             tabs: BTreeMap::new(),
             shown: BTreeMap::new(),
             persons: BTreeSet::new(),
+            columns: Vec::new(),
             read_page: false,
             used: false,
+            queries: false,
         }
     }
     pub fn begin_reply(&mut self) {
@@ -294,6 +325,33 @@ impl Session {
             }
             "browser.extract" => {
                 args.insert("max_bytes".into(), json!(MAX_PAGE_BYTES));
+            }
+            "browser.query" => {
+                let nodes = if args.contains_key("depth") { 200 } else { 100 };
+                args.insert("max_nodes".into(), json!(nodes));
+                // Refs count up again on each page, so an old one can name something else.
+                if args.contains_key("ref")
+                    && let Some(tab) = tab
+                    && (nav_seq == Some(0) || self.tabs.get(&tab).copied() != nav_seq)
+                {
+                    return Err(
+                        "this tab has another page now. Take a snapshot, then use its refs",
+                    );
+                }
+                self.columns.clear();
+                if let Some(columns) = args.remove("columns") {
+                    let Value::Object(columns) = columns else {
+                        return Err("columns must be an object of name and XPath");
+                    };
+                    let (names, paths): (Vec<_>, Vec<_>) = columns.into_iter().unzip();
+                    if names.iter().any(|name| name == "ref") {
+                        return Err("every row has its ref already; give that column another name");
+                    }
+                    self.columns = names;
+                    if !paths.is_empty() {
+                        args.insert("columns".into(), json!(paths));
+                    }
+                }
             }
             // If the tab has moved on, the extension answers `conflict`.
             "browser.batch" => {
@@ -387,6 +445,25 @@ impl Session {
                     "truncated": raw["truncated"] == true,
                 })
             }
+            "browser.query" => {
+                let rows = self.matches(raw);
+                let mut out = self.page(raw);
+                if let Some(out) = out.as_object_mut() {
+                    out.remove("untrusted_page");
+                }
+                if let Some(value) = raw["value"].as_str() {
+                    out["untrusted_value"] = json!(clip(value, 4096));
+                    return out;
+                }
+                let (text, cut) = render_matches(&rows, !self.columns.is_empty());
+                out["matched"] = json!(raw["matched"].as_u64());
+                out["untrusted_matches"] = json!(text);
+                out["truncated"] = json!(cut || raw["truncated"] == true);
+                if rows.is_empty() {
+                    out["note"] = json!(NO_MATCH);
+                }
+                out
+            }
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -432,6 +509,33 @@ impl Session {
         }
     }
 
+    /// What a query matched, with the names that were asked for on its columns.
+    fn matches(&self, raw: &Value) -> Vec<Value> {
+        let nodes = raw["nodes"].as_array().into_iter().flatten();
+        nodes
+            .map(|node| {
+                let mut row = Map::new();
+                if let Some(at) = node["ref"].as_str() {
+                    row.insert("ref".into(), json!(at));
+                }
+                if let Some(cells) = node["cells"].as_array() {
+                    let cells = cells.iter().cloned();
+                    row.extend(self.columns.iter().cloned().zip(cells));
+                    return Value::Object(row);
+                }
+                for key in ["tag", "text", "depth", "more"] {
+                    row.insert(key.into(), node[key].clone());
+                }
+                let attrs = node["attrs"].as_array().into_iter().flatten();
+                let attrs: Map<String, Value> = attrs
+                    .filter_map(|a| Some((a["name"].as_str()?.to_owned(), a["value"].clone())))
+                    .collect();
+                row.insert("attrs".into(), json!(attrs));
+                Value::Object(row)
+            })
+            .collect()
+    }
+
     /// Rows that fit in `MAX_LIST_BYTES`. Sites wrote most of this text, so it
     /// counts as reading a page.
     fn list(
@@ -474,7 +578,7 @@ impl Session {
             "tab_id": page["tab_id"].as_u64(),
             "untrusted_url": clip(page["url"].as_str().unwrap_or(""), 2048),
             "untrusted_title": clip(page["title"].as_str().unwrap_or(""), 256),
-            "untrusted_page": render(page),
+            "untrusted_page": render(page, self.queries),
         })
     }
 }
@@ -580,6 +684,15 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("invalid_argument", "browser.cookies" | "browser.delete_cookies") => {
             "origin must be the site alone with no slash at the end. Give 1 to 8 names, exactly as chrome_cookies lists them. Long names may need separate calls."
         }
+        ("invalid_argument", "browser.query") => {
+            "The XPath is not valid. This is XPath 1.0: no matches(), ends-with(), regular expressions or CSS selectors. Put text in quotes. columns takes 1 to 12, depth is 0 to 8."
+        }
+        ("resource_exhausted", "browser.query") => {
+            "That expression would take too long on this page. Search once with //, then narrow it with plain steps, or start from a ref."
+        }
+        ("not_found" | "conflict", "browser.query") => {
+            "The page has changed. Take a snapshot, then use its refs."
+        }
         ("conflict", capability) if CARD_EACH_TIME.contains(&capability) => {
             "The tab has moved on. Take a snapshot, then try once more."
         }
@@ -655,7 +768,7 @@ fn attention(raw: &Value) -> Option<Value> {
     (!out.is_empty()).then_some(Value::Object(out))
 }
 
-fn render(page: &Value) -> String {
+fn render(page: &Value, queries: bool) -> String {
     let nodes = page["nodes"].as_array().map_or(&[][..], Vec::as_slice);
     let mut out = String::new();
     let mut shown = 0;
@@ -697,15 +810,75 @@ fn render(page: &Value) -> String {
         shown += 1;
     }
     if shown < nodes.len() || page["truncated"] == true {
-        out += "(more of the page is not shown; use chrome_snapshot with a query)\n";
+        out += if queries {
+            "(more of the page is not shown; use chrome_query, or chrome_snapshot with a query)\n"
+        } else {
+            "(more of the page is not shown; use chrome_snapshot with a query)\n"
+        };
     }
     out
+}
+
+const NO_MATCH: &str = "Nothing matched. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Parts in another site's frame can't be seen.";
+
+/// One line per match: a JSON row, or a tag with its attributes and text,
+/// indented by its depth in the outline.
+fn render_matches(rows: &[Value], columns: bool) -> (String, bool) {
+    // Names go in as they are only if they can't be taken for anything else.
+    fn name(text: &str) -> String {
+        let plain = |c: char| c.is_alphanumeric() || "-_:.@".contains(c);
+        if text.chars().all(plain) {
+            text.to_owned()
+        } else {
+            json!(text).to_string()
+        }
+    }
+    let mut out = String::new();
+    for row in rows {
+        let mut line = if columns {
+            row.to_string()
+        } else {
+            let depth = row["depth"].as_u64().unwrap_or(0).min(8) as usize;
+            let mut line = "  ".repeat(depth);
+            if let Some(at) = row["ref"].as_str() {
+                line += &format!("[{at}] ");
+            }
+            line += &format!("<{}", name(row["tag"].as_str().unwrap_or("")));
+            for (key, value) in row["attrs"].as_object().into_iter().flatten() {
+                line += &format!(" {}", name(key));
+                if value != "" {
+                    line += &format!("={value}");
+                }
+            }
+            line.push('>');
+            if row["text"] != "" {
+                line += &format!(" {}", row["text"]);
+            }
+            if let Some(more) = row["more"].as_u64() {
+                line += &format!(" (and {more} more like this)");
+            }
+            line
+        };
+        line.push('\n');
+        if out.len() + line.len() > MAX_PAGE_BYTES {
+            if out.is_empty() {
+                out = clip(&line, MAX_PAGE_BYTES).to_owned();
+            }
+            return (out, true);
+        }
+        out += &line;
+    }
+    (out, false)
 }
 
 /// Replace all but the newest page views, so a long task stays within budget.
 /// `pages` holds the message index of every page view so far.
 pub fn trim(messages: &mut [Value], pages: &mut Vec<usize>) {
-    while pages.len() > KEPT_PAGES {
+    let size = |messages: &[Value], pages: &[usize]| -> usize {
+        let content = |index: &usize| messages[*index]["content"].as_str().map_or(0, str::len);
+        pages.iter().map(content).sum()
+    };
+    while pages.len() > KEPT_PAGES && size(messages, pages) > KEPT_PAGES * MAX_PAGE_BYTES {
         let index = pages.remove(0);
         let old: Value = messages[index]["content"]
             .as_str()

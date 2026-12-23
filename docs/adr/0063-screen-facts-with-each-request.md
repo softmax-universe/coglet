@@ -1,4 +1,4 @@
-# ADR-0062: Tell the router what the person is looking at
+# ADR-0063: Tell the router what the person is looking at
 
 - Status: Accepted
 - Date: 2026-12-23

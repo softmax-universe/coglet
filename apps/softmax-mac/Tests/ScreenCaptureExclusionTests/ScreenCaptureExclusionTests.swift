@@ -1462,7 +1462,7 @@ private final class LockedCounter: @unchecked Sendable {
     }
 }
 
-// MARK: - Screen context (ADR-0062)
+// MARK: - Screen context (ADR-0063)
 
 final class ScreenContextTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_000_000)

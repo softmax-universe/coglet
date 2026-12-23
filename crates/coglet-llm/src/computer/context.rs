@@ -1,4 +1,4 @@
-//! What the person is looking at when they ask (ADR-0062). The host fetches it
+//! What the person is looking at when they ask (ADR-0063). The host fetches it
 //! before planning; it is never a tool. It holds only fixed words, numbers, app
 //! names and site names, so nothing a page wrote reaches a request that is not
 //! about that page. This module picks every key and checks every word again.

@@ -24,6 +24,12 @@
           "$ref": "#/$defs/browser-extract-result"
         },
         {
+          "$ref": "#/$defs/browser-query-args"
+        },
+        {
+          "$ref": "#/$defs/browser-query-result"
+        },
+        {
           "$ref": "#/$defs/browser-batch"
         },
         {
@@ -697,6 +703,207 @@
         "tab_id",
         "url",
         "title"
+      ],
+      "type": "object"
+    },
+    "browser-query-args": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/browser-xpath"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "depth": {
+          "maximum": 8,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_nodes": {
+          "maximum": 512,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ref": {
+          "$ref": "#/$defs/browser-ref"
+        },
+        "tab_id": {
+          "$ref": "#/$defs/browser-tab-id"
+        },
+        "xpath": {
+          "$ref": "#/$defs/browser-xpath"
+        }
+      },
+      "required": [
+        "tab_id",
+        "xpath",
+        "max_nodes"
+      ],
+      "type": "object"
+    },
+    "browser-query-attr": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "value": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 1024,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "browser-query-node": {
+      "additionalProperties": false,
+      "properties": {
+        "attrs": {
+          "items": {
+            "$ref": "#/$defs/browser-query-attr"
+          },
+          "maxItems": 24,
+          "minItems": 0,
+          "type": "array"
+        },
+        "cells": {
+          "items": {
+            "allOf": [
+              {
+                "type": "string"
+              },
+              {
+                "maxLength": 1024,
+                "minLength": 0,
+                "type": "string"
+              }
+            ]
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "depth": {
+          "maximum": 8,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "more": {
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ref": {
+          "$ref": "#/$defs/browser-ref"
+        },
+        "tag": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "text": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 1024,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tag",
+        "depth",
+        "text",
+        "attrs"
+      ],
+      "type": "object"
+    },
+    "browser-query-result": {
+      "additionalProperties": false,
+      "properties": {
+        "matched": {
+          "maximum": 65536,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nav_seq": {
+          "$ref": "#/$defs/browser-nav-seq"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/browser-query-node"
+          },
+          "maxItems": 512,
+          "minItems": 0,
+          "type": "array"
+        },
+        "tab_id": {
+          "$ref": "#/$defs/browser-tab-id"
+        },
+        "title": {
+          "$ref": "#/$defs/browser-title"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "url": {
+          "$ref": "#/$defs/browser-url"
+        },
+        "value": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 4096,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tab_id",
+        "nav_seq",
+        "url",
+        "title",
+        "matched",
+        "nodes",
+        "truncated"
       ],
       "type": "object"
     },
@@ -1384,6 +1591,18 @@
         "last_visit_ms"
       ],
       "type": "object"
+    },
+    "browser-xpath": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://coglet.dev/spec/messages/browser.schema.json",
