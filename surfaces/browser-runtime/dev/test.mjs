@@ -28,10 +28,27 @@ async function until(test, what) {
 }
 const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.runtimes;
 
+/** A page whose Softmax extension says that the app is running, so that no
+ *  Babybear starts unless a check calls `softmaxApp(false)`. */
+async function newPage() {
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    const ports = [];
+    let running = true;
+    window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
+    (window.chrome ??= {}).runtime = {
+      connect: () => ({
+        onMessage: { addListener(tell) { ports.push(tell); setTimeout(() => tell({ running })); } },
+        onDisconnect: { addListener() {} },
+      }),
+    };
+  });
+  return page;
+}
 /** A page with the include, once Cogora lists its runtime. */
 async function open(prepare = () => {}) {
   const known = new Set((await runtimes()).map((r) => r.runtime_id));
-  const page = await browser.newPage();
+  const page = await newPage();
   await prepare(page);
   page.on("pageerror", (e) => console.error("page error:", e.message));
   page.on("console", (m) => m.type() === "error" && console.error("console:", m.text()));
@@ -51,7 +68,7 @@ async function launch(page, source, name) {
   return body;
 }
 const on = async (page) => (await runtimes()).find((r) => r.runtime_id === page.runtime)?.coglets;
-const click = (page) => page.locator("[data-coglet-click]").click();
+const click = (page) => page.locator("[data-coglet-click=add]").click();
 const shows = (page, output, text) => until(async () =>
   (await page.locator(`[data-coglet-output=${output}]`).textContent()).startsWith(text), `"${text}"`);
 async function say(page, to, line) {
@@ -123,6 +140,42 @@ await check("Cogora stops a coglet in the tab", async () => {
   assert.equal(status, 204);
   assert.deepEqual((await on(a)).map((c) => c.path), [`${a.path}/page-counter`]);
 });
+await check("Babybear runs and shows only while the Softmax app does not run", async () => {
+  const bear = a.locator("coglet-babybear"), face = bear.getByRole("button");
+  const names = async () => (await on(a)).map((c) => c.path.split("/").at(-1));
+  const app = (running) => a.evaluate((running) => window.softmaxApp(running), running);
+  const looks = (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name);
+  const others = await names();
+  assert.equal(await bear.isVisible(), false);
+  await app(false);
+  await until(() => bear.isVisible(), "shown when the app closes");
+  assert.deepEqual((await names()).sort(), ["babybear", ...others].sort());
+  await looks("idle");
+  const picture = () => face.locator("canvas").evaluate((canvas) => canvas.toDataURL());
+  const before = await picture();
+  await until(async () => await picture() !== before, "it moves");
+  const count = await a.locator("[data-coglet-output=count]").textContent();
+  await face.click(); await looks("poke"); await looks("idle");
+  assert.equal(await a.locator("[data-coglet-output=count]").textContent(), count, "only Babybear was clicked");
+  await app(true);
+  await until(async () => !(await bear.isVisible()), "hidden when the app starts");
+  await until(async () => (await names()).length === others.length, "its coglet stopped");
+  await app(null);
+  await until(() => bear.isVisible(), "shown when nobody can tell");
+  await app(true);
+  await until(async () => (await names()).length === others.length, "stopped again");
+});
+await check("another coglet changes Babybear's expression through Cogora", async () => {
+  const page = await open();
+  await page.evaluate(() => window.softmaxApp(false));
+  await until(async () => (await on(page)).length === 1, "Babybear runs");
+  await launch(page, `${DEMO}/page-chat`);
+  await say(page, `${page.path}/babybear`, "no-such-face");
+  await say(page, `${page.path}/babybear`, "happy");
+  await until(async () => await page.getByRole("button", { name: "Babybear, happy" }).isVisible(), "happy");
+  await page.close();
+  await until(async () => (await runtimes()).length === 1, "the page is gone");
+});
 for (const guest of ["spin", "fill"]) {
   await check(`a coglet that never returns (${guest}) runs out of fuel, others keep running`, async () => {
     // spin costs little fuel per second, so it needs more time than others get.
@@ -168,7 +221,7 @@ await check("a broken core ends the runtime, and the tab registers a new one", a
 });
 if (parity) await check("steps match the native WAMR interpreter", async () => {
   // Keep the launch that Cogora sends, for the native run.
-  const page = await browser.newPage();
+  const page = await newPage();
   const launches = [];
   page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => {
     const frame = JSON.parse(payload);

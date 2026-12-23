@@ -40,12 +40,40 @@ again registers as a new, empty runtime.
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
+| `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, as the element `<coglet-babybear>` |
+| `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
 | `guests/` | Demo and hostile coglets |
 | `dev/` | Runs a local Cogora, and the browser test |
 
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
 `data-coglet-submit` send events, and `data-coglet-output` accepts text.
+
+## Babybear
+
+A page shows Babybear with one more script and an element that names a stored
+coglet of the signed-in user:
+
+```html
+<coglet-babybear coglet="demo/babybear"></coglet-babybear>
+<script type="module" src="/runtime/js/babybear.js"></script>
+```
+
+The Softmax app for Mac draws Babybear itself, so the page shows it only while
+that app does not run on this computer. While it runs, the element is hidden and
+its coglet is stopped.
+
+- **The coglet** is `guests/babybear.rs`. It names an expression with
+  `page.render` on the target `babybear`, when the bear is clicked or another
+  coglet sends it a line. The page ignores a name it does not know.
+- **The face** is the app's flat bear drawn on a canvas. `build.sh` copies the
+  expressions from `apps/softmax-mac`. The app's 3D bear, props and scenes are
+  not here.
+- **Whether the app runs** comes from the
+  [Softmax extension](https://github.com/softmax-universe/chromelet), which
+  answers only pages of Cogora's host. The bear goes away up to a minute after
+  the app starts, and comes back at once when the app quits. Without the
+  extension nobody can tell, so the bear shows.
 
 ## Run it
 

@@ -1,5 +1,7 @@
 //! Demo coglets. Each feature builds one of them, because a coglet is a module
 //! with one entry point.
+#[cfg(feature = "babybear")]
+mod babybear;
 #[cfg(feature = "chat")]
 mod chat;
 #[cfg(feature = "counter")]

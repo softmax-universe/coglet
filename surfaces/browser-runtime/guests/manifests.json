@@ -1,4 +1,9 @@
 {
+  "babybear": {
+    "wasm": "babybear.wasm",
+    "subscriptions": ["page.click", "router.message"],
+    "required_capabilities": ["page.click", "page.render", "router.message"]
+  },
   "page-counter": {
     "wasm": "counter.wasm",
     "subscriptions": ["page.click"],

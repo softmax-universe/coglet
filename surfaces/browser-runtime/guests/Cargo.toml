@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 path = "lib.rs"
 
 [features]
+babybear = []
 counter = []
 chat = []
 
