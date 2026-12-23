@@ -56,12 +56,13 @@ fn retained_grant_is_bound_to_its_holder() {
 #[test]
 fn retained_grant_does_not_survive_a_boot_change() {
     let mut node = Node::owner(&id("coglet", 10), &["speech.position", "speech.start"]);
+    // Anchor this boot before anything is dispatched.
+    node.lock().supervised_now().unwrap();
     drop(retained(&node));
     node.reopen();
     {
         let mut guard = node.lock();
         assert_eq!(guard.queued(), 2);
-        guard.supervised_now().unwrap();
         guard.test_clock_sample = Some(Arc::new(|| Ok(("boot-b".into(), 5))));
         assert!(guard.fence_changed_boot_for_local_restart().unwrap());
     }
