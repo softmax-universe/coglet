@@ -209,12 +209,50 @@ fn a_script_cannot_run_away() {
         "fn f() { f() } f()",
         "let i = 0; loop { i += 1; }",
         "let a = [1]; loop { a = [a]; }",
+        // Each of these once ended the whole process: Rhai checks a size only after
+        // the function that made the value returns, and frees nested values by recursion.
+        "let s = \"x\"; for i in 0..18 { s += s; } let t = s; s.replace(\"x\", t)",
+        "let f = |x| x; for i in 0..60000 { f = f.curry(f); } 1",
+        "let s = \"x\"; for i in 0..17 { s += s; } let a = []; for i in 0..15000 { let t = s + i; a.push(|| t); }",
+        "let s = \"x\"; for i in 0..17 { s += s; } let a = []; for i in 0..9000 { a.push(i); } a.map(|i| { let t = \"y\"; for j in 0..17 { t += t; } t + i })",
+        "let s = \"x\"; for i in 0..17 { s += s; } let a = []; for i in 0..9000 { a.push(i); } a.join(s)",
+        "let s = \"a,\"; for i in 0..16 { s += s; } s.split(\",\")",
+        "let s = \"x\"; for i in 0..17 { s += s; } let a = []; for i in 0..9000 { a.push(s + i); }",
+        "let s = \"x\"; for i in 0..17 { s += s; } let m = #{}; for i in 0..9000 { m[`${i}`] = s + i; }",
+        "let s = \"x\"; for i in 0..17 { s += s; } let m = #{a: []}; for i in 0..9000 { m.a.push(s + i); }",
+        "let m = #{}; let i = 0; loop { i += 1; m[`${i}`] = i; }",
+        "fn grow(s) { for i in 0..9000 { this[`${i}`] = s + i; } } let s = \"x\"; for i in 0..17 { s += s; } let m = #{}; m.grow(s);",
+        "let s = \"x\"; for i in 0..17 { s += s; } let m = []; for i in 0..9000 { m.push(0); } for i in 0..9000 { m[i] = s + i; }",
+        "let a = [1]; loop { a += a; a = [a, a]; }",
+        "let m = #{}; loop { m = #{a: m, b: [m]}; }",
     ] {
         let begun = Instant::now();
         let (out, _) = play(code, shop);
         assert!(out["error"].is_string(), "{code} {out}");
         assert!(begun.elapsed() < Duration::from_secs(8), "{code}");
     }
+    // Nested deep, and printed in every way there is.
+    for show in [
+        "a",
+        "print(a)",
+        "debug(a)",
+        "`${a}`",
+        "a.to_string()",
+        "a.to_debug()",
+        "\"\" + a",
+        "[a].join(\"\")",
+        "[a].unique()",
+        "[a].contains(a)",
+    ] {
+        let code = format!("let a = [1]; for i in 0..2500 {{ a = [a]; }} {show}");
+        let (out, _) = play(&code, shop);
+        assert_eq!(out.get("error"), None, "{show} {out}");
+    }
+    // A function value holds no variables, so it can't nest.
+    let held = "let f = || 1; for i in 0..60000 { let g = f; f = || g; } 1";
+    assert_eq!(output(held), "1\n");
+    let (out, _) = play("let m = #{}; m.f = |x| x; print(m); m", shop);
+    assert_eq!(out.get("error"), None, "{out}");
     let (out, _) = play("for i in 0..100000 { print(\"a line of text\") }", shop);
     assert_eq!(out["truncated"], true);
     assert!(out["untrusted_output"].as_str().unwrap().len() <= 12_000);
@@ -248,23 +286,44 @@ fn calls_have_a_limit_and_a_stop_cannot_be_caught() {
 }
 
 #[test]
-fn after_a_script_refs_still_mean_the_page_the_model_saw() {
+fn a_ref_from_before_a_script_never_acts_on_another_page() {
     let mut session = session();
-    let args = json!({"code":"act(1, [#{kind: \"click\", ref: \"e1\"}]); ()"});
-    run(
-        &args,
-        &mut session,
-        &mut 5,
-        || None,
-        |cap, args| Ok(shop(cap, &args)),
-    )
-    .unwrap();
+    let code = "let p = act(1, [#{kind: \"click\", ref: \"e1\"}]); snapshot(1); act(1, [#{kind: \"scroll\", dy_px: 1}]); \
+        open(\"https://shop.example/a\"); let b = open(\"https://shop.example/b\"); close(b);";
+    let app = |cap: &str, args: Value| {
+        Ok(match cap {
+            "browser.snapshot" => page(1, 2, "Next"),
+            _ => shop(cap, &args),
+        })
+    };
+    let out = run(&json!({"code": code}), &mut session, &mut 9, || None, app).unwrap();
+    // The tab that the script closed is gone.
+    assert_eq!(out["look_first"], json!([1, 107]), "{out}");
     let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
     let nav = |session: &mut Session| {
         session.request("browser.batch", steps.clone()).unwrap()["nav_seq"].clone()
     };
+    let from = json!({"tab_id":1,"xpath":".","ref":"e1"});
+    // A sibling call in the same reply was written for the old page.
     assert_eq!(nav(&mut session), 1);
+    assert!(session.request("browser.query", from.clone()).is_err());
+    // No page has the number 0, so the extension refuses.
     session.begin_reply();
+    assert_eq!(nav(&mut session), 0);
+    assert!(session.request("browser.query", from.clone()).is_err());
+    assert!(
+        session
+            .request("browser.query", json!({"tab_id":1,"xpath":"//a"}))
+            .is_ok()
+    );
+    session.result("browser.snapshot", &page(1, 2, "Next"));
+    session.begin_reply();
+    assert_eq!(nav(&mut session), 2);
+    assert!(session.request("browser.query", from).is_ok());
+    // A script that only reads changes nothing for the model.
+    let read = json!({"code": "extract(1, \"article\"); ()"});
+    let out = run(&read, &mut session, &mut 9, || None, app).unwrap();
+    assert_eq!(out.get("look_first"), None);
     assert_eq!(nav(&mut session), 2);
 }
 
@@ -284,8 +343,63 @@ fn the_syntax_in_the_description_works() {
         "none\n"
     );
     assert_eq!(
-        output("let s = \" a \"; s.trim(); s.replace(\"a\", \"b\"); s"),
-        "b\n"
+        output("let s = \" a \"; s.trim().replace(\"a\", \"b\") + s.len"),
+        "b3\n"
+    );
+    for (code, says) in [
+        ("[2, 1, 2].unique().sort().join(\", \")", "1, 2"),
+        (
+            "[\"b\", 3, (), \"a\", 1.5].sort()",
+            "[1.5,3,\"a\",\"b\",null]",
+        ),
+        ("[1, 2, 3].slice(1, 5).reverse()", "[3,2]"),
+        ("[1, 2, ()].sum() + [0.5].sum()", "3.5"),
+        (
+            "let l = [1]; l += [2]; l.push(3); l.shift(); l.pop(); l + [9]",
+            "[2,9]",
+        ),
+        ("[1, 2].find(|x| x > 1) + [5].index_of(5)", "2"),
+        (
+            "[[1, 2].some(|x| x > 1), [1, 2].all(|x| x > 1), 2 in [1, 2]]",
+            "[true,false,true]",
+        ),
+        ("\"a-b\".split(\"-\").len() + \"x y  z\".split().len()", "5"),
+        (
+            "\"Lamp\".to_lower().sub_string(1, 2) + \"Lamp\".index_of(\"m\")",
+            "am2",
+        ),
+        (
+            "[\"Lamp\".contains(\"am\"), \"Lamp\".starts_with(\"L\"), \"am\" in \"Lamp\"]",
+            "[true,true,true]",
+        ),
+        (
+            "let m = #{a: 1, b: 2}; m.remove(\"a\"); [m.keys(), m.values(), m.contains(\"a\"), \"b\" in m]",
+            "[[\"b\"],[2],false,true]",
+        ),
+        (
+            "let n = 1.0; `${n / 2} ${7 % 4} ${max(1, 2)} ${(2.6).round()}`",
+            "0.5 3 2 3.0",
+        ),
+        (
+            "fn twice(x) { x * 2 } let t = 0; for i in 0..3 { t += twice(i); } t",
+            "6",
+        ),
+        ("let a = [#{p: 1}]; a[0].p = 4; a[0].p += 1; a[0].p", "5"),
+        (
+            "let i = 0; while true { i += 1; if i > 3 { break; } } switch i { 4 => \"four\", _ => \"no\" }",
+            "four",
+        ),
+        ("print(\"a\\u0007b\")", "a b"),
+    ] {
+        assert_eq!(output(code), format!("{says}\n"), "{code}");
+    }
+    let (out, _) = play("let min = 1; [1, 2].filter(|x| x > min)", shop);
+    assert!(
+        out["untrusted_error"]
+            .as_str()
+            .unwrap()
+            .contains("Use a for loop"),
+        "{out}"
     );
     assert_eq!(
         output("let n = 0; let l = [1, 2]; for x in l { n += x; } n + l.len()"),

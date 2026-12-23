@@ -1005,3 +1005,40 @@ fn a_tab_from_before_the_turn_can_be_used_but_the_persons_own_stays_theirs() {
     assert_eq!(told[7]["error"], "not_found");
     assert!(told[7]["note"].as_str().unwrap().contains("Open the page"));
 }
+
+#[test]
+fn query_rows_keep_their_ref_and_a_long_one_is_cut() {
+    let mut session = browser::Session::new(std::time::UNIX_EPOCH);
+    session.result(
+        "browser.open",
+        &json!({"tab_id":1,"nav_seq":1,"nodes":[],"truncated":true}),
+    );
+    session.begin_reply();
+    let ask = |columns: Value| json!({"tab_id":1,"xpath":"//li","columns":columns});
+    assert!(
+        session
+            .request("browser.query", ask(json!({"ref": "./@id"})))
+            .is_err()
+    );
+    let names: Vec<String> = (0..12).map(|i| format!("c{i:02}")).collect();
+    let columns: serde_json::Map<String, Value> =
+        names.iter().map(|n| (n.clone(), json!("."))).collect();
+    session
+        .request("browser.query", ask(json!(columns)))
+        .unwrap();
+    let node = json!({"ref":"e1","tag":"li","depth":0,"text":"","attrs":[],"cells":vec!["x".repeat(1024); 12]});
+    let out = session.result(
+        "browser.query",
+        &json!({"tab_id":1,"nav_seq":1,"matched":1,"nodes":[node],"truncated":false}),
+    );
+    assert_eq!(out["truncated"], true);
+    assert_eq!(out["untrusted_matches"].as_str().unwrap().len(), 12_000);
+    // The hint names only tools that the app offers.
+    let hint = |session: &mut browser::Session| {
+        let page = json!({"tab_id":1,"nav_seq":1,"nodes":[],"truncated":true});
+        session.result("browser.snapshot", &page)["untrusted_page"].to_string()
+    };
+    assert!(!hint(&mut session).contains("chrome_query"));
+    session.queries = true;
+    assert!(hint(&mut session).contains("chrome_query"));
+}

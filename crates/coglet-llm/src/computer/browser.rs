@@ -161,7 +161,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         "browser.query" => (
             "chrome_query",
-            "Find parts of a tab's page with an XPath 1.0 expression, such as //button[contains(., 'Close')] or //dialog. Sees the whole page, also what chrome_snapshot left out, and returns refs. With depth 1 to 8 it outlines what is inside each match: start with //body and depth 3 to learn how a page is built. columns gives one row per match.",
+            "Find parts of a tab's page with an XPath 1.0 expression, such as //button[contains(., 'Close')] or //dialog. Searches all of <body>, also what chrome_snapshot left out, and returns refs. Not there: <title> and <meta>, frames, and attributes such as style, onclick and most data- ones. With depth 1 to 8 it outlines what is inside each match: start with //body and depth 3 to learn how a page is built. columns gives one row per match.",
             json!({
                 "tab_id": tab,
                 "xpath": {"type": "string", "description": "At most 1024 bytes. Element and attribute names are lower case. count(//tr) and string(//h1) give a value."},
@@ -259,6 +259,8 @@ pub struct Session {
     columns: Vec<String>,
     read_page: bool,
     used: bool,
+    /// Whether the model has `chrome_query`.
+    pub queries: bool,
 }
 impl Session {
     pub fn new(now: SystemTime) -> Self {
@@ -270,6 +272,7 @@ impl Session {
             columns: Vec::new(),
             read_page: false,
             used: false,
+            queries: false,
         }
     }
     pub fn begin_reply(&mut self) {
@@ -330,12 +333,24 @@ impl Session {
             "browser.query" => {
                 let nodes = if args.contains_key("depth") { 200 } else { 100 };
                 args.insert("max_nodes".into(), json!(nodes));
+                // Refs count up again on each page, so an old one can name something else.
+                if args.contains_key("ref")
+                    && let Some(tab) = tab
+                    && (nav_seq == Some(0) || self.tabs.get(&tab).copied() != nav_seq)
+                {
+                    return Err(
+                        "this tab has another page now. Take a snapshot, then use its refs",
+                    );
+                }
                 self.columns.clear();
                 if let Some(columns) = args.remove("columns") {
                     let Value::Object(columns) = columns else {
                         return Err("columns must be an object of name and XPath");
                     };
                     let (names, paths): (Vec<_>, Vec<_>) = columns.into_iter().unzip();
+                    if names.iter().any(|name| name == "ref") {
+                        return Err("every row has its ref already; give that column another name");
+                    }
                     self.columns = names;
                     if !paths.is_empty() {
                         args.insert("columns".into(), json!(paths));
@@ -564,7 +579,7 @@ impl Session {
             "tab_id": page["tab_id"].as_u64(),
             "untrusted_url": clip(page["url"].as_str().unwrap_or(""), 2048),
             "untrusted_title": clip(page["title"].as_str().unwrap_or(""), 256),
-            "untrusted_page": render(page),
+            "untrusted_page": render(page, self.queries),
         })
     }
 }
@@ -701,7 +716,7 @@ pub fn clip(text: &str, bytes: usize) -> &str {
     &text[..end]
 }
 
-fn render(page: &Value) -> String {
+fn render(page: &Value, queries: bool) -> String {
     let nodes = page["nodes"].as_array().map_or(&[][..], Vec::as_slice);
     let mut out = String::new();
     let mut shown = 0;
@@ -743,8 +758,11 @@ fn render(page: &Value) -> String {
         shown += 1;
     }
     if shown < nodes.len() || page["truncated"] == true {
-        out +=
-            "(more of the page is not shown; use chrome_query, or chrome_snapshot with a query)\n";
+        out += if queries {
+            "(more of the page is not shown; use chrome_query, or chrome_snapshot with a query)\n"
+        } else {
+            "(more of the page is not shown; use chrome_snapshot with a query)\n"
+        };
     }
     out
 }
@@ -791,6 +809,9 @@ fn render_matches(rows: &[Value], columns: bool) -> (String, bool) {
         };
         line.push('\n');
         if out.len() + line.len() > MAX_PAGE_BYTES {
+            if out.is_empty() {
+                out = clip(&line, MAX_PAGE_BYTES).to_owned();
+            }
             return (out, true);
         }
         out += &line;

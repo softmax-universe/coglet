@@ -1,11 +1,13 @@
 //! `chrome_code`: a short script that reads or works through many parts of a page
 //! or many pages in one tool call (ADR-0062). The script runs here, in a Rhai
-//! engine that has no files, network, clock or modules. Its only way out is the
+//! engine that has no files, network, clock or modules. It runs inside the hub, so
+//! it gets only the functions in `library`, which can't outgrow memory, and its
+//! functions can't hold variables, which could nest without limit. Its only way out is the
 //! six functions in `FUNCTIONS`, and each of their calls goes to the app as the
 //! same operation, with the same checks, as the tool of that name.
 use super::{MAX_PAGE_BYTES, Session, clip, error_code};
 use crate::Result;
-use rhai::{Array, Dynamic, Engine, EvalAltResult, FnPtr, INT, Map, NativeCallContext, Position};
+use rhai::{Array, Dynamic, Engine, EvalAltResult, INT, Map, OptimizationLevel, Position};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -17,6 +19,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+mod library;
 
 pub const TOOL: &str = "chrome_code";
 /// What the app must offer for this tool to be offered.
@@ -34,12 +38,13 @@ const MAX_SOURCE_BYTES: usize = 8_192;
 /// How long code may compute without calling one of the functions.
 const COMPUTE: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(50);
-const STACK_BYTES: usize = 8 * 1024 * 1024;
-const DESCRIPTION: &str = r##"Run a short Rhai script that calls Chrome tools in a loop. Use it to visit several pages, or to filter, sort, join or add up what is on them. For one step, use the plain tool. Only what you print, or the last value, comes back, at most 12,000 bytes.
+/// Values may nest as deep as they may be large, and each level takes stack.
+const STACK_BYTES: usize = 64 * 1024 * 1024;
+const DESCRIPTION: &str = r##"Run a short Rhai script that calls Chrome tools in a loop. Use it to visit several pages, or to filter, sort, join or add up what is on them. For one step, use the plain tool. Only what you print, or the last value, comes back, at most 12,000 bytes. look_first in the result names tabs that the script opened or moved: take a chrome_snapshot of one before you use refs in it.
 Functions: open(url) snapshot(tab) snapshot(tab, text) query(tab, xpath) query(tab, xpath, #{columns: #{name: "xpath"}, ref: "e1", depth: 2}) extract(tab, "article"|"tables"|"links") act(tab, [steps]) close(tab). They work like the chrome_ tools of the same name.
 open, snapshot and act return a page: p.tab_id, p.url, p.title, p.nodes (each with ref, role, name, value). query returns q.matches (with columns: a map of your names plus ref; else tag, text, attrs, ref), q.matched, q.truncated, q.value. extract returns x.text, x.truncated. Pass the newest page or query result as tab, so that refs fit it. A failed call stops the script unless you catch it with try { } catch (e) { e.error }.
-Helpers: number("$1,299.00") gives 1299.0, or () if there is none. sort_by(list, |x| x.price) returns a sorted copy. print(x) writes lists and maps as JSON.
-Rhai is close to Rust and JavaScript: let x = 1; maps are #{a: 1}; lists are [1, 2] with push, len(), filter(|x| ..), map(|x| ..); for x in list { } (not for_each); if c { } else { }; `text ${x}`; closures |a| a + 1; fn f(a) { } cannot see outer variables. Missing map keys are (). trim() and replace() change the string in place and return nothing.
+Helpers: number("$1,299.00") gives 1299.0, or () if there is none. print(x) writes lists and maps as JSON. Text: len trim replace split sub_string index_of contains starts_with ends_with to_lower to_upper. Lists: push pop shift len, and these return a new list or value: filter map find some all sort sort_by(list, |x| x.price) reverse slice(from, count) unique sum join contains. Maps: keys values contains remove.
+Rhai is close to Rust and JavaScript: let x = 1; maps are #{a: 1}; lists are [1, 2]; for x in list { } (not for_each); if c { } else { }; `text ${x}`. |a| a + 1 and fn f(a) { } see only their arguments, not outer variables: use for with if when you need one. Missing map keys are (). trim() and replace() return the new text.
 Example:
 let out = [];
 let list = open("https://shop.example/lamps");
@@ -147,6 +152,7 @@ pub fn run(
     // Refs that the model wrote belong to the pages it had seen before this call.
     // Sibling calls in the same reply must still find those afterwards.
     let shown = session.shown.clone();
+    let before = session.tabs.clone();
     let (mut stopped, mut broken, mut advice) = (None, None, None);
     let (mut made, mut since) = (0, Instant::now());
     let finished = loop {
@@ -189,6 +195,15 @@ pub fn run(
     };
     let _ = worker.join();
     session.shown = shown;
+    // The model has not seen what the script did to a tab. An old ref must not act
+    // on a new page, so such a tab needs a fresh look, as one that a step opened does.
+    let mut moved = Vec::new();
+    for (tab, nav) in &mut session.tabs {
+        if before.get(tab) != Some(nav) {
+            *nav = 0;
+            moved.push(*tab);
+        }
+    }
     if let Some(error) = broken {
         return Err(error);
     }
@@ -204,6 +219,9 @@ pub fn run(
     if made > 0 || !finished.output.is_empty() {
         out["untrusted_output"] = json!(finished.output);
         out["truncated"] = json!(finished.truncated);
+    }
+    if !moved.is_empty() {
+        out["look_first"] = json!(moved);
     }
     if let Some(stop) = stopped {
         let (code, note) = stop.answer();
@@ -235,7 +253,8 @@ fn one(
     execute: &mut impl FnMut(&str, Value) -> Result<Value>,
     made: &mut usize,
 ) -> Result<Answer> {
-    if let Some(tab) = call.args["tab_id"].as_u64() {
+    let tab = call.args["tab_id"].as_u64();
+    if let Some(tab) = tab {
         if let (Some(nav), true) = (call.nav, session.tabs.contains_key(&tab)) {
             session.shown.insert(tab, nav);
         } else if let Some(nav) = session.tabs.get(&tab) {
@@ -259,6 +278,19 @@ fn one(
     if let Some(code) = seen["error"].as_str() {
         let note = seen["note"].as_str().unwrap_or("");
         return Ok(Err((code.into(), note.into())));
+    }
+    match (call.capability, tab) {
+        ("browser.close", Some(tab)) => {
+            session.tabs.remove(&tab);
+            session.shown.remove(&tab);
+        }
+        // The script has this page now, also if it names the tab by number.
+        ("browser.open" | "browser.snapshot" | "browser.query", Some(tab)) => {
+            session
+                .shown
+                .extend(session.tabs.get(&tab).map(|nav| (tab, *nav)));
+        }
+        _ => {}
     }
     match call.capability {
         "browser.batch" => {
@@ -345,7 +377,17 @@ struct Printed {
 impl Printed {
     fn line(&mut self, line: &str) {
         let room = MAX_PAGE_BYTES.saturating_sub(self.text.len());
-        let kept = clip(line, room.saturating_sub(1));
+        let line: String = line
+            .chars()
+            .map(|c| {
+                if c.is_control() && c != '\n' && c != '\t' {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let kept = clip(&line, room.saturating_sub(1));
         self.truncated |= kept.len() < line.len();
         if room > 0 {
             self.text += kept;
@@ -385,6 +427,10 @@ fn script(source: &str, ask: SyncSender<Ask>, answers: Receiver<Answer>, halt: A
 fn explain(mut error: EvalAltResult) -> Failed {
     let line = error.position().line();
     let parsing = matches!(error, EvalAltResult::ErrorParsing(..));
+    let unknown = matches!(
+        error.unwrap_inner(),
+        EvalAltResult::ErrorVariableNotFound(..)
+    );
     let mut code = None;
     let mut message = match error.unwrap_inner() {
         EvalAltResult::ErrorRuntime(thrown, _) => {
@@ -409,37 +455,48 @@ fn explain(mut error: EvalAltResult) -> Failed {
         message +=
             ". This is Rhai: maps are #{a: 1}, closures are |x| x.a, and statements end with ;";
     }
+    if unknown {
+        message += ". Functions and closures see only their arguments. Use a for loop to work with outer variables";
+    }
     Failed { message, code }
 }
 
 fn engine(host: Rc<Host>, printed: Rc<RefCell<Printed>>, halt: Arc<AtomicBool>) -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::new_raw();
+    library::register(&mut engine);
     engine
+        .set_optimization_level(OptimizationLevel::None)
         .set_max_operations(100_000_000)
-        .set_max_call_levels(32)
+        .set_max_call_levels(5)
         .set_max_expr_depths(64, 32)
-        .set_max_variables(100)
-        .set_max_functions(50)
-        .set_max_string_size(512 * 1024)
-        .set_max_array_size(16_000)
-        .set_max_map_size(16_000)
-        .disable_symbol("eval")
+        .set_max_variables(50)
+        .set_max_functions(10)
+        .set_max_string_size(library::MAX_TEXT)
+        .set_max_array_size(library::MAX_ITEMS)
+        .set_max_map_size(library::MAX_ITEMS)
         .on_progress(move |_| halt.load(Ordering::Acquire).then_some(Dynamic::UNIT))
         .on_print({
             let printed = printed.clone();
             move |text| printed.borrow_mut().line(text)
         })
         .on_debug(move |text, _, _| printed.borrow_mut().line(text));
+    // A function value that holds another could nest without limit.
+    for symbol in ["eval", "Fn", "curry", "call"] {
+        engine.disable_symbol(symbol);
+    }
+    // Rhai's own go through a nested value to the end.
+    for name in ["print", "debug", "to_string", "to_debug"] {
+        engine
+            .register_fn(name, |x: Array| display(&x.into()))
+            .register_fn(name, |x: Map| display(&x.into()));
+    }
     engine
-        .register_fn("print", |x: Array| display(&x.into()))
-        .register_fn("print", |x: Map| display(&x.into()))
         .register_fn("number", |text: &str| {
             number(text).map_or(Dynamic::UNIT, Dynamic::from)
         })
         .register_fn("number", |n: INT| n as f64)
         .register_fn("number", |n: f64| n)
         .register_fn("number", |_: ()| Dynamic::UNIT)
-        .register_fn("sort_by", sort_by)
         .register_fn("sleep", |_: INT| no_sleep())
         .register_fn("sleep", |_: f64| no_sleep());
     let on = |capability: &'static str| {
@@ -479,7 +536,7 @@ fn engine(host: Rc<Host>, printed: Rc<RefCell<Printed>>, halt: Arc<AtomicBool>) 
     engine
 }
 
-/// Rhai's own would hold the turn past Stop.
+/// Said in words, because models often write it.
 fn no_sleep() -> std::result::Result<(), Fault> {
     Err("there is no sleep; use act with a wait_for step".into())
 }
@@ -508,33 +565,6 @@ fn number(text: &str) -> Option<f64> {
     )
 }
 
-/// Numbers first, then text, then what has no value.
-fn sort_by(
-    context: NativeCallContext,
-    list: Array,
-    key: FnPtr,
-) -> std::result::Result<Array, Fault> {
-    let mut keyed = Vec::with_capacity(list.len());
-    for item in list {
-        let value = to_json(&key.call_within_context::<Dynamic>(&context, (item.clone(),))?);
-        keyed.push((value, item));
-    }
-    let rank = |v: &Value| match v {
-        Value::Number(_) => 0,
-        Value::String(_) => 1,
-        _ => 2,
-    };
-    keyed.sort_by(|(a, _), (b, _)| {
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| match (a.as_f64(), b.as_f64()) {
-                (Some(a), Some(b)) => a.total_cmp(&b),
-                _ => a.as_str().cmp(&b.as_str()),
-            })
-    });
-    Ok(keyed.into_iter().map(|(_, item)| item).collect())
-}
-
 fn display(value: &Dynamic) -> String {
     match to_json(value) {
         Value::String(text) => text,
@@ -548,7 +578,6 @@ fn to_json(value: &Dynamic) -> Value {
             return json!("…");
         }
         *left -= 1;
-        let value = value.flatten_clone();
         if value.is_unit() {
             return Value::Null;
         }
