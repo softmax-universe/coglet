@@ -65,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var wasListening = false
     private lazy var orbOverlay = OrbOverlay(model: model)
     private lazy var updateBubbles = DomainUpdateBubblesOverlay(model: model)
+    private lazy var replyBubble = ReplyBubbleOverlay(presenter: model.replies.presenter,
+        isSpeaking: { [weak model] in model?.faceHost.speech.active == true })
+    private var replyShowing = false
     private var orbSubscription: AnyCancellable?
     private var pendingUpdatesSubscription: AnyCancellable?
     private var latestPendingDomainUpdates: [HubPendingDomainUpdate] = []
@@ -168,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             if !model.testing { showFace() }
         }
+        model.replies.presenter.onChange = { [weak self] in self?.replyChanged() }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
@@ -285,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.screenContext.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
-        updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
+        replyBubble.shutdown(); updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
         model.overlayAdapter.dismissFromMenu()
@@ -390,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showFace() {
         face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
-        face.onOpenConversation = { [weak self] in self?.orbOverlay.showChat(voice: false) }
+        face.onOpenConversation = { [weak self] in self?.orbOverlay.toggleHalo() }
         orbOverlay.conversationAnchor = { [weak self] in
             guard let self, self.model.faceHost.visible else { return nil }
             return self.face.frame
@@ -536,16 +540,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func syncUpdateBubbles() {
-        let anchor = model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
-        updateBubbles.sync(apps: latestAppContext, updates: latestPendingDomainUpdates, anchor: anchor)
+        updateBubbles.sync(apps: latestAppContext, updates: latestPendingDomainUpdates, anchor: headFrame)
         orbOverlay.positionChat()
+        syncReplyBubble()
+    }
+
+    private var headFrame: CGRect? {
+        model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
+    }
+
+    /// The reply sits above the head, the app icons and an open conversation.
+    private func syncReplyBubble() {
+        let stacked = [updateBubbles.visibleFrame, orbOverlay.chatFrame].compactMap { $0 }
+        replyBubble.sync(anchor: headFrame.map { stacked.reduce($0) { $0.union($1) } })
+    }
+
+    private func replyChanged() {
+        let showing = model.replies.presenter.visibleText != nil
+        if showing, !replyShowing, !model.testing, model.state != .onboarding,
+           !model.faceHost.visible, !model.orbEnabled {
+            showFace()
+        }
+        replyShowing = showing
+        syncReplyBubble()
     }
 
     private func installAppSurface() {
         orbOverlay.overheadObstructionFrame = { [weak self] in self?.updateBubbles.visibleFrame }
         orbOverlay.onGeometryChange = { [weak self] in self?.syncUpdateBubbles() }
-        updateBubbles.onLayoutChange = { [weak self] in self?.orbOverlay.positionChat() }
-        orbOverlay.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
+        updateBubbles.onLayoutChange = { [weak self] in
+            self?.orbOverlay.positionChat()
+            self?.syncReplyBubble()
+        }
+        orbOverlay.onChatFrameChange = { [weak self] in self?.syncReplyBubble() }
+        orbOverlay.onChange = { [weak self] in
+            self?.syncReplyBubble()
+            self?.invalidateAppControlSnapshots()
+        }
         commands.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         talkHUD.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         face.onChange = { [weak self] in

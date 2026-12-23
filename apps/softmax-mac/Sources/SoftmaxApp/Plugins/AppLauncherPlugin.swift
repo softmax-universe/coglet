@@ -119,6 +119,9 @@ extension ShellModel {
         localTurnRecorded = true
         if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
         localReply = reply
+        let turn = UUID().uuidString
+        replies.presenter.set(reply, chunk: 0, turn: turn)
+        replies.presenter.finish(turn)
         cues.play(succeeded ? .submit : .error)
     }
 }

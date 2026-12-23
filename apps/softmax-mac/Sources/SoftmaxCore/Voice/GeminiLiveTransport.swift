@@ -155,6 +155,7 @@ import FoundationNetworking
                     out.providerItem = item
                 }
             }
+            out.replyText = (content["outputTranscription"] as? [String: Any])?["text"] as? String
             if content["interrupted"] as? Bool == true { out.providerInterrupted = true }
             if content["turnComplete"] as? Bool == true {
                 if let e = tracker.end(final: nil, positionMs: ledger.streamPositionMs) { out.events.append(e) }

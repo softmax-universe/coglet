@@ -11,6 +11,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var conversationAnchor: (() -> CGRect?)?
     var overheadObstructionFrame: (() -> CGRect?)?
     var onGeometryChange: (() -> Void)?
+    var onChatFrameChange: (() -> Void)?
+    var chatFrame: CGRect? { chat?.isVisible == true ? chat?.frame : nil }
     var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
     private var orb: NSPanel?
     private var chat: NSPanel?
@@ -132,7 +134,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             anchor = anchor.union(obstruction)
         }
         let frame = OrbGeometry.overheadFrame(anchor: anchor, size: chatSize, in: screen.visibleFrame)
-        if chat.frame != frame { chat.setFrame(frame, display: false) }
+        guard chat.frame != frame else { return }
+        chat.setFrame(frame, display: false)
+        onChatFrameChange?()
     }
 
     var isOrbAnchoredBubbleVisible: Bool {
@@ -159,10 +163,22 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             catch { model.appControlFailure(.exhausted) }
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.cancelHubConversation(); model.ptt.cancel()
-            bubble.presentation = nil
+            endConversation()
             onChange?()
         } else { showChat(voice: false) }
+    }
+
+    /// Clicking Babybear opens the halo, and clicking again closes it.
+    func toggleHalo() {
+        if chat?.isVisible == true, bubble.presentation == .halo { dismissChat() } else { showChat(voice: false) }
+    }
+
+    /// The halo holds the reply toggles, so closing it must not cut off the reply being adjusted.
+    private func endConversation() {
+        let adjusting = bubble.presentation == .halo && model.ptt.state != .listening
+        bubble.presentation = nil
+        guard !adjusting else { return }
+        model.cancelHubConversation(); model.ptt.cancel()
     }
 
     func orderConversationBehind(_ settings: NSWindow) {
@@ -242,9 +258,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard (notification.object as? NSWindow) === chat else { return }
-        bubble.presentation = nil
         model.faceHost.setConversationVisible(false)
-        model.cancelHubConversation(); model.ptt.cancel()
+        endConversation()
         do { try chatControls.invalidate() }
         catch { model.appControlFailure(.exhausted) }
         Task { @MainActor [weak self] in self?.onChange?() }
@@ -292,7 +307,7 @@ struct BubbleView: View {
     var body: some View {
         Group {
             switch state.presentation {
-            case .halo?: BabybearHaloView(model: model, state: state)
+            case .halo?: BabybearHaloView(model: model, replies: model.replies, state: state)
             case .composer?: BabybearComposerView(model: model, dismiss: dismiss)
             case nil: Color.clear.frame(width: 1, height: 1)
             }
@@ -308,19 +323,33 @@ struct BubbleView: View {
 
 private struct BabybearHaloView: View {
     @ObservedObject var model: ShellModel
+    @ObservedObject var replies: ReplyController
     @ObservedObject var state: BubbleState
     var body: some View {
-        HStack(spacing: 12) {
-            CogletButton(model.state == .listening ? "Send" : "Talk", id: "chat.voice.talk",
-                registry: model.appControls, window: "chat", route: "voice", sensitive: true,
-                adapterSynchronous: false, failure: model.appControlFailure) {
-                    model.ptt.toggleUICapture()
-                }
-            CogletButton("Type", id: "chat.open_keyboard", registry: model.appControls,
-                window: "chat", route: "voice", failure: model.appControlFailure) {
-                    state.presentation = .composer
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                CogletButton(model.state == .listening ? "Send" : "Talk", id: "chat.voice.talk",
+                    registry: model.appControls, window: "chat", route: "voice", sensitive: true,
+                    adapterSynchronous: false, failure: model.appControlFailure) {
+                        model.ptt.toggleUICapture()
+                    }
+                CogletButton("Type", id: "chat.open_keyboard", registry: model.appControls,
+                    window: "chat", route: "voice", failure: model.appControlFailure) {
+                        state.presentation = .composer
+                    }
+            }
+            CogletToggle("Voice replies", id: "chat.voice.voice_replies", registry: model.appControls,
+                window: "chat", route: "voice", isOn: $replies.voice, failure: model.appControlFailure)
+            CogletToggle("Text replies", id: "chat.voice.text_replies", registry: model.appControls,
+                window: "chat", route: "voice", isOn: $replies.text, failure: model.appControlFailure)
+            if replies.modes.voice, replies.modes.outputMuted {
+                Text("This Mac is muted, so replies show as text.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 160, alignment: .leading)
+            }
         }
+        .toggleStyle(.switch)
         .padding(14)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .fixedSize()

@@ -292,4 +292,100 @@ final class HubConversationLinkTests: XCTestCase {
         let types = commands.compactMap { $0["type"] as? String }
         XCTAssertEqual(types, ["conversation_turn", "conversation_cancel", "consume_domain_updates", "consume_domain_updates"])
     }
+
+    @MainActor func testReplyModeReplaysPerHelperAndV5CaptionOpensATurn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper"), trace = directory.appendingPathComponent("trace")
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        while IFS= read -r command; do
+            printf '%s\\n' "$command" >> '\(trace.path)'
+            case "$command" in
+                *'"127.0.0.1:5"'*)
+                    echo '{"state":"connected","conversation_version":5}'
+                    echo '{"type":"speech_caption","turn_id":"p","chunk":0,"text":"Hello"}'
+                    echo '{"type":"speech_audio","turn_id":"p","chunk":0,"seq":0,"pcm":"AAAAQA==","final_audio":true,"final_chunk":true}'
+                    ;;
+                *'"127.0.0.1:4"'*)
+                    echo '{"state":"connected","conversation_version":4}'
+                    echo '{"type":"speech_caption","turn_id":"q","chunk":0,"text":"Unnegotiated"}'
+                    ;;
+            esac
+        done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        XCTAssertThrowsError(try link.replyModeChanged(audio: false), "kept for the helper that starts next")
+        var events: [String] = []
+        for version in [5, 4] {
+            let ready = expectation(description: "ready \(version)"), done = expectation(description: "done \(version)")
+            link.onConversation = { event in
+                switch event {
+                case .caption(let turn, let text, let chunk): events.append("caption \(turn) \(chunk) \(text)")
+                case .audio(let turn, _, _, _, _, _): events.append("audio \(turn)"); done.fulfill()
+                case .failed(let turn): events.append("failed \(turn)"); done.fulfill()
+                default: break
+                }
+            }
+            try link.start(key: Data(repeating: 3, count: 32)) { if case .ready = $0 { ready.fulfill() } }
+            await fulfillment(of: [ready], timeout: 3)
+            try link.connect(HubPairing(name: "fixture", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:\(version)"]))
+            await fulfillment(of: [done], timeout: 3)
+            link.onConversation = nil
+            link.stop()
+        }
+        XCTAssertEqual(events, ["caption p 0 Hello", "audio p", "failed q"])
+        let commands = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map {
+            try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any]
+        }
+        XCTAssertEqual(commands.count, 4)
+        for index in [0, 2] where commands.count == 4 {
+            XCTAssertEqual(commands[index]["type"] as? String, "reply_mode")
+            XCTAssertEqual(commands[index]["audio"] as? Bool, false)
+        }
+    }
+
+    @MainActor func testUpdateArrivingDuringAnotherTurnIsRejectedOnTheWire() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        read -r pairing
+        echo '{"state":"connected","conversation_version":5}'
+        echo '{"type":"speech_reply","turn_id":"active","text":"one","chunk":0,"final_chunk":false}'
+        echo '{"type":"speech_reply","turn_id":"update","text":"unseen","chunk":0,"final_chunk":true}'
+        read -r cancel
+        case "$cancel" in
+            *conversation_cancel*update*|*update*conversation_cancel*)
+                echo '{"type":"speech_reply","turn_id":"active","text":"two","chunk":1,"final_chunk":true}' ;;
+        esac
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let ready = expectation(description: "ready"), done = expectation(description: "active turn continued")
+        var texts: [String] = []
+        link.onConversation = { event in
+            guard case .speech(_, let text, _, let final) = event else { return }
+            texts.append(text)
+            if final { done.fulfill() }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { if case .ready = $0 { ready.fulfill() } }
+        await fulfillment(of: [ready], timeout: 3)
+        try link.connect(HubPairing(name: "fixture", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:1"]))
+        await fulfillment(of: [done], timeout: 3)
+        XCTAssertEqual(texts, ["one", "two"])
+    }
 }

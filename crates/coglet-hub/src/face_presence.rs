@@ -11,7 +11,7 @@ use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
     self, Message, Mood, PendingDomainUpdate, PresenceBadge, Source, VERSION_V2, VERSION_V3,
-    VERSION_V4, conversation_transport_config, encode_base64,
+    VERSION_V4, VERSION_V5, conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
@@ -24,7 +24,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -156,6 +156,7 @@ fn uuid_v4() -> String {
 }
 
 mod backend;
+mod reply_mode;
 pub use backend::{KernelPresenceBackend, StorePresenceBackend};
 
 /// Blocking secret lookup used by platform TTS.
@@ -180,6 +181,8 @@ struct Session {
     generation: u64,
     version: u32,
     writer: mpsc::Sender<Message>,
+    /// v5: cleared while the device shows replies as text only.
+    audio: Arc<AtomicBool>,
     connection: Connection,
 }
 struct Turn {
@@ -276,6 +279,7 @@ impl FacePresenceService {
         };
         let (writer, mut outbound) = mpsc::channel::<Message>(64);
         let replay = writer.clone();
+        let audio = Arc::new(AtomicBool::new(true));
         let generation;
         {
             let _t = sh.transition.lock().await;
@@ -285,6 +289,7 @@ impl FacePresenceService {
                     generation,
                     version,
                     writer,
+                    audio: audio.clone(),
                     connection: connection.clone(),
                 })
             });
@@ -390,6 +395,9 @@ impl FacePresenceService {
                         break;
                     }
                 }
+                Message::ReplyMode { audio: wanted } if version >= VERSION_V5 => {
+                    audio.store(wanted, Ordering::SeqCst);
+                }
                 _ => break,
             }
         }
@@ -475,8 +483,12 @@ impl FaceHandle {
             })
             .unwrap_or(0);
         let mut stats = AudioStats::default();
-        let spoke = match (&self.shared.tts, version >= VERSION_V2) {
+        let spoke = match (
+            &self.shared.tts,
+            version >= VERSION_V2 && self.wants_audio(),
+        ) {
             (Some(tts), true) => {
+                self.caption(version, &writer, turn_id, chunk, text).await?;
                 match stream_audio(
                     tts,
                     &writer,
@@ -629,7 +641,11 @@ impl FaceHandle {
         let mut stats = AudioStats::default();
         let mut fallback_text = true;
         let result: Result<()> = async {
-            if let (Some(tts), true) = (&self.shared.tts, version >= VERSION_V2) {
+            if let (Some(tts), true) = (
+                &self.shared.tts,
+                version >= VERSION_V2 && self.wants_audio(),
+            ) {
+                self.caption(version, &writer, &turn_id, 0, text).await?;
                 match stream_audio(
                     tts,
                     &writer,
