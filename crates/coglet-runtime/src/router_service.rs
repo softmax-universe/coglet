@@ -198,6 +198,13 @@ async fn run_async_bytes(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    // An invalid namespace file stops startup before any state is opened.
+    // Nothing routes by name yet, so the validated value is not retained.
+    if let Some(path) = &config.cogent_namespace {
+        crate::cogent_namespace::CogentNamespace::load(path, |coglet| {
+            config.targets.contains_key(coglet)
+        })?;
+    }
     let browser_original = composition
         .as_ref()
         .and_then(|owner| owner.browser_original());
