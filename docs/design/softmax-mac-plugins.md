@@ -255,12 +255,14 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
+| `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
+| `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
-  `screen_share.connect` with `voice.screen-sharing`. The bridge re-reads the catalog at
+  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -281,6 +283,27 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   local JSON check (closed objects, string types, byte limits) before any native effect, and
   `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
   later move into the surface contract that needs an ADR (`docs/adr/`).
+
+## Music (`music-control`, kind `adapter`)
+
+A built-in plugin, enabled by default. It lets the Computer planner see and control what
+Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.media`.
+
+- **One fixed script.** `MusicScript` (`SoftmaxCore/Plugins/MusicControl.swift`) runs through
+  `osascript` in the bounded process that `macos.script` uses. The model picks an action and a
+  player from closed lists. Bundle IDs and the script are constants, and argv holds only a fixed
+  word and a checked number.
+- **Consent is macOS's.** The first call to a player shows the system's Automation prompt for
+  Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
+- **Nothing is started.** A closed player gives `NotOpen`, and the script checks again before it
+  talks to one. With both open, the one that is playing is used, then a paused one, then any that
+  answers. A tie goes to Spotify. If the other one could not be reached and nothing is known to be
+  playing, the result carries a `note` that it may be the one playing.
+- Track names come from whoever published them, so their keys start with `untrusted_`. They are cut
+  to 200 characters on one line. After a web page has been read in a turn, both tools are refused,
+  like the other Mac tools.
+- Not yet: playing a named song, artist or playlist. Spotify's script interface plays only a
+  known track address, so finding one needs its web API and a sign-in.
 
 ## Non-goals
 
