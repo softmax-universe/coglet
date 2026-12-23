@@ -1,0 +1,119 @@
+//! Two real Wasm coglets: `/a` asks `/b`, which uses a capability to answer.
+use coglet_graph::{Failure, Graph, Host, Member, OUTSIDE, Reply};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+fn relay() -> Vec<u8> {
+    static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    WASM.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let out = root.join("target/guests");
+        let build = "rustc --locked --release --target wasm32-wasip1 --lib -p coglet-graph-relay -- -C link-arg=--max-memory=16777216";
+        let status = Command::new("cargo")
+            .current_dir(&root)
+            .args(build.split(' '))
+            .env("CARGO_TARGET_DIR", &out)
+            .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s")
+            .env("CARGO_PROFILE_RELEASE_LTO", "true")
+            .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
+            .env("CARGO_PROFILE_RELEASE_STRIP", "true")
+            .status();
+        assert!(status.unwrap().success());
+        let wasm = std::fs::read(out.join("wasm32-wasip1/release/coglet_graph_relay.wasm"));
+        coglet_engine::nancanon::canonicalize(&wasm.unwrap()).unwrap().0
+    })
+    .clone()
+}
+
+/// A relay passes a message on to `to`, or asks `ask` and sends the answer back.
+fn member(path: &str, relay_to: Value, may: &[&str], knows: &[&str]) -> Member {
+    let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
+    Member {
+        path: path.into(),
+        wasm: relay(),
+        files: BTreeMap::from([("relay.json".into(), relay_to)]),
+        may: list(may),
+        knows: list(knows),
+    }
+}
+fn pair(may: &[&str], knows: &[&str]) -> Graph {
+    Graph::open(vec![
+        member("/a", json!({"to": "/b"}), &[], &["/b", OUTSIDE]),
+        member("/b", json!({"ask": "sum.add"}), may, knows),
+    ])
+    .unwrap()
+}
+
+struct Sums(Vec<(String, String)>, Duration);
+impl Host for Sums {
+    fn call(&mut self, from: &str, capability: &str, request: Value, reply: Reply) {
+        self.0.push((from.into(), capability.into()));
+        let wait = self.1;
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            reply.send(match (request["x"].as_i64(), request["y"].as_i64()) {
+                (Some(x), Some(y)) => Ok(json!(x + y)),
+                _ => Err(Failure::new("invalid_argument", "two numbers, please")),
+            });
+        });
+    }
+}
+
+#[test]
+fn members_pass_messages_and_ask_the_host() {
+    let mut graph = pair(&["sum.add"], &["/a"]);
+    let mut host = Sums(vec![], Duration::from_millis(20));
+    for (request, answer) in [
+        (json!({"x": 2, "y": 40}), json!({"ok": 42})),
+        (json!({"x": 2}), json!({"failed": "invalid_argument"})),
+    ] {
+        graph.send("/a", "ask", request).unwrap();
+        let message = graph.next(&mut host, &|| true).unwrap();
+        assert_eq!(
+            (message.from.as_str(), message.kind.as_str()),
+            ("/a", "answer")
+        );
+        assert_eq!(message.body, answer);
+    }
+    assert_eq!(host.0, vec![("/b".to_owned(), "sum.add".to_owned()); 2]);
+}
+
+#[test]
+fn a_member_reaches_only_what_it_was_given() {
+    let mut host = Sums(vec![], Duration::ZERO);
+    let mut graph = Graph::open(vec![
+        member("/a", json!({"to": "/b"}), &[], &[OUTSIDE]),
+        member("/b", json!({"to": "/a"}), &[], &[]),
+    ])
+    .unwrap();
+    graph.send("/a", "ask", json!({})).unwrap();
+    let message = graph.next(&mut host, &|| true).unwrap();
+    assert_eq!(message.body, json!({"failed": "permission_denied"}));
+    // Without the grant the runtime refuses the step that tries it.
+    let mut graph = pair(&[], &["/a"]);
+    graph.send("/a", "ask", json!({"x": 1, "y": 1})).unwrap();
+    assert!(
+        graph
+            .next(&mut host, &|| true)
+            .unwrap_err()
+            .starts_with("/b failed")
+    );
+    assert!(host.0.is_empty());
+    let lost = Graph::open(vec![member("/a", json!({}), &[], &["/nobody"])]);
+    assert!(lost.is_err());
+}
+
+#[test]
+fn cancelling_does_not_wait_for_a_slow_call() {
+    let mut graph = pair(&["sum.add"], &["/a"]);
+    let mut host = Sums(vec![], Duration::from_secs(20));
+    graph.send("/a", "ask", json!({"x": 1, "y": 1})).unwrap();
+    let began = Instant::now();
+    let active = || began.elapsed() < Duration::from_secs(2);
+    assert_eq!(graph.next(&mut host, &active).unwrap_err(), "cancelled");
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert_eq!(host.0.len(), 1);
+}
