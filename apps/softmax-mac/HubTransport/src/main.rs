@@ -184,6 +184,10 @@ async fn run() -> Result<()> {
                             retire(&mut retired, id.clone());
                             active = None;
                         }
+                    } else if opening && !retired.contains(id) && let Some(c) = &mut conversation && c.version >= 2 {
+                        // Busy: say so, or the hub counts the update as delivered.
+                        retire(&mut retired, id.clone());
+                        write(&mut c.send, &Message::ConversationCancel { turn_id: id.clone() }).await?;
                     }
                 },
                 command = incoming.recv() => {

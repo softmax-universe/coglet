@@ -285,7 +285,7 @@ async fn helper_v4_consume_domain_updates_and_v3_local_error_without_stream_brea
 }
 
 #[tokio::test]
-async fn helper_replays_reply_mode_on_v5_and_relays_a_caption_that_opens_a_turn() {
+async fn helper_replays_reply_mode_relays_captions_and_rejects_updates_during_a_turn() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let router = endpoint().await;
         let mut child = Command::new(env!("CARGO_BIN_EXE_softmax-hub-link"))
@@ -332,6 +332,25 @@ async fn helper_replays_reply_mode_on_v5_and_relays_a_caption_that_opens_a_turn(
             )
             .await
             .unwrap();
+            for (turn_id, text) in [("update", "Lost?"), ("p", "Bye")] {
+                conversation::write(
+                    &mut send,
+                    &Message::SpeechReply {
+                        turn_id: turn_id.into(),
+                        text: text.into(),
+                        chunk: 0,
+                        final_chunk: true,
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            assert_eq!(
+                conversation::read(&mut recv).await.unwrap(),
+                Message::ConversationCancel {
+                    turn_id: "update".into()
+                }
+            );
             let _ = conversation::read(&mut recv).await;
         });
         input
@@ -354,6 +373,7 @@ async fn helper_replays_reply_mode_on_v5_and_relays_a_caption_that_opens_a_turn(
         let caption = event(&mut lines).await;
         assert_eq!(caption["type"], "speech_caption");
         assert_eq!(caption["text"], "Hello");
+        assert_eq!(event(&mut lines).await["text"], "Bye");
         drop(input);
         serving.await.unwrap();
         assert!(child.wait().await.unwrap().success());
