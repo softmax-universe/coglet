@@ -44,8 +44,10 @@ backing storage and its flush behavior were not characterized.
 ## Commands
 
 [`build.sh`](build.sh) built the probe once, and both sets ran that binary
-(SHA256 in [SHA256SUMS](SHA256SUMS)). It was built in a separate container
-from the runs. The image has no Rust or C toolchain, so the script downloads
+(binary SHA256
+`b5230ad569fee19b9d1d4d76ff2498ed34f81d21501e38094b2b833ecc8127db`; the binary
+is not committed). It was built in a separate container from the runs.
+[SHA256SUMS](SHA256SUMS) covers the scripts, samples and reports. The image has no Rust or C toolchain, so the script downloads
 rustc/cargo 1.100.0 and conda-forge gcc 16.2.0 and cmake 4.5.1, and sets the
 dynamic linker and rpath for that image. The Cargo command was:
 
