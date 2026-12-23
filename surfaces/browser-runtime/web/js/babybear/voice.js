@@ -81,6 +81,7 @@ let failures = 0;
  *  be cancelled, because `done` still tells the person how that went. */
 export function listen({ held, deviceOnly }, hears, done) {
   let recognition, talk, pause, local, text = "", began = false, sound = false, trouble, patience;
+  const since = performance.now();
   let asking = true, finished = false, cancelled = false, over = false;
   const end = (why) => {
     if (over) return;
@@ -128,6 +129,8 @@ export function listen({ held, deviceOnly }, hears, done) {
       else {
         console.warn(`Babybear cannot listen through Cogora: ${error}`);
         stream.giveUp();
+        // The browser may send the sound away, so the key first has to be held on purpose.
+        if (held) await new Promise((resolve) => setTimeout(resolve, EARLY - (performance.now() - since)));
         return false;
       }
       return true;
@@ -141,6 +144,7 @@ export function listen({ held, deviceOnly }, hears, done) {
   async function stopTalk() {
     let why;
     try { await talk.end(); } catch (error) {
+      if (over) return;
       console.warn(`Babybear cannot listen through Cogora: ${error}`);
       stream.giveUp();
       why = AGAIN;
@@ -218,6 +222,7 @@ export function listen({ held, deviceOnly }, hears, done) {
   })();
   return {
     finish,
+    get finished() { return finished; },
     /** Whether it did. */
     cancel() {
       cancelled = true;

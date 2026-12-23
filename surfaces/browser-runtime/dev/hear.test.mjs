@@ -16,10 +16,12 @@ import { demos, store } from "./store.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [cogorad, adapter] = process.argv.slice(2);
 const asked = [];
+let thinks = 0; // Milliseconds that an answer takes.
 const model = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
   asked.push(JSON.parse(body).messages.at(-1).content);
+  await new Promise((resolve) => setTimeout(resolve, thinks));
   response.end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
 }).listen(0, "127.0.0.1");
 await once(model, "listening");
@@ -56,7 +58,8 @@ async function until(test, what) {
 /** A page whose browser recognizes speech too, and writes down when it is asked to. */
 function prepare() {
   window.recognized = 0;
-  window.opened = 0;
+  window.opened = window.nodes = 0;
+  window.AudioWorkletNode = class extends AudioWorkletNode { constructor(...all) { super(...all); window.nodes++; } };
   window.SpeechRecognition = class {
     static available = async () => "available";
     start() { window.recognized++; (window.local ??= []).push(this.processLocally === true); setTimeout(() => this.onaudiostart()); }
@@ -151,10 +154,12 @@ await check("a slip sends nothing, and another key ends a talk", async () => {
   await offered(page, 204);
   let sent = 0;
   page.on("request", (request) => { sent += request.url().includes("/hear/"); });
+  await page.evaluate(() => { window.delays = [200, 200]; });
   await page.down(); await page.waitForTimeout(170); await page.up();
   await page.down(); await page.waitForTimeout(170); await page.keyboard.press("e"); await page.up();
   await page.waitForTimeout(600);
   assert.equal(await page.count("opened"), 2, "the microphone was on its way");
+  assert.equal(await page.count("nodes"), 0, "and is not used");
   assert.equal(sent, 0, "nothing left the page");
   assert.equal(await page.bear.locator("#bubble").textContent(), "");
   await page.down(); await page.says("Make it cozy"); await page.keyboard.press("e");
@@ -173,7 +178,7 @@ await check("a talk right after another one, or after a slip, is heard whole", a
     await page.down(); await page.says("so far"); await page.up();
     await page.waitForTimeout(gap);
     const before = heard.talks.length;
-    await page.down(); await page.waitForTimeout(1500);
+    await page.down(); await page.waitForTimeout(1900);
     assert.equal(heard.talks.length, before + 1, `${gap} ms later it listens again`);
     assert.ok(seconds(heard.talks.at(-1)) > 0.8, `${gap} ms later: ${seconds(heard.talks.at(-1))} s of sound`);
     await page.up(); await page.waitForTimeout(500);
@@ -202,6 +207,47 @@ await check("a slip does not interrupt an answer, and a hold does", async () => 
   await page.down(); await page.looks("listening"); await page.waitForTimeout(300);
   assert.ok(await page.count("hushed") > before);
   await page.keyboard.press("e"); await page.up();
+  await page.close();
+});
+const slip = async (page) => { await page.down(); await page.waitForTimeout(170); await page.up(); };
+await check("a slip loses nothing that was said, and no answer", async () => {
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.route(/then=end/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  thinks = 1000;
+  try {
+    // While the last text is on its way.
+    await page.down(); await page.says("Make it cozy"); await page.up();
+    await page.waitForTimeout(150); await slip(page);
+    await until(() => asked.length === questions + 1, "the cogent is asked");
+    // While the answer is. It comes when the key is down.
+    await page.waitForTimeout(860); await page.down(); await page.waitForTimeout(170); await page.up();
+    await page.says("Done."); await page.waitForTimeout(300); await page.says("Done.");
+    await page.looks("speaking");
+    // While the microphone button listens.
+    await page.bear.locator("#bear").click();
+    await page.bear.locator("#mic").click(); await page.says("Make it cozy"); await slip(page);
+    await until(() => asked.length === questions + 2, "the cogent is asked again");
+  } finally { thinks = 0; }
+  await page.close();
+});
+await check("a slip does not start the browser's recognition either", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.evaluate(() => { window.broken = true; });
+  await page.evaluate(async () => { // As long as a slip can be.
+    const key = (type) => dispatchEvent(new KeyboardEvent(type, { key: "Alt" }));
+    key("keydown");
+    const since = performance.now();
+    while (performance.now() - since < 235) await new Promise((resolve) => setTimeout(resolve, 2));
+    key("keyup");
+  });
+  await page.waitForTimeout(400);
+  assert.equal(await page.count("opened"), 1);
+  assert.equal(await page.count("recognized"), 0);
   await page.close();
 });
 await check("the microphone button is there without the browser's recognition", async () => {

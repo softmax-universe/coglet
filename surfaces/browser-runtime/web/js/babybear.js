@@ -233,8 +233,7 @@ class Babybear extends HTMLElement {
   /** For the first `slip` milliseconds an answer goes on being read, in case that nobody
    *  means to talk. */
   #listen(held, slip = 0) {
-    if (slip) this.#listening?.cancel();
-    else this.#quiet();
+    if (!slip) this.#quiet();
     const before = this.#bubble.textContent;
     const hears = (text) => {
       this.#bubble.textContent = text;
@@ -249,13 +248,21 @@ class Babybear extends HTMLElement {
       this.#ask(text, true);
     });
     this.#mic.setAttribute("aria-pressed", "true");
-    if (slip) setTimeout(() => { if (this.#listening === mine) { hush(); this.#speaks = false; this.#show("listening"); } }, slip);
+    if (slip) {
+      setTimeout(() => {
+        if (this.#listening !== mine) return;
+        hush();
+        this.#speaks = false;
+        this.#show(mine.finished ? "thinking" : "listening");
+      }, slip);
+    }
     return mine;
   }
 
   /** Any other key or a click means that Option was not meant for Babybear. It listens
    *  only once the key was held for a moment. Where the sound first stays in the page, it
-   *  begins a little earlier, so that the first word is not lost (babybear/voice.js). */
+   *  begins a little earlier, so that the first word is not lost (babybear/voice.js), but
+   *  not while it listens or an answer may come: a slip would lose what was said. */
   #holdToTalk() {
     let hold; // {since, timer, listening} from when Option goes down until it is let go
     const slip = () => performance.now() - hold.since < HOLD;
@@ -273,7 +280,8 @@ class Babybear extends HTMLElement {
       }
       if (event.repeat || hold || this.#onlyWords || this.hasAttribute("no-key")) return;
       const mine = hold = { since: performance.now() };
-      const deviceOnly = this.hasAttribute("on-device"), sooner = early(deviceOnly);
+      const deviceOnly = this.hasAttribute("on-device");
+      const sooner = this.#listening || performance.now() < this.#awaits ? 0 : early(deviceOnly);
       mine.timer = setTimeout(async () => {
         const can = await canListen(deviceOnly);
         if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
