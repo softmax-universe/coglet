@@ -62,7 +62,7 @@
   [data-place=den] #tree { display: none; }
   [data-place=den] #line { left: 43%; width: 35%; }
 
-  .thing { all: unset; position: absolute; width: calc(var(--size) * 1vw * var(--depth, 1)); min-width: calc(var(--size) * 8.5px * var(--depth, 1)); transform: translate(-50%, -50%); cursor: grab; touch-action: none; pointer-events: auto;
+  .thing { all: unset; position: absolute; width: calc(var(--size) * 1vw * var(--depth, 1) * var(--grown, 1)); min-width: calc(var(--size) * 8.5px * var(--depth, 1) * var(--grown, 1)); transform: translate(-50%, -50%); cursor: grab; touch-action: none; pointer-events: auto;
     filter: brightness(var(--bright)) drop-shadow(0 .5vw .35vw #0005); }
   .thing:focus-visible { outline: 2px solid #fff; border-radius: 12px; }
   .thing svg { display: block; width: 100%; overflow: visible; transition: transform .2s; }
@@ -123,7 +123,8 @@
   #own { width: 100%; min-height: 15rem; margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); line-height: 1.6; resize: vertical; }
   .asks { display: grid; gap: .5rem; justify-items: start; }
   .asks h3 { margin: 0 0 .3rem; font: 500 .85rem var(--mono); color: var(--muted); }
-  #notes { list-style: none; margin: 1.6rem 0 0; padding: 0; display: grid; gap: 1rem; }
+  #notes { list-style: none; margin: 0; scroll-margin-top: 6rem; padding: 0; display: grid; gap: 1rem; }
+  #notes:not(:empty) { margin-bottom: 1.6rem; } /* Above the questions, where the bear and its words do not cover them. */
   #notes li { position: relative; padding: 1rem 2rem 1.1rem 1.1rem; background: #ffe08a; color: var(--ink); border-radius: 2px; box-shadow: 0 8px 20px #0007; line-height: 1.45; overflow-wrap: anywhere; animation: pin .4s; }
   #notes li:nth-child(odd) { rotate: -1.2deg; } #notes li:nth-child(even) { rotate: 1deg; }
   #notes button { position: absolute; right: .3rem; top: .2rem; background: none; border: 0; font-size: 1.2rem; line-height: 1.4; }
@@ -280,6 +281,7 @@
         <button class="original quiet" type="button" data-of="text" hidden>Show the original words</button>
       </div>
       <div>
+        <ol id="notes"></ol>
         <div class="asks ours">
           <h3>Ask it</h3>
           <button type="button" data-ask="Sum this text up for me in one note, and mark the most important sentence.">Sum this up in one note</button>
@@ -287,7 +289,6 @@
           <button type="button" data-ask="Translate this text into Spanish, right here on the page.">Turn it into Spanish</button>
           <button type="button" data-ask="Act this text out for me with the things in your world. Go there first.">Act it out with the toys</button>
         </div>
-        <ol id="notes"></ol>
       </div>
     </div>
   </section>
