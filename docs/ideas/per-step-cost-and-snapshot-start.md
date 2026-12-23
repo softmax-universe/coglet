@@ -69,10 +69,15 @@ breakdown is unavailable.
 
 Step time rose with step index in all six runs (median 26.9 to 28.5 ms over
 measured samples 1-25, 36.6 to 40.0 ms over samples 76-100), so these figures
-apply only to a 120-step history. Longer-run behavior is unmeasured and the
-cause was not isolated. Follow-up: measure step cost against history length
-(card `97889789ef7f4b039be94188870613b2`). Snapshot start would not necessarily
-address this growth.
+apply only to a 120-step history.
+
+[History-length evidence](../evidence/step-cost/history-2026-12-23/README.md),
+source `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6`, three 1,200-step runs: step
+time kept growing, apart from one drop near step 722 where the WAL switches to
+state deltas. Guest execution stayed at 0.3 to 0.4 ms; the growth is in
+host-side enqueue, step and dispatch work, and its cause inside those is not
+isolated. Snapshot start targets instance creation, so these numbers give no
+reason to expect it to remove this growth.
 
 The earlier 2026-12-14 dev-profile observation follows.
 

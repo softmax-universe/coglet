@@ -88,6 +88,14 @@ measured samples 1-25, 36.6 to 40.0 ms over samples 76-100). These figures apply
 only to a 120-step history; longer-run behavior is unmeasured and the cause was
 not isolated.
 
+## History-length runs (2026-12-23 UTC)
+
+[Three 1,200-step runs](history-2026-12-23/README.md) of a separate probe at
+source commit `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6` show step time still
+growing with history, apart from one drop near step 722 where the WAL switches
+to state deltas. Guest execution stayed flat; the growth is in host-side work.
+The frozen phase-1 contract is unchanged.
+
 ## Bounded evidence disposition
 
 The 2026-12-14 bounded-work ruling on evidence card
