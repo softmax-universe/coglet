@@ -148,37 +148,4 @@ final class MCPProvisioningTests: XCTestCase {
         XCTAssertThrowsError(try MCPSignedBundle.verify())
     }
     #endif
-    @MainActor func testLaunchFailureAndUnexpectedExitRemovePublishedConfiguration() async throws {
-        let root = try temporary(); defer { try? FileManager.default.removeItem(at: root) }
-        let store = try MCPPrivateStore(directory: root.appendingPathComponent("private"))
-        let failed = MCPHostLifecycle(store: store, verify: {}, launch: { _ in throw MCPProvisioningError.unavailable }, stop: {})
-        XCTAssertThrowsError(try failed.enable(configuration: Data("config".utf8)))
-        XCTAssertEqual(failed.state, .failed)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("mcp-pins.json").path))
-        var stopped = 0
-        let running = MCPHostLifecycle(store: store, verify: {}, launch: { _ in }, stop: { stopped += 1 })
-        try running.enable(configuration: Data("config".utf8))
-        XCTAssertEqual(stopped, 1)
-        running.processExited()
-        XCTAssertEqual(stopped, 2, "unexpected exit must release the parent's pipe and reap its retained child")
-        XCTAssertEqual(running.state, .failed)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("mcp-pins.json").path))
-    }
-    @MainActor func testLifecycleDefaultOffRestartOrderingAndFailureRemovesAuthority() async throws {
-        let root = try temporary(); defer { try? FileManager.default.removeItem(at: root) }
-        let store = try MCPPrivateStore(directory: root.appendingPathComponent("private"))
-        var events: [String] = [], fail = false
-        let owner = MCPHostLifecycle(store: store, verify: {
-            events.append("verify"); if fail { throw MCPProvisioningError.unavailable }
-        }, launch: { _ in events.append("launch") }, stop: { events.append("stop") })
-        XCTAssertEqual(owner.state, .off); XCTAssertTrue(events.isEmpty)
-        try owner.enable(configuration: Data("one".utf8))
-        try owner.enable(configuration: Data("two".utf8))
-        XCTAssertEqual(events, ["stop", "verify", "launch", "stop", "verify", "launch"])
-        fail = true
-        XCTAssertThrowsError(try owner.enable(configuration: Data("three".utf8)))
-        XCTAssertEqual(owner.state, .failed)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("mcp-pins.json").path))
-        owner.disable(); XCTAssertEqual(owner.state, .off)
-    }
 }

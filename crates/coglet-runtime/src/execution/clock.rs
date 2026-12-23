@@ -1,7 +1,8 @@
 //! Runtime-epoch continuity, independent of transport connection lifetime.
 //! Linux BOOTTIME and Apple continuous time include suspension and downtime.
 //! Kernel boot identities change across reboot and fail closed; civil-clock
-//! guesses never renew retention.
+//! guesses never renew retention. The Mac app's startup may instead expire all
+//! retained authority and anchor the new boot (ADR-0070); it never estimates time.
 //!
 //! `ClockMode::WallAnchored` is an explicit hosted opt-in for boxes that move or
 //! reboot: runtime time then advances by the wall-clock delta across a boot
@@ -425,6 +426,36 @@ impl RuntimeService {
             ClockMode::WallAnchored if boot == anchor.boot => anchor.at(boot, micros),
             ClockMode::WallAnchored => anchor.at_wall(boot, micros, self.wall_sample()?),
         }
+    }
+
+    pub(super) fn clock_boot_changed(&self) -> Result<bool> {
+        match &self.state.clock_anchor {
+            Some(anchor) => Ok(self.clock_sample()?.0 != anchor.boot),
+            None => Ok(false),
+        }
+    }
+
+    /// Anchor a CHANGED boot past a horizon proved by the caller, plus time since
+    /// this boot. Time before this boot is unknown and never estimated.
+    pub(super) fn fenced_boot_anchor(&self, horizon: u64) -> Result<ClockAnchor> {
+        let old = self
+            .state
+            .clock_anchor
+            .as_ref()
+            .ok_or("runtime clock mapping missing")?;
+        let (boot, micros) = self.clock_sample()?;
+        if boot == old.boot {
+            return Err("runtime clock already continuous in this boot".into());
+        }
+        Ok(ClockAnchor {
+            boot,
+            boot_micros: micros,
+            runtime_micros: horizon
+                .max(old.runtime_micros)
+                .checked_add(micros)
+                .ok_or("runtime clock overflow")?,
+            wall_micros: None,
+        })
     }
 
     fn clock_sample(&self) -> Result<(String, u64)> {

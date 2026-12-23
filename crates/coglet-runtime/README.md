@@ -361,7 +361,10 @@ The unimplemented boundaries remain explicit:
   The default probe modes remain negotiation-only. Linux native clock continuity uses
   BOOTTIME (including suspension/downtime), not per-link elapsed time or wall-clock
   guesses. A changed boot identity, old unanchored dispatch ledger or poisoned WAL
-  fails closed. macOS uses `kern.bootsessionuuid`; iOS uses a race-safe OS-entropy
+  fails closed. At launch only, the Mac app helper instead expires all retained
+  authority and anchors the new boot, without estimating downtime
+  ([ADR-0070](../../docs/adr/0070-mac-runtime-reboot-recovery.md)).
+  macOS uses `kern.bootsessionuuid`; iOS uses a race-safe OS-entropy
   process epoch ([ADR-0039](../../docs/adr/0039-ios-process-runtime-clock.md)).
   Both use checked `mach_continuous_time`. iOS anchored WALs refuse cross-process
   reopen before engine admission; same-process reopen retains elapsed time.

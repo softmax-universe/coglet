@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Your Cogent</title>
+<!-- In a tab of its own it is on Cogora's own page. -->
+<script>if (parent === window) location.replace("cogent.html");</script>
 <!-- What js/connect.js shows in a corner of any site. Cogora's crates/cogorad/src/connect.rs
      has the other side of /v1/connect. -->
 <style>
@@ -24,8 +26,13 @@
   #offers { justify-self: start; display: grid; justify-items: start; gap: .4rem; }
   /* Beside the bear, which is 120px wide, while there is one. */
   :is(#wake, coglet-babybear):not([hidden]) ~ #offers { position: absolute; left: 0; bottom: .25rem; max-width: calc(100% - 130px); }
+  /* Another bear is on this computer, and one is enough. It can be in this corner, so the
+     place stays free, and the site around sees no difference. */
+  .words #wake { visibility: hidden; }
+  .words #wake:not([hidden]) ~ #offers #talk { display: block; }
   #offers button { padding: .3rem .75rem; border: 0; border-radius: 1rem; font-size: .8rem; text-align: left; }
   #offers #adopt { background: #222; color: #fff; border: 1px solid #fff6; font-size: .95rem; }
+  #offers #talk { display: none; }
   #offers #hide { padding: 0; width: 1.5rem; height: 1.5rem; text-align: center; }
 </style>
 <main>
@@ -34,15 +41,40 @@
   <coglet-babybear always floating on-device cogent="cogent" hidden></coglet-babybear>
   <div id="offers">
     <button id="hide" type="button" aria-label="Hide">×</button>
+    <button id="talk" type="button">Talk to me</button>
     <button id="adopt" type="button" hidden>Adopt me</button>
     <button id="have" type="button" hidden>I have a Softmax account</button>
     <button id="leave" type="button" hidden>Sign out</button>
   </div>
 </main>
 <script type="module">
+  import { watchSoftmaxApp } from "./js/softmax-app.js";
   const $ = (id) => document.getElementById(id);
   const says = (text) => { $("says").textContent = text; };
   const bear = document.querySelector("coglet-babybear");
+  // The page around this frame if it is Cogora's own, which is for talking to the Cogent.
+  // There holding Option works everywhere, and the bear cannot be sent away. Another site
+  // could have that page in a frame, so it has to be the whole tab.
+  const page = parent === top ? frameElement?.ownerDocument.defaultView : undefined;
+  if (page) {
+    $("hide").hidden = true;
+    bear.removeAttribute("on-device");
+    for (const type of ["keydown", "keyup", "pointerdown", "blur"]) page.addEventListener(type, (event) => {
+      const same = type.startsWith("key") ? new KeyboardEvent(type, event) : new Event(type);
+      if (!dispatchEvent(same)) event.preventDefault();
+    }, true);
+  }
+  // One bear is enough on this computer. The Softmax app's goes first, then the extension's.
+  // Then there are only words here. Nothing shows before it is known.
+  const known = new Promise((resolve) => {
+    const only = (words) => {
+      document.body.classList.toggle("words", words);
+      bear.toggleAttribute("words", words);
+      resolve();
+    };
+    const late = setTimeout(only, 2000, true);
+    watchSoftmaxApp((runs) => { clearTimeout(late); only(Boolean(runs)); });
+  });
   // The site around this frame learns its size and nothing else.
   const tell = (message) => { if (parent !== window) parent.postMessage(message, "*"); };
   new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
@@ -71,7 +103,7 @@
     says("Hello! I am a Cogent and nobody has adopted me yet. Will you talk to me?");
     $("wake").hidden = $("have").hidden = false;
     paint();
-    $("wake").addEventListener("click", meet, { once: true });
+    for (const id of ["wake", "talk"]) $(id).addEventListener("click", meet, { once: true });
   }
 
   /** The visitor gets a Cogent of their own. */
@@ -137,8 +169,9 @@
     if (now && (state !== now.state || cogent !== now.cogent)) again();
   });
 
-  if (sessionStorage.getItem("hidden")) hide();
+  if (!page && sessionStorage.getItem("hidden")) hide();
   else {
+    await known;
     now = await about();
     if (now.state === "nobody") wait();
     // Their Cogent is made if it is not there, and gets new code if there is some.

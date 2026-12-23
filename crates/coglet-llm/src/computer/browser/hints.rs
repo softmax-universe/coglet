@@ -7,9 +7,10 @@ pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a l
 const SAME_PAGE: &str = "This is the same page that you have already read, not a new one. The address was a guess that this site ignores, so nothing past the first page has been read yet. Go back to chrome_act and click the page's own link, such as Next.";
 const TOO_OFTEN: &str = "You have opened this address three times or more, and it says the same each time. For the next page of a list, click the page's own link, such as Next, with chrome_act in this tab. Otherwise answer from what you have.";
 pub const CUT: &str = "that address is not complete: the part after ? is left out of lists of links. Press the link itself with chrome_act";
-const NOT_KEPT: &str = "This tab closes when you finish, and the edits with it. If the person should see it, call chrome_keep with why \"result\".";
-const COUNT: &str =
-    "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head.";
+const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not kept go with it. If the person should see it, call chrome_keep with why \"result\".";
+const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
+const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
+const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
 pub struct Hints {
@@ -22,11 +23,18 @@ pub struct Hints {
     /// look from a guess.
     asked: String,
     loads: HashMap<String, u32>,
+    /// The running edit also has them come back on later visits.
+    stored: bool,
 }
 
 impl Hints {
     pub fn asked(&mut self, capability: &str, args: &Map<String, Value>) {
         self.tab = args.get("tab_id").and_then(Value::as_u64);
+        self.stored = capability == "browser.edit"
+            && args
+                .get("edits")
+                .and_then(Value::as_array)
+                .is_some_and(|edits| edits.last().is_some_and(|edit| edit["kind"] == "keep"));
         if capability == "browser.open" {
             let url = args
                 .get("url")
@@ -76,7 +84,17 @@ impl Hints {
             .as_u64()
             .is_some_and(|tab| self.closing.contains(&tab));
         if closing && out["note"].is_null() {
-            out["note"] = json!(NOT_KEPT);
+            out["note"] = json!(if self.stored && out["stopped_because"] == "done" {
+                COMES_BACK
+            } else {
+                NOT_KEPT
+            });
+        }
+    }
+
+    pub fn scripted(&self, out: &mut Value) {
+        if self.tab.is_some_and(|tab| self.closing.contains(&tab)) {
+            out["note"] = json!(SCRIPT_GOES);
         }
     }
 }

@@ -389,6 +389,45 @@ public enum BrowserOperationPolicy {
         }
     }
 
+    /// Host-only (ADR-0073): a script for one page, which the person reads on the card. Characters
+    /// that hide or reorder text could make the card show something else than what runs.
+    public static func validateScript(_ args: BrowserJSON) throws {
+        guard case .object(let fields) = args else { throw BrowserBridgeError.invalidArgument("args must be an object") }
+        try closed(fields, required: ["tab_id", "nav_seq", "code", "summary"], optional: [])
+        _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
+        let summary = try text(fields["summary"], min: 1, max: BrowserLimits.maxSummaryBytes, name: "summary")
+        let code = try text(fields["code"], min: 1, max: 16_384, name: "code")
+        for value in [summary, code] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw BrowserBridgeError.invalidArgument("code and summary can't be blank")
+        }
+        guard isReadable(code, lines: true) else { throw BrowserBridgeError.invalidArgument("code has characters that can't be shown") }
+        guard isReadable(summary, lines: false) else { throw BrowserBridgeError.invalidArgument("summary has characters that can't be shown") }
+        // Code far below an empty stretch is easy to miss on the card.
+        var blank = 0
+        for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
+            blank = line.allSatisfy(\.isWhitespace) ? blank + 1 : 0
+            guard blank <= 10 else { throw BrowserBridgeError.invalidArgument("code has too many blank lines in a row") }
+        }
+    }
+
+    /// Whether every character shows. One that doesn't could make two names look the same, or hold hidden text.
+    private static func isReadable(_ text: String, lines: Bool) -> Bool {
+        var last: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            defer { last = scalar }
+            // Gives an emoji its colours. A few emoji are also letters of a name.
+            if scalar.value == 0xfe0f, let before = last, before.value > 0x7f, before.properties.isEmoji, !before.properties.isIDContinue { continue }
+            if lines, scalar == "\n" || scalar == "\t" { continue }
+            // Blank or missing pictures that count as characters.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x2800 || scalar.value == 0xfffc { return false }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: return false
+            default: break
+            }
+        }
+        return true
+    }
+
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {
         guard case .object(let fields) = step, let kind = fields["kind"]?.stringValue else {
             throw BrowserBridgeError.invalidArgument("step must be an object with kind")

@@ -90,6 +90,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.on("SIGINT", () => close().then(() => process.exit()));
   console.log(`Open ${url}/runtime/ in two tabs. Launch /user/${USER}/demo/page-counter or page-chat there.`);
   if (!adapter) console.log("Babybear has no model, so it only makes faces.");
-  console.log(`Babybear with a cogent: ${url}/runtime/test.html?cogent=demo/cogent`);
+  console.log(`Babybear with a cogent: ${url}/runtime/try.html?cogent=demo/cogent`);
   console.log(`Cogora itself runs /user/${USER}/demo/echo.`);
 }

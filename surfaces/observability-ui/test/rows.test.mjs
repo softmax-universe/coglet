@@ -122,6 +122,17 @@ test('the summary counts coglets by state and adds up their numbers', () => {
   assert.equal(sum.tokens, null);
 });
 
+test('what is outside is listed and not counted as a coglet', () => {
+  const outside = (id, more) => ({ id, label: id, kind: 'external', status: 'running', ...more });
+  const model = normalizeSnapshot({
+    scope: 's', root: folder('root', [coglet('a')]), externals: [outside('adapter'), outside('remote', { stats: { steps: 1 } })],
+  });
+  const rows = rowsOf(model, new Rates());
+  assert.deepEqual([summaryOf(rows).count, summaryOf(rows).groups.running], [2, 2]);
+  assert.deepEqual(ids(rows, view({ group: 'running' })).sort(), ['a', 'remote'], 'a count shows what it counted');
+  assert.deepEqual(ids(rows, view()).sort(), ['a', 'adapter', 'remote']);
+});
+
 test('columns without data are left out, and the least important ones go first when it is narrow', () => {
   const keys = (rows, space) => columnsFor(rows, space).map(c => c.key);
   const { rows } = polled(FLEET);

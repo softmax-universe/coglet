@@ -56,15 +56,23 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
-- **App presence for one web origin:** The extension MAY tell pages of
-  `https://cogora.nexus.softmax.com` whether the Softmax app is connected to it, as
-  `{running: true | false | null}`, where `null` means unknown. A page uses this to
-  leave Babybear to the app. `externally_connectable` MUST name only that origin.
-  The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
-- **Babybear without the app:** While the app is not connected, the toolbar action MAY
-  open one small window with `/runtime/babybear.html` of that origin. The extension
-  MUST close it when the app connects, and MUST NOT open it unasked except to bring
-  back a window that it closed for the app.
+- **One active face (ADR-0072):** The extension MAY tell pages of
+  `https://cogora.nexus.softmax.com` and `https://cogent.softmax.com`, also in a frame on
+  another site, whether a better face than theirs has their tab, as
+  `{running: true | false | null}`. `true` means that the Softmax app is connected, or
+  that the extension's own Babybear is on the tab or in its own window, or that the tab
+  is its place while the app is away, also if the person has hidden it. `false` means
+  none of these, and `null` that nobody can tell. The extension sends it again when it
+  changes.
+  A page MUST NOT draw a face or listen to the talk key before the first answer, or
+  while the answer is `true`. If it can't connect to the extension, it may do both.
+  `externally_connectable` MUST name only those two origins. The extension MUST NOT tell a
+  page anything else and MUST ignore what a page sends.
+- **Babybear without the app:** While the app is away, the extension MAY show its own
+  Babybear in the corner of the tab in front. Where Chrome lets no extension draw, the
+  toolbar action MAY open one small window with it instead. Both MUST go when the app
+  connects, or once the extension's own Chrome task has ended and its answer was there to
+  read. The window MUST NOT open unasked.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
@@ -343,11 +351,16 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
 - **Restart after Stop:** The app MAY send `can_restart: true` with `task.begin`. If the
-  person stops that task, the extension shows that it is stopped until they click the
-  toolbar icon again, and then sends `{"type": "restart"}` once. The extension MUST NOT
+  person stops that task, the extension shows for a limited time that it is stopped. If they
+  click the toolbar icon in that time, it sends `{"type": "restart"}` once. The extension MUST NOT
   send it otherwise, because an older app closes the connection. A restart carries no
   authority. The app MUST start a new task from the person's own request, MUST NOT resume
   the stopped one, and MUST ask again for every approval.
+- **Turning the extension off:** While no task runs, a click on the toolbar icon MAY turn the
+  whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
+  icon MUST show it. While it is off, the extension MUST answer every request except
+  `task.end` with `permission_denied` and the message "Softmax is turned off in the
+  extension". It MUST NOT run a task, show a face or listen to keys.
 
 ### Closed browser wire types
 

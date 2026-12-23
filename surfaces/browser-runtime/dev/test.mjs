@@ -49,8 +49,8 @@ const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.run
 /** What a page has whose Softmax extension says that the app is running, so that no
  *  Babybear starts unless a check calls `softmaxApp(false)`. */
 function extension() {
-  const ports = [];
-  let running = true;
+  const ports = [], ends = [];
+  let running = true, gone = false;
   // Headless Chromium has neither a voice nor on-device recognition.
   window.spoken = [];
   Object.defineProperty(window, "speechSynthesis", { value: {
@@ -64,10 +64,16 @@ function extension() {
     abort() { this.onend(); }
   };
   window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
+  /** Chrome ends the extension's worker, which starts again if the extension is still there. */
+  window.endWorker = (forGood) => {
+    gone = forGood;
+    ports.length = 0;
+    for (const end of ends.splice(0)) end();
+  };
   (window.chrome ??= {}).runtime = {
     connect: () => ({
-      onMessage: { addListener(tell) { ports.push(tell); setTimeout(() => tell({ running })); } },
-      onDisconnect: { addListener() {} },
+      onMessage: { addListener(tell) { if (!gone) { ports.push(tell); setTimeout(() => tell({ running })); } } },
+      onDisconnect: { addListener(end) { if (gone) setTimeout(end); else ends.push(end); } },
     }),
   };
 }
@@ -198,6 +204,21 @@ await check("Babybear runs and shows only while the Softmax app does not run", a
   await until(() => bear.isVisible(), "shown when nobody can tell");
   await app(true);
   await until(async () => (await names()).length === others.length, "stopped again");
+});
+await check("Babybear stays away while the extension starts again, and comes back without it", async () => {
+  const page = await open(), bear = page.locator("coglet-babybear");
+  await page.evaluate(() => {
+    const bear = document.querySelector("coglet-babybear");
+    window.shows = 0;
+    new MutationObserver(() => { window.shows += !bear.hidden; }).observe(bear, { attributes: true, attributeFilter: ["hidden"] });
+    window.endWorker(false);
+  });
+  await page.waitForTimeout(2500);
+  assert.equal(await page.evaluate(() => window.shows), 0, "no flash");
+  await page.evaluate(() => window.endWorker(true));
+  await until(() => bear.isVisible(), "shown without the extension");
+  await page.close();
+  await until(async () => (await runtimes()).length === 1, "the page is gone");
 });
 await check("another coglet changes Babybear's expression through Cogora", async () => {
   const page = await open();
@@ -341,7 +362,7 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
 await check("Babybear on the test page talks to a cogent, which remembers across tabs", async () => {
   const visit = async (cogent) => {
     const page = await newPage();
-    await page.goto(`${cogora.url}/runtime/test.html?cogent=${cogent}`);
+    await page.goto(`${cogora.url}/runtime/try.html?cogent=${cogent}`);
     await page.evaluate(() => window.softmaxApp(false));
     const bear = page.locator("coglet-babybear");
     await until(() => bear.isVisible(), "it shows");
