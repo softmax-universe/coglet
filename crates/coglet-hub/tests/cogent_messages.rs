@@ -453,7 +453,7 @@ fn ended(action: u32, outcome: &str) -> (String, String) {
 #[test]
 fn a_listed_message_passes_admission_at_both_ends() {
     let world = World::new();
-    let entry = world.messages().catalog_entry();
+    let entry = world.messages().catalog_entry(&id(1));
     let manifest = &coglet_setup(1, &["task.submit"])["manifest"];
     admit_manifest(manifest, &json!([entry]), &grants(1)).unwrap();
     assert!(admit_manifest(manifest, &json!([]), &grants(1)).is_err());
@@ -837,8 +837,14 @@ fn addressed_and_routed_messages_have_identical_inbox_rows() {
 #[test]
 fn owner_rewires_its_children_and_recovers_from_conflict() {
     let mut world = team(&table("task", "factory"));
-    let catalog = json!([world.messages().catalog_entry()]);
-    admit_manifest(&coglet_setup(2, &[])["manifest"], &catalog, &grants(2)).unwrap();
+    // Only an owner's `hub.routing` is known without an adapter catalog.
+    let manifest = &coglet_setup(2, &[])["manifest"];
+    let admit = |coglet| {
+        let catalog = json!([world.messages().catalog_entry(&id(coglet))]);
+        admit_manifest(manifest, &catalog, &grants(2))
+    };
+    admit(2).unwrap();
+    assert!(admit(3).is_err());
     let (builder, tester) = (table("task", "builder"), table("task", "tester"));
     // The change takes its place in emit order among the owner's messages.
     let own = |n| send(n, "task.submit", "/factory", n);

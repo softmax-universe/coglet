@@ -112,11 +112,12 @@ impl CogentMessages {
     }
 
     /// The admission catalog entry that makes every listed name known as both
-    /// an action and an event. It is never part of an adapter catalog.
-    pub fn catalog_entry(&self) -> Value {
+    /// an action and an event, and `hub.routing` known to an owner. It is never
+    /// part of an adapter catalog.
+    pub fn catalog_entry(&self, coglet: &str) -> Value {
         let listed = self.names.messages();
         let mut actions = listed.clone();
-        if self.names.has_owners() {
+        if self.names.is_owner(coglet) {
             actions.insert(HUB_ROUTING_CAPABILITY.to_owned());
         }
         json!({"events": listed, "reads": [], "actions": actions, "exclusive": []})

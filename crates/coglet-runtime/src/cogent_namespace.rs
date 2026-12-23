@@ -270,10 +270,6 @@ impl CogentNamespace {
         })
     }
 
-    pub fn has_owners(&self) -> bool {
-        self.members.keys().any(|path| path.contains('/'))
-    }
-
     /// The coglet that owns `coglet`, when it is a child.
     pub fn owner_of(&self, coglet: &str) -> Option<&str> {
         let (owner, _) = self.paths.get(coglet)?.split_once('/')?;

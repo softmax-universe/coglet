@@ -150,7 +150,9 @@ A message carries an optional text key `to` in its action `args`. The common
    when there is no table, fails with `not_found`.
 4. An owner listed in the file changes its own table by emitting the existing
    `hub.routing` action, with the same arguments and revision check. The local
-   router applies it in emit order with the owner's messages. On `conflict`, the
+   router applies it in emit order with the owner's messages: a change waits
+   while an earlier message still has to pass through the table, and what the
+   owner emitted after the change waits with it. On `conflict`, the
    rejection's `error.details` carries the current `revision` and `source`, so an
    owner that lost track can recover without a separate read. `hub.routing` from
    any other coglet goes to the router hub as today. The owner's manifest

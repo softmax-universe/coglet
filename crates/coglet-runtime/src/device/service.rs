@@ -187,7 +187,7 @@ impl DeviceHandler {
             catalog
                 .as_array_mut()
                 .ok_or_else(|| "invalid catalog".to_owned())?
-                .push(messages.catalog_entry());
+                .push(messages.catalog_entry(coglet));
         }
         #[cfg(feature = "native-engine")]
         if let Some(database) = self.inner.databases.get(coglet) {
