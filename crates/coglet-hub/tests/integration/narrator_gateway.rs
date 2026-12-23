@@ -656,8 +656,11 @@ async fn narrate(wasm: &[u8], status: u16) {
                 )
             })
             .is_ok_and(|n| n == 1);
-            // Also wait for one console export, so there is one to scan.
-            if status != 402 && confirmed && !exported.is_null() {
+            if confirmed {
+                confirmed_at.get_or_insert_with(now);
+            }
+            // 402 stops the daemon, so only 200 and 401 can wait for a later export.
+            if status != 402 && exported_after_reply {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
