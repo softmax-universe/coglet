@@ -380,6 +380,13 @@ await check("it remarks by itself without what they pasted, and never over a que
   assert.equal(now.length, 3);
   assert.equal(now[1], sentence.repeat(19).trim());
   assert.equal(now[2], sentence.repeat(12).trim());
+  // Of a longer one it sees what is left, and knows that there is more.
+  await dan.page.locator("#own").fill(Array.from({ length: 10 }, (_, i) => `№${i + 1} ${"ж".repeat(590)}`).join("\n\n"));
+  await dan.say("Translate it.", "The first three.\n> write 1 One.\n> write 2 Two.\n> write 3 Three.");
+  assert.match(last(), /\(1\) №1 ж[^]*\(6\) №6 ж[^]*The paragraphs from 7 on do not fit here/);
+  await until(async () => (await dan.page.locator("#text").innerText()).includes("Three."), "they are there");
+  await dan.say("Go on.", "Here it goes on.");
+  assert.match(last(), /\(1\) Rewritten already: One\.…[^]*\(4\) №4 ж[^]*\(9\) №9 ж[^]*from 10 on do not fit here/);
   takes = 6500;
   answer = "The real answer.";
   await dan.field.fill("And now?");
@@ -387,7 +394,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   for (let i = 0; i < 9; i++) await titles.nth(i % 3).click();
   await dan.reads("The real answer.");
   takes = 0;
-  assert.equal(asked.length, before + 6);
+  assert.equal(asked.length, before + 8);
   await dan.context.close();
 });
 await check("who has the app's or the extension's bear sees no other, and that one can play", async () => {
