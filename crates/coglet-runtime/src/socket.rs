@@ -623,7 +623,9 @@ fn serve_session_until(
                     now = session.transport_now(clock)?;
                     session.tick(now);
                     // A full inbox drains only when a step runs.
-                    session.pump_dispatch(now)?;
+                    if session.has_staged_inbox() {
+                        session.pump_dispatch(now)?;
+                    }
                 }
                 1 => return Err("surface backpressure deadline".into()),
                 _ => return Err("fatal surface message".into()),
