@@ -97,7 +97,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
                 "menu.commands", "menu.console", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Summon Cogent", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Show Babybear", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
@@ -483,7 +483,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
         let summon = commands.filter { $0.id == "summon-coglet" }
         XCTAssertEqual(summon.count, 1)
-        XCTAssertEqual(summon.first?.title, "Summon Cogent")
+        XCTAssertEqual(summon.first?.title, "Show Babybear")
         XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
         XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
         for keyword in ["cogent", "coglet", "chat", "voice", "companion"] {
@@ -491,6 +491,100 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         }
         summon.first?.action()
         XCTAssertEqual(calls, 1)
+
+        var hides = 0
+        let hide = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {},
+                                          hideFace: { hides += 1 }).filter { $0.id == "summon-coglet" }
+        XCTAssertEqual(hide.map(\.title), ["Hide Babybear"])
+        hide.first?.action()
+        XCTAssertEqual(hides, 1)
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testMenuShowsOrHidesBabybearWhicheverApplies() throws {
+        let model = ShellModel(testing: true)
+        model.appSurfaceRoute = { [weak model] in $0 == "menu_bar" && model?.menuBarOpen == true ? "menu" : nil }
+        model.appInteractionAllowed = { $0 == "menu_bar" }
+        var calls: [String] = []
+        let owner = SoftmaxStatusMenu(model: model, summonCoglet: { calls.append("show") },
+            settings: {}, about: {}, quit: {}, searchCommands: {}, dismissOverlay: {},
+            hideFace: { calls.append("hide") })
+        defer { owner.removeSnapshotStatusItem() }
+        for (visible, title, call) in [(false, "Show Babybear", "show"), (true, "Hide Babybear", "hide")] {
+            model.faceHost.setVisible(visible)
+            owner.menuNeedsUpdate(owner.testMenu)
+            XCTAssertEqual(owner.testMenu.items.first { $0.identifier?.rawValue == "menu.summon_coglet" }?.title, title)
+            owner.menuWillOpen(owner.testMenu)
+            let request = try model.appControls.prepare(press("menu.summon_coglet"), sensitive: false)
+            try model.appControls.perform(request, authorized: { true })
+            XCTAssertEqual(calls.last, call)
+            owner.menuDidClose(owner.testMenu)
+            // A reply can show Babybear while the menu is open; the click still does what the title says.
+            owner.menuNeedsUpdate(owner.testMenu)
+            model.faceHost.setVisible(!visible)
+            let item = try XCTUnwrap(owner.testMenu.items.first { $0.identifier?.rawValue == "menu.summon_coglet" })
+            _ = item.target?.perform(item.action, with: item)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05)) // the click runs after menu tracking ends
+            XCTAssertEqual(calls.last, call)
+        }
+        model.faceHost.setVisible(false)
+    }
+
+    @MainActor
+    func testBabybearShowsAtLaunchUnlessSomethingElseTakesItsPlace() {
+        func shows(testing: Bool = false, headless: Bool = false, state: AppState = .idle, orb: Bool = false) -> Bool {
+            FacePanelController.showsAtLaunch(testing: testing, headless: headless, state: state, orbEnabled: orb)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertTrue(shows(state: .offline), "a missing router must not hide Babybear")
+        XCTAssertFalse(shows(testing: true))
+        XCTAssertFalse(shows(headless: true))
+        XCTAssertFalse(shows(state: .onboarding))
+        XCTAssertFalse(shows(orb: true), "the orb already draws Babybear")
+
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        model.orbEnabled = true
+        face.place { XCTFail("the orb replaces Babybear") }
+        XCTAssertFalse(model.faceHost.visible)
+        XCTAssertTrue(face.watchesEscape)
+        XCTAssertNotNil(model.faceHost.hubConversation.turn, "swapping how Babybear is drawn must not stop a reply")
+        model.ptt.setState(.listening)
+        face.handleGlobalEscape()
+        XCTAssertNotEqual(model.ptt.state, .listening, "Escape cancels unsent speech with the orb on")
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        model.orbEnabled = false
+        face.place {}
+        XCTAssertFalse(face.watchesEscape)
+    }
+
+    @MainActor
+    func testEscapeNeverHidesBabybearAndReachesOtherWindows() {
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        defer { face.hide() }
+        var bubbleOpen = true
+        face.onEscape = { defer { bubbleOpen = false }; return bubbleOpen }
+        let settings = NSWindow(contentRect: .init(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled],
+                                backing: .buffered, defer: true)
+        settings.isReleasedWhenClosed = false
+
+        XCTAssertFalse(face.handleLocalEscape(keyWindow: settings), "Settings keeps its own Escape")
+        XCTAssertTrue(bubbleOpen)
+        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        XCTAssertFalse(bubbleOpen, "the first Escape closes the bubble")
+        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible)
+
+        model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        face.handleGlobalEscape()
+        XCTAssertNil(model.faceHost.hubConversation.turn, "Escape in another app still stops a reply")
+        XCTAssertTrue(model.faceHost.visible)
     }
 
     @MainActor

@@ -80,9 +80,6 @@ final class DomainUpdateBubblesOverlay {
     var onLayoutChange: (() -> Void)?
     var bringToFront: @MainActor (RunningCompanionApp) -> Void = DomainUpdateBubblesOverlay.activate
     let state = DomainUpdateBubblesState()
-    private var localReadoutEscape: Any?
-    private var globalReadoutEscape: Any?
-    private var readoutWatchTimer: Timer?
 
     init(model: ShellModel) {
         self.model = model
@@ -134,7 +131,6 @@ final class DomainUpdateBubblesOverlay {
         let icons = CompanionApps.icons(context: apps, pending: updates)
         syncImages(icons)
         if state.icons != icons { state.icons = icons }
-        syncReadoutEscapeMonitor()
         let shown = !icons.isEmpty && (model.faceHost.visible || model.orbEnabled) && anchor != nil
         if let pickedDomain, !updates.contains(where: { $0.domain == pickedDomain }) { self.pickedDomain = nil }
         // Updates vanish while the router is away and return unchanged, so keep what can be compared.
@@ -278,21 +274,7 @@ final class DomainUpdateBubblesOverlay {
         if state.images != images { state.images = images }
     }
 
-    @discardableResult
-    func handleReadoutEscape() -> Bool {
-        let host = model.faceHost
-        guard model.orbEnabled, !host.visible,
-              host.hubConversation.turn != nil || host.speech.active else {
-            disarmReadoutEscapeMonitor()
-            return false
-        }
-        host.cancel()
-        disarmReadoutEscapeMonitor()
-        return true
-    }
-
     func shutdown() {
-        disarmReadoutEscapeMonitor()
         state.icons = []; state.images = [:]; state.unread = nil; state.bubblesHeight = 0
         lastInput = nil; imagePIDs = [:]; pickedDomain = nil; openStack = nil; hidden = [:]; measured = nil
         if let panel {
@@ -357,56 +339,6 @@ final class DomainUpdateBubblesOverlay {
         case "Light": target.appearance = NSAppearance(named: .aqua)
         default: target.appearance = nil
         }
-    }
-
-    private func syncReadoutEscapeMonitor() {
-        let host = model.faceHost
-        let needsMonitor = model.orbEnabled && !host.visible && (host.hubConversation.turn != nil || host.speech.active)
-        guard needsMonitor else {
-            disarmReadoutEscapeMonitor()
-            return
-        }
-        if localReadoutEscape == nil {
-            localReadoutEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard event.keyCode == 53, let self else { return event }
-                if NSApp.keyWindow != nil {
-                    _ = self.handleReadoutEscape()
-                    return event
-                }
-                return self.handleReadoutEscape() ? nil : event
-            }
-        }
-        if globalReadoutEscape == nil {
-            globalReadoutEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == 53 {
-                    Task { @MainActor in _ = self?.handleReadoutEscape() }
-                }
-            }
-        }
-        if readoutWatchTimer == nil {
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] timer in
-                let shouldStop = MainActor.assumeIsolated { () -> Bool in
-                    guard let self else { return true }
-                    let host = self.model.faceHost
-                    if !self.model.orbEnabled || host.visible || (host.hubConversation.turn == nil && !host.speech.active) {
-                        self.disarmReadoutEscapeMonitor()
-                    }
-                    return false
-                }
-                if shouldStop { timer.invalidate() }
-            }
-            readoutWatchTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-        }
-    }
-
-    private func disarmReadoutEscapeMonitor() {
-        if let localReadoutEscape { NSEvent.removeMonitor(localReadoutEscape) }
-        if let globalReadoutEscape { NSEvent.removeMonitor(globalReadoutEscape) }
-        localReadoutEscape = nil
-        globalReadoutEscape = nil
-        readoutWatchTimer?.invalidate()
-        readoutWatchTimer = nil
     }
 }
 

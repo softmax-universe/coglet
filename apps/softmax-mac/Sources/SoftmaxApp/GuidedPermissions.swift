@@ -18,13 +18,27 @@ import SwiftUI
     private weak var model: ShellModel?
     private let requestOverride: ((GuidedPermission) -> Void)?
 
-    init(requestOverride: ((GuidedPermission) -> Void)? = nil) {
+    private let defaults: UserDefaults
+    private static let skippedKey = "permissions.skipped"
+
+    init(defaults: UserDefaults = .standard, requestOverride: ((GuidedPermission) -> Void)? = nil) {
+        self.defaults = defaults
         self.requestOverride = requestOverride
     }
 
-    func start(model: ShellModel) async {
+    /// Permissions the person passed over. Launch does not ask for them again; Settings still can.
+    private(set) var declined: Set<GuidedPermission> {
+        get { Set((defaults.array(forKey: Self.skippedKey) as? [Int] ?? []).compactMap(GuidedPermission.init)) }
+        set { defaults.set(newValue.map(\.rawValue).sorted(), forKey: Self.skippedKey) }
+    }
+    func forgetDeclined(granted: Set<GuidedPermission>) {
+        let kept = GuidedPermissionPlan.remembered(skipped: declined, granted: granted)
+        if kept != declined { declined = kept }
+    }
+
+    func start(model: ShellModel, skipping skipped: Set<GuidedPermission> = []) async {
         guard !model.testing, !active else { return }
-        begin(model: model)
+        begin(model: model, skipping: skipped)
         model.refreshPermissions()
         let session = generation
         await advance()
@@ -41,11 +55,11 @@ import SwiftUI
     }
 
     /// Initialize the session separately from requesting OS access.
-    func begin(model: ShellModel) {
+    func begin(model: ShellModel, skipping: Set<GuidedPermission> = []) {
         generation += 1
         active = true
         self.model = model
-        skipped = []
+        skipped = skipping
     }
 
     func granted(_ model: ShellModel) -> Set<GuidedPermission> {
@@ -93,8 +107,15 @@ import SwiftUI
     func skip() {
         guard let step else { return }
         skipped.insert(step)
+        declined.insert(step)
         let session = generation
         Task { guard active, generation == session else { return }; await advance() }
+    }
+
+    /// The person closed the guide: every permission still missing counts as passed over.
+    func decline() {
+        if let model { declined.formUnion(Set(GuidedPermission.allCases).subtracting(granted(model))) }
+        stop()
     }
 
     func stop() {
@@ -158,7 +179,7 @@ struct GuidedPermissionBanner: View {
                 if step.mayNeedRelaunch { Text(GuidedPermissionPlan.relaunchNote).font(.caption) }
                 HStack {
                     Button("Skip") { flow.skip() }
-                    Button("Stop") { flow.stop() }
+                    Button("Not Now") { flow.decline() }
                 }
             }
         }.padding()

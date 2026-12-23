@@ -125,6 +125,14 @@ final class ShellModel: ObservableObject {
             realtimeVoice?.routeChanged()
         }
     }
+    var voiceRouteLabel: String {
+        switch activeVoiceRoute {
+        case .openaiRealtime: "OpenAI Realtime"
+        case .geminiLive: "Gemini Live"
+        case .localMac: "On-device Mac speech"
+        case .text: "Text only"
+        }
+    }
     @Published private(set) var hubConnection: HubConnection?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
@@ -323,7 +331,9 @@ final class ShellModel: ObservableObject {
     /// Failure of the most recent voice turn; cleared when the next turn starts.
     @Published private(set) var voiceTurn = VoiceTurnAttention()
     var attentionMessage: String? { message ?? voiceTurn.failure }
-    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }; func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
+    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
+    /// Said above Babybear too: a turn that fails in silence looks like one that was never heard.
+    func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure); replies.presenter.notice(failure) }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             #if SOFTMAX_TEST_HOST
@@ -459,6 +469,8 @@ final class ShellModel: ObservableObject {
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
             self?.replies.presenter.clear()
+            // A new press is a new attempt: if the microphone fails again, say so again.
+            if self?.talkState == .error { self?.talkState = .idle }
             self?.onTalkWillStart?()
         }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
@@ -469,6 +481,7 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .error { cues.play(.error) }
             }
             if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
+            if ptt.state == .error && talkState != .error { replies.presenter.notice(VoiceNotices.microphone) }
             realtimeVoice?.stateChanged()
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()
@@ -489,8 +502,7 @@ final class ShellModel: ObservableObject {
         updateHotkeyName()
     }
     private func updateHotkeyName() {
-        hotkeyName = keySource.keyCode == 61 && keySource.modifiers == 0 ? "Right Option" :
-            "Key \(keySource.keyCode) · modifiers \(keySource.modifiers)"
+        hotkeyName = HotkeyName.describe(keyCode: keySource.keyCode, modifiers: keySource.modifiers)
     }
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
