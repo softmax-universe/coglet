@@ -14,6 +14,7 @@ use coglet_actors::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::docs::pairs_digest;
 use crate::engine::{
     EngineError, Meta, Outcome, OutcomeResult, QueryTelemetryDelta, ReadReply, ResolvedDeps,
     SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, UriReply, load_meta,
@@ -22,6 +23,16 @@ use crate::engine::{
 use crate::model::{HealthStatus, SkillRecord};
 use crate::store::{SkillStore, StepContextStore};
 use crate::uri::CallerScope;
+
+/// Longest corpus revision label accepted.
+const MAX_REV_BYTES: usize = 256;
+/// Serialized bytes of proposals one tick may emit. The rest stay unreported, their counters
+/// buffered, for a later tick.
+pub const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
+/// Most paths a `CategoryBloat` proposal names.
+const MAX_PROPOSAL_PATHS: usize = 128;
+/// Longest query text a `GapDetected` carries.
+const MAX_GAP_QUERY_BYTES: usize = 512;
 
 /// Maintenance cadence and consolidation thresholds. Immutable, `Clone + Send + 'static`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,11 +271,18 @@ impl SkillsCoglet {
         }
 
         // Arm the maintenance timer lazily when a *request* arrives and none is pending. A step that
-        // only delivered a timer never re-arms here (an idle tick must not churn).
+        // only delivered a timer never re-arms here (an idle tick must not churn). A timer a whole
+        // interval overdue is taken as lost (an aborted step consumes it) and replaced.
         let had_request = events.iter().any(|e| {
             matches!(&e.payload, EventPayload::Msg(m) if !matches!(m, SkillsIn::MaintenanceTick { .. }))
         });
-        if m.pending_timer.is_none() && self.config.maintenance_interval_ms > 0 && had_request {
+        let lost = m.last_logical_ms
+            > m.next_maintenance_ms
+                .saturating_add(self.config.maintenance_interval_ms);
+        if (m.pending_timer.is_none() || lost)
+            && self.config.maintenance_interval_ms > 0
+            && had_request
+        {
             let deliver = m
                 .last_logical_ms
                 .saturating_add(self.config.maintenance_interval_ms);
@@ -446,6 +464,14 @@ impl SkillsCoglet {
                 }
                 fx.outputs.push(SkillsOut::Ack);
             }
+            SkillsIn::BootSync { rev } | SkillsIn::NotifyCorpusUpdated { rev, .. }
+                if rev.len() > MAX_REV_BYTES =>
+            {
+                // `rev` is kept in `index/meta.json`, which has a fixed budget.
+                fx.outputs.push(SkillsOut::Rejected {
+                    reason: format!("rev exceeds {MAX_REV_BYTES} bytes"),
+                });
+            }
             SkillsIn::BootSync { rev } => {
                 m.last_corpus_rev = Some(rev.clone());
                 *meta_dirty = true;
@@ -566,24 +592,72 @@ impl SkillsCoglet {
         let cfg = &self.config;
         let records = engine.all_effective(store).map_err(corrupt)?;
 
-        // 1. Category bloat.
+        let mut proposals = Proposals {
+            meta: m,
+            fx,
+            left: MAX_PROPOSAL_BYTES,
+        };
+        // Telemetry-derived proposals go first: the corpus cannot reproduce them.
+
+        // 1. Query-miss gaps.
+        let gaps: Vec<(String, u64)> = tel
+            .query_misses
+            .iter()
+            .filter(|(_, n)| **n >= cfg.miss_gap_threshold)
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        for (q, n) in gaps {
+            let mut end = q.len().min(MAX_GAP_QUERY_BYTES);
+            while !q.is_char_boundary(end) {
+                end -= 1;
+            }
+            let out = SkillsOut::GapDetected {
+                query: q[..end].to_owned(),
+                misses: n,
+            };
+            if proposals.offer(&format!("gap:{q}"), out) {
+                tel.query_misses.remove(&q);
+            }
+        }
+
+        // 2. Co-usage macro candidates.
+        let hot: Vec<String> = tel
+            .co_usage
+            .iter()
+            .filter(|(_, n)| **n >= cfg.co_usage_macro_threshold)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for pair in hot {
+            let out = SkillsOut::ConsolidationProposed {
+                reason: ConsolidationReason::CoUsageMacro,
+                paths: pair.split('|').map(str::to_owned).collect(),
+            };
+            if proposals.offer(&format!("macro:{pair}"), out) {
+                tel.co_usage.remove(&pair);
+            }
+        }
+
+        // 3. Category bloat.
         let mut per_cat: std::collections::BTreeMap<&str, Vec<&SkillRecord>> = Default::default();
         for r in &records {
             per_cat.entry(r.category.as_str()).or_default().push(r);
         }
         for (cat, rs) in &per_cat {
             if rs.len() > cfg.category_bloat_threshold {
-                let key = format!("bloat:{cat}");
-                if m.mark_reported(&key) {
-                    fx.outputs.push(SkillsOut::ConsolidationProposed {
-                        reason: ConsolidationReason::CategoryBloat,
-                        paths: rs.iter().map(|r| r.canonical_path.clone()).collect(),
-                    });
-                }
+                let out = SkillsOut::ConsolidationProposed {
+                    reason: ConsolidationReason::CategoryBloat,
+                    paths: rs
+                        .iter()
+                        .take(MAX_PROPOSAL_PATHS)
+                        .map(|r| r.canonical_path.clone())
+                        .collect(),
+                };
+                proposals.offer(&format!("bloat:{cat}"), out);
             }
         }
 
-        // 2. Duplicate overlap (integer Jaccard over title+description+tags tokens, per category).
+        // 4. Duplicate overlap (integer Jaccard over title+description+tags tokens, per category).
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
         for rs in per_cat.values() {
             // Token sets are computed once per record, not once per pair.
             let sets: Vec<BTreeSet<String>> = rs.iter().map(|r| token_set(r)).collect();
@@ -598,55 +672,66 @@ impl SkillsCoglet {
                     }
                     let permille = (inter * 1000 / uni) as u32;
                     if permille >= cfg.duplicate_overlap_permille {
-                        let (x, y) = (&rs[i].canonical_path, &rs[j].canonical_path);
-                        let key = format!("dup:{x}|{y}");
-                        if m.mark_reported(&key) {
-                            fx.outputs.push(SkillsOut::ConsolidationProposed {
-                                reason: ConsolidationReason::DuplicateOverlap,
-                                paths: vec![x.clone(), y.clone()],
-                            });
-                        }
+                        pairs.push((&rs[i].canonical_path, &rs[j].canonical_path));
                     }
                 }
             }
         }
-
-        // 3. Co-usage macro candidates.
-        let hot: Vec<(String, u64)> = tel
-            .co_usage
-            .iter()
-            .filter(|(_, n)| **n >= cfg.co_usage_macro_threshold)
-            .map(|(k, n)| (k.clone(), *n))
-            .collect();
-        for (pair, _) in hot {
-            let key = format!("macro:{pair}");
-            if m.mark_reported(&key) {
-                fx.outputs.push(SkillsOut::ConsolidationProposed {
-                    reason: ConsolidationReason::CoUsageMacro,
-                    paths: pair.split('|').map(str::to_owned).collect(),
-                });
-            }
-            tel.co_usage.remove(&pair);
+        // There can be more pairs than `MAX_REPORTED` remembers, so each pair is visited once per
+        // pass, over as many ticks as the budget needs. A changed pair set starts a new pass from
+        // where the last one got to, so that steady changes cannot starve the later pairs.
+        if pairs.is_empty() {
+            proposals.meta.dup_pass = None;
+            return Ok(());
         }
-
-        // 4. Query-miss gaps.
-        let gaps: Vec<(String, u64)> = tel
-            .query_misses
-            .iter()
-            .filter(|(_, n)| **n >= cfg.miss_gap_threshold)
-            .map(|(k, n)| (k.clone(), *n))
-            .collect();
-        for (q, n) in gaps {
-            let key = format!("gap:{q}");
-            if m.mark_reported(&key) {
-                fx.outputs.push(SkillsOut::GapDetected {
-                    query: q.clone(),
-                    misses: n,
-                });
-            }
-            tel.query_misses.remove(&q);
+        pairs.sort_unstable();
+        let digest = pairs_digest(&pairs);
+        let mut pass = proposals.meta.dup_pass.take().unwrap_or_default();
+        if pass.digest != digest {
+            pass.digest = digest;
+            pass.left = pairs.len() as u64;
         }
+        let start = pass.after.as_ref().map_or(0, |(x, y)| {
+            pairs.partition_point(|p| *p <= (x.as_str(), y.as_str()))
+        });
+        let left = usize::try_from(pass.left).unwrap_or(usize::MAX);
+        for &(x, y) in pairs.iter().cycle().skip(start).take(left) {
+            let out = SkillsOut::ConsolidationProposed {
+                reason: ConsolidationReason::DuplicateOverlap,
+                paths: vec![x.to_owned(), y.to_owned()],
+            };
+            if !proposals.offer(&format!("dup:{x}|{y}"), out) {
+                break;
+            }
+            pass.after = Some((x.to_owned(), y.to_owned()));
+            pass.left -= 1;
+        }
+        proposals.meta.dup_pass = Some(pass);
         Ok(())
+    }
+}
+
+/// One tick's proposals. Only an emitted key is marked reported.
+struct Proposals<'a> {
+    meta: &'a mut Meta,
+    fx: &'a mut Effects<SkillsOut>,
+    left: usize,
+}
+
+impl Proposals<'_> {
+    /// `false` when `out` does not fit this tick. An already reported key needs no room.
+    fn offer(&mut self, key: &str, out: SkillsOut) -> bool {
+        if self.meta.is_reported(key) {
+            return true;
+        }
+        let len = serde_json::to_vec(&out).map_or(usize::MAX, |b| b.len());
+        if len > self.left {
+            return false;
+        }
+        self.left -= len;
+        self.meta.mark_reported(key);
+        self.fx.outputs.push(out);
+        true
     }
 }
 

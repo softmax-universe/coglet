@@ -88,7 +88,8 @@ final class ShellModel: ObservableObject {
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
-        currentTurn: { [unowned self] in faceHost.hubConversation.turn }
+        currentTurn: { [unowned self] in faceHost.hubConversation.turn },
+        wholeTasks: { [unowned self] in browserService.wholeTasks }
     )
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
@@ -198,7 +199,8 @@ final class ShellModel: ObservableObject {
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
-                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -568,6 +570,7 @@ final class ShellModel: ObservableObject {
             })
         }
         browserServiceStorage = service
+        service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.updateCompanionBrowser(bundleID: $0)
         }

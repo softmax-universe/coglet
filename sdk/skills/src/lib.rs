@@ -13,7 +13,8 @@ pub mod uri;
 mod words;
 
 pub use coglet::{
-    ConsolidationReason, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta, TreeChange,
+    ConsolidationReason, MAX_PROPOSAL_BYTES, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut,
+    StepMeta, TreeChange,
 };
 pub use engine::{
     CatalogEntry, ChildHelp, DelegatedCommand, EngineError, Meta, NodeHelp, Outcome, OutcomeResult,
