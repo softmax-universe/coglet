@@ -35,11 +35,32 @@ struct MovieSurfaceView: View {
     var body: some View {
         Group {
             if let player = session.player {
-                VideoPlayer(player: player).onAppear { session.play() }
+                PlayerView(player: player).onAppear { session.play() }
             } else {
                 Color.black
             }
         }
         .background(Color.black)
+    }
+}
+
+/// `AVPlayerView` wrapped directly instead of SwiftUI's `VideoPlayer`. `VideoPlayer` lives in the
+/// `_AVKit_SwiftUI` overlay, and a build that referenced only that overlay did not link AVKit, so the
+/// app aborted resolving the `AVPlayerView` superclass. Naming the class here makes the app link AVKit.
+private struct PlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player = nil
     }
 }
