@@ -89,6 +89,15 @@ def validate_appcast(path, dmg, version, build, prefix):
         raise ValueError('Missing/invalid Ed25519 signature')
     return signature
 
+def appcast_build(path):
+    """The single build number an appcast offers."""
+    root = ET.parse(path).getroot()
+    builds = {element.text for element in root.iter(SPARKLE + 'version')}
+    builds |= {enclosure.get(SPARKLE + 'version') for enclosure in root.iter('enclosure')} - {None}
+    if len(builds) != 1 or not re.fullmatch(r'[0-9]+', value := builds.pop() or ''):
+        raise ValueError('Missing or ambiguous appcast build')
+    return int(value)
+
 def configure_bundle(app, version, build, mode, proof_public_key=None):
     path = Path(app) / 'Contents/Info.plist'
     data = plistlib.loads(path.read_bytes())
