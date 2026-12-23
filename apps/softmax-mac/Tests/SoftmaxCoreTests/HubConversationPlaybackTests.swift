@@ -44,6 +44,22 @@ final class HubConversationPlaybackTests: XCTestCase {
         XCTAssertEqual(synth.completions.count, 66)
         conversation.stop()
     }
+    @MainActor func testMilestonesFollowFirstWordsFirstAudioAndDrain() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var seen: [String] = []
+        conversation.onMilestone = { seen.append("\($0) \($1.rawValue)") }
+        conversation.begin("one")
+        XCTAssertEqual(seen, [])
+        conversation.receive(.speech(turn: "one", text: "hello", chunk: 0, final: true))
+        XCTAssertEqual(seen, ["one first_words"], "words arrive before the Mac has synthesized them")
+        synth.completions[0](.success([PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)]))
+        XCTAssertEqual(seen, ["one first_words", "one first_audio"])
+        device.renderedFrames = 1; device.callbacks[0]()
+        XCTAssertEqual(seen, ["one first_words", "one first_audio", "one playback_end"])
+    }
     @MainActor func testCorrelatedChunksPlayAndMoodReachesDriver() throws {
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()

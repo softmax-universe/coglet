@@ -305,6 +305,7 @@ import FoundationNetworking
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {
                 commitDeadline?.cancel(); commitDeadline = nil
                 turn = nil; committed = nil; began = false; submitted = false
+                mark(.transcript)
                 onTranscript?(transcript, activeOp)
             }
             return
