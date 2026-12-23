@@ -76,7 +76,7 @@ and the other ADR status decisions remain separate.
 | 0068 | [Harmless steps in Chrome need no approval](0068-harmless-steps-need-no-approval.md) | Accepted; amends ADR-0049 and ADR-0057 so choosing, opening, filtering and searching need no card, and dialogs without secrets can be used |
 | 0069 | [Coglets do whole tasks in Chrome](0069-coglets-do-chrome-tasks.md) | Accepted; amends ADR-0057 so that coglets do Chrome tasks and may press a button that sends, buys or deletes after a card for each press |
 | 0070 | [Recover the Mac app runtime after a reboot](0070-mac-runtime-reboot-recovery.md) | Accepted; amends ADR-0039 for the Mac app helper; real-Mac reboot qualification separate |
-| 0072 | [One active face in each place](0072-one-active-face-per-place.md) | Accepted; builds on ADR-0036 so the app's bear goes before the Chrome extension's, and that before a web page's own |
+| 0072 | [One active face in each place](0072-one-active-face-per-place.md) | Accepted; builds on ADR-0036 so the app's bear goes before the Chrome extension's, and that before a web page's own, and all of them speak for the person's own cogent |
 | 0073 | [Scripts for working buttons and widgets, approved one by one](0073-approved-page-scripts.md) | Accepted; amends ADR-0049, ADR-0057 and ADR-0064 so that Softmax may run a script on a page after the person has seen its code and said yes |
 | 0074 | [The adoption page keeps its own bear](0074-the-adoption-page-keeps-its-bear.md) | Rejected (2026-12-23); ADR-0072 holds on cogent.softmax.com too |
 

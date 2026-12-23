@@ -65,9 +65,18 @@ show(make(["TOKEN_BROKER_BIN": "/custom/token-broker"],
 // 5: the Mac's language reaches both transcription routes and the replies.
 show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
                                  language: "en-US", isExecutable: { _ in true }, pathExists: { _ in true }))
+// 6 and 7: the conversation is shared only if the person chose it and the sign-in tool is there.
+show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
+                                 sharesConversation: true, isExecutable: { $0 == "/Users/test/.local/bin/cloudflared" }, pathExists: { _ in false }))
+show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
+                                 sharesConversation: true, isExecutable: { _ in false }, pathExists: { _ in false }))
 '''
         configs = self._run_configuration(body)
-        self.assertEqual(len(configs), 6)
+        self.assertEqual(len(configs), 8)
+        self.assertEqual(configs[6]['app_presence']['cogent'], {'cloudflared': '/Users/test/.local/bin/cloudflared'})
+        for config in configs[:6] + configs[7:]:
+            self.assertNotIn('cogent', config['app_presence'])
+        configs = configs[:6]
         for config in configs[:3]:
             self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': []}])
             self.assertNotIn('realtime', config)

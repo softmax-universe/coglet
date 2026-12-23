@@ -374,7 +374,7 @@ fn clean(value: Value) -> Value {
 
 /// Takes out anything shaped like a key or token, and what follows a secret's
 /// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
-fn scrub(text: &str) -> String {
+pub(super) fn scrub(text: &str) -> String {
     const SHAPES: [&str; 12] = [
         "sk-",
         "sk_",

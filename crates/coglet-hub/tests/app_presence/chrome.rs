@@ -3,14 +3,20 @@
 use super::hermetic::{request, response};
 use coglet_hub::{
     Kernel,
-    app_presence::{Settings, clock, runtime::Runtime, socket},
+    app_presence::{Settings, clock, cogent, runtime::Runtime, socket},
     operator::socket::StateLock,
 };
 use coglet_proto::conversation::{self, Conversation, Message, Source, VERSION_V3};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
-use std::{os::unix::fs::PermissionsExt, path::Path, sync::Arc, time::Duration};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
+    io::AsyncReadExt,
     net::{TcpListener, UnixStream},
     time::timeout,
 };
@@ -74,6 +80,55 @@ async fn finish(c: &mut Conversation, turn: &str) -> String {
     }
 }
 
+/// The person's cogent on Cogora. It remembers one exchange in Chrome and what the app tells.
+async fn cogora(folder: &Path) -> (cogent::Settings, Arc<Mutex<Vec<(String, String)>>>) {
+    let tool = folder.join("cloudflared");
+    std::fs::write(&tool, "#!/bin/sh\necho aa.bb.cc\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let past = Arc::new(Mutex::new(vec![("In Chrome".into(), "Yes.".into())]));
+    let keeps = past.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            while !raw.ends_with(b"\r\n\r\n") {
+                raw.push(stream.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8(raw).unwrap().to_lowercase();
+            let length = head.split_once("content-length: ").unwrap().1;
+            let mut body = vec![0; length.lines().next().unwrap().parse().unwrap()];
+            stream.read_exact(&mut body).await.unwrap();
+            if head.starts_with("post /v1/commands ") {
+                response(stream, "application/json", br#"{"cwd":"/user/dana"}"#).await;
+                continue;
+            }
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let mut past = keeps.lock().unwrap().clone();
+            for told in body["body"]["catch_up"]["told"].as_array().unwrap() {
+                let text = |key: &str| told[key].as_str().unwrap().to_owned();
+                past.push((text("said"), text("answer")));
+            }
+            *keeps.lock().unwrap() = past.clone();
+            let answer = json!({"body":{"past":past,"number":body["body"]["number"]}});
+            response(
+                stream,
+                "text/event-stream",
+                format!("data: {answer}\n\n").as_bytes(),
+            )
+            .await;
+        }
+    });
+    (
+        cogent::Settings {
+            cloudflared: tool,
+            url,
+        },
+        past,
+    )
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn naming_chrome_beats_the_game_in_front() {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -94,6 +149,7 @@ async fn naming_chrome_beats_the_game_in_front() {
         Kernel::open_with_presence_clock(root, hub.id(), Arc::new(|| Some(1)), sample.clone())
             .unwrap();
     let llm = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (cogent, told) = cogora(logs.path()).await;
     let runtime = Runtime::start(
         root,
         &lock,
@@ -105,6 +161,7 @@ async fn naming_chrome_beats_the_game_in_front() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            cogent: Some(cogent),
             language: None,
             // Refuses at once, so replies arrive as text.
             tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
@@ -176,6 +233,15 @@ async fn naming_chrome_beats_the_game_in_front() {
         .as_str()
         .unwrap();
     assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
+    // What was said to the cogent in Chrome is part of the conversation. The game's is its own.
+    let earlier = first["messages"].to_string();
+    assert!(
+        earlier.contains(
+            r#"{"content":"In Chrome","role":"user"},{"content":"Yes.","role":"assistant"}"#
+        ),
+        "{earlier}"
+    );
+    assert!(!earlier.contains("Mine some iron"), "{earlier}");
     // The next request waits its turn, but its facts are from when it was asked.
     say(&mut c, "mute", "Anything new in Chrome?").await;
     assert_eq!(frame(&mut app).await["capability"], "context.now");
@@ -212,6 +278,23 @@ async fn naming_chrome_beats_the_game_in_front() {
     let done = json!({"choices":[{"message":{"role":"assistant","content":"No."}}]});
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "mute").await, "No.");
+    // The cogent hears the app's own exchanges, in order, and not the game's.
+    let heard = || told.lock().unwrap().clone();
+    for _ in 0..100 {
+        if heard().len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let pair = |said: &str, answer: &str| (said.to_owned(), answer.to_owned());
+    assert_eq!(
+        heard(),
+        [
+            pair("In Chrome", "Yes."),
+            pair("Open the shop in Chrome", "The shop is open."),
+            pair("Anything new in Chrome?", "No.")
+        ]
+    );
 
     // Without Chrome control in the app, the game keeps the request.
     drop(app);
@@ -268,6 +351,8 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];
     assert_eq!(web["route"], "computer");
+    assert_eq!(web["cogent"], "caught_up");
+    assert!(turns[0]["cogent"].is_null());
     assert_eq!(web["app_in_front"], "Minecraft");
     assert_eq!(web["text"], "Open the shop in Chrome");
     assert_eq!(web["outcome"], "done");
@@ -317,6 +402,7 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            cogent: None,
             language: Some("en-US".into()),
             tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
             llm_endpoint: format!("http://{}/v1/chat/completions", llm.local_addr().unwrap()),
