@@ -11,7 +11,16 @@ extension ShellModel {
         faceHost.updateFromShell()
     }
 
-    func applyHubPresenceUpdate(badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate]) {
+    /// Keeps the published value untouched unless access really changed.
+    private func updateCompanionAccess(_ change: (inout CompanionAppContext) -> Void) {
+        var next = faceHost.appContext
+        change(&next)
+        if next != faceHost.appContext { faceHost.appContext = next }
+    }
+    func updateCompanionBrowser(bundleID: String?) { updateCompanionAccess { $0.browserBundleID = bundleID } }
+
+    func applyHubPresenceUpdate(activeApp: String, badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate]) {
+        updateCompanionAccess { $0.routerReported(activeApp: activeApp, pending: pendingUpdates) }
         faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
         authoritativePendingDomainUpdates = pendingUpdates
         inFlightDomainConsumes = inFlightDomainConsumes.filter { domain, _ in
@@ -43,6 +52,7 @@ extension ShellModel {
     }
 
     func clearHubPresenceState() {
+        updateCompanionAccess { $0.routerDisconnected() }
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
         inFlightDomainConsumes.removeAll()
