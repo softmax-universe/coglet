@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `claude_code.*`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -11,7 +11,12 @@ public enum AgentToolName {
     public static let displayList = "display.list"
     public static let appsLaunch = "apps.launch"
     public static let screenShareConnect = "screen_share.connect"
-    public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect]
+    public static let claudeCodeFolders = "claude_code.folders"
+    public static let claudeCodeSend = "claude_code.send"
+    public static let claudeCodeResult = "claude_code.result"
+    public static let claudeCodeCancel = "claude_code.cancel"
+    public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
+                                       claudeCodeFolders, claudeCodeSend, claudeCodeResult, claudeCodeCancel]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -59,6 +64,17 @@ public enum AgentToolArguments {
         return id
     }
 
+    public struct ClaudeCodeSend: Equatable { public let folder: String; public let text: String; public let startsNew: Bool }
+
+    @MainActor public static func claudeCodeSend(_ args: [String: Any]) throws -> ClaudeCodeSend {
+        let v = try strings(args, required: ["folder": maxNameBytes, "text": ClaudeCodeSurface.maxTextBytes],
+                            optional: ["conversation": 16])
+        guard let folder = v["folder"], let text = v["text"],
+              ["continue", "new"].contains(v["conversation"] ?? "continue") else { throw Failure.invalid }
+        return ClaudeCodeSend(folder: folder.trimmingCharacters(in: .whitespacesAndNewlines), text: text,
+                              startsNew: v["conversation"] == "new")
+    }
+
     public static func empty(_ args: [String: Any]) throws { guard args.isEmpty else { throw Failure.invalid } }
 
     public static func name(_ args: [String: Any], key: String) throws -> String {
@@ -75,7 +91,8 @@ public enum AgentToolCatalog {
     }
     private static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
 
-    public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool) -> [[String: Any]] {
+    @MainActor public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool,
+                                          claudeCodeEnabled: Bool = false) -> [[String: Any]] {
         var tools: [[String: Any]] = []
         if displayEnabled {
             tools.append(entry(AgentToolName.displayShow,
@@ -97,12 +114,26 @@ public enum AgentToolCatalog {
                 "Open Screen Sharing to a saved remote computer by name.",
                 ["computer": string(AgentToolArguments.maxNameBytes)], required: ["computer"]))
         }
+        if claudeCodeEnabled {
+            let folder = ["folder": string(AgentToolArguments.maxNameBytes)]
+            tools.append(entry(AgentToolName.claudeCodeFolders,
+                "List the folders Claude Code may work in on this Mac, and whether each is busy.", [:]))
+            tools.append(entry(AgentToolName.claudeCodeSend,
+                "Send a message to Claude Code in one folder. It starts and returns at once; the reply comes later.",
+                ["folder": string(AgentToolArguments.maxNameBytes), "text": string(ClaudeCodeSurface.maxTextBytes),
+                 "conversation": ["type": "string", "enum": ["continue", "new"]] as [String: Any]],
+                required: ["folder", "text"]))
+            tools.append(entry(AgentToolName.claudeCodeResult,
+                "Read the status and reply of the last message sent to a folder.", folder, required: ["folder"]))
+            tools.append(entry(AgentToolName.claudeCodeCancel,
+                "Stop the message a folder is working on.", folder, required: ["folder"]))
+        }
         return tools
     }
 }
 
 /// Executes validated agent tool calls against the plugin entry points. Errors are data:
-/// `{"error": "Denied" | "Unsupported" | "Unavailable" | "Ambiguous" | "Unknown"}`.
+/// `{"error": "Denied" | "Unsupported" | "Unavailable" | "Ambiguous" | "Unknown" | "Busy"}`.
 @MainActor public final class AgentToolDispatcher {
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     public static let titlePrefix = "Shown by Babybear \u{2014} "
@@ -113,24 +144,28 @@ public enum AgentToolCatalog {
     private let resolver: AppNameResolver
     private let opener: () -> ScreenSharingOpening
     private let computers: RemoteComputerStore
+    private let claudeCode: ClaudeCodeSurface?
     private let isEnabled: (String) -> Bool
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, computers: RemoteComputerStore = RemoteComputerStore(),
-                resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
+                resolver: AppNameResolver = AppNameResolver(), claudeCode: ClaudeCodeSurface? = nil,
+                isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
-        self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
+        self.computers = computers; self.resolver = resolver
+        self.claudeCode = claudeCode; self.isEnabled = isEnabled
     }
 
     public var displayEnabled: Bool { isEnabled(DisplaySurfaceManager.pluginID) }
     public var appLauncherEnabled: Bool { isEnabled(AppLauncherCore.pluginID) }
     public var screenSharingEnabled: Bool { isEnabled(ScreenSharingCore.pluginID) }
+    public var claudeCodeEnabled: Bool { claudeCode != nil && isEnabled(ClaudeCodeSurface.pluginID) }
 
     /// The catalog to register: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
         AgentToolCatalog.entries(displayEnabled: displayEnabled, appLauncherEnabled: appLauncherEnabled,
-                                 screenSharingEnabled: screenSharingEnabled)
+                                 screenSharingEnabled: screenSharingEnabled, claudeCodeEnabled: claudeCodeEnabled)
     }
 
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
@@ -152,10 +187,25 @@ public enum AgentToolCatalog {
             case AgentToolName.screenShareConnect:
                 guard screenSharingEnabled else { return ["error": "Unavailable"] }
                 return await connect(try AgentToolArguments.name(args, key: "computer"))
+            case AgentToolName.claudeCodeFolders, AgentToolName.claudeCodeSend,
+                 AgentToolName.claudeCodeResult, AgentToolName.claudeCodeCancel:
+                guard claudeCodeEnabled, let claudeCode else { return ["error": "Unavailable"] }
+                return try Self.claudeCode(claudeCode, name, args)
             default:
                 return ["error": "Unsupported"]
             }
         } catch { return ["error": "Denied"] }
+    }
+
+    private static func claudeCode(_ surface: ClaudeCodeSurface, _ name: String, _ args: [String: Any]) throws -> [String: Any] {
+        switch name {
+        case AgentToolName.claudeCodeSend:
+            let request = try AgentToolArguments.claudeCodeSend(args)
+            return surface.send(folder: request.folder, text: request.text, startsNew: request.startsNew)
+        case AgentToolName.claudeCodeResult: return surface.result(folder: try AgentToolArguments.name(args, key: "folder"))
+        case AgentToolName.claudeCodeCancel: return surface.cancel(folder: try AgentToolArguments.name(args, key: "folder"))
+        default: try AgentToolArguments.empty(args); return surface.list()
+        }
     }
 
     // MARK: display

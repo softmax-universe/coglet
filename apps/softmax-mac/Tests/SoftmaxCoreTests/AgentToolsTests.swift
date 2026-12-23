@@ -24,6 +24,14 @@ import XCTest
         func open(_ url: URL) async -> Bool { opened.append(url); return true }
     }
 
+    private final class IdleClaude: ClaudeCodeRunning {
+        var isAvailable: Bool { false }
+        func start(_ invocation: ClaudeCodeInvocation,
+                   onExit: @escaping @MainActor (ClaudeCodeExit) -> Void) throws -> any ClaudeCodeProcess {
+            throw ClaudeCodeCLI.Failure.notInstalled
+        }
+    }
+
     private struct Rig {
         let tools: AgentToolDispatcher
         let host: FakeHost
@@ -44,11 +52,13 @@ import XCTest
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
         let launcher = FakeLauncher(apps), opener = FakeOpener()
         let registry = PluginRegistry(defaults: defaults)
-        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor] {
+        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
+                           ClaudeCodeSurface.descriptor] {
             registry.register(descriptor)
         }
+        let claude = ClaudeCodeSurface(runner: IdleClaude(), store: ClaudeCodeFolderStore(defaults: defaults))
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener },
-                                        computers: store, isEnabled: { registry.isEnabled($0) })
+                                        computers: store, claudeCode: claude, isEnabled: { registry.isEnabled($0) })
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
@@ -59,7 +69,10 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(names(rig).contains { $0.hasPrefix("claude_code.") }, "Claude Code is off until the user turns it on")
+        rig.registry.setEnabled(true, id: ClaudeCodeSurface.pluginID)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
+        rig.registry.setEnabled(false, id: ClaudeCodeSurface.pluginID)
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
         XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect"])
         rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
@@ -70,6 +83,7 @@ import XCTest
 
     func testCatalogSchemasAreClosedObjects() throws {
         let rig = try make(); defer { rig.cleanup() }
+        rig.registry.setEnabled(true, id: ClaudeCodeSurface.pluginID)
         for entry in rig.tools.catalog() {
             let parameters = try XCTUnwrap(entry["parameters"] as? [String: Any])
             XCTAssertEqual(parameters["type"] as? String, "object")
