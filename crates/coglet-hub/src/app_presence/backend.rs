@@ -1,4 +1,5 @@
 //! One serialized writer for Face, foreground, and domain lifecycle changes.
+use super::unread;
 use crate::{
     Error, Kernel, Store,
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
@@ -68,12 +69,12 @@ struct Local {
 /// blocking executor. No independent SQLite connection races presence revisions.
 pub struct AppPresenceBackend {
     kernel: Kernel,
-    cogent: String,
+    pub(super) cogent: String,
     attention: String,
     face: String,
     host: EndpointId,
     local: Arc<Mutex<Local>>,
-    writer: tokio::sync::Mutex<()>,
+    pub(super) writer: tokio::sync::Mutex<()>,
     tx: watch::Sender<FacePresenceSnapshot>,
     app_tx: watch::Sender<(FacePresenceSnapshot, String)>,
     sample: Arc<dyn Fn() -> Option<MonotonicSample> + Send + Sync>,
@@ -247,7 +248,7 @@ impl AppPresenceBackend {
         self.transition("domain disconnected").await?;
         Ok(())
     }
-    async fn store<T: Send + 'static>(
+    pub(super) async fn store<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Store) -> crate::Result<T> + Send + 'static,
     ) -> Result<T> {
@@ -291,7 +292,7 @@ impl AppPresenceBackend {
             (self.sample)(),
         );
         let status = Some(domain_status());
-        let (snap, pending_rows) = self.store(move |s| {
+        let (snap, pending) = self.store(move |s| {
             let old = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
             let present: Vec<String> = serde_json::from_value(old["present"].clone())?;
             let add: Vec<_> = desired.iter().filter(|x| !present.contains(x)).cloned().collect();
@@ -308,7 +309,7 @@ impl AppPresenceBackend {
                 }
             }
             let v = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
-            let pending = s.domain_pending_updates(&cogent)?;
+            let pending = unread::pending(s, &cogent)?;
             let present: Vec<String> = serde_json::from_value(v["present"].clone())?;
             Ok((
                 FacePresenceSnapshot {
@@ -327,8 +328,7 @@ impl AppPresenceBackend {
         self.app_tx
             .send_replace((snap.clone(), self.focus().active_app));
         self.tx.send_replace(snap.clone());
-        self.publish_presence_update(snap.revision, pending_domain_updates(pending_rows))
-            .await?;
+        self.publish_presence_update(snap.revision, pending).await?;
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
             .await?;
         Ok(snap)
@@ -447,7 +447,7 @@ impl AppPresenceBackend {
                 domain.to_owned(),
                 stored_speech.clone(),
             );
-            let pending_rows = self
+            let pending = self
                 .store(move |s| {
                     s.domain_record_unread_update(
                         &cogent,
@@ -455,7 +455,7 @@ impl AppPresenceBackend {
                         &delivery_id,
                         &stored_for_db,
                     )?;
-                    s.domain_pending_updates(&cogent)
+                    unread::pending(s, &cogent)
                 })
                 .await?;
             {
@@ -467,8 +467,7 @@ impl AppPresenceBackend {
                 );
             }
             let revision = self.tx.borrow().revision;
-            self.publish_presence_update(revision, pending_domain_updates(pending_rows))
-                .await?;
+            self.publish_presence_update(revision, pending).await?;
         }
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
             .await
@@ -486,39 +485,26 @@ impl AppPresenceBackend {
             domain.to_owned(),
             Self::domain_id(domain),
         );
-        let (drained, pending_rows) = self
+        let (drained, pending) = self
             .store(move |s| {
                 let drained =
                     s.domain_drain_unread_updates_ordered(&cogent, &domain_owned, &domain_coglet)?;
-                let pending = s.domain_pending_updates(&cogent)?;
+                let pending = unread::pending(s, &cogent)?;
                 Ok((drained, pending))
             })
             .await?;
-        let mut texts = Vec::with_capacity(drained.len());
-        for (delivery_id, text) in drained {
-            let order = u128::from_str_radix(&delivery_id, 16).unwrap_or_else(|_| {
-                let mut l = self.local.lock().unwrap();
-                l.update_clock += 1;
-                l.update_clock
-            });
-            self.retain_domain_update(order, domain.to_owned(), text.clone());
-            texts.push(text);
-        }
+        let texts = self.retain_read_updates(domain, drained);
         let revision = self.tx.borrow().revision;
-        self.publish_presence_update(revision, pending_domain_updates(pending_rows))
-            .await?;
+        self.publish_presence_update(revision, pending).await?;
         drop(_writer);
         Ok((domain_badge(domain).label, texts))
     }
     pub async fn pending_domain_updates(&self) -> Result<Vec<PendingDomainUpdate>> {
         let _writer = self.writer.lock().await;
         let cogent = self.cogent.clone();
-        let rows = self
-            .store(move |s| s.domain_pending_updates(&cogent))
-            .await?;
-        Ok(pending_domain_updates(rows))
+        self.store(move |s| unread::pending(s, &cogent)).await
     }
-    async fn publish_presence_update(
+    pub(super) async fn publish_presence_update(
         &self,
         revision: u64,
         pending: Vec<PendingDomainUpdate>,
@@ -649,6 +635,11 @@ impl AppPresenceBackend {
             l.recent_domain_updates.pop_front();
         }
     }
+    pub(super) fn next_update_order(&self) -> u128 {
+        let mut l = self.local.lock().unwrap();
+        l.update_clock += 1;
+        l.update_clock
+    }
     pub fn domain_recent_turns(&self, domain: &str) -> Vec<String> {
         self.local
             .lock()
@@ -744,17 +735,6 @@ pub fn domain_badge(domain: &str) -> PresenceBadge {
             label
         },
     }
-}
-fn pending_domain_updates(rows: Vec<(String, u32)>) -> Vec<PendingDomainUpdate> {
-    rows.into_iter()
-        .filter(|(domain, count)| valid_companion_domain(domain) && (1..=256).contains(count))
-        .take(8)
-        .map(|(domain, count)| PendingDomainUpdate {
-            badge: domain_badge(&domain),
-            domain,
-            count,
-        })
-        .collect()
 }
 fn sanitize_proactive_speech(payload: &serde_json::Value) -> Option<(String, String)> {
     let kind = payload.get("kind").and_then(serde_json::Value::as_str);
