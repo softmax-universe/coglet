@@ -12,7 +12,6 @@ use reqwest::{
 };
 use std::{future::Future, time::Duration};
 
-pub const PCM_CONTENT_TYPE: &str = "audio/pcm;rate=24000;channels=1;format=s16le";
 pub const MAX_TTS_TEXT_BYTES: usize = 4096;
 /// About 41.6 s of 24 kHz s16le mono audio.
 pub const MAX_PCM_STREAM_BYTES: usize = 2_000_000;

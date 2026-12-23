@@ -1,13 +1,26 @@
 # ADR-0058: Where Babybear conversation send and reply run
 
-- Status: Accepted for placement only (option 1); implemented in the installed
-  Work host, not deployed. Reply text, the reply producer and the meaning of a
-  send receipt remain open. Configuration and behavior are in the
+- Status: Accepted (option 1) with the 2026-12-23 amendment below; implemented
+  in the installed Work host, not deployed. Configuration and behavior are in the
   [hub README](../../crates/coglet-hub/README.md#conversation-ingress-adr-0058-local-3).
 - Date: 2026-12-22
 - Authors: Coglet contributors
 - Related PR: PR containing this ADR.
 - Supersedes / superseded by: none
+
+## Amendment (2026-12-23)
+
+The owner answered ask `00ec55b2481444d289e3eaba7e9fee39` with `approve_build`.
+This supersedes the limits and open questions below where they differ.
+
+- `conversation.reply.get` may return bounded `messaging.chat_message` reply text
+  and a `messaging.chat_receipt`, only on the service-UID `local-3` socket.
+- Queued sends survive runtime restart and session disconnect. They are still
+  discarded at grant expiry and on a newer grant epoch, and are never replayed
+  past either. A reboot fence (ADR-0070) and a changed owner, source or actor
+  discard them too.
+- Conversation keeps serving when the Work peer or listener ends. Work stays
+  down until the host is restarted.
 
 ## Context
 

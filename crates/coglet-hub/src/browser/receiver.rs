@@ -283,18 +283,4 @@ impl Store {
             .map_err(|_| Error::Unavailable)?;
         self.work_browser_ack_assignment(witness, &receipt, now)
     }
-
-    /// Historical report queue admission is not Face consumption/provider ack.
-    pub fn work_browser_reconcile_report_receiver(
-        &mut self,
-        witness: &Witness,
-        runtime: &RuntimeService,
-        request: &str,
-        now: &WorkClock,
-    ) -> Result<()> {
-        let receipt = runtime
-            .browser_report_receipt(request)
-            .map_err(|_| Error::Unavailable)?;
-        self.work_browser_ack_report(witness, &receipt, now)
-    }
 }

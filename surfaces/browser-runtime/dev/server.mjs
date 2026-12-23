@@ -21,8 +21,9 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
-/** `chat` starts the chat adapter: `{ adapter, key, url }`, its program, the file with
- *  the key, and the address of the model if it is not OpenRouter's. `accounts` is what
+/** `chat` starts the chat adapter: `{ adapter, key, url, hear }`, its program, the file
+ *  with the key, and the addresses of the model and of what turns speech into text if they
+ *  are not OpenRouter's. With only `url` nothing hears. `accounts` is what
  *  stands in for softmax.com, and turns Softmax Connect on, at `publicUrl`. */
 export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
   port ??= await freePort();
@@ -66,12 +67,14 @@ export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
   process.once("exit", () => { model?.kill(); daemon.kill(); }); // Also after an error.
   if (chat) {
     const catalog = JSON.parse(readFileSync(new URL("guests/chat.catalog.json", root)));
+    if (chat.hear || !chat.url) catalog.actions["chat.hear"] = { request: "payload_json" };
     const made = await call("POST", "/v1/adapters", { name: "Chat model", catalog: { adapter_id: "chat-model", ...catalog } });
     if (made.status !== 201) throw new Error(`registering the chat adapter: ${JSON.stringify(made)}`);
     writeFileSync(`${dir}/chat.token`, made.body.token, { mode: 0o600 });
     model = spawn(chat.adapter, [
       "chat", "--cogora-url", url.replace("http", "ws"), "--adapter-token-file", `${dir}/chat.token`,
       "--api-key-file", chat.key, ...(chat.url ? ["--model-url", chat.url] : []),
+      ...(chat.hear ? ["--hear-url", chat.hear] : []),
     ], { stdio: "inherit", env: { ...process.env, RUST_LOG: log } });
   }
   for (const [name, { wasm, ...manifest }] of Object.entries(demos)) await store(name, wasm, manifest);

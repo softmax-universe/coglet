@@ -7,11 +7,15 @@
  *   Enter / Space   open or close the details       ArrowLeft / ArrowRight   fold, unfold
  *   < / >           sort by the column before or after      r   reverse the order
  *   t               tree or flat list                       i   leave out what is idle
+ *   *               open everything below the row, or fold it again
  */
-import { COLUMNS, GROUPS, Rates, columnsFor, rowsOf, short, shownRows, summaryOf } from './rows.mjs';
+import { COLUMNS, GROUPS, Rates, columnsFor, foldToFit, isNarrowed, rowsOf, short, shownRows, summaryOf } from './rows.mjs';
 
 const ROW_PX = 22;
 const HOLD_MS = 4_000; // rows stay in place this long after the pointer moved over them
+const OPEN_ROWS = 40; // a tree opens as far as it fits in about this many rows
+const DEEPEST = 10; // levels below this one are not moved in further, so that the names stay readable
+const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -20,6 +24,8 @@ const el = (tag, className, text) => {
   return n;
 };
 const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+function chosen() { try { return localStorage.getItem(CHOICE); } catch { return null; } }
 
 export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   const pane = el('section', 'obs-table');
@@ -42,9 +48,14 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     b.addEventListener('click', act);
     return b;
   };
-  const treeBtn = toggle('Tree', 'Show what is inside what (t)', () => setTree(!view.tree));
+  const treeBtn = toggle('Tree', 'Show what is inside what (t)', () => setTree(true));
+  const listBtn = toggle('List', 'Show all in one order (t)', () => setTree(false));
+  const shape = el('div', 'tp-shape');
+  shape.setAttribute('role', 'group');
+  shape.setAttribute('aria-label', 'Tree or list');
+  shape.append(treeBtn, listBtn);
   const activeBtn = toggle('Active only', 'Leave out what is idle (i)', () => setActiveOnly(!view.activeOnly));
-  toggles.append(filter, treeBtn, activeBtn);
+  toggles.append(filter, shape, activeBtn);
   summary.append(chips, sums);
 
   const grid = el('div', 'tp-grid');
@@ -64,7 +75,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { sort: 'busy', down: true, tree: false, query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const view = { sort: 'busy', down: true, tree: chosen() !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const known = new Set(); // the branches that were folded or opened once
   let model = null, rows = new Map(), shown = [], columns = [], selected = new Set();
   let cursor = null, paused = false, waiting = null, raf = 0, rowSeq = 0, movedAt = -Infinity, layout = '', widths = '';
   const drawn = new Map(); // id -> { row, cells }
@@ -75,6 +87,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   function refresh() {
     if (pane.hidden || !model) return;
     rows = rowsOf(model, rates);
+    foldToFit(rows, view.collapsed, known, OPEN_ROWS);
     drawSummary();
     arrange(performance.now() - movedAt < HOLD_MS);
   }
@@ -92,7 +105,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (!shown.length) empty.textContent = rows.size > 1 ? 'Nothing matches the filter.' : 'Nothing is here yet.';
     if (!shown.some(r => r.id === cursor)) cursor = shown.find(r => selected.has(r.id))?.id ?? null;
     drawRows();
-    const all = summaryOf(rows).count, seen = shown.filter(r => r.counted).length;
+    const all = summaryOf(rows).count, seen = shown.reduce((n, r) => n + (r.counted ? 1 : 0) + (isFolded(r) ? r.below : 0), 0);
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
   }
 
@@ -123,10 +136,44 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   }
 
   function sortBy(key, down) { view.sort = key; view.down = down; arrange(); }
-  function setTree(on) { view.tree = on; treeBtn.setAttribute('aria-pressed', String(on)); arrange(); showCursor(); }
-  function setActiveOnly(on) { view.activeOnly = on; activeBtn.setAttribute('aria-pressed', String(on)); arrange(); }
-  function setGroup(group) { view.group = view.group === group ? '' : group; drawSummary(); arrange(); }
-  function fold(id, on) { view.collapsed[on ? 'add' : 'delete'](id); arrange(); }
+  function drawShape() {
+    treeBtn.setAttribute('aria-pressed', String(view.tree));
+    listBtn.setAttribute('aria-pressed', String(!view.tree));
+  }
+  function setTree(on) {
+    if (on === view.tree) return;
+    view.tree = on;
+    try { localStorage.setItem(CHOICE, on ? 'tree' : 'list'); } catch { /* the page may keep nothing */ }
+    drawShape(); keepPlace(arrange); showCursor();
+  }
+  function openTo(id) {
+    for (let up = rows.get(id)?.parent; up; up = rows.get(up)?.parent) view.collapsed.delete(up);
+  }
+  /** The row the person is at stays in view when what hid the folds is gone. */
+  function keepPlace(change) {
+    const id = cursor;
+    change();
+    if (id === null || !view.tree || isNarrowed(view) || shown.some(r => r.id === id) || !rows.has(id)) return;
+    openTo(id);
+    cursor = id;
+    arrange(); showCursor();
+  }
+  const isFolded = r => view.tree && r.kids.length > 0 && view.collapsed.has(r.id) && !isNarrowed(view);
+  function setActiveOnly(on) { view.activeOnly = on; activeBtn.setAttribute('aria-pressed', String(on)); keepPlace(arrange); }
+  function setGroup(group) { view.group = view.group === group ? '' : group; drawSummary(); keepPlace(arrange); }
+  /** The rows around it stay where they are, under the pointer. */
+  function fold(id, on) { view.collapsed[on ? 'add' : 'delete'](id); arrange(true); }
+  /** Opens a branch with all in it; if all of it is open, folds it. */
+  function openAll(r) {
+    const branches = [];
+    for (let todo = [r], x; (x = todo.pop());) {
+      if (x.kids.length) branches.push(x.id);
+      for (const k of x.kids) todo.push(rows.get(k));
+    }
+    if (branches.some(id => view.collapsed.has(id))) for (const id of branches) view.collapsed.delete(id);
+    else for (const id of branches) view.collapsed.add(id);
+    arrange(true);
+  }
 
   // ------------------------------------------------------------------- drawing
 
@@ -198,10 +245,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       drawn.set(r.id, d = { row, cells });
     }
     const { row, cells } = d;
-    const folded = view.collapsed.has(r.id) && r.kids.length > 0 && view.tree;
-    const v = view.tree && (r.container || folded) ? r.sum : r.own;
-    const asleep = r.group === 'stopped' || r.group === 'unknown' || (r.own.rate === 0 && r.own.waiting === 0 && r.group !== 'failing');
-    row.className = `tp-row state-${r.group}${asleep ? ' asleep' : ''}${r.container ? ' container' : ''}`
+    const folded = isFolded(r), whole = view.tree && (r.container || folded);
+    const { word, group } = whole ? r.branch : r;
+    const v = whole ? r.sum : r.own;
+    const asleep = group === 'stopped' || group === 'unknown' || (v.rate === 0 && v.waiting === 0 && group !== 'failing');
+    row.className = `tp-row state-${group}${asleep ? ' asleep' : ''}${r.container ? ' container' : ''}`
       + `${selected.has(r.id) ? ' selected' : ''}${cursor === r.id ? ' cursor' : ''}`;
     row.style.transform = `translateY(${index * ROW_PX}px)`;
     row.setAttribute('aria-rowindex', String(index + 2));
@@ -215,7 +263,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       if (c.key === 'name') {
         const [arrow, prefix, name, below] = cell.children;
         cell.className = 'tp-cell name';
-        cell.style.paddingLeft = view.tree ? `${r.depth * 14}px` : '';
+        const indent = view.tree ? Math.min(r.depth, DEEPEST) * 16 : 0;
+        cell.style.paddingLeft = `${indent}px`;
+        cell.style.backgroundSize = `${indent}px 100%`; // the lines of the tree
         put(arrow, !view.tree ? '' : r.kids.length ? (folded ? '▸' : '▾') : ' ');
         put(prefix, view.tree || !r.prefix ? '' : `\u200e${r.prefix}\u200e`);
         put(name, r.name);
@@ -223,10 +273,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         cell.title = `${r.prefix}${r.name}`;
       } else if (c.key === 'trend') {
         cell.className = 'tp-cell trend';
-        drawTrend(cell, view.tree && (r.container || folded) || (r.own.steps ?? r.own.time) === null ? null : rates.trend(r.id));
+        drawTrend(cell, whole || (r.own.steps ?? r.own.time) === null ? null : rates.trend(r.id));
       } else {
         // A dash is a number this row lacks; a row that reports no numbers at all stays empty.
-        const value = c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value);
+        const value = c.key === 'word' ? word : c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value);
         const faint = c.number && (value === null || value === 0);
         const bad = c.key === 'failed' && value > 0;
         cell.className = `tp-cell ${c.key}${c.number ? ' num' : ''}${faint ? ' faint' : ''}`
@@ -283,15 +333,16 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       Enter: () => { if (r) onSelect(r.id, e.shiftKey); }, ' ': () => { if (r) onSelect(r.id, e.shiftKey); },
       ArrowLeft: () => {
         if (!view.tree || !r) return;
-        if (r.kids.length && !view.collapsed.has(r.id)) fold(r.id, true);
+        if (r.kids.length && !isFolded(r) && !isNarrowed(view)) fold(r.id, true);
         else if (r.parent) moveTo(shown.findIndex(x => x.id === r.parent));
       },
       ArrowRight: () => {
         if (!view.tree || !r?.kids.length) return;
-        if (view.collapsed.has(r.id)) fold(r.id, false); else moveTo(at + 1);
+        if (isFolded(r)) fold(r.id, false); else moveTo(at + 1);
       },
       '<': () => sortTo(sortable[i - 1]), '>': () => sortTo(sortable[i + 1]),
       r: () => sortBy(view.sort, !view.down),
+      '*': () => { if (view.tree && r?.kids.length && !isNarrowed(view)) openAll(r); },
       t: () => setTree(!view.tree), i: () => setActiveOnly(!view.activeOnly),
     };
     if (!Object.hasOwn(keys, e.key)) return;
@@ -314,16 +365,21 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
     if (!id) return;
     cursor = id;
-    if (view.tree && e.target.className === 'tp-fold') { fold(id, !view.collapsed.has(id)); return; }
+    if (view.tree && e.target.className === 'tp-fold') {
+      // While a filter is on, every match is shown and nothing is folded.
+      if (isNarrowed(view)) arrange(true); else fold(id, !view.collapsed.has(id));
+      return;
+    }
     onSelect(id, e.shiftKey || e.metaKey || e.ctrlKey);
   });
-  filter.addEventListener('input', () => { view.query = filter.value; grid.scrollTop = 0; arrange(); });
+  filter.addEventListener('input', () => { view.query = filter.value; grid.scrollTop = 0; keepPlace(arrange); });
   filter.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { filter.value = ''; view.query = ''; arrange(); grid.focus(); }
+    if (e.key === 'Escape') { filter.value = ''; view.query = ''; keepPlace(arrange); grid.focus(); }
     else if (e.key === 'Enter' || e.key === 'ArrowDown') { grid.focus(); moveTo(0); }
     else return;
     e.preventDefault(); e.stopPropagation();
   });
+  drawShape();
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
   observer?.observe(grid);
 
@@ -332,7 +388,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     toolbar: toggles,
     /** Takes a new model. Numbers are counted also while the table is hidden or paused. */
     render(next, isNewScope = false) {
-      if (isNewScope || !next) { rates.clear(); view.collapsed.clear(); cursor = null; }
+      if (isNewScope || !next) { rates.clear(); view.collapsed.clear(); known.clear(); cursor = null; }
       if (next) {
         for (const n of next.nodes.values()) rates.add(n.id, n.stats);
         rates.keep(id => next.nodes.has(id));
@@ -340,13 +396,13 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       if (paused && next && !isNewScope) { waiting = next; return; }
       waiting = null;
       model = next;
-      if (model) refresh();
+      if (model) keepPlace(refresh);
       else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); body.style.height = ''; empty.hidden = true; chips.replaceChildren(); sums.replaceChildren(); }
     },
     show(on) {
       pane.hidden = !on;
       layout = '';
-      if (on) refresh();
+      if (on) keepPlace(refresh);
     },
     setPaused(on) {
       paused = on;
@@ -363,12 +419,12 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     /** Brings a row into view, whatever hides it. */
     reveal(id) {
       if (!rows.has(id)) return;
-      for (let up = rows.get(id).parent; up; up = rows.get(up)?.parent) view.collapsed.delete(up);
+      openTo(id);
       arrange();
       if (!shown.some(r => r.id === id)) {
         view.query = filter.value = ''; view.group = ''; view.activeOnly = false;
         activeBtn.setAttribute('aria-pressed', 'false');
-        if (rows.get(id).container) { view.tree = true; treeBtn.setAttribute('aria-pressed', 'true'); }
+        if (rows.get(id).container) { view.tree = true; drawShape(); }
         drawSummary(); arrange();
       }
       cursor = id;

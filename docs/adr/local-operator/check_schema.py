@@ -157,7 +157,8 @@ if "--memory-only" not in sys.argv:
         check({"version": "local-2", "operation_id": ID, "op": "manage.tail_log", "receipt": applied, "result": {"hex": bad_hex, "next_offset": 9}, "error": None}, False)
 if "--memory-only" not in sys.argv:
     applied = {"operation_id": ID, "state": "applied", "step": 1, "error": None}
-    received = {"receipts": [{"request_id": ID, "delivered": True, "message_id": "m-1"}]}
+    message = {"network": "phone", "conversation_id": "c1", "message_id": "m-1", "sender_id": "bot", "text": "hi", "received_ms": 1}
+    received = {"receipts": [{"request_id": ID, "delivered": True, "message_id": "m-1"}], "messages": [message]}
     for op, value, good, wrong in [
         ("conversation.send", {"kind": "messaging.chat_send", "payload": {}}, None, received),
         ("conversation.reply.get", {"request_id": ID}, received, None),
@@ -179,6 +180,8 @@ if "--memory-only" not in sys.argv:
         check(bad, False)
         check({"version": "local-3", "operation_id": ID, "op": op, "receipt": None, "result": None, "error": error}, True)
     check({"version": "local-3", "operation_id": ID, "op": "conversation.send", "timeout_ms": 1000, "params": {"kind": "messaging.chat_receipt", "payload": {}}}, False)
-    check({"version": "local-3", "operation_id": ID, "op": "conversation.reply.get", "receipt": applied, "result": {"receipts": received["receipts"] * 17}, "error": None}, False)
+    check({"version": "local-3", "operation_id": ID, "op": "conversation.reply.get", "receipt": applied, "result": {**received, "receipts": received["receipts"] * 2}, "error": None}, False)
+    for wrong in [{"receipts": []}, {**received, "messages": [message] * 2}, {**received, "messages": [{**message, "extra": 1}]}]:
+        check({"version": "local-3", "operation_id": ID, "op": "conversation.reply.get", "receipt": applied, "result": wrong, "error": None}, False)
 scope = "ADR-0048 memory-only schema" if "--memory-only" in sys.argv else "ADR-0018 schema (ADR-0031/0035 identities)"
 print(f"{scope}: {count['valid']} valid and {count['invalid']} invalid controls passed")

@@ -93,9 +93,6 @@ impl Call {
     pub fn llm_complete(coglet: &str, model: &str, units: u64, payload: &Value) -> Self {
         Self::new(coglet, Boundary::LlmComplete, model, None, units, payload)
     }
-    pub fn llm_chat(coglet: &str, model: &str, units: u64, payload: &Value) -> Self {
-        Self::new(coglet, Boundary::LlmChat, model, None, units, payload)
-    }
     pub fn adapter_act(coglet: &str, adapter: &str, action: &str, payload: &Value) -> Self {
         Self::new(
             coglet,

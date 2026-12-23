@@ -7,7 +7,6 @@ state are local tool formats, not new runtime or wire contracts.
 
 import copy
 import importlib.util
-import json
 from pathlib import Path
 import sys
 
