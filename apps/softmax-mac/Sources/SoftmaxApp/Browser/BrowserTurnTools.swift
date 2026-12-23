@@ -43,7 +43,8 @@ public final class BrowserTurnTools {
         "browser.add_bookmark": "Add a bookmark, approved each time",
         "browser.delete_cookies": "Delete a site's cookies by name, approved each time",
         "browser.press": "Press a button that sends, buys or deletes, approved each time",
-        "browser.add_script": "Run a script on a task tab's page, with its code approved each time"
+        "browser.add_script": "Run a script on a task tab's page, with its code approved each time",
+        "browser.attach_file": "Ask the person for a file, on a card in Chrome, and put it into a file field"
     ]
     /// Offered in the catalog alone: it asks the router to do whole Chrome tasks with its
     /// coglets (ADR-0069). They call the operations above.
@@ -67,7 +68,9 @@ public final class BrowserTurnTools {
         "browser.watches": ("task.watches", ["action", "id"]),
         "browser.print": ("task.print", ["tab_id"]),
         "browser.load_more": ("task.load_more", ["tab_id"]),
-        "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"])
+        "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"]),
+        // The extension's card is where the person chooses the file and approves (ADR-0075).
+        "browser.attach_file": ("task.attach_file", ["tab_id", "nav_seq", "ref", "summary"])
     ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [

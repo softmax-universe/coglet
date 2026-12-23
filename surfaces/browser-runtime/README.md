@@ -356,6 +356,6 @@ the two `cargo` commands, or change the last argument.
 - A journal grows in memory for as long as its coglet runs. When the memory is
   full, the Worker starts again without its coglets.
 - ABI 1.2 reads, Work and database coglets are refused.
-- A step takes about 40 to 120 ms with a 1.3 MB guest, because the runtime hashes
-  and compares the whole snapshot several times.
+- A step takes about 40 ms with a 0.9 MB guest, and more with a larger one, because
+  the runtime hashes the whole snapshot, code included.
 - Tested in Chromium only.

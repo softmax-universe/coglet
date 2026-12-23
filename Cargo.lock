@@ -1012,10 +1012,10 @@ dependencies = [
 name = "coglet-seat"
 version = "0.1.0"
 dependencies = [
- "ciborium",
  "coglet-engine",
  "coglet-engine-wasmtime",
  "coglet-fs",
+ "coglet-guest-rust",
  "coglet-types",
  "coglet-wasi",
  "libc",

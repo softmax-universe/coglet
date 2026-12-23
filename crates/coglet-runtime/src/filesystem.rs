@@ -103,27 +103,6 @@ pub(crate) fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
 
 pub(crate) use coglet_fs::reserved_collision;
 
-fn valid_hex(text: &str) -> bool {
-    const HIGH: u64 = 0x8080_8080_8080_8080;
-    const fn all(byte: u8) -> u64 {
-        u64::from_ne_bytes([byte; 8])
-    }
-    // Eight bytes at a time. A snapshot's code is megabytes of hex, checked in
-    // every step, also where the target has no vector instructions. With every
-    // byte below 0x80, adding `0x80 - n` sets its high bit if it is `n` or more,
-    // and never carries into the next byte.
-    fn valid(word: u64) -> bool {
-        let from = |n: u8| word.wrapping_add(all(0x80 - n));
-        let digit = from(b'0') & !from(b'9' + 1);
-        let letter = from(b'a') & !from(b'f' + 1);
-        word & HIGH == 0 && (digit | letter) & HIGH == HIGH
-    }
-    let (words, rest) = text.as_bytes().as_chunks::<8>();
-    text.len().is_multiple_of(2)
-        && words.iter().all(|word| valid(u64::from_ne_bytes(*word)))
-        && rest.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 impl Snapshot {
     pub fn new(files: BTreeMap<String, String>) -> Result<Self> {
         for (path, bytes) in &files {
@@ -141,7 +120,7 @@ impl Snapshot {
             {
                 return Err("file/directory collision with reserved host file".into());
             }
-            if !valid_hex(bytes) {
+            if !coglet_types::is_lower_hex_pairs(bytes) {
                 return Err("snapshot requires lowercase even-length hex".into());
             }
             // Regular files cannot be ancestors of other files.
@@ -188,7 +167,7 @@ impl Snapshot {
             return Err("file/directory collision with reserved host file".into());
         }
         if let Some(bytes) = after {
-            if !valid_hex(bytes) {
+            if !coglet_types::is_lower_hex_pairs(bytes) {
                 return Err("snapshot requires lowercase even-length hex".into());
             }
             let mut prefix = path;
@@ -430,26 +409,6 @@ mod tests {
         for alias in ["/data/runtime", "/data/runtime/work-clock.json/child"] {
             assert!(Snapshot::new(BTreeMap::from([(alias.into(), String::new())])).is_err());
         }
-    }
-
-    #[test]
-    fn chunked_hex_validation_matches_scalar_at_every_boundary_and_byte() {
-        for len in 0..130 {
-            assert_eq!(valid_hex(&"a".repeat(len)), len % 2 == 0);
-            for pos in 0..len {
-                for byte in 0..=255u8 {
-                    let mut bytes = vec![b'a'; len];
-                    bytes[pos] = byte;
-                    if let Ok(text) = std::str::from_utf8(&bytes) {
-                        let expected = len % 2 == 0
-                            && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-                        assert_eq!(valid_hex(text), expected, "{len}/{pos}/{byte}");
-                    }
-                }
-            }
-        }
-        assert!(!valid_hex("é"));
-        assert!(!valid_hex("🦀"));
     }
 
     #[test]
