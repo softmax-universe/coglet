@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Your Cogent</title>
+<!-- What js/connect.js shows in a corner of any site. Cogora's crates/cogorad/src/connect.rs
+     has the other side of /v1/connect. -->
+<style>
+  :root { color-scheme: light; font: .95rem/1.4 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: .75rem; box-sizing: border-box; }
+  main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .5rem; padding: 1.75rem 1rem 1rem; border-radius: 1rem;
+    background: #fff; color: #222; box-shadow: 0 .1rem .6rem #0004; }
+  p { margin: 0; text-align: center; overflow-wrap: anywhere; }
+  coglet-babybear { width: 100%; }
+  coglet-babybear::part(bear) { width: 9rem; margin: auto; }
+  #wake { all: unset; cursor: pointer; border-radius: 50%; }
+  #wake canvas { display: block; width: 9rem; height: 9rem; }
+  :focus-visible { outline: 2px solid; }
+  button { font: inherit; cursor: pointer; }
+  #adopt { padding: .4rem 1rem; border: 0; border-radius: 2rem; background: #222; color: #fff; }
+  .plain { padding: 0; border: 0; background: none; color: #555; font-size: .8rem; text-decoration: underline; }
+  #hide { position: absolute; top: .4rem; right: .6rem; font-size: 1rem; text-decoration: none; }
+</style>
+<main>
+  <button id="hide" class="plain" type="button" aria-label="Hide">×</button>
+  <p id="says" aria-live="polite"></p>
+  <button id="wake" type="button" aria-label="Talk to this Cogent" hidden><canvas width="288" height="288"></canvas></button>
+  <coglet-babybear always cogent="cogent" hidden></coglet-babybear>
+  <button id="adopt" type="button" hidden>Adopt me</button>
+  <button id="have" class="plain" type="button" hidden>I have a Softmax account</button>
+  <button id="leave" class="plain" type="button" hidden>Sign out</button>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const says = (text) => { $("says").textContent = text; };
+  const bear = document.querySelector("coglet-babybear");
+  // The site around this frame learns its size and nothing else.
+  const tell = (message) => { if (parent !== window) parent.postMessage(message, "*"); };
+  new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
+  const hide = () => { sessionStorage.setItem("hidden", "yes"); document.body.hidden = true; tell({ cogent: "hidden" }); };
+  $("hide").addEventListener("click", hide);
+
+  const call = (method, path, body) => fetch(`/v1/connect${path}`, {
+    method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body),
+  });
+  const about = async () => (await call("GET", "")).json();
+  /** Starts over as whoever the browser is now. */
+  const again = () => location.reload();
+  let now; // {state, cogent}
+
+  /** Nobody yet: a bear that costs nothing until somebody clicks it. */
+  async function wait() {
+    const [{ draw }, { default: expressions }, { Player }] = await Promise.all(
+      ["draw", "expressions", "pose"].map((name) => import(`./js/babybear/${name}.js`)));
+    const player = new Player(expressions), canvas = $("wake").firstElementChild;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const paint = () => {
+      if ($("wake").hidden) return;
+      draw(canvas.getContext("2d"), player.pose(performance.now() / 1000, calm.matches));
+      if (calm.matches) setTimeout(paint, 500); else requestAnimationFrame(paint);
+    };
+    says("Hello! I am a Cogent and nobody has adopted me yet. Will you talk to me?");
+    $("wake").hidden = $("have").hidden = false;
+    paint();
+    $("wake").addEventListener("click", meet, { once: true });
+  }
+
+  /** The visitor gets a Cogent of their own. */
+  async function meet() {
+    says("One moment…");
+    const met = await call("POST", "").catch(() => undefined);
+    if (!met?.ok) return says("I cannot talk to anybody new right now. Please come back later.");
+    now = await about();
+    if (now.state !== "nobody") return talk(true);
+    // The browser kept no cookie for this frame.
+    says("Your browser keeps me from remembering you here. ");
+    const link = Object.assign(document.createElement("a"), { href: location.href, target: "_blank", textContent: "Meet me in a tab of my own." });
+    $("says").append(link);
+    $("wake").hidden = true;
+  }
+
+  async function talk(open = false) {
+    const before = sessionStorage.getItem("before");
+    sessionStorage.removeItem("before");
+    const mine = now.state === "account";
+    let greeting = mine ? "" : "I am so glad you came! Ask me anything. And if you like me, you can adopt me.";
+    if (mine && before === now.cogent) greeting = "You adopted me! I am yours now, and I remember what we said.";
+    else if (mine && before !== null) greeting = "Here I am, your own Cogent.";
+    bear.setAttribute("greeting", greeting);
+    says("");
+    $("wake").hidden = true;
+    $("adopt").hidden = $("have").hidden = mine;
+    $("leave").hidden = !mine;
+    await import("./js/babybear.js");
+    const { watch } = await import("./js/coglet-runtime.js");
+    watch(({ event }) => {
+      if (event === "disconnected") says("I lost the connection. Trying again…");
+      if (event === "connected") says("");
+      if (event === "signed-out") again();
+    });
+    if (open || before !== null) bear.talk();
+  }
+
+  /** Softmax's own page, in a window of its own, signs in or creates the account. */
+  let ticket;
+  async function signIn() {
+    // Only a click may open a window, so it cannot wait for the address.
+    const shown = open("", "softmax-connect", "popup,width=480,height=720");
+    if (!shown) return says("Please allow this page to open a window, and try again.");
+    const asked = await call("POST", "/sign-in").catch(() => undefined);
+    if (!asked?.ok) { shown.close(); return says("I cannot reach Softmax right now. Please try again."); }
+    sessionStorage.setItem("before", now.cogent ?? "");
+    shown.location = (await asked.json()).url;
+    says("Go on in the new window.");
+  }
+  addEventListener("message", async ({ origin, data }) => {
+    if (origin !== location.origin || typeof data?.connected !== "string" || data.connected === ticket) return;
+    ticket = data.connected;
+    if ((await call("POST", "/claim", { ticket })).ok) again();
+    else says("That did not work. Please try again.");
+  });
+  $("adopt").addEventListener("click", signIn);
+  $("have").addEventListener("click", signIn);
+  $("leave").addEventListener("click", async () => { await call("POST", "/sign-out"); again(); });
+  // If somebody signed in elsewhere, or that window could not say so.
+  addEventListener("focus", async () => {
+    const { state, cogent } = await about().catch(() => now) ?? {};
+    if (now && (state !== now.state || cogent !== now.cogent)) again();
+  });
+
+  if (sessionStorage.getItem("hidden")) hide();
+  else {
+    now = await about();
+    if (now.state === "nobody") wait();
+    // Their Cogent is made if it is not there, and gets new code if there is some.
+    else if ((await call("POST", "")).ok) talk();
+    else says("Your Cogent is not available right now. Please come back later.");
+  }
+</script>
+</html>

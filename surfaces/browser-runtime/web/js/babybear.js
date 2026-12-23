@@ -10,6 +10,9 @@
 // With `cogent="PATH"`, a coglet that Cogora runs answers and holds the conversation
 // (guests/cogent.rs). PATH is resolved as for `coglet`.
 //
+// The bubble starts with the text of the attribute `greeting`, and `talk()` opens the
+// field as a click does.
+//
 // Babybear shows in one place: in the Softmax app while that runs on this computer,
 // else in the window that the Softmax extension opens, whose element has the
 // attribute `window`, else here. Anywhere else the coglet is stopped and nothing drawn. An element
@@ -57,7 +60,7 @@ class Babybear extends HTMLElement {
       form button { font: inherit; padding: .25rem .4rem; }
     </style>
     <p id="bubble" aria-live="polite"></p>
-    <button id="bear" type="button"><canvas></canvas></button>
+    <button id="bear" part="bear" type="button"><canvas></canvas></button>
     <form hidden>
       <input aria-label="Say something to Babybear" placeholder="Talk to me" maxlength="4000" autocomplete="off">
       <button id="mic" type="button" aria-label="Speak" aria-pressed="false" hidden>🎤</button>
@@ -77,11 +80,10 @@ class Babybear extends HTMLElement {
   }
 
   #converse() {
-    this.#button.addEventListener("click", async () => {
-      this.#form.hidden = !this.#form.hidden;
-      if (this.#form.hidden) return this.#quiet();
-      this.#field.focus();
-      this.#mic.hidden = !await canListen();
+    this.#button.addEventListener("click", () => {
+      if (this.#form.hidden) return this.talk();
+      this.#form.hidden = true;
+      this.#quiet();
     });
     // The rest of the page takes a click in here for one on the bear.
     this.#form.addEventListener("click", (event) => event.stopPropagation());
@@ -112,6 +114,12 @@ class Babybear extends HTMLElement {
     };
     aloud(localStorage.getItem("babybear-aloud") !== "false");
     this.#sound.addEventListener("click", () => aloud(this.#sound.ariaPressed !== "true"));
+  }
+
+  async talk() {
+    this.#form.hidden = false;
+    this.#field.focus();
+    this.#mic.hidden = !await canListen();
   }
 
   #ask(text, voice) {
@@ -185,7 +193,7 @@ class Babybear extends HTMLElement {
       });
       const made = await response.json();
       this.#show("idle");
-      this.#bubble.textContent = "";
+      this.#bubble.textContent = this.getAttribute("greeting") ?? "";
       if (response.ok) return { id: made.coglet_id, url: `${coglets}/babybear` };
       console.warn(`Babybear cannot run ${source}: ${made.error}`);
     } catch (error) { console.warn(`Babybear cannot run ${source}: ${error}`); }

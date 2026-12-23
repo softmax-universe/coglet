@@ -9,6 +9,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub mod code;
+
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
@@ -39,11 +41,12 @@ const CARD_EACH_TIME: [&str; 3] = [
 const CARD_ONCE_PER_TASK: [&str; 2] = ["browser.history", "browser.cookies"];
 pub const MAX_PAGE_BYTES: usize = 12_000;
 /// Results that hold what a page says.
-pub const PAGE_KEYS: [&str; 4] = [
+pub const PAGE_KEYS: [&str; 5] = [
     "untrusted_page",
     "untrusted_text",
     "untrusted_matches",
     "untrusted_value",
+    "untrusted_output",
 ];
 /// Page views always kept in the conversation. Short ones, such as an answer to
 /// a query, stay longer: as long as all of them fit in the size of this many.
@@ -79,9 +82,10 @@ You can also do tasks in the person's Chrome browser with the chrome_ tools. Use
 - You cannot submit, send, buy, publish or delete anything on a page. If the person asked for that, leave the page ready, keep it as "waiting" and name the button they should press.
 - An error means the call did not work, unless its note says otherwise. Never look for a way around site_not_allowed, site_blocked, not_permitted_in_chrome or permission_denied."#;
 
-/// Added when the app offers `browser.query`.
-pub const QUERY_INSTRUCTIONS: &str = r#"
-- To find something that chrome_snapshot does not show, or to learn how a page is built, use chrome_query. It searches the whole page. Never say that something is not on a page before you have looked for it that way."#;
+/// Added when the app offers `browser.query` and what else code needs.
+pub const CODE_INSTRUCTIONS: &str = r#"
+- To find something that chrome_snapshot does not show, or to learn how a page is built, use chrome_query. It searches the whole page. Never say that something is not on a page before you have looked for it that way.
+- To visit many pages, or to filter, sort or add up many items, write one chrome_code script instead of many calls."#;
 
 /// Added when the app offers any operation that asks the person first.
 pub const CARD_INSTRUCTIONS: &str = r#"
