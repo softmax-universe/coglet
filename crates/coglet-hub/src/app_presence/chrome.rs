@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn the_coglets_have_every_chrome_operation_of_the_planner() {
         let graph = include_str!("chrome/graph.json");
-        let all = coglet_llm::computer::CAPABILITIES.into_iter();
+        let all = coglet_llm::computer::CAPABILITIES.iter().copied();
         let missing: Vec<&str> = all
             .filter(|name| is_browser(name) && *name != TASK)
             .filter(|name| !graph.contains(&json!(name).to_string()))

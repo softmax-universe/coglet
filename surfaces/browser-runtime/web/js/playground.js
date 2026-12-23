@@ -25,8 +25,12 @@ let who = { state: "nobody" }; // what GET /v1/connect says
 
 // Who has the Softmax app or its Chrome extension has a bear already, and this one is not
 // drawn (ADR-0072). It has nothing to adopt then, and the page is a place for their bear to
-// play. That one uses the page as a person does, and writes actions into a field.
+// play. That one uses the page as a person does, and writes actions into a field. The
+// extension's can also speak for this page's Cogent. Then the papers stay, and the bear gets
+// what the page shows and sends what the Cogent does.
 let away; // whether that is so, undefined until known
+/** What this page has to say about the papers, also while its bear is not drawn. */
+const tell = (text) => { if (away) $("wrong").textContent = text; else bear.say(text); };
 $("act").addEventListener("submit", async (event) => {
   event.preventDefault();
   const lines = $("what").value.split("\n").map((line) => line.replace(/^[\s>-]+/, "").trim()).filter(Boolean).slice(0, 40);
@@ -130,11 +134,12 @@ bear.page = (unasked, voice) => {
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
   return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
-bear.addEventListener("cogent-answer", async ({ detail }) => {
+bear.act = async (lines) => {
   since = [];
   acts += 1;
-  await world.act(detail.do).finally(() => { acts -= 1; });
-});
+  return world.act(lines).finally(() => { acts -= 1; });
+};
+bear.addEventListener("cogent-answer", ({ detail }) => bear.act(detail.do));
 bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon); });
 /** Gets somebody new a Cogent, or connects again to the one they have. Resolves to whether
  *  they have one. */
@@ -148,16 +153,16 @@ async function greet() {
     const before = who.cogent;
     who = await met.json();
     if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
+    if (world.home !== (who.state === "account")) return again(); // Before anything here replaces what that one has.
     const mine = saved();
     if (!before && mine) load(mine); else save(); // The first answer may never have come.
-    if (world.home !== (who.state === "account")) return again();
     reconnect();
     return true;
   }
   tried = false;
   bear.giveUp();
   bear.feel("sad");
-  bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
+  tell(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
     : who.state === "nobody" ? "I cannot talk to anybody new right now. We can still play."
       : "I cannot find my words right now. Please ask me again in a moment.");
   return false;
@@ -246,9 +251,9 @@ $("sign").addEventListener("click", async () => {
   if (who.state === "nobody" && !await meet()) return;
   save();
   leave();
-  try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
+  try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); tell(error.message); }
 });
-$("have").addEventListener("click", () => { save(); signIn().catch((error) => bear.say(error.message)); });
+$("have").addEventListener("click", () => { save(); signIn().catch((error) => tell(error.message)); });
 $("tag").addEventListener("click", () => {
   $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
   $("name").focus({ preventScroll: true });
@@ -278,6 +283,7 @@ function party() {
 const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 let knows;
 const begun = new Promise((resolve) => { knows = resolve; });
+bear.prepared = begun;
 let came;
 async function begin() {
   came = location.hash.slice(1);
@@ -325,14 +331,21 @@ async function hello() {
   bear.say("Look, I can reach anything on this page. Catch!");
   await world.act(["move ball 52 90", "hop ball"]);
 }
+/** That bear speaks for the Cogent of this session, which may be newer than this page. */
+async function current() {
+  const now = await connect("GET").then((r) => r.ok ? r.json() : who).catch(() => who);
+  if (now.state === who.state && now.cogent === who.cogent) return;
+  if (now.state === "nobody") again(); else meet();
+}
 const known = new Promise((resolve) => {
   const turn = () => {
     if (bear.theirs === undefined) return;
     away = bear.theirs;
     document.body.dataset.bear = away ? "theirs" : "ours";
-    world.alone = away;
+    document.body.toggleAttribute("data-yours", bear.yours);
+    world.guest(away, bear.yours);
     resolve();
-    if (away) { clearTimeout(soon); $("how").textContent = world.guide(); return; }
+    if (away) { clearTimeout(soon); $("how").textContent = world.guide(); if (bear.yours && ready) current(); return; }
     if (behind) leave();
     if (bear.waits && bear.lost) meet();
     if (ready) hello();

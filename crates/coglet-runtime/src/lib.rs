@@ -15,6 +15,7 @@ pub mod intercept_chain;
 
 mod catalog;
 pub mod cogent_namespace;
+pub use execution::cogent_messages::{CogentMessages, MessageClock, MessageServices, MessageStore};
 mod contract_profile;
 mod trusted_catalog;
 pub use contract_profile::ContractProfile;

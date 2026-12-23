@@ -81,12 +81,13 @@ export class Pointer {
     return undefined;
   }
 
-  /** In words, for a question that was spoken, or typed, or for a remark. Without
+  /** `voice` is whether they spoke, or `{from, to}`, when. In words, for a question that was spoken, or typed, or for a remark. Without
    *  `quotes` it has no words of the page, which may be made of a text of the person. */
   describe({ voice = false, quotes = true } = {}) {
     const now = performance.now(), say = ({ text, more }) => `${text}${quotes && more ? more : ""}`;
     const ago = ({ to }) => to >= now ? "now" : `${Math.max(1, Math.round((now - to) / 1000))} s ago`;
-    const spoke = voice && now - (this.#spoke?.to ?? 0) < 15_000 ? this.#spoke : undefined; // Not with the microphone's button.
+    const spoke = voice?.to ? { from: voice.from - Date.now() + now, to: voice.to - Date.now() + now }
+      : voice && now - (this.#spoke?.to ?? 0) < 15_000 ? this.#spoke : undefined; // Not with the microphone's button.
     let meant = [], before = this.#on.filter(({ to }) => now - to < LONG);
     if (spoke) {
       meant = before.filter(({ from, to }) => to >= spoke.from - 300 && from <= spoke.to);

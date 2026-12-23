@@ -679,6 +679,22 @@ impl DeviceHandler {
             method: original, ..
         } = &b.selector
         {
+            if original == coglet_proto::provision::METHOD {
+                // Connection-scoped authority: there is no per-target
+                // `hub.provision` grant to join with `hub.receipt`.
+                let policy = self.inner.dynamic_targets_policy.as_ref();
+                return self.inner.authority.runtime_boundary_provision_receipt(
+                    self.inner.config.hub,
+                    self.inner.config.device,
+                    &b.target,
+                    &scope,
+                    &Self::grant("hub.receipt", &b.target, pin.grant_generation),
+                    policy.ok_or_else(deny)?.provision_grant_generation,
+                    pin.delegation_generation,
+                    self.clock_fn(),
+                    |_, recheck| apply(recheck, &|_| Ok(())),
+                );
+            }
             self.inner.authority.runtime_boundary_receipt(
                 self.inner.config.hub,
                 self.inner.config.device,

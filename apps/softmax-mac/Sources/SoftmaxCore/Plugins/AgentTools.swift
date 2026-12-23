@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`, `music.*`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `music.*`, `reminders.*`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -13,8 +13,11 @@ public enum AgentToolName {
     public static let screenShareConnect = "screen_share.connect"
     public static let musicNowPlaying = "music.now_playing"
     public static let musicControl = "music.control"
+    public static let remindersSet = "reminders.set"
+    public static let remindersList = "reminders.list"
+    public static let remindersCancel = "reminders.cancel"
     public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
-                                       musicNowPlaying, musicControl]
+                                       musicNowPlaying, musicControl, remindersSet, remindersList, remindersCancel]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -62,6 +65,14 @@ public enum AgentToolArguments {
         return id
     }
 
+    /// JSON numbers only: `true` and `"5"` are not integers.
+    static func integer(_ raw: Any, in range: ClosedRange<Int>) throws -> Int {
+        guard !(raw is String), let number = raw as? NSNumber, String(cString: number.objCType) != "c",
+              (Double(range.lowerBound)...Double(range.upperBound)).contains(number.doubleValue),
+              number.doubleValue == number.doubleValue.rounded() else { throw Failure.invalid }
+        return number.intValue
+    }
+
     public static func empty(_ args: [String: Any]) throws { guard args.isEmpty else { throw Failure.invalid } }
 
     public static func name(_ args: [String: Any], key: String) throws -> String {
@@ -79,7 +90,7 @@ public enum AgentToolCatalog {
     private static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
 
     public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool,
-                               musicEnabled: Bool) -> [[String: Any]] {
+                               musicEnabled: Bool, remindersEnabled: Bool) -> [[String: Any]] {
         var tools: [[String: Any]] = []
         if displayEnabled {
             tools.append(entry(AgentToolName.displayShow,
@@ -113,6 +124,18 @@ public enum AgentToolCatalog {
                             "description": "Only with set_volume, where it is required."] as [String: Any],
                  "player": player], required: ["action"]))
         }
+        if remindersEnabled {
+            tools.append(entry(AgentToolName.remindersSet,
+                "Set a timer or reminder on this Mac. Give in_seconds for \"in 20 minutes\", or at for a clock time in the person's local time, never both. Say the due time it returns. A reminder is one-time.",
+                ["text": ["type": "string", "maxLength": AgentToolArguments.maxNameBytes,
+                          "description": "What to show when it is due, for example \"Take the bread out\"."] as [String: Any],
+                 "in_seconds": ["type": "integer", "minimum": 1, "maximum": Int(RemindersCore.maxDelay)] as [String: Any],
+                 "at": ["type": "string", "description": "Local time, exactly YYYY-MM-DDTHH:MM:SS."] as [String: Any]],
+                required: ["text"]))
+            tools.append(entry(AgentToolName.remindersList, "List the timers and reminders that are waiting, with their ids and local due times.", [:]))
+            tools.append(entry(AgentToolName.remindersCancel, "Cancel a timer or reminder. List them first to get its id.",
+                ["id": ["type": "integer", "minimum": 1] as [String: Any]], required: ["id"]))
+        }
         return tools
     }
 }
@@ -130,15 +153,17 @@ public enum AgentToolCatalog {
     private let opener: () -> ScreenSharingOpening
     private let computers: RemoteComputerStore
     private let music: MusicControlCore
+    private let reminders: RemindersCore
     private let isEnabled: (String) -> Bool
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
-                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling,
+                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, reminders: RemindersCore,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
         self.music = MusicControlCore(controller: music)
+        self.reminders = reminders
         self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
     }
 
@@ -146,11 +171,13 @@ public enum AgentToolCatalog {
     public var appLauncherEnabled: Bool { isEnabled(AppLauncherCore.pluginID) }
     public var screenSharingEnabled: Bool { isEnabled(ScreenSharingCore.pluginID) }
     public var musicEnabled: Bool { isEnabled(MusicControlCore.pluginID) }
+    public var remindersEnabled: Bool { isEnabled(RemindersCore.pluginID) }
 
     /// The catalog to register: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
         AgentToolCatalog.entries(displayEnabled: displayEnabled, appLauncherEnabled: appLauncherEnabled,
-                                 screenSharingEnabled: screenSharingEnabled, musicEnabled: musicEnabled)
+                                 screenSharingEnabled: screenSharingEnabled, musicEnabled: musicEnabled,
+                                 remindersEnabled: remindersEnabled)
     }
 
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
@@ -178,6 +205,13 @@ public enum AgentToolCatalog {
             case AgentToolName.musicControl:
                 guard musicEnabled else { return ["error": "Unavailable"] }
                 return try await music.control(args)
+            case AgentToolName.remindersSet, AgentToolName.remindersList, AgentToolName.remindersCancel:
+                guard remindersEnabled else { return ["error": "Unavailable"] }
+                switch name {
+                case AgentToolName.remindersSet: return try reminders.set(args)
+                case AgentToolName.remindersList: return try reminders.list(args)
+                default: return try reminders.cancel(args)
+                }
             default:
                 return ["error": "Unsupported"]
             }

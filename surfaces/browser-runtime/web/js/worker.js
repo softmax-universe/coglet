@@ -2,11 +2,14 @@
 // to Cogora, so a busy page cannot stall them and page code never touches their
 // state. Everything here lasts as long as that connection.
 import { loadCore } from "./core.js";
-import { openSocket, openStream } from "./link.js";
-import { MemoryFile } from "./wasi.js";
+import { openSocket, openStream, signedOut } from "./link.js";
+import { hex, MemoryFile } from "./wasi.js";
 
-const COGORA = new URL(new URL(self.location.href).searchParams.get("cogora") ?? "/", import.meta.url);
-const open = COGORA.origin === self.location.origin ? openSocket : openStream;
+const asked = new URL(self.location.href).searchParams;
+const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
+/** An extension's page. It may not run code from a server, so only its own copies run. */
+const ELSEWHERE = COGORA.origin !== self.location.origin;
+const open = ELSEWHERE ? openStream : openSocket;
 const LONGEST_WAIT = 30_000; // Between two tries to connect.
 const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 
@@ -105,14 +108,15 @@ const calls = {
 
 const fromCogora = {
   registered: ({ runtime_id, path, owner }) => status("connected", { runtime: runtime_id, path, owner }),
-  error: ({ message }) => status("refused", { error: message }),
+  error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
       if (!Object.hasOwn(calls, op)) throw new Error(`unknown call ${op}`);
       calls[op](request);
       send({ type: "reply", call, ok: {} });
     } catch (error) {
-      status("refused", { coglet: request.coglet_id, error: error.message });
+      const code = error.message.startsWith("not_packaged:") ? "not_packaged" : "refused";
+      status("refused", { coglet: request.coglet_id, error: error.message, code });
       send({ type: "reply", call, error: error.message });
     }
   },
@@ -147,7 +151,7 @@ const fromPage = {
   },
 };
 
-/** One connection, from register to close. Resolves to whether it registered. */
+/** One connection, from register to close. Resolves to whether it registered, and why it ended. */
 function connection() {
   return new Promise((resolve) => {
     let registered = false;
@@ -157,11 +161,11 @@ function connection() {
         registered ||= message.type === "registered";
         fromCogora[message.type]?.(message);
       },
-      closed() {
+      closed(reason) {
         // Cogora has forgotten these coglets, so nobody could reach them.
         for (const id of [...coglets.keys()]) stop(id);
-        status("disconnected");
-        resolve(registered);
+        status("disconnected", { reason });
+        resolve({ registered, reason });
       },
     });
   });
@@ -171,7 +175,19 @@ function connection() {
 async function signedIn() {
   const options = { redirect: "manual", cache: "no-store", credentials: "include" };
   const response = await fetch(new URL("/v1/runtimes", COGORA), options);
-  return response.status !== 401 && response.type !== "opaqueredirect";
+  return !signedOut(response);
+}
+
+/** Reads the coglets that the page has with it, and has the core run nothing else. */
+async function onlyPackaged() {
+  const wasm = await Promise.all(asked.getAll("coglet").map(async (name) => {
+    const url = new URL(name, self.location.origin);
+    if (url.origin !== self.location.origin) throw new Error(`${name} is not in this package`);
+    const response = await fetch(url, { redirect: "error" });
+    if (!response.ok) throw new Error(`${name} is not in this package`);
+    return hex(new Uint8Array(await response.arrayBuffer()));
+  }));
+  core.command({ op: "packaged", wasm });
 }
 
 async function start() {
@@ -179,10 +195,13 @@ async function start() {
   self.onmessage = ({ data }) => early.push(data);
   core = await loadCore(await WebAssembly.compileStreaming(fetch(new URL("../core.wasm", import.meta.url))),
     (error) => post({ type: "broken", error: String(error) }));
+  if (ELSEWHERE) await onlyPackaged();
   self.onmessage = ({ data }) => fromPage[data.type]?.(data);
   early.forEach((data) => fromPage[data.type]?.(data));
   for (let wait = 1000; ; wait = Math.min(2 * wait, LONGEST_WAIT)) {
-    if (await connection()) wait = 1000;
+    const { registered, reason } = await connection();
+    if (reason === "signed-out") return status("signed-out");
+    if (registered) wait = 1000;
     else if (!await signedIn().catch(() => true)) return status("signed-out");
     await new Promise((resolve) => setTimeout(resolve, wait * (0.5 + Math.random() / 2)));
   }

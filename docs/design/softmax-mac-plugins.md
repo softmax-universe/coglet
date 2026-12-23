@@ -266,12 +266,15 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
+| `reminders.set` | `text` (<= 200 B), and one of `in_seconds` (1 second to 366 days) or `at` (local `YYYY-MM-DDTHH:MM:SS`) | `{id, text, due}`; `{error: "InThePast"}`, `"InvalidTime"` or `"TextTooLong"`; at 50 waiting: `{error: "TooMany"}` |
+| `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
+| `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
-  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`. The bridge re-reads the catalog at
+  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -315,6 +318,25 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   like the other Mac tools.
 - Not yet: playing a named song, artist or playlist. Spotify's script interface plays only a
   known track address, so finding one needs its web API and a sign-in.
+
+## Reminders (`reminders`, kind `adapter`)
+
+A built-in plugin, enabled by default, for timers and one-time reminders. It needs no macOS permission.
+
+- **Saved first.** `RemindersCore` writes the list to this app's defaults before the tool answers. A
+  reminder is removed only when the person closes it or cancels it, so it survives a restart.
+- **Shown by Babybear.** A due reminder appears in the reply bubble with one sound, whatever the
+  voice and text choices are, and stays until its close button is clicked. It waits while the person
+  is talking, or a reply is arriving or on screen. If a reply or a failure message takes its place, it
+  comes back afterwards. All that are due share the bubble, and closing it closes them all.
+- **Hiding Babybear hides it.** A reminder that comes due brings Babybear up once. If the person hides
+  Babybear, it stays hidden until Babybear is shown again or another reminder comes due.
+- **Times.** `at` is this Mac's local time when the reminder is set, and is kept as one moment: after
+  travel it still comes due at that moment. Changing the Mac's clock moves timers with it.
+- **Only while Softmax runs.** One that comes due while the Mac sleeps or Softmax is closed appears
+  within 30 seconds of waking, or at the next launch.
+- Switching the plugin off keeps what is waiting and shows nothing until it is on again.
+- Not yet: repeating reminders, snooze, and speaking the reminder aloud.
 
 ## Non-goals
 

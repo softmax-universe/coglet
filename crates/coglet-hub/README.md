@@ -876,7 +876,7 @@ forced-cancellation scheduling; the retained daemon-tail target is separate.
 Only the installed Work host serves `local-3`, and only in a build with
 `installed-work-host,private-ownership-foundation`. The hub daemon's
 `operator.sock` refuses it. The `hub-work-host` workflow builds that pair and runs
-the `installed_work` tests on `main`; label a PR `hub-ci` to run it before merging. The protected host configuration takes one optional
+the `coglet-hub` tests with it on `main`; label a PR `hub-ci` to run it before merging. The protected host configuration takes one optional
 `conversation` object, which a trusted local admin writes:
 
 ```json

@@ -384,6 +384,7 @@ impl DeviceHandler {
                 private_pending_reads: Mutex::new(BTreeMap::new()),
                 #[cfg(feature = "private-ownership-foundation")]
                 receiver_publication_authority: std::sync::OnceLock::new(),
+                messages: std::sync::OnceLock::new(),
                 config,
                 adapters,
                 receiver_drains: Mutex::new(receiver_drains),

@@ -46,10 +46,11 @@ import XCTest
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor] {
+                           MusicControlCore.descriptor, RemindersCore.descriptor] {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music,
+                                        reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         computers: store, isEnabled: { registry.isEnabled($0) })
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -63,7 +64,9 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
-        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control"])
+        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control",
+                                         "reminders.set", "reminders.list", "reminders.cancel"])
+        rig.registry.setEnabled(false, id: RemindersCore.pluginID)
         rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
         XCTAssertEqual(names(rig), ["screen_share.connect", "music.now_playing", "music.control"])
         rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
@@ -225,6 +228,17 @@ import XCTest
         let off = await rig.tools.perform("music.control", ["action": "pause"])
         XCTAssertEqual(off["error"] as? String, "Unavailable")
         XCTAssertEqual(rig.music.ran, ["now_playing on spotify"])
+    }
+
+    func testReminderToolsWorkOnlyWhileEnabled() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let set = await rig.tools.perform("reminders.set", ["text": "Tea", "in_seconds": 60])
+        XCTAssertEqual(set["text"] as? String, "Tea")
+        let denied = await rig.tools.perform("reminders.set", ["text": "Tea"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: RemindersCore.pluginID)
+        let off = await rig.tools.perform("reminders.list", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
     }
 
     func testUnknownToolIsUnsupported() async throws {

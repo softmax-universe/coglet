@@ -135,7 +135,7 @@ public enum MusicScript {
     public nonisolated static func request(_ args: [String: Any]) throws -> (command: MusicCommand, player: MusicPlayer?) {
         guard Set(args.keys).isSubset(of: ["action", "volume", "player"]),
               let action = args["action"] as? String else { throw AgentToolArguments.Failure.invalid }
-        let volume = try args["volume"].map(level)
+        let volume = try args["volume"].map { try AgentToolArguments.integer($0, in: 0...100) }
         guard (volume != nil) == (action == "set_volume") else { throw AgentToolArguments.Failure.invalid }
         let command: MusicCommand
         switch action {
@@ -147,15 +147,6 @@ public enum MusicScript {
         default: throw AgentToolArguments.Failure.invalid
         }
         return (command, try player(args["player"]))
-    }
-
-    /// JSON numbers only: `true` is not a volume.
-    private nonisolated static func level(_ raw: Any) throws -> Int {
-        guard !(raw is String), let number = raw as? NSNumber, String(cString: number.objCType) != "c",
-              (0...100).contains(number.doubleValue), number.doubleValue == number.doubleValue.rounded() else {
-            throw AgentToolArguments.Failure.invalid
-        }
-        return number.intValue
     }
 
     private nonisolated static func player(_ raw: Any?) throws -> MusicPlayer? {

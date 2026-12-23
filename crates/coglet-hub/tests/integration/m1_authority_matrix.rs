@@ -194,33 +194,77 @@ async fn relay_private_owner_only_local_delivery_and_ack() {
             .await["type"],
         "reply"
     );
-    let deliveries = f.kernel.event_deliveries(&f.target).await.unwrap();
-    assert_eq!(deliveries.len(), 1);
     let foreign = format!("coglet:{}", SecretKey::generate().public());
-    assert!(
-        f.kernel
-            .event_deliveries(&foreign)
+    // With private ownership compiled in, ADR-0038 withholds speech from the
+    // legacy delivery APIs; only the owner's epoch-bound scope may read it.
+    #[cfg(feature = "private-ownership-foundation")]
+    {
+        let deliveries = f
+            .kernel
+            .private_deliveries(&f.target, &f.source, 1)
             .await
-            .unwrap()
-            .is_empty()
-    );
-    f.kernel
-        .ack_events(&foreign, deliveries[0].0)
-        .await
-        .unwrap();
-    assert_eq!(
-        f.kernel.event_deliveries(&f.target).await.unwrap(),
-        deliveries
-    );
-    f.kernel
-        .ack_events(&f.target, deliveries[0].0)
-        .await
-        .unwrap();
-    assert!(
+            .unwrap();
+        assert_eq!(deliveries.len(), 1);
+        assert!(f.kernel.events(&f.target).await.unwrap().is_empty());
+        let legacy = f.kernel.event_deliveries(&f.target).await.unwrap();
+        assert!(legacy.is_empty());
+        f.kernel.ack_events(&f.target, i64::MAX).await.unwrap();
+        let other = f.kernel.private_deliveries(&foreign, &f.source, 1).await;
+        assert!(other.is_err());
+        let token = &deliveries[0].0;
+        let other = f
+            .kernel
+            .ack_private_events(&foreign, &f.source, 1, token)
+            .await;
+        assert!(other.is_err());
+        assert_eq!(
+            f.kernel
+                .private_deliveries(&f.target, &f.source, 1)
+                .await
+                .unwrap(),
+            deliveries
+        );
         f.kernel
-            .event_deliveries(&f.target)
+            .ack_private_events(&f.target, &f.source, 1, token)
             .await
-            .unwrap()
-            .is_empty()
-    );
+            .unwrap();
+        assert!(
+            f.kernel
+                .private_deliveries(&f.target, &f.source, 1)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    {
+        let deliveries = f.kernel.event_deliveries(&f.target).await.unwrap();
+        assert_eq!(deliveries.len(), 1);
+        assert!(
+            f.kernel
+                .event_deliveries(&foreign)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        f.kernel
+            .ack_events(&foreign, deliveries[0].0)
+            .await
+            .unwrap();
+        assert_eq!(
+            f.kernel.event_deliveries(&f.target).await.unwrap(),
+            deliveries
+        );
+        f.kernel
+            .ack_events(&f.target, deliveries[0].0)
+            .await
+            .unwrap();
+        assert!(
+            f.kernel
+                .event_deliveries(&f.target)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

@@ -1,6 +1,6 @@
 // The two ways a Worker connects to Cogora. Both send `register` first, call
-// `frame` with each frame from Cogora and `closed` once at the end, and return a
-// function that sends a frame.
+// `frame` with each frame from Cogora and `closed` once at the end, with "signed-out"
+// if that is known to be why and else "lost", and return a function that sends a frame.
 
 /** For a page of Cogora's host. */
 export function openSocket(cogora, register, { frame, closed }) {
@@ -10,12 +10,15 @@ export function openSocket(cogora, register, { frame, closed }) {
   const send = (message) => socket.send(JSON.stringify(message));
   socket.onopen = () => send(register);
   socket.onmessage = ({ data }) => frame(JSON.parse(data));
-  socket.onclose = closed;
+  socket.onclose = () => closed("lost");
   return send;
 }
 
 const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 const SILENCE = 45_000; // Cogora pings every 15 s.
+
+/** Whether an answer to `redirect: "manual"` is Cogora's or Cloudflare Access's for nobody. */
+export const signedOut = (response) => response.status === 401 || response.type === "opaqueredirect";
 
 /** For a page of an extension. Chrome leaves the sign-in out of its WebSockets, but
  *  not out of its requests to hosts it has a permission for. So a response that
@@ -24,16 +27,20 @@ export function openStream(cogora, register, { frame, closed }) {
   const gone = new AbortController();
   const waiting = [];
   let id, sending = false, silence;
-  const end = () => {
+  const end = (reason = "lost") => {
     if (gone.signal.aborted) return;
     clearTimeout(silence);
     gone.abort();
-    closed();
+    closed(reason);
   };
-  const post = (path, body) => fetch(new URL(path, cogora), {
-    method: "POST", headers: { "content-type": "application/json" }, body,
-    credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
-  });
+  const post = async (path, body) => {
+    const response = await fetch(new URL(path, cogora), {
+      method: "POST", headers: { "content-type": "application/json" }, body,
+      credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
+    });
+    if (signedOut(response)) end("signed-out");
+    return response;
+  };
 
   /** Sends what waits, and an empty list if nothing does. */
   async function flush() {
@@ -59,11 +66,11 @@ export function openStream(cogora, register, { frame, closed }) {
   async function listen() {
     const response = await post("/v1/runtimes/stream", JSON.stringify(register));
     if (!response.ok) {
-      const { error } = await response.json().catch(() => ({}));
-      if (error) frame({ type: "error", message: error });
+      const { error, code } = await response.json().catch(() => ({}));
+      if (error && !signedOut(response)) frame({ type: "error", message: error, code });
       return;
     }
-    const heard = () => { clearTimeout(silence); silence = setTimeout(end, SILENCE); };
+    const heard = () => { clearTimeout(silence); silence = setTimeout(end, SILENCE, "lost"); };
     let text = "";
     heard();
     const events = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -77,13 +84,13 @@ export function openStream(cogora, register, { frame, closed }) {
         text = text.slice(stop + 2);
         from = 0;
         if (message.type === "registered") id = message.runtime_id;
-        if (message.type === "ping") flush().catch(end); else frame(message);
+        if (message.type === "ping") flush().catch(() => end()); else frame(message);
       }
     }
   }
-  listen().catch(() => {}).then(end);
+  listen().catch(() => {}).then(() => end());
   return (message) => {
     waiting.push(JSON.stringify(message));
-    flush().catch(end);
+    flush().catch(() => end());
   };
 }

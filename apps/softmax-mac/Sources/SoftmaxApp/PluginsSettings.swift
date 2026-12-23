@@ -9,7 +9,8 @@ enum BuiltInPlugins {
         AppLauncherCore.descriptor,
         // `voice.screen-sharing` is registered with its implementation by `ShellModel.voiceCommands`.
         ScreenSharingCore.descriptor,
-        MusicControlCore.descriptor
+        MusicControlCore.descriptor,
+        RemindersCore.descriptor
     ]
 }
 

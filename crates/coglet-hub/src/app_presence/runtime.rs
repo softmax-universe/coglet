@@ -2,6 +2,7 @@
 use super::{
     AppPresenceBackend, Settings,
     bridge::Bridge,
+    cogent::{self, Cogent},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
 };
@@ -97,6 +98,7 @@ pub struct Runtime {
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    logs: Logs,
 }
 impl Runtime {
     pub async fn start(
@@ -151,7 +153,9 @@ impl Runtime {
         let (stop, stopping) = oneshot::channel();
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
+        let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let turn_logs = logs.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -207,6 +211,7 @@ impl Runtime {
                                 *domain = "computer".into();
                             }
                             let cleaner = cleaner.clone();
+                            let cogent = cogent.clone();
                             let history = history.clone();
                             let epoch = backend.computer_session();
                             let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
@@ -221,6 +226,10 @@ impl Runtime {
                                 let asked = tokio::time::Instant::now();
                                 let mut looking = tokio::task::JoinSet::new();
                                 if target == "computer" { looking.spawn(screen_context(bridge.clone())); }
+                                // Only the app's own answers are part of the talk with the cogent. In an
+                                // app with a coglet of its own, that one keeps its conversation.
+                                let cogent = cogent.filter(|_| target == "computer");
+                                let catching_up = cogent.clone().map(|c| tokio::task::spawn_blocking(move || c.catch_up()));
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -280,11 +289,21 @@ impl Runtime {
                                 drop(looking);
                                 let context = if context.is_null() { facts::fallback(&foreground_name, asked.elapsed() > LATE) } else { context };
                                 let place = facts::place(&context);
+                                let (prior, places) = if let (Some(cogent), Some(catching_up)) = (&cogent, catching_up) {
+                                    let left = cogent::WAIT.saturating_sub(asked.elapsed());
+                                    let state = match tokio::time::timeout(left, catching_up).await {
+                                        Ok(Ok(Ok(()))) => "caught_up",
+                                        Ok(Ok(Err(why))) => why,
+                                        _ => "late",
+                                    };
+                                    log.set("cogent", json!(state));
+                                    cogent.joined(prior, places)
+                                } else { (prior, places) };
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone(), context: &context, places }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -304,6 +323,18 @@ impl Runtime {
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
                                 if let Some((text, reply)) = completed {
+                                    if let Some(cogent) = cogent {
+                                        // An app that starts again may use a turn's id again.
+                                        let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
+                                        cogent.note(id, &text, &reply);
+                                        tokio::spawn(async move {
+                                            let telling = cogent.clone();
+                                            if tokio::task::spawn_blocking(move || telling.tell()).await.is_ok_and(|told| told.is_ok()) { return; }
+                                            // The person may go on in another face, with no turn here to try again.
+                                            tokio::time::sleep(cogent::PAUSE).await;
+                                            let _ = tokio::task::spawn_blocking(move || cogent.tell()).await;
+                                        });
+                                    }
                                     let mut history = history.lock().unwrap();
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
@@ -394,7 +425,13 @@ impl Runtime {
             face,
             stop: Some(stop),
             tasks: vec![domain_task, host],
+            logs: turn_logs,
         })
+    }
+    /// Keeps what is known of the requests that this stop cuts short. Call it first:
+    /// the app that started the hub may already be gone.
+    pub fn log_interrupted(&self) {
+        self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
         if let Some(stop) = self.stop.take() {
@@ -409,6 +446,8 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
+        // Requests that came after `log_interrupted`.
+        self.log_interrupted();
     }
 }
 impl Drop for Runtime {
@@ -458,6 +497,8 @@ struct TurnRequest<'a> {
     context: &'a Value,
     /// Where the person was for each request in `history`.
     places: Vec<Option<Value>>,
+    /// Whether `history` can hold exchanges from the person's other faces.
+    shared: bool,
 }
 
 /// Facts that took longer describe a later moment than the one the person asked at.
@@ -510,6 +551,7 @@ async fn run_turn(
         log,
         context,
         places,
+        shared,
     } = request;
     let context = context.clone();
     let mut completed = None;
@@ -557,6 +599,7 @@ async fn run_turn(
                 .with_domain_updates(domain_updates)
                 .with_context(&context)
                 .with_places(&places)
+                .with_shared_history(shared)
                 .with_language(language)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value));
