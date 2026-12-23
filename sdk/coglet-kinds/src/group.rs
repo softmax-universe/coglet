@@ -41,9 +41,10 @@ pub struct Config<P> {
     #[serde(default = "a_minute")]
     pub heartbeat_us: u64,
     /// The same while there is no work and nothing to repair, because every question
-    /// costs both sides steps. A new configuration and new code of the guarded coglet
-    /// are noticed on a beat, too. Ten times `heartbeat_us` if left out, and never
-    /// less than that.
+    /// costs both sides steps. A new configuration, new code of the guarded coglet and
+    /// a member somebody stopped are noticed on a beat, too, so a group whose members
+    /// wait for messages from outside may want this as short as `heartbeat_us`. Ten
+    /// times that if left out; a smaller value counts as `heartbeat_us`.
     #[serde(default)]
     pub idle_heartbeat_us: Option<u64>,
     /// Open requests are saved, and read back on every wake. Beyond this many
