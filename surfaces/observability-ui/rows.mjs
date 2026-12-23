@@ -51,6 +51,10 @@ export class Rates {
       if (t < list[0].at) return null;
       while (i < list.length - 2 && list[i + 1].at < t) i++;
       const [a, b] = [list[i], list[i + 1]];
+      // At a reading its own number holds; between two, both have to be known.
+      if (t === a.at) return a[key];
+      if (t === b.at) return b[key];
+      if (a[key] === null || b[key] === null) return null;
       return a[key] + ((b[key] - a[key]) * (t - a.at)) / (b.at - a.at);
     };
     const edges = Array.from({ length: BUCKETS + 1 }, (_, n) => total(end.at - KEPT_MS + (n * KEPT_MS) / BUCKETS));
