@@ -52,7 +52,7 @@ intentional; do not send private signing material to untrusted self-hosted runne
 - `com.apple.security.device.audio-input`: microphone capture under hardened runtime;
   macOS TCC consent and `NSMicrophoneUsageDescription` are still required.
 - `com.apple.security.device.camera`: camera capture for locally enabled adapters; macOS TCC consent is still required.
-- `com.apple.security.automation.apple-events`: locally enabled automation; macOS AppleEvents consent is still required.
+- `com.apple.security.automation.apple-events`: locally enabled automation, and music control, which is on by default; macOS AppleEvents consent is still required.
 - `com.apple.security.network.client`: outgoing iroh/QUIC relay and peer connections.
 - `com.apple.security.network.server`: incoming iroh peer/QUIC traffic.
 

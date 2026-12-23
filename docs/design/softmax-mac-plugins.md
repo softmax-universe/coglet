@@ -236,7 +236,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
-| `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, title, artist, album}`, without fields that are empty |
+| `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
@@ -276,9 +276,11 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   word and a checked number.
 - **Consent is macOS's.** The first call to a player shows the system's Automation prompt for
   Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
-- **Nothing is started.** A closed player gives `NotOpen`. With both open, the one that is
-  playing is used.
-- Track names come from whoever published them. They are cut to 200 characters on one line. After
+- **Nothing is started.** A closed player gives `NotOpen`, and the script checks again before it
+  talks to one. With both open, the one that is playing is used, then a paused one, then any that
+  answers. A tie goes to Spotify.
+- Track names come from whoever published them, so their keys start with `untrusted_`. They are cut
+  to 200 characters on one line. After
   a web page has been read in a turn, both tools are refused, like the other Mac tools.
 - Not yet: playing a named song, artist or playlist. Spotify's script interface plays only a
   known track address, so finding one needs its web API and a sign-in.

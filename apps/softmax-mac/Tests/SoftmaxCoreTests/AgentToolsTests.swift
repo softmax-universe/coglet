@@ -218,7 +218,7 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         rig.music.open = [.spotify: .playing]
         let playing = await rig.tools.perform("music.now_playing", [:])
-        XCTAssertEqual(playing["title"] as? String, "Song on Spotify")
+        XCTAssertEqual(playing["untrusted_title"] as? String, "Song on Spotify")
         let denied = await rig.tools.perform("music.control", ["action": "play", "uri": "spotify:track:1"])
         XCTAssertEqual(denied["error"] as? String, "Denied")
         rig.registry.setEnabled(false, id: MusicControlCore.pluginID)

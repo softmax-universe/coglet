@@ -52,6 +52,7 @@ public enum MusicScript {
         """
         on run argv
             set wanted to item 1 of argv
+            if application id "\(player.bundleID)" is not running then error "Not open" number -600
             tell application id "\(player.bundleID)"
                 if wanted is "play" then
                     play
@@ -71,11 +72,12 @@ public enum MusicScript {
             set trackTitle to ""
             set trackArtist to ""
             set trackAlbum to ""
+            if application id "\(player.bundleID)" is not running then error "Not open" number -600
             tell application id "\(player.bundleID)"
-                if player state is playing then
-                    set stateWord to "playing"
-                else if player state is paused then
+                if player state is paused then
                     set stateWord to "paused"
+                else if player state is not stopped then
+                    set stateWord to "playing"
                 end if
                 try
                     set volumeText to (sound volume) as text
@@ -123,10 +125,10 @@ public enum MusicScript {
         id: MusicControlCore.pluginID, name: "Music",
         summary: "Ask what's playing, or to play, pause, skip or change the volume in Spotify and Apple Music. macOS asks for your permission the first time.",
         kinds: [.adapter])
-    /// The router drops a tool call after 30 s. The first call to a player waits while macOS asks
-    /// the person, so give it most of that, and share it out when both players are asked.
-    static let wholeWait: Duration = .seconds(25)
-    static let sharedWait: Duration = .seconds(8)
+    /// The hub gives up 30 s after it queues a call, and calls run one at a time. A call that waits
+    /// while macOS asks the person must leave room for the next one, so it stops well before that.
+    static let wholeWait: Duration = .seconds(12)
+    static let sharedWait: Duration = .seconds(4)
     private let controller: MusicControlling
     public init(controller: MusicControlling) { self.controller = controller }
 
@@ -174,28 +176,42 @@ public enum MusicScript {
 
     private func perform(_ command: MusicCommand, on asked: MusicPlayer?) async -> [String: Any] {
         let open = MusicPlayer.allCases.filter { controller.isRunning($0) && (asked == nil || asked == $0) }
-        guard var target = open.first else {
-            return ["error": "NotOpen", "note": "\(asked?.name ?? "No music app") is \(asked == nil ? "open" : "not open"). It can be opened with apps_launch first."]
+        guard let first = open.first else {
+            return ["error": "NotOpen", "note": "\(asked?.name ?? "No music app") is \(asked == nil ? "open" : "not open"). It has to be opened first."]
         }
-        // With both open, the one that is playing is the one the person hears.
-        let limit = open.count > 1 ? Self.sharedWait : Self.wholeWait
-        if open.count > 1 {
-            for player in open {
-                if case .status(let status) = await controller.run(.nowPlaying, on: player, within: limit), status.state == .playing {
-                    target = player
-                    break
-                }
-            }
+        guard open.count > 1 else {
+            return Self.answer(await controller.run(command, on: first, within: Self.wholeWait), from: first)
         }
-        return Self.answer(await controller.run(command, on: target, within: limit), from: target)
+        // With both open, the one that is playing is the one the person hears. Otherwise take one
+        // that answers: a player the person refused must not hide the other.
+        var best: (player: MusicPlayer, outcome: MusicOutcome, rank: Int)?
+        for player in open {
+            let outcome = await controller.run(.nowPlaying, on: player, within: Self.sharedWait)
+            let rank = Self.rank(outcome)
+            if rank > (best?.rank ?? -1) { best = (player, outcome, rank) }
+            if rank == Self.playingRank { break }
+        }
+        guard let best else { return ["error": "Unavailable"] }
+        guard best.rank > 0, command != .nowPlaying else { return Self.answer(best.outcome, from: best.player) }
+        return Self.answer(await controller.run(command, on: best.player, within: Self.sharedWait), from: best.player)
+    }
+
+    private nonisolated static let playingRank = 3
+    private nonisolated static func rank(_ outcome: MusicOutcome) -> Int {
+        guard case .status(let status) = outcome else { return 0 }
+        switch status.state {
+        case .playing: return playingRank
+        case .paused: return 2
+        case .stopped: return 1
+        }
     }
 
     nonisolated static func answer(_ outcome: MusicOutcome, from player: MusicPlayer) -> [String: Any] {
         switch outcome {
         case .status(let status):
-            var result: [String: Any] = ["player": player.name, "state": status.state.rawValue]
+            var result: [String: Any] = ["player": player.rawValue, "state": status.state.rawValue]
             if let volume = status.volume { result["volume"] = volume }
-            for (key, value) in [("title", status.title), ("artist", status.artist), ("album", status.album)] where !value.isEmpty {
+            for (key, value) in [("untrusted_title", status.title), ("untrusted_artist", status.artist), ("untrusted_album", status.album)] where !value.isEmpty {
                 result[key] = value
             }
             return result

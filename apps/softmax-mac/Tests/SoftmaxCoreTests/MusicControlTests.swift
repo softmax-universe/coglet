@@ -3,14 +3,14 @@ import XCTest
 
 @MainActor final class FakeMusicPlayers: MusicControlling {
     var open: [MusicPlayer: MusicStatus.State] = [:]
-    var outcome: MusicOutcome?
+    var outcomes: [MusicPlayer: MusicOutcome] = [:]
     private(set) var ran: [String] = []
     private(set) var limits: [Duration] = []
     func isRunning(_ player: MusicPlayer) -> Bool { open[player] != nil }
     func run(_ command: MusicCommand, on player: MusicPlayer, within limit: Duration) async -> MusicOutcome {
         ran.append(command.scriptArguments.joined(separator: " ") + " on " + player.rawValue)
         limits.append(limit)
-        return outcome ?? .status(MusicStatus(state: open[player] ?? .stopped, volume: 40,
+        return outcomes[player] ?? .status(MusicStatus(state: open[player] ?? .stopped, volume: 40,
                                               title: "Song on \(player.name)", artist: "Band", album: ""))
     }
 }
@@ -55,10 +55,10 @@ import XCTest
         let result = try await core.control(["action": "set_volume", "volume": 40])
         XCTAssertEqual(players.ran, ["set_volume 40 on music"])
         XCTAssertEqual(players.limits, [MusicControlCore.wholeWait])
-        XCTAssertEqual(result["player"] as? String, "Apple Music")
+        XCTAssertEqual(result["player"] as? String, "music")
         XCTAssertEqual(result["state"] as? String, "paused")
         XCTAssertEqual(result["volume"] as? Int, 40)
-        XCTAssertNil(result["album"], "an empty field is left out")
+        XCTAssertNil(result["untrusted_album"], "an empty field is left out")
     }
 
     func testWithBothOpenThePlayingOneIsUsedWithinTheRoutersLimit() async throws {
@@ -69,14 +69,36 @@ import XCTest
         XCTAssertLessThan(players.limits.reduce(.zero, +), .seconds(30))
         let named = try await core.control(["action": "play", "player": "spotify"])
         XCTAssertEqual(players.ran.last, "play on spotify")
-        XCTAssertEqual(named["player"] as? String, "Spotify")
+        XCTAssertEqual(named["player"] as? String, "spotify")
+    }
+
+    func testWithBothOpenARefusedPlayerDoesNotHideTheOther() async throws {
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        players.open = [.spotify: .paused, .music: .paused]
+        players.outcomes = [.spotify: .notAllowed]
+        let played = try await core.control(["action": "play"])
+        XCTAssertEqual(played["player"] as? String, "music")
+        XCTAssertEqual(players.ran.last, "play on music")
+        // Neither answers: report why, and do not send the command blind.
+        players.outcomes = [.spotify: .notAllowed, .music: .noAnswer]
+        let neither = try await core.control(["action": "play"])
+        XCTAssertEqual(neither["error"] as? String, "NotAllowed")
+        XCTAssertEqual(players.ran.last, "now_playing on music")
+    }
+
+    func testWithBothOpenNowPlayingAsksEachPlayerOnce() async throws {
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        players.open = [.spotify: .stopped, .music: .paused]
+        let result = try await core.nowPlaying([:])
+        XCTAssertEqual(result["player"] as? String, "music")
+        XCTAssertEqual(players.ran, ["now_playing on spotify", "now_playing on music"])
     }
 
     func testFailuresSayWhatThePersonCanDo() async throws {
         let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
         players.open = [.spotify: .playing]
         for (outcome, error) in [(MusicOutcome.notAllowed, "NotAllowed"), (.noAnswer, "NoAnswer"), (.failed, "Unavailable")] {
-            players.outcome = outcome
+            players.outcomes = [.spotify: outcome]
             let result = try await core.control(["action": "pause"])
             XCTAssertEqual(result["error"] as? String, error)
             XCTAssertNil(result["state"])
@@ -98,6 +120,28 @@ import XCTest
     }
 
     #if os(macOS)
+    /// What osascript really prints, without involving a player.
+    func testOsascriptPrintsWhatTheParserReads() throws {
+        func run(_ source: String) throws -> MusicOutcome {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", source]
+            process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return MusicScript.outcome(exitStatus: UInt64(process.terminationStatus), output: text)
+        }
+        XCTAssertEqual(try run("""
+            set gap to character id 31
+            return "paused" & gap & "40" & gap & "Café 🎵" & gap & "Björk" & gap & ""
+            """), .status(MusicStatus(state: .paused, volume: 40, title: "Café 🎵", artist: "Björk", album: "")))
+        XCTAssertEqual(try run("error \"Not authorized\" number -1743"), .notAllowed)
+        XCTAssertEqual(try run("error \"Not open\" number -600"), .failed)
+    }
+
     /// Compiling reads the player's dictionary and sends it nothing.
     func testScriptCompilesAgainstTheInstalledPlayers() throws {
         for player in MusicPlayer.allCases {
