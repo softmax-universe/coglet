@@ -1,8 +1,8 @@
 # ADR-0074: The adoption page keeps its own bear
 
-- Status: Proposed. The trial for people at Softmax works this way; the owner decides whether it stays.
+- Status: **Rejected (2026-12-23, David).** Nobody sees two bears. ADR-0072 holds on these pages too: "People with the app should already have a bear. It should just be done by the app." The pages worked as below for a part of that day.
 - Date: 2026-12-23
-- Supersedes / superseded by: Amends ADR-0072 (one active face in each place).
+- Supersedes / superseded by: Would have amended ADR-0072 (one active face in each place).
 
 ## Context
 
@@ -37,7 +37,15 @@ always drawn.** It is what the page shows and not one more face of the person's 
 - With the app running there are two bears on the screen while this page is open.
 - Until the extension follows this, its bear can show in the same tab as the page's.
 
+## Instead
+
+- While the app's or the extension's bear is there, the page draws none, and nothing on it
+  asks for a Cogent or for adoption. The page explains itself to that bear and takes the same
+  lines from a text field that its own Cogent uses.
+- Still open: one Cogent for all faces, so that the bear that is there speaks for the
+  person's own Cogent, or for the one to adopt.
+
 ## Verification
 
-`surfaces/browser-runtime/dev/playground.test.mjs`: the bear shows while the app runs, on the
-left, and does not take the talk key.
+`surfaces/browser-runtime/dev/playground.test.mjs`: with the app's or the extension's bear
+there is no other on the page, and the page's comes back when that one goes.
