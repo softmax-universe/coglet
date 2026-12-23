@@ -2,7 +2,10 @@
 //! `coglet-hub serve` binary: its gateway worker, `HttpInferenceTransport`, a broker
 //! subprocess and a loopback fake provider. The receiver is the real `cogletd` router
 //! service (run in-process) with the native engine. Canary key, no real provider.
-#![cfg(unix)]
+//!
+//! `private-ownership-foundation` refuses to return a step that took outside input, which
+//! is how this test drives and reads the narrator, so it runs without that feature.
+#![cfg(all(unix, not(feature = "private-ownership-foundation")))]
 use coglet_mock::hub::MockHub;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},

@@ -62,3 +62,8 @@ jobs:
         run: cargo build --locked -p coglet-transform --bins
       - name: Test coglet-hub with the feature pair
         run: scripts/ci/cargo-test --locked -p coglet-hub --features "$FEATURES"
+      # These need the feature pair off, so the run above leaves them out.
+      - name: Test what the feature pair leaves out
+        run: |
+          scripts/ci/cargo-test --locked -p coglet-hub --lib --test integration \
+            narrator_gateway:: private_ownership_disabled:: ownership_downgrade_refuses
