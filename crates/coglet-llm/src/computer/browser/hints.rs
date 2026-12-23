@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may be longer than what has loaded, so call chrome_load_more and look again. Other pages of it, such as Next, were not searched either. Parts in another site's frame can't be seen.";
+pub const NO_MATCH: &str = "Nothing matched in what the page has loaded, which may be only the start of it. If it is a list or feed, call chrome_load_more now and look again. Otherwise try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Other pages of a list, such as Next, were not searched either. Parts in another site's frame can't be seen.";
 const SAME_PAGE: &str = "This is the same page that you have already read, not a new one. The address was a guess that this site ignores, so nothing past the first page has been read yet. Go back to chrome_act and click the page's own link, such as Next.";
 const TOO_OFTEN: &str = "You have opened this address three times or more, and it says the same each time. For the next page of a list, click the page's own link, such as Next, with chrome_act in this tab. Otherwise answer from what you have.";
 pub const CUT: &str = "that address is not complete: the part after ? is left out of lists of links. Press the link itself with chrome_act";
@@ -14,6 +14,7 @@ const STOPPED: &str = "Not every step worked. completed_steps says how many ran.
 const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
 const ONE_PAGE: &str = "If what was asked for is in this text, answer. If not, do not say yet that it is missing, because this is only one page as far as it has loaded. If it is a list or feed, call chrome_load_more now and read again. Otherwise open the page's own links that may lead there, one after the other, and links on the pages behind them.";
 const BEGAN: &str = "The person asks when or where something began. A page that mentions it is no proof that it began there: a change to it says that it is older. Open the older entries too before you answer.";
+pub const MADE_UP: &str = "The script opened addresses that no page has shown, so they are guesses: some may be missing, and others may be the wrong ones. Get the real ones with extract(tab, \"links\") and run it again before you answer.";
 pub const BY_WORDS: &str = "If the script chose items by fixed words, it missed those that say it another way, and took some that say the opposite. For what a message or text means, print the text of each one and choose by reading it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
@@ -35,6 +36,10 @@ pub struct Hints {
     press: Option<u64>,
     /// The running call asked only for a part of the page.
     part: bool,
+    /// What the request and the pages said, to tell an address that was read from a guess,
+    /// and how many guesses were opened.
+    said: String,
+    pub guesses: usize,
     /// The request is about when something began.
     began: bool,
     /// The running edit also has them come back on later visits.
@@ -52,6 +57,7 @@ impl Hints {
             "first added",
             "introduced",
         ];
+        self.said.push_str(text);
         let text = text.to_lowercase();
         self.began = WORDS.iter().any(|words| text.contains(words));
     }
@@ -76,8 +82,28 @@ impl Hints {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
+            self.guesses += usize::from(!self.was_said(&url));
             self.asked = url;
         }
+    }
+
+    pub fn said(&mut self, raw: &Value) {
+        const ENOUGH: usize = 1 << 20;
+        if self.said.len() < ENOUGH {
+            self.said.push_str(&raw.to_string());
+        }
+    }
+
+    /// Lists of links leave out what comes after a question mark, and a page can name an
+    /// address by its last part alone.
+    fn was_said(&self, url: &str) -> bool {
+        let url = url.split(['?', '#']).next().unwrap_or("");
+        let path = url.splitn(4, '/').nth(3).unwrap_or("");
+        let last = path.rsplit('/').next().unwrap_or("");
+        path.is_empty()
+            || self.said.contains(&format!("/{path}"))
+            || self.said.contains(&format!("\"{last}\""))
+            || self.said.contains(&format!("/{last}\""))
     }
 
     /// Links whose address goes on after a question mark are listed without that part.
@@ -264,4 +290,21 @@ fn rows(text: &str) -> Option<&'static str> {
         .count()
         > 3)
     .then_some(COUNT)
+}
+
+/// Whether a script looks for words in a text. XPath, which it writes in quotes, has a
+/// function of the same name.
+pub fn by_words(source: &str) -> bool {
+    let (mut code, mut quote, mut escaped) = (String::new(), None, false);
+    for c in source.chars() {
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == '\\' => escaped = true,
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '`' => quote = Some(c),
+            None => code.push(c),
+        }
+    }
+    code.contains("contains(") || code.contains("index_of(")
 }

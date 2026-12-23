@@ -475,16 +475,21 @@ fn rows_are_saved_as_a_table_that_spreadsheets_read() {
 }
 
 #[test]
-fn a_script_that_judges_by_words_is_told_to_read() {
-    let visit = |rule: &str| {
+fn a_script_that_judges_by_words_or_guesses_addresses_is_told_so() {
+    let visit = |addresses: &str, rule: &str| {
         let code = format!(
             r#"let out = [];
-for n in 0..4 {{ let p = open("https://shop.example/lamps"); let t = extract(p, "article").text; {rule} close(p); }}
+let list = open("https://shop.example/list");
+let links = query(list, "//li[contains(., 'Lamp')]", #{{columns: #{{url: ".//a/@href"}}}}).matches;
+for url in {addresses} {{ let p = open(url); let t = extract(p, "article").text; {rule} close(p); }}
 out"#
         );
-        play(&code, shop).0
+        play(&code, shop).0["note"].to_string()
     };
-    let judged = visit(r#"if t.contains("can you") { out.push(p.url); }"#);
-    assert!(judged["note"].as_str().unwrap().contains("by reading"));
-    assert!(visit("out.push(t);")["note"].is_null());
+    let real = "links.map(|link| `https://shop.example/${link.ref.sub_string(1)}`)";
+    let guessed = r#"["https://shop.example/mail/1", "https://shop.example/mail/2", "https://shop.example/mail/3"]"#;
+    let words = r#"if contains(t, "can you") { out.push(url); }"#;
+    assert!(visit(real, words).contains("by reading"));
+    assert_eq!(visit(real, "out.push(t);"), "null");
+    assert!(visit(guessed, "out.push(t);").contains("are guesses"));
 }

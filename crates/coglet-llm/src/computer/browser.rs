@@ -419,6 +419,7 @@ impl Session {
         if let Some(code) = raw.get("error") {
             return json!({"error": error_code(code), "note": advice(capability, code)});
         }
+        self.hints.said(raw);
         match capability {
             "browser.open" => {
                 let mut out = self.page(raw);
