@@ -341,7 +341,12 @@ fn original_work_startup_relay_descriptors_do_not_survive_exec() {
             println!("relay-exec-descriptors-closed");
         }
         Some("owner") => {
-            let (socket, _peer) = UnixStream::pair().unwrap();
+            let (socket, peer) = UnixStream::pair().unwrap();
+            // The pair can land on fd4: keep a peer copy that dup2 cannot close.
+            let high = unsafe { libc::fcntl(peer.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
+            assert!(high >= 10);
+            let _peer = unsafe { UnixStream::from_raw_fd(high) };
+            drop(peer);
             // Only this isolated subprocess may replace fd4; never the test runner.
             let staged = unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
             assert!(staged >= 10);
@@ -410,6 +415,18 @@ fn original_work_relay_nonblocking_endpoint_waits_for_fragmented_reply() {
     let result = source.sample(&request, &pin);
     handler.join().unwrap();
     assert_eq!(result.unwrap().logical_us, 123);
+}
+
+#[test]
+fn original_work_relay_reads_a_reply_buffered_before_peer_close() {
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"reply").unwrap();
+    drop(b);
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut bytes = [0; 5];
+    read_until(&mut a, &mut bytes, until).unwrap();
+    assert_eq!(&bytes, b"reply");
+    assert!(read_until(&mut a, &mut bytes, until).is_err());
 }
 
 #[test]
