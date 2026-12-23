@@ -1,5 +1,6 @@
 //! The operator's cogent namespace file and address resolution
 //! (`spec/cogent-namespace.md`, sections A and B). Nothing here sends a message.
+//! Delivery is in `execution/cogent_messages.rs`.
 
 use coglet_types::mail_routing::is_reserved_nondivertible_domain;
 use serde::Deserialize;

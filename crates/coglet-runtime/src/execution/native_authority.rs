@@ -114,7 +114,27 @@ impl RuntimeService {
                 .ok_or("required capabilities")?
                 .retain(|op| op != "llm.complete");
         }
+        // No adapter offers a listed message: this coglet's own grant does.
+        let mut messages = Vec::new();
+        if let Some(binding) = &self.messages {
+            for field in ["required_capabilities", "subscriptions"] {
+                let names = manifest[field].as_array_mut().ok_or("manifest names")?;
+                names.retain(|op| {
+                    let listed = op.as_str().filter(|op| binding.listed.contains(*op));
+                    if let Some(name) = listed
+                        && field == "required_capabilities"
+                        && binding.granted.contains(name)
+                    {
+                        messages.push(name.to_owned());
+                    }
+                    listed.is_none()
+                });
+            }
+        }
         let mut result = aggregate(&manifest, sources)?;
+        if let Some((grants, _)) = &mut result {
+            grants.append(&mut messages);
+        }
         if builtin && let Some((grants, _)) = &mut result {
             grants.push("llm.complete".into());
         }

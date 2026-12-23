@@ -476,6 +476,7 @@ impl RuntimeService {
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
             active_work_request: None,
+            messages: None,
             #[cfg(feature = "native-engine")]
             calibrated_native_prepare: false,
             #[cfg(feature = "device")]

@@ -242,7 +242,10 @@ impl RuntimeService {
                 });
             // A retired publication is audit-only, not a head-of-line failure
             // or synthetic rejection wake that blocks unrelated Work.
-            if action.is_some_and(|a| Self::work_publication_retired(&self.state, a)) {
+            // Listed messages are the router's, and never hold this queue up.
+            if action.is_some_and(|a| {
+                self.is_message(a) || Self::work_publication_retired(&self.state, a)
+            }) {
                 continue;
             }
             #[cfg(feature = "device")]
@@ -436,6 +439,15 @@ impl RuntimeService {
         #[cfg(feature = "device")]
         if Self::receiver_action_id_reserved(&self.state, id) {
             return Err("conflict: action ID belongs to router receiver".into());
+        }
+        if self
+            .state
+            .runtime
+            .pending_actions
+            .get(id)
+            .is_some_and(|a| self.is_message(a))
+        {
+            return Err("permission_denied: message actions are not adapter work".into());
         }
         if (self.state.browser_custody.contained
             || self

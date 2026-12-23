@@ -37,7 +37,7 @@ impl RuntimeService {
                 .unwrap()
                 .stopped_at
                 .max(next.runtime.time);
-            Self::cancel_managed_undelivered(&mut next, now)?;
+            Self::cancel_managed_undelivered(&mut next, now, self.messages.as_ref())?;
         }
         next.managed.as_mut().unwrap().running = true;
         next.managed.as_mut().unwrap().paused = false;
@@ -92,7 +92,11 @@ impl RuntimeService {
         if next.runtime.unresolved_attempt.is_none() {
             let stopped = next.clone();
             if let Err(error) =
-                Self::cancel_managed_undelivered(&mut next, now.max(self.state.runtime.time))
+                Self::cancel_managed_undelivered(
+                    &mut next,
+                    now.max(self.state.runtime.time),
+                    self.messages.as_ref(),
+                )
             {
                 // Queue pressure must never leave execution enabled. Preserve a
                 // durable stop obligation and report that cancellation is pending.
@@ -139,7 +143,7 @@ impl RuntimeService {
         // Cancellation failure retains the durable stopped obligation, matching
         // the synchronous stop path, without partially publishing cancellation.
         let mut candidate = next.clone();
-        let error = Self::cancel_managed_undelivered(&mut candidate, now).err();
+        let error = Self::cancel_managed_undelivered(&mut candidate, now, self.messages.as_ref()).err();
         if error.is_none() {
             *next = candidate;
         }
@@ -499,7 +503,11 @@ impl RuntimeService {
         self.state = next;
         Ok(())
     }
-    pub(super) fn cancel_managed_undelivered(next: &mut ServiceState, now: u64) -> Result<()> {
+    pub(super) fn cancel_managed_undelivered(
+        next: &mut ServiceState,
+        now: u64,
+        messages: Option<&cogent_messages::Binding>,
+    ) -> Result<()> {
         #[cfg(feature = "device")]
         Self::cancel_undispatched_incoming(next);
         let runtime = next
@@ -512,6 +520,8 @@ impl RuntimeService {
             .iter()
             .filter(|id| !next.dispatches.contains_key(*id))
             .filter_map(|id| runtime.pending_actions.get(id).cloned())
+            // Only the router ends a message: it may already have arrived.
+            .filter(|action| !Self::listed_in(messages, action))
             .collect();
         for action in pending {
             let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,

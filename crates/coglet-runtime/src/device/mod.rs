@@ -148,6 +148,8 @@ struct Inner {
         std::sync::OnceLock<Arc<dyn crate::ReceiverPublicationAuthority>>,
     /// Minted fresh per process; never persisted. Leases bind to it.
     daemon_instance: String,
+    /// The message router, when this host runs one.
+    messages: std::sync::OnceLock<Arc<crate::CogentMessages>>,
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
