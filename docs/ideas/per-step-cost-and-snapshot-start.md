@@ -58,7 +58,16 @@ Every step still begins from identical bytes, so replay stays exact and the cost
 - **Warm instance reuse as the default.** Keeping an instance alive between steps is faster still, but a guest that quietly keeps state in memory breaks replay until a sampled fresh-instance check catches it. Consider it only if snapshot start is not enough, and only with that check.
 - **Moving raw audio or per-frame input into coglets.** High-rate signal stays in adapters, which report events.
 
-## Evidence & Outcome (partial; 2026-12-14)
+## Evidence & Outcome (partial; 2026-12-23)
+
+[Release-profile evidence](../evidence/step-cost/release-2026-12-23/README.md),
+source `6828418830fcc43157a4990fb729359a7386b176`: the same synthetic 10 Hz
+probe, three runs on each of two unreserved container hosts. All six passed the
+effect and replay checks and missed 0/100 slots. Step p50 was 31.958 to
+34.633 ms, p99 37.973 to 44.861 ms and max 48.677 ms or less. Internal phase
+breakdown is unavailable.
+
+The earlier 2026-12-14 dev-profile observation follows.
 
 [Native phase-1 evidence](../evidence/step-cost/README.md) from Linux host
 `hermes-worker-a2`, source `ab3628c39a7e69ae139e34f42d42d152fcd016d1`:
