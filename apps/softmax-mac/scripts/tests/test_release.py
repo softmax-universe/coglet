@@ -312,13 +312,13 @@ class ReleasePolicyTests(unittest.TestCase):
                 ('git', *a), cwd=cwd, check=True, capture_output=True, text=True).stdout
             git('init', '--bare', str(remote), cwd=root); git('init', str(checkout), cwd=root)
             git('remote', 'add', 'origin', str(remote))
-            def publish(channel, build, note=''):
+            def publish(channel, build, cwd=checkout):
                 feed = root/'appcast.xml'
                 # CRLF proves the signed bytes are stored unfiltered.
                 feed.write_bytes(f'<rss xmlns:sparkle="{SPARKLE[1:-1]}"><channel><item>\r\n'
-                    f'<sparkle:version>{build}</sparkle:version><enclosure/></item></channel></rss>{note}'.encode())
+                    f'<sparkle:version>{build}</sparkle:version><enclosure/></item></channel></rss>'.encode())
                 result = subprocess.run(['bash', str(SCRIPTS/'publish-feed.sh'), channel, str(feed)],
-                                        cwd=checkout, capture_output=True, text=True)
+                                        cwd=cwd, capture_output=True, text=True)
                 return result.returncode, feed.read_bytes()
             def served(channel):
                 return subprocess.run(('git', 'show', f'softmax-mac-updates:{channel}/appcast.xml'),
@@ -326,6 +326,8 @@ class ReleasePolicyTests(unittest.TestCase):
             code, first = publish('preview', 9); self.assertEqual((code, served('preview')), (0, first))
             code, second = publish('preview', 10); self.assertEqual((code, served('preview')), (0, second))
             code, _ = publish('preview', 9); self.assertEqual((code, served('preview')), (0, second))
+            nested = checkout/'nested'; nested.mkdir()
+            code, _ = publish('preview', 9, nested); self.assertEqual((code, served('preview')), (0, second))
             code, stable = publish('stable', 9); self.assertEqual((code, served('stable')), (0, stable))
             self.assertEqual(served('preview'), second)
             self.assertNotEqual(publish('nightly', 11)[0], 0)

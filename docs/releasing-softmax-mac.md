@@ -270,7 +270,7 @@ Stable feed:
 Every release also carries its immutable appcast pointing to that release's DMG.
 RC/beta tags never replace the stable feed. Both feeds are files on the
 `softmax-mac-updates` branch, because GitHub locks a published release's assets.
-`scripts/publish-feed.sh` commits the signed appcast there, reads it back, byte-compares
+`apps/softmax-mac/scripts/publish-feed.sh` commits the signed appcast there, reads it back, byte-compares
 it, and refuses to replace a newer build. If only that step of a release failed, run the
 script by hand with that release's `appcast.xml`. GitHub may serve the old feed for about
 five minutes. Do not delete the branch. RC31 and earlier carry a stable-feed address on a

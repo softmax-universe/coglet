@@ -19,7 +19,7 @@ if [[ -n "$tip" ]]; then
   git fetch --quiet --depth=1 origin "$tip"
   parent=(-p "$tip")
   git read-tree "$tip"
-  if [[ -n "$(git ls-files "$file")" ]]; then
+  if [[ -n "$(git ls-files ":/$file")" ]]; then
     git cat-file blob "$tip:$file" > "$work/current.xml"
     # Re-running an older failed release must not move the feed back.
     current=$(build "$work/current.xml")
