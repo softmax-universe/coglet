@@ -129,15 +129,17 @@ bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon)
  *  they have one. */
 let meeting;
 const meet = () => meeting ??= greet().finally(() => { meeting = undefined; });
+const again = () => { clearTimeout(later); location.reload(); return new Promise(() => {}); };
 async function greet() {
   await begun;
   const met = await connect("POST").catch(() => undefined);
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
+    if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     const mine = saved();
-    if (who.cogent !== before && mine) load(mine); else save(); // They may be somebody after all.
-    if (world.home !== (who.state === "account")) location.reload(); // The first answer never came.
+    if (!before && mine) load(mine); else save(); // The first answer may never have come.
+    if (world.home !== (who.state === "account")) return again();
     reconnect();
     return true;
   }

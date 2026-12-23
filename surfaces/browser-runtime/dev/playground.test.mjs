@@ -216,7 +216,7 @@ await check("what somebody does before their things have come does not replace t
   assert.deepEqual([await hasty.at("boat"), await hasty.page.locator("#world").getAttribute("data-weather")], [[40, 20], "fireflies"]);
   await hasty.context.close();
 });
-await check("somebody who never talked keeps the name and the world too", async () => {
+await check("somebody who never talked keeps the name and the world too, until they sign out", async () => {
   account = "cat";
   const cat = await person();
   await cat.thing("ball").focus();
@@ -230,6 +230,14 @@ await check("somebody who never talked keeps the name and the world too", async 
   await adopt(elsewhere);
   await until(async () => (await elsewhere.at("ball"))[0] === ball[0], "the ball is there in another browser too");
   await elsewhere.context.close();
+  await cat.page.locator("#titles [value=own]").click();
+  await cat.page.locator("#own").fill("Dear diary");
+  await cat.page.evaluate(() => fetch("/v1/connect/sign-out", { method: "POST", headers: { "content-type": "application/json" } }));
+  await cat.page.route("**/v1/runtimes/*/coglets", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await cat.page.evaluate(() => import("/runtime/js/coglet-runtime.js").then((m) => m.reconnect()));
+  await cat.page.locator("[data-ask]").first().click();
+  await cat.page.locator("body.ready:not(.home)").waitFor();
+  assert.deepEqual([await cat.page.locator("#name").inputValue(), await cat.page.locator("#own").inputValue()], ["", ""], "the next visitor sees nothing of it");
   await cat.context.close();
   account = "ann";
 });
