@@ -10,9 +10,7 @@
 #[path = "../../../coglets/fast-loop/tests/support/mod.rs"]
 mod wasi;
 
-use coglet_engine::{
-    Engine as _, GuestMemory, Host, Instance, Limits, StepBudget, StepInput,
-};
+use coglet_engine::{Engine as _, GuestMemory, Host, Instance, Limits, StepBudget, StepInput};
 use coglet_engine_wamr::{COMPUTE_MODE, Wamr};
 use coglet_llm::{
     Call, Completion, Gateway, Provider, Route,
@@ -239,10 +237,8 @@ impl World {
             "/code/bin/step.wasm": hex(&code),
             "/code/build/provenance.cbor": hex(&cbor(&provenance).unwrap()),
         });
-        let mut manifest: Value = serde_json::from_str(include_str!(
-            "../../../coglets/narrator/manifest.json"
-        ))
-        .unwrap();
+        let mut manifest: Value =
+            serde_json::from_str(include_str!("../../../coglets/narrator/manifest.json")).unwrap();
         manifest["required_capabilities"] = json!(["llm.complete"]);
         manifest["budgets"]["compute_mode"] = json!(COMPUTE_MODE);
         setup["manifest"] = manifest;
@@ -299,8 +295,10 @@ impl World {
         record
     }
     fn file(&self, record: &Value, path: &str) -> Value {
-        serde_json::from_slice(&hex::decode(record["output_files"][path].as_str().unwrap()).unwrap())
-            .unwrap()
+        serde_json::from_slice(
+            &hex::decode(record["output_files"][path].as_str().unwrap()).unwrap(),
+        )
+        .unwrap()
     }
 }
 
@@ -492,7 +490,10 @@ fn summarize(code: &[u8], status: u16, broker_fails: bool) -> Outcome {
     );
     drop(gateway);
     for entry in std::fs::read_dir(&dir).unwrap() {
-        assert_no_canary("gateway ledger", &std::fs::read(entry.unwrap().path()).unwrap());
+        assert_no_canary(
+            "gateway ledger",
+            &std::fs::read(entry.unwrap().path()).unwrap(),
+        );
     }
     std::fs::remove_dir_all(&dir).unwrap();
     Outcome { report, errors }
