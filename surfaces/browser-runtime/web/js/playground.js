@@ -1,7 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
-import { adopt } from "./adopt.js";
+import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
 import { World } from "./playground/world.js";
@@ -129,45 +129,50 @@ bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon)
  *  they have one. */
 let meeting;
 const meet = () => meeting ??= greet().finally(() => { meeting = undefined; });
+const again = () => { clearTimeout(later); location.reload(); return new Promise(() => {}); };
 async function greet() {
   await begun;
   const met = await connect("POST").catch(() => undefined);
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
+    if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     const mine = saved();
-    if (who.cogent !== before && mine) load(mine); else save(); // They may be somebody after all.
+    if (!before && mine) load(mine); else save(); // The first answer may never have come.
+    if (world.home !== (who.state === "account")) return again();
     reconnect();
-    expect(() => {
-      bear.giveUp();
-      bear.feel("oops");
-      bear.say("I cannot find my words right now. Please ask me again in a moment.");
-    });
     return true;
   }
+  tried = false;
   bear.giveUp();
   bear.feel("sad");
   bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
-    : "I cannot talk to anybody new right now. We can still play.");
+    : who.state === "nobody" ? "I cannot talk to anybody new right now. We can still play."
+      : "I cannot find my words right now. Please ask me again in a moment.");
   return false;
 }
-/** Does `otherwise` if the Cogent is not there ten seconds after it began to connect. */
-let began = 0, patience;
-function expect(otherwise, since = performance.now()) {
-  began = since;
-  clearTimeout(patience);
-  patience = setTimeout(() => { if (!running) otherwise(); }, since + 10_000 - performance.now());
-}
 /** Somebody spoke, and there is no Cogent yet, or not any more. */
+let tried = false, patience;
 bear.addEventListener("cogent-wanted", () => {
   running = false;
   bear.say("");
-  if (meeting) return;
-  if (who.state !== "nobody" && performance.now() < began + 10_000) return expect(meet, began); // It is on its way.
-  meet();
+  clearTimeout(patience);
+  patience = setTimeout(() => { if (bear.waits) bear.say("I am still fetching my words. One moment."); }, 8000);
+  if (who.state === "nobody" || bear.lost) meet(); // Else it is on its way.
+});
+/** It cannot start. For a question that waits it tries once more. */
+bear.addEventListener("cogent-lost", () => {
+  running = false;
+  if (!bear.waits || meeting) return;
+  if (!tried) { tried = true; return void meet(); }
+  tried = false;
+  bear.giveUp();
+  bear.feel("oops");
+  bear.say("I cannot find my words right now. Please ask me again in a moment.");
 });
 bear.addEventListener("cogent-ready", async () => {
   running = true;
+  tried = false;
   if (synced) return;
   await begun;
   if (who.state !== "account") { synced = true; return; }
@@ -193,8 +198,9 @@ function saved() {
 /** When the world was last changed, in this browser or another. The Cogent's copy counts if
  *  it is newer. Until that is known, changes here do not make this one newer, and nothing
  *  replaces the copy. A visitor has only one browser. */
-let at = 0, synced = false, later;
+let at = 0, synced = false, ready = false, later;
 function save() {
+  if (!ready) return; // Whose world it is, is not known yet.
   if (synced || who.state !== "account") at = Date.now();
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
   clearTimeout(later);
@@ -229,7 +235,7 @@ $("sign").addEventListener("click", async () => {
   leave();
   try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
 });
-$("have").addEventListener("click", () => adopt({ name: "" }).catch((error) => bear.say(error.message)));
+$("have").addEventListener("click", () => { save(); signIn().catch((error) => bear.say(error.message)); });
 $("tag").addEventListener("click", () => {
   $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
   $("name").focus({ preventScroll: true });
@@ -264,11 +270,17 @@ async function begin() {
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
   world.home = who.state === "account";
+  if (came === "adopted" && !saved()) {
+    // They had only played before they signed in, and their Cogent is as new as the account.
+    localStorage.setItem(key(), localStorage.getItem("playground nobody"));
+    localStorage.removeItem("playground nobody");
+  }
   const before = saved();
   // Who just adopted it, or came to find it, meets it in its den.
   load(before && came ? { ...before, place: "den" } : before);
   if (came) scrollTo(0, 0);
   if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
+  ready = true;
   knows();
   document.body.classList.add("ready");
   photos();

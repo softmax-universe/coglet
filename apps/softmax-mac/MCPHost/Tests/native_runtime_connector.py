@@ -145,7 +145,7 @@ def main():
                 "select a helper and exact existing Developer ID SHA-1")
     repo = Path(__file__).resolve().parents[4]
     sources = repo / "crates/coglet-runtime/src"
-    catalogs = repo / "apps/softmax-mac/Resources/Catalogs"
+    catalogs = repo / "spec/catalogs"
     with tempfile.TemporaryDirectory(prefix="mc-") as temporary:
         root = Path(temporary)
         root.chmod(0o700)

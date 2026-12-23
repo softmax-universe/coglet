@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coglet.dev/docs/adr/local-operator/operator.schema.json",
   "title": "ADR-0018 local admin messages (not the hub ALPN)",
-  "oneOf": [{"$ref": "#/$defs/request"}, {"$ref": "#/$defs/response"}, {"$ref": "#/$defs/request2"}, {"$ref": "#/$defs/response2"}],
+  "oneOf": [{"$ref": "#/$defs/request"}, {"$ref": "#/$defs/response"}, {"$ref": "#/$defs/request2"}, {"$ref": "#/$defs/response2"}, {"$ref": "#/$defs/request3"}, {"$ref": "#/$defs/response3"}],
   "$defs": {
     "op2": {"enum": ["manage.read", "manage.tail_log"]},
     "read-params": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-read-params"},
@@ -50,6 +50,59 @@
             "oneOf": [
               {"properties": {"op": {"const": "manage.read"}, "result": {"$ref": "#/$defs/read-result"}}},
               {"properties": {"op": {"const": "manage.tail_log"}, "result": {"$ref": "#/$defs/tail-result"}}}
+            ]
+          },
+          "else": {"properties": {"result": {"type": "null"}}}
+        }
+      ]
+    },
+    "op3": {"enum": ["conversation.send", "conversation.reply.get"]},
+    "conversation-send-params": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "payload"],
+      "properties": {"kind": {"enum": ["messaging.chat_message", "messaging.chat_send"]}, "payload": {"type": "object"}},
+      "description": "ADR-0058: the pinned messaging catalog validates the payload at admission."
+    },
+    "conversation-reply-params": {
+      "type": "object", "additionalProperties": false, "required": ["request_id"],
+      "properties": {"request_id": {"$ref": "#/$defs/id"}}
+    },
+    "conversation-reply-result": {
+      "type": "object", "additionalProperties": false, "required": ["receipts"],
+      "properties": {"receipts": {"type": "array", "maxItems": 16, "items": {
+        "type": "object", "additionalProperties": false, "required": ["request_id", "delivered"],
+        "properties": {"request_id": {"$ref": "#/$defs/id"}, "delivered": {"type": "boolean"}, "message_id": {"type": "string", "minLength": 1}}
+      }}}
+    },
+    "request3": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "operation_id", "op", "timeout_ms", "params"],
+      "properties": {
+        "version": {"const": "local-3"}, "operation_id": {"$ref": "#/$defs/id"},
+        "op": {"$ref": "#/$defs/op3"}, "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 300000},
+        "params": {"type": "object"}
+      },
+      "oneOf": [
+        {"properties": {"op": {"const": "conversation.send"}, "params": {"$ref": "#/$defs/conversation-send-params"}}},
+        {"properties": {"op": {"const": "conversation.reply.get"}, "params": {"$ref": "#/$defs/conversation-reply-params"}}}
+      ]
+    },
+    "response3": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "operation_id", "op", "receipt", "result", "error"],
+      "properties": {
+        "version": {"const": "local-3"}, "operation_id": {"$ref": "#/$defs/id"}, "op": {"$ref": "#/$defs/op3"},
+        "receipt": {"oneOf": [{"$ref": "#/$defs/receipt"}, {"type": "null"}]},
+        "result": {}, "error": {"oneOf": [{"$ref": "#/$defs/error"}, {"type": "null"}]}
+      },
+      "oneOf": [
+        {"properties": {"receipt": {"type": "null"}, "result": {"type": "null"}, "error": {"$ref": "#/$defs/error"}}},
+        {
+          "properties": {"receipt": {"$ref": "#/$defs/receipt"}, "error": {"type": "null"}},
+          "if": {"properties": {"receipt": {"properties": {"state": {"const": "applied"}}}}},
+          "then": {
+            "oneOf": [
+              {"properties": {"op": {"const": "conversation.send"}, "result": {"type": "null"}}},
+              {"properties": {"op": {"const": "conversation.reply.get"}, "result": {"$ref": "#/$defs/conversation-reply-result"}}}
             ]
           },
           "else": {"properties": {"result": {"type": "null"}}}

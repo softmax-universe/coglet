@@ -7,7 +7,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-CATALOGS = ROOT / "apps/softmax-mac/Resources/Catalogs"
+CATALOGS = ROOT / "spec/catalogs"
 RUST_TEST = ROOT / "crates/coglet-runtime/tests/integration/companion_catalogs.rs"
 
 
@@ -17,7 +17,8 @@ class CompanionCatalogTests(unittest.TestCase):
         self.assertIsNotNone(families, f"FAMILIES not found in {RUST_TEST}")
         expected = {name: int(count) for name, count in re.findall(r'\("(\w+)", (\d+)\)', families[1])}
         actual = {path.name.split(".")[0]: len(json.loads(path.read_bytes())["operations"])
-                  for path in CATALOGS.glob("*.catalog.v1.json")}
+                  for path in CATALOGS.glob("*.catalog.v1.json")
+                  if not path.name.startswith("intent.")}  # not a companion; see intent_catalog.rs
         self.assertEqual(expected, actual, "update FAMILIES in companion_catalogs.rs")
 
     def test_pins_match_the_exact_bytes(self):

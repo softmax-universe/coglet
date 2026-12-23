@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `music.*`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -11,7 +11,10 @@ public enum AgentToolName {
     public static let displayList = "display.list"
     public static let appsLaunch = "apps.launch"
     public static let screenShareConnect = "screen_share.connect"
-    public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect]
+    public static let musicNowPlaying = "music.now_playing"
+    public static let musicControl = "music.control"
+    public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
+                                       musicNowPlaying, musicControl]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -75,7 +78,8 @@ public enum AgentToolCatalog {
     }
     private static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
 
-    public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool) -> [[String: Any]] {
+    public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool,
+                               musicEnabled: Bool) -> [[String: Any]] {
         var tools: [[String: Any]] = []
         if displayEnabled {
             tools.append(entry(AgentToolName.displayShow,
@@ -97,6 +101,18 @@ public enum AgentToolCatalog {
                 "Open Screen Sharing to a saved remote computer by name.",
                 ["computer": string(AgentToolArguments.maxNameBytes)], required: ["computer"]))
         }
+        if musicEnabled {
+            let player: [String: Any] = ["type": "string", "enum": MusicPlayer.allCases.map(\.rawValue)]
+            tools.append(entry(AgentToolName.musicNowPlaying,
+                "What Spotify or Apple Music is playing, and its volume. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                ["player": player]))
+            tools.append(entry(AgentToolName.musicControl,
+                "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. It cannot pick a song, artist or playlist. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                ["action": ["type": "string", "enum": ["play", "pause", "next", "previous", "set_volume"]] as [String: Any],
+                 "volume": ["type": "integer", "minimum": 0, "maximum": 100,
+                            "description": "Only with set_volume, where it is required."] as [String: Any],
+                 "player": player], required: ["action"]))
+        }
         return tools
     }
 }
@@ -113,24 +129,28 @@ public enum AgentToolCatalog {
     private let resolver: AppNameResolver
     private let opener: () -> ScreenSharingOpening
     private let computers: RemoteComputerStore
+    private let music: MusicControlCore
     private let isEnabled: (String) -> Bool
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
-                opener: @escaping () -> ScreenSharingOpening, computers: RemoteComputerStore = RemoteComputerStore(),
+                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling,
+                computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
+        self.music = MusicControlCore(controller: music)
         self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
     }
 
     public var displayEnabled: Bool { isEnabled(DisplaySurfaceManager.pluginID) }
     public var appLauncherEnabled: Bool { isEnabled(AppLauncherCore.pluginID) }
     public var screenSharingEnabled: Bool { isEnabled(ScreenSharingCore.pluginID) }
+    public var musicEnabled: Bool { isEnabled(MusicControlCore.pluginID) }
 
     /// The catalog to register: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
         AgentToolCatalog.entries(displayEnabled: displayEnabled, appLauncherEnabled: appLauncherEnabled,
-                                 screenSharingEnabled: screenSharingEnabled)
+                                 screenSharingEnabled: screenSharingEnabled, musicEnabled: musicEnabled)
     }
 
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
@@ -152,6 +172,12 @@ public enum AgentToolCatalog {
             case AgentToolName.screenShareConnect:
                 guard screenSharingEnabled else { return ["error": "Unavailable"] }
                 return await connect(try AgentToolArguments.name(args, key: "computer"))
+            case AgentToolName.musicNowPlaying:
+                guard musicEnabled else { return ["error": "Unavailable"] }
+                return try await music.nowPlaying(args)
+            case AgentToolName.musicControl:
+                guard musicEnabled else { return ["error": "Unavailable"] }
+                return try await music.control(args)
             default:
                 return ["error": "Unsupported"]
             }

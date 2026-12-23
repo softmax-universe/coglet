@@ -118,7 +118,7 @@ def main():
     import cbor2
     binary = args.helper.resolve(strict=True)
     tests = Path(__file__).resolve().parent
-    catalogs = tests.parents[1] / "Resources" / "Catalogs"
+    catalogs = tests.parents[3] / "spec/catalogs"
     with tempfile.TemporaryDirectory(prefix="ma-") as temporary:
         root = Path(temporary)
         root.chmod(0o700)

@@ -687,7 +687,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try assertNoVisibleRegistrations(window: "keyboard_shortcuts", tag: "done")
     }
 
-    // MARK: - face (borderless NSPanel; demo / compact dynamic states)
+    // MARK: - face (borderless NSPanel; compact dynamic states)
 
     @MainActor
     func testCatalogCoverageFacePanelStates() throws {

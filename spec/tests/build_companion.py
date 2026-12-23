@@ -8,7 +8,7 @@ builder emits, deterministically:
 - spec/fixtures/<family>/cases.json (golden positives with cbor_hex, closed
   negatives: floats, unknown/missing fields, out-of-range milli coordinates,
   oversize text/arrays, unknown enum values);
-- apps/softmax-mac/Resources/Catalogs/<family>.catalog.v1.json and a separately
+- spec/catalogs/<family>.catalog.v1.json and a separately
   reviewed <family>.catalog.v1.sha256 pin (ADR-0022 local catalog v1, one
   namespace per artifact).
 
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'codegen'))
 from cddl import parse  # noqa: E402
 
-CATALOGS = 'apps/softmax-mac/Resources/Catalogs'
+CATALOGS = 'spec/catalogs'
 FAMILIES = ('screen', 'overlay', 'browser', 'mcp', 'macos')
 U64 = 18446744073709551615
 

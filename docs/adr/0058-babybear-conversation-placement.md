@@ -1,7 +1,9 @@
 # ADR-0058: Where Babybear conversation send and reply run
 
-- Status: Accepted for placement only (option 1); not implemented. Reply text,
-  the reply producer and the meaning of a send receipt remain open.
+- Status: Accepted for placement only (option 1); implemented in the installed
+  Work host, not deployed. Reply text, the reply producer and the meaning of a
+  send receipt remain open. Configuration and behavior are in the
+  [hub README](../../crates/coglet-hub/README.md#conversation-ingress-adr-0058-local-3).
 - Date: 2026-12-22
 - Authors: Coglet contributors
 - Related PR: PR containing this ADR.

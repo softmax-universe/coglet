@@ -84,7 +84,7 @@ fn compiled_browser_guest_reads_large_inbox_and_seeks_later_receipt() {
         .collect();
     let result = json!({"tab_id":9,"nav_seq":1,"url":"https://example.com/","nodes":nodes,"title":"fixture","truncated":false});
     crate::TrustedExtensionCatalog::from_pinned_bytes(
-        include_bytes!("../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json"),
+        include_bytes!("../../../spec/catalogs/browser.catalog.v1.json"),
         BROWSER_PIN,
     )
     .unwrap()

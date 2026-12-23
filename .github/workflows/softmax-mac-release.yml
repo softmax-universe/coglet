@@ -2,7 +2,7 @@ name: Softmax Mac release
 on:
   push:
     branches: [main]
-    paths: ['apps/softmax-mac/**', '.github/workflows/softmax-mac-release.yml']
+    paths: ['apps/softmax-mac/**', 'spec/catalogs/**', '.github/workflows/softmax-mac-release.yml']
     tags: ['softmax-mac-v*']
   workflow_dispatch:
     inputs:

@@ -92,14 +92,18 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     /// A silent or silenced turn got audio whose words the router never sent (conversation v4 and older).
     public var onAudioOnly: ((String) -> Void)?
     public var onFailure: (() -> Void)?
+    /// First words, first audio and playback end of a turn; may repeat.
+    public var onMilestone: ((_ turn: String, _ milestone: TurnTimingRecorder.Milestone) -> Void)?
     /// Whether a hub-initiated turn may start now (idle, not onboarding/listening/speaking).
     public var allowProactive: (() -> Bool)?
     public var onProactiveRejected: ((String) -> Void)?
     public var onProactiveBegin: (() -> Void)?
     public init(speech: RuntimeSpeechPlayback, driver: any FaceDriver) {
         self.speech = speech; self.driver = driver
+        speech.onStreamStarted = { [weak self] stream in self?.onMilestone?(stream, .firstAudio) }
         speech.onStreamDrained = { [weak self] stream in
             guard let self, self.turn == stream, self.final else { return }
+            self.onMilestone?(stream, .playbackEnd)
             self.retireCurrentTurn()
         }
     }
@@ -127,6 +131,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     }
     private func words(_ text: String, chunk: UInt64, turn id: String) {
         worded.insert(chunk); onText?(id, text, chunk)
+        onMilestone?(id, .firstWords)
     }
     private func retire(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
