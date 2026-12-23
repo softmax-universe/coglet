@@ -1,0 +1,1 @@
+step_cost_probe: 20 warmup + 100 measured; 120 effects checked; durable reopen and fresh WAMR replay passed; internal phases unavailable
