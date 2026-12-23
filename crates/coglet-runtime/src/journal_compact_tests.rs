@@ -76,3 +76,49 @@ fn staged_code_update_and_removal_survive_v2_recovery() {
         Some(&state)
     );
 }
+
+#[test]
+fn a_record_is_factored_exactly_as_the_difference_to_its_basis() {
+    let code = "ab".repeat(1024);
+    let state = json!({"runtime":{"files":{"/code/bin/step.wasm":code,"/data/inbox.jsonl":"00","/data/state":"01"}}});
+    let files = &state["runtime"]["files"];
+    let mut other = files.clone();
+    other["/data/state"] = json!("02");
+    other["/data/new"] = json!("03");
+    let boundary =
+        json!([{"path":"/data/inbox.jsonl","before":"00".repeat(99),"after":"00".repeat(100)}]);
+    for record in [
+        json!({"input_files":files,"output_files":files,"boundary":[],"step":1}),
+        json!({"input_files":other,"output_files":files,"boundary":boundary,"failure":null}),
+        json!({"input_files":{},"output_files":other}),
+        json!({"input_files":null,"step":2}),
+        json!({}),
+    ] {
+        let mut packed = record.clone();
+        if let Some(changes) = packed.get_mut("boundary") {
+            boundary_fields(changes, files, false).unwrap();
+        }
+        let basis = super::super::snapshot::record_basis(&state);
+        let expected = compact_difference(&basis, &packed);
+        assert_eq!(
+            super::super::snapshot::record_delta(&state, &record).unwrap(),
+            crate::profile_value(&expected, 1).unwrap()
+        );
+        assert_eq!(apply_compact(&basis, &expected).unwrap(), packed);
+    }
+}
+
+#[test]
+fn nested_changes_name_only_what_differs() {
+    let before = json!({"a":{"same":{"x":1},"gone":{},"n":[{"k":1},{"k":2}]},"b":{}});
+    let after = json!({"a":{"same":{"x":1},"n":[{"k":1},{"k":3}]},"b":{"new":{}}});
+    let delta = compact_difference(&before, &after);
+    assert_eq!(
+        delta,
+        json!({"a":{"gone":[],"n":["array",2,{"1":{"k":[3]}}]},"b":{"new":[{}]}})
+    );
+    assert_eq!(apply_compact(&before, &delta).unwrap(), after);
+    assert_eq!(compact_difference(&after, &after), json!({}));
+    assert_eq!(compact_change(&after, &after), None);
+    assert_eq!(compact_change(&json!({}), &json!([])), Some(json!([[]])));
+}
