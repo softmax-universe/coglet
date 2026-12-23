@@ -354,7 +354,7 @@ pub(super) fn fill(state: &mut ServiceState, now: u64) {
 }
 
 /// A surface receipt refused by a full inbox is held, then admitted after a step.
-fn receipt_waits_for_drain(accepted: bool) {
+fn receipt_waits_for_drain(accepted: bool, over_socket: bool) {
     let mut setup = setup();
     setup["manifest"]["budgets"]["max_events"] = json!(512);
     let dir = tempfile::tempdir().unwrap();
@@ -444,17 +444,39 @@ fn receipt_waits_for_drain(accepted: bool) {
 
     let mut context = setup["inputs"].clone();
     context["budgets"]["max_events"] = json!(512);
-    let result = service
-        .lock()
-        .unwrap()
-        .run_next(
-            &context,
-            &mut MockEngine::new(setup["guest_script"].clone()),
-        )
-        .unwrap()
-        .unwrap();
-    assert_eq!(result["journal"]["status"], "committed");
-    assert_eq!(session.send(&raw, 1000), 0);
+    let script = setup["guest_script"].clone();
+    let stepper = service.clone();
+    let drain = move || {
+        let result = stepper
+            .lock()
+            .unwrap()
+            .run_next(&context, &mut MockEngine::new(script.clone()))
+            .unwrap();
+        if let Some(result) = result {
+            assert_eq!(result["journal"]["status"], "committed");
+        }
+    };
+    if over_socket {
+        // Header and body reads each pump once. Only the refused frame's retry
+        // pumps again before the send succeeds.
+        use std::io::Write;
+        let mut pumps = 0;
+        session.test_set_pump_hook(Box::new(move |_, _| {
+            pumps += 1;
+            if pumps > 2 {
+                drain();
+            }
+        }));
+        let (mut server, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        peer.write_all(&u32::try_from(raw.len()).unwrap().to_be_bytes())
+            .unwrap();
+        peer.write_all(&raw).unwrap();
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        crate::socket::serve_prepared_test_session(&mut server, &mut session).unwrap();
+    } else {
+        drain();
+        assert_eq!(session.send(&raw, 1000), 0);
+    }
     assert!(
         service.lock().unwrap().state.dispatches[&id]
             .terminal_at
@@ -464,10 +486,16 @@ fn receipt_waits_for_drain(accepted: bool) {
 
 #[test]
 fn rejected_accept_at_capacity_waits_for_a_step() {
-    receipt_waits_for_drain(false);
+    receipt_waits_for_drain(false, false);
 }
 
 #[test]
 fn action_outcome_at_capacity_waits_for_a_step() {
-    receipt_waits_for_drain(true);
+    receipt_waits_for_drain(true, false);
+}
+
+#[cfg(all(unix, feature = "native-engine"))]
+#[test]
+fn socket_retry_at_capacity_runs_the_step_that_makes_room() {
+    receipt_waits_for_drain(false, true);
 }
