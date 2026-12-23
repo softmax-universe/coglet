@@ -10,6 +10,7 @@ use std::{
 };
 
 pub mod code;
+mod hints;
 pub mod media;
 pub mod prompt;
 pub mod tabs;
@@ -259,6 +260,7 @@ pub struct Session {
     pub queries: bool,
     /// Pictures that the model has yet to see.
     pub pictures: Vec<media::Picture>,
+    hints: hints::Hints,
 }
 impl Session {
     pub fn new(now: SystemTime) -> Self {
@@ -272,6 +274,7 @@ impl Session {
             used: false,
             queries: false,
             pictures: Vec::new(),
+            hints: hints::Hints::default(),
         }
     }
     pub fn begin_reply(&mut self) {
@@ -292,6 +295,9 @@ impl Session {
         };
         if OWN_FIELDS.iter().any(|field| args.contains_key(*field)) {
             return Err("only the arguments in the tool's schema are allowed");
+        }
+        if capability == "browser.keep" {
+            self.hints.kept(&args["tab_id"]);
         }
         let tabless = matches!(
             capability,
@@ -405,7 +411,12 @@ impl Session {
             return json!({"error": error_code(code), "note": advice(capability, code)});
         }
         match capability {
-            "browser.open" | "browser.snapshot" => self.page(raw),
+            "browser.open" => {
+                let mut out = self.page(raw);
+                self.hints.opened(&mut out);
+                out
+            }
+            "browser.snapshot" => self.page(raw),
             "browser.use_open_tab" | "browser.continue_tab" => {
                 let mut out = self.page(raw);
                 if raw["owned"] == false {
@@ -444,6 +455,7 @@ impl Session {
                     out["reason"] = json!(reason);
                     out["note"] = json!(edit::advice(reason));
                 }
+                self.hints.edited(&mut out);
                 out
             }
             "browser.batch" => {
@@ -467,11 +479,16 @@ impl Session {
             }
             "browser.extract" => {
                 self.read_page = true;
-                json!({
+                let text = clip(raw["text"].as_str().unwrap_or(""), MAX_PAGE_BYTES);
+                let mut out = json!({
                     "tab_id": raw["tab_id"].as_u64(),
-                    "untrusted_text": clip(raw["text"].as_str().unwrap_or(""), MAX_PAGE_BYTES),
+                    "untrusted_text": text,
                     "truncated": raw["truncated"] == true,
-                })
+                });
+                if let Some(note) = hints::rows(text).filter(|_| self.queries) {
+                    out["note"] = json!(note);
+                }
+                out
             }
             "browser.query" => {
                 let rows = self.matches(raw);
@@ -488,7 +505,7 @@ impl Session {
                 out["untrusted_matches"] = json!(text);
                 out["truncated"] = json!(cut || raw["truncated"] == true);
                 if rows.is_empty() {
-                    out["note"] = json!(NO_MATCH);
+                    out["note"] = json!(hints::NO_MATCH);
                 }
                 out
             }
@@ -885,8 +902,6 @@ fn render(page: &Value, queries: bool) -> String {
     }
     out
 }
-
-const NO_MATCH: &str = "Nothing matched. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Parts in another site's frame can't be seen.";
 
 /// One line per match: a JSON row, or a tag with its attributes and text,
 /// indented by its depth in the outline.
