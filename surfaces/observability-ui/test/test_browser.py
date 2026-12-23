@@ -107,6 +107,16 @@ def main():
                 page.evaluate('__many()')
                 expect(grid).to_have_attribute('aria-rowcount', '256')  # an update folds nothing again
                 expect(page.locator('.obs-panel')).to_be_hidden()
+                # With a filter nothing is folded. The row found with it stays in view without it.
+                box = page.locator('.tp-filter')
+                box.fill('w997')
+                expect(page.locator('.tp-row[data-node-id="lane3"]')).to_have_attribute('aria-expanded', 'true')
+                page.locator('.tp-row[data-node-id="lane3"] .tp-fold').click()
+                box.press('Enter')
+                page.keyboard.press('End')
+                box.press('Escape')
+                expect(page.locator('.tp-row[data-node-id="k997"]')).to_be_visible()
+                expect(grid).to_have_attribute('aria-rowcount', '506')
                 page.get_by_role('button', name='List', exact=True).click()
                 expect(grid).to_have_attribute('role', 'grid')
                 expect(grid).to_have_attribute('aria-rowcount', '1001')

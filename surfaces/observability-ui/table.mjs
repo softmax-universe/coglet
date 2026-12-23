@@ -14,6 +14,7 @@ import { COLUMNS, GROUPS, Rates, columnsFor, foldToFit, isNarrowed, rowsOf, shor
 const ROW_PX = 22;
 const HOLD_MS = 4_000; // rows stay in place this long after the pointer moved over them
 const OPEN_ROWS = 40; // a tree opens as far as it fits in about this many rows
+const DEEPEST = 10; // levels below this one are not moved in further, so that the names stay readable
 const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, className, text) => {
@@ -143,17 +144,32 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (on === view.tree) return;
     view.tree = on;
     try { localStorage.setItem(CHOICE, on ? 'tree' : 'list'); } catch { /* the page may keep nothing */ }
-    drawShape(); arrange(); showCursor();
+    drawShape(); keepPlace(arrange); showCursor();
+  }
+  function openTo(id) {
+    for (let up = rows.get(id)?.parent; up; up = rows.get(up)?.parent) view.collapsed.delete(up);
+  }
+  /** The row the person is at stays in view when what hid the folds is gone. */
+  function keepPlace(change) {
+    const id = cursor;
+    change();
+    if (id === null || !view.tree || isNarrowed(view) || shown.some(r => r.id === id) || !rows.has(id)) return;
+    openTo(id);
+    cursor = id;
+    arrange(); showCursor();
   }
   const isFolded = r => view.tree && r.kids.length > 0 && view.collapsed.has(r.id) && !isNarrowed(view);
-  function setActiveOnly(on) { view.activeOnly = on; activeBtn.setAttribute('aria-pressed', String(on)); arrange(); }
-  function setGroup(group) { view.group = view.group === group ? '' : group; drawSummary(); arrange(); }
+  function setActiveOnly(on) { view.activeOnly = on; activeBtn.setAttribute('aria-pressed', String(on)); keepPlace(arrange); }
+  function setGroup(group) { view.group = view.group === group ? '' : group; drawSummary(); keepPlace(arrange); }
   /** The rows around it stay where they are, under the pointer. */
   function fold(id, on) { view.collapsed[on ? 'add' : 'delete'](id); arrange(true); }
   /** Opens a branch with all in it; if all of it is open, folds it. */
   function openAll(r) {
-    const branches = [], collect = (x) => { if (x.kids.length) { branches.push(x.id); x.kids.forEach(k => collect(rows.get(k))); } };
-    collect(r);
+    const branches = [];
+    for (let todo = [r], x; (x = todo.pop());) {
+      if (x.kids.length) branches.push(x.id);
+      for (const k of x.kids) todo.push(rows.get(k));
+    }
     if (branches.some(id => view.collapsed.has(id))) for (const id of branches) view.collapsed.delete(id);
     else for (const id of branches) view.collapsed.add(id);
     arrange(true);
@@ -247,8 +263,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       if (c.key === 'name') {
         const [arrow, prefix, name, below] = cell.children;
         cell.className = 'tp-cell name';
-        cell.style.paddingLeft = view.tree ? `${r.depth * 16}px` : '';
-        cell.style.backgroundSize = `${view.tree ? r.depth * 16 : 0}px 100%`; // the lines of the tree
+        const indent = view.tree ? Math.min(r.depth, DEEPEST) * 16 : 0;
+        cell.style.paddingLeft = `${indent}px`;
+        cell.style.backgroundSize = `${indent}px 100%`; // the lines of the tree
         put(arrow, !view.tree ? '' : r.kids.length ? (folded ? '▸' : '▾') : ' ');
         put(prefix, view.tree || !r.prefix ? '' : `\u200e${r.prefix}\u200e`);
         put(name, r.name);
@@ -316,16 +333,16 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       Enter: () => { if (r) onSelect(r.id, e.shiftKey); }, ' ': () => { if (r) onSelect(r.id, e.shiftKey); },
       ArrowLeft: () => {
         if (!view.tree || !r) return;
-        if (r.kids.length && !view.collapsed.has(r.id)) fold(r.id, true);
+        if (r.kids.length && !isFolded(r) && !isNarrowed(view)) fold(r.id, true);
         else if (r.parent) moveTo(shown.findIndex(x => x.id === r.parent));
       },
       ArrowRight: () => {
         if (!view.tree || !r?.kids.length) return;
-        if (view.collapsed.has(r.id)) fold(r.id, false); else moveTo(at + 1);
+        if (isFolded(r)) fold(r.id, false); else moveTo(at + 1);
       },
       '<': () => sortTo(sortable[i - 1]), '>': () => sortTo(sortable[i + 1]),
       r: () => sortBy(view.sort, !view.down),
-      '*': () => { if (view.tree && r?.kids.length) openAll(r); },
+      '*': () => { if (view.tree && r?.kids.length && !isNarrowed(view)) openAll(r); },
       t: () => setTree(!view.tree), i: () => setActiveOnly(!view.activeOnly),
     };
     if (!Object.hasOwn(keys, e.key)) return;
@@ -348,12 +365,16 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
     if (!id) return;
     cursor = id;
-    if (view.tree && e.target.className === 'tp-fold') { fold(id, !view.collapsed.has(id)); return; }
+    if (view.tree && e.target.className === 'tp-fold') {
+      // While a filter is on, every match is shown and nothing is folded.
+      if (isNarrowed(view)) arrange(true); else fold(id, !view.collapsed.has(id));
+      return;
+    }
     onSelect(id, e.shiftKey || e.metaKey || e.ctrlKey);
   });
-  filter.addEventListener('input', () => { view.query = filter.value; grid.scrollTop = 0; arrange(); });
+  filter.addEventListener('input', () => { view.query = filter.value; grid.scrollTop = 0; keepPlace(arrange); });
   filter.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { filter.value = ''; view.query = ''; arrange(); grid.focus(); }
+    if (e.key === 'Escape') { filter.value = ''; view.query = ''; keepPlace(arrange); grid.focus(); }
     else if (e.key === 'Enter' || e.key === 'ArrowDown') { grid.focus(); moveTo(0); }
     else return;
     e.preventDefault(); e.stopPropagation();
@@ -381,7 +402,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     show(on) {
       pane.hidden = !on;
       layout = '';
-      if (on) refresh();
+      if (on) keepPlace(refresh);
     },
     setPaused(on) {
       paused = on;
@@ -398,7 +419,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     /** Brings a row into view, whatever hides it. */
     reveal(id) {
       if (!rows.has(id)) return;
-      for (let up = rows.get(id).parent; up; up = rows.get(up)?.parent) view.collapsed.delete(up);
+      openTo(id);
       arrange();
       if (!shown.some(r => r.id === id)) {
         view.query = filter.value = ''; view.group = ''; view.activeOnly = false;

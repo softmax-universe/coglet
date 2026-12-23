@@ -136,7 +136,7 @@ export function rowsOf(model, rates) {
       for (const k of kids) {
         const kid = visit(k, depth + 1, inside);
         for (const key of SUMMED) sum[key] = add(sum[key], kid.sum[key]);
-        row.below += kid.below + (kid.container ? 0 : 1);
+        row.below += kid.below + (kid.counted ? 1 : 0);
         loudest = loudest ? louder(loudest, kid.branch) : kid.branch;
       }
       if (loudest.group === 'failing' || (row.container && !AMISS.includes(group))) row.branch = loudest;
@@ -167,20 +167,25 @@ const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r
 export const isNarrowed = view => view.query.trim() !== '' || !!view.group || view.activeOnly;
 
 /**
- * Folds branches that were not in `known` before, so that the tree does not get longer than `most`
- * rows: whole levels are opened from the top as long as they fit, and everything below stays folded.
+ * Folds branches that were not in `known` before, so that the tree has about `most` rows. The way down
+ * to the first choice is open, however much is there. Below it a level is opened if all of it fits, or
+ * all but its branches that would take more than half of the rows alone; the rest stays folded.
  */
 export function foldToFit(rows, collapsed, known, most) {
   let level = [...rows.values()].filter(r => r.parent === null), count = level.length;
   const open = new Set();
-  while (level.length) {
-    const kids = r => r.kids.map(k => rows.get(k));
-    const fresh = level.filter(r => r.kids.length && !known.has(r.id));
-    const old = level.filter(r => r.kids.length && known.has(r.id) && !collapsed.has(r.id)).flatMap(kids);
-    const more = fresh.flatMap(kids);
-    const fits = count + old.length + more.length <= most;
-    if (fits) for (const r of fresh) open.add(r.id);
-    level = fits ? [...old, ...more] : old;
+  for (let top = true; level.length;) {
+    const inside = list => list.flatMap(r => r.kids.map(k => rows.get(k)));
+    const old = inside(level.filter(r => known.has(r.id) && !collapsed.has(r.id)));
+    let fresh = level.filter(r => r.kids.length && !known.has(r.id));
+    const fits = () => count + old.length + inside(fresh).length <= most;
+    top &&= level[0].parent === null || level.length === 1;
+    if (!top && !fits()) {
+      fresh = fresh.filter(r => r.kids.length <= most / 2);
+      if (!fits()) fresh = [];
+    }
+    for (const r of fresh) open.add(r.id);
+    level = [...old, ...inside(fresh)];
     count += level.length;
   }
   for (const r of rows.values()) {
@@ -207,7 +212,7 @@ export function shownRows(rows, view) {
   const narrowed = isNarrowed(view);
   const column = COLUMNS.find(c => c.key === view.sort) ?? COLUMNS[0];
   // A branch stands where all that is in it puts it, so it does not jump when it is folded.
-  const valueIn = r => column.value(r, view.tree ? r.sum : r.own);
+  const valueIn = r => (!view.tree ? column.value(r, r.own) : column.key === 'word' ? r.branch.word : column.value(r, r.sum));
   const compare = (a, b) => {
     if (view.held) {
       const d = (view.held.get(a.id) ?? Infinity) - (view.held.get(b.id) ?? Infinity);
