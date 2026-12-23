@@ -39,7 +39,7 @@ jobs:
   hub-work-host:
     if: github.event_name != 'pull_request' || github.event.label.name == 'hub-ci' || github.event.label.name == 'full-ci'
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       FEATURES: installed-work-host,private-ownership-foundation
     steps:
