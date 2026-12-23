@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Coglet runtime in a tab</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; }
+  section { border-top: 1px solid; padding: 1rem 0; }
+  button, input { font: inherit; padding: .4rem .8rem; }
+  form { display: flex; gap: .5rem; }
+  form input { flex: 1; }
+  [data-coglet-output] { font-size: 1.1rem; min-height: 1.7rem; overflow-wrap: anywhere; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+</style>
+<h1>Coglet runtime in a tab</h1>
+<coglet-babybear coglet="demo/babybear"></coglet-babybear>
+<p id="where">Connecting to Cogora…</p>
+<form id="launch">
+  <input name="source" aria-label="Stored coglet" placeholder="Path of a coglet stored in Cogora" required>
+  <input name="target" aria-label="May send to" placeholder="May send to this path and below">
+  <button>Launch here</button>
+</form>
+<p id="launched"></p>
+<section>
+  <button data-coglet-click="add">Click</button>
+  <p data-coglet-output="count"></p>
+</section>
+<section>
+  <form data-coglet-submit="say">
+    <input aria-label="Path and message" placeholder="Path of another coglet, a space, and a message">
+    <button>Send</button>
+  </form>
+  <p data-coglet-output="chat"></p>
+</section>
+<pre id="log"></pre>
+<script type="module" src="js/coglet-runtime.js"></script>
+<script type="module" src="js/babybear.js"></script>
+<script type="module">
+  import { watch } from "./js/coglet-runtime.js";
+  const $ = (id) => document.getElementById(id);
+  let runtime;
+  watch(({ event, path, owner, step, error, coglet, ...rest }) => {
+    if (event === "connected") {
+      runtime = rest.runtime;
+      $("launch").elements.target.value ||= path.split("/").slice(0, 3).join("/");
+      $("where").textContent = `This tab is ${path}, a runtime of ${owner}.`;
+    }
+    if (event === "disconnected") $("where").textContent = "Not connected to Cogora. Trying again…";
+    if (event === "signed-out") $("where").textContent = "You are not signed in to Cogora.";
+    const detail = step ? `${step.step} ${step.status}, fuel ${step.usage.compute}` : error ?? path ?? "";
+    $("log").textContent = `${event} ${coglet?.slice(0, 15) ?? ""} ${detail}\n${$("log").textContent}`;
+  });
+  $("launch").onsubmit = async (event) => {
+    event.preventDefault();
+    const { source, target } = event.target.elements;
+    const route_targets = target.value ? [target.value] : [];
+    const response = await fetch(`/v1/runtimes/${runtime}/coglets`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source: source.value, route_targets }),
+    });
+    const made = await response.json();
+    $("launched").textContent = made.path ? `Runs here as ${made.path}` : made.error;
+  };
+</script>

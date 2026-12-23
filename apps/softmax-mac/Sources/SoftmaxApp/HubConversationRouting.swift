@@ -116,13 +116,45 @@ extension ShellModel {
         }
         guard let connection = hubConnection, connection.destination != .unknown else { throw HubError.unavailable }
         if connection.conversationDestination == .remote {
-            cancelHubConversation()
-            let id = UUID().uuidString.lowercased()
-            faceHost.hubConversation.begin(id)
-            do { try connection.conversationTurn(text: text, turnID: id, source: source, focusSeq: source == .voice ? pttFocusSeq : nil) }
-            catch { faceHost.hubConversation.stop(); throw error }
+            try startRouterTurn(text, request: text, source: source, on: connection)
         } else {
             guard await runtime.submitTranscript(text, generation: generation) else { throw HubError.unavailable }
         }
+    }
+
+    /// `request` is what the person asked for, which `text` may only wrap.
+    private func startRouterTurn(_ text: String, request: String, restarted: Bool = false,
+                                 source: ConversationSource, on connection: HubConnection) throws {
+        cancelHubConversation()
+        replies.presenter.clear()
+        let id = UUID().uuidString.lowercased()
+        faceHost.hubConversation.begin(id)
+        browserTurnTools.remember(request: request, turn: id, restarted: restarted)
+        do { try connection.conversationTurn(text: text, turnID: id, source: source, focusSeq: source == .voice ? pttFocusSeq : nil) }
+        catch { faceHost.hubConversation.stop(); throw error }
+    }
+
+    /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.
+    func browserToolbarClicked(_ click: BrowserToolbarClick) {
+        switch click {
+        case .stop:
+            if browserTurnTools.personStopped() { cancelHubConversation() }
+        case .restart:
+            guard let request = browserTurnTools.stoppedRequest else { return }
+            do {
+                guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
+                try startRouterTurn(Self.restartText(request), request: request, restarted: true, source: .text, on: connection)
+            } catch {
+                recordVoiceTurnFailed("Could not restart the Chrome task. Check the paired router's connection.")
+            }
+        }
+    }
+
+    /// A new turn knows nothing of the pages the stopped one had open, or how far it got.
+    static func restartText(_ request: String) -> String {
+        let start = "I stopped your Chrome task and now want you to restart it. "
+        let end = "Some steps may already be done, so check in Chrome before you repeat any."
+        let text = start + "I had asked: \"\(request)\"\n" + end
+        return text.utf8.count <= 4096 ? text : request // The router takes no more than this.
     }
 }

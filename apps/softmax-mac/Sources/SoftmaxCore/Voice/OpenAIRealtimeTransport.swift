@@ -129,14 +129,16 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     }
 
     public func attach(_ socket: RealtimeSocket, instructions: String, voice: String?,
-                       transcriptionModel: String = "gpt-4o-transcribe") {
+                       transcriptionModel: String = "gpt-4o-transcribe", language: VoiceLanguage? = nil) {
         self.socket = socket
+        var transcription = ["model": transcriptionOnly ? transcriptionModel : "gpt-4o-mini-transcribe"]
+        if let language { transcription["language"] = language.code }
         if transcriptionOnly {
             send(["type": "session.update", "session": [
                 "type": "transcription",
                 "audio": ["input": [
                     "format": ["type": "audio/pcm", "rate": Self.sampleRate],
-                    "transcription": ["model": transcriptionModel],
+                    "transcription": transcription,
                     "turn_detection": NSNull()
                 ] as [String: Any]]
             ] as [String: Any]])
@@ -144,7 +146,7 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         }
         var audio: [String: Any] = [
             "input": ["format": ["type": "audio/pcm", "rate": Self.sampleRate], "turn_detection": NSNull(),
-                      "transcription": ["model": "gpt-4o-mini-transcribe"]],
+                      "transcription": transcription],
             "output": ["format": ["type": "audio/pcm", "rate": Self.sampleRate]]
         ]
         if let voice, var output = audio["output"] as? [String: Any] { output["voice"] = voice; audio["output"] = output }

@@ -115,9 +115,10 @@ async fn transcription_route_intents_mint_both_providers() {
             cfg.model = "gemini-transcribe-live-1".into();
         }
         let minter = tokio::task::spawn_blocking(move || {
-            LlmRealtimeMinter::new_with_intents(vec![(cfg, RouteIntent::Transcription)], || {
-                Ok(|_: &str| Ok("fixture-key".to_owned()))
-            })
+            LlmRealtimeMinter::new_with_intents(
+                vec![(cfg, RouteIntent::Transcription, Some("en-US".into()))],
+                || Ok(|_: &str| Ok("fixture-key".to_owned())),
+            )
             .unwrap()
         })
         .await
@@ -135,6 +136,10 @@ async fn transcription_route_intents_mint_both_providers() {
                 "wss://api.openai.com/v1/realtime?intent=transcription"
             );
             assert_eq!(body["session"]["type"], "transcription");
+            assert_eq!(
+                body["session"]["audio"]["input"]["transcription"]["language"],
+                "en"
+            );
             assert!(body["session"]["audio"]["input"]["turn_detection"].is_null());
         } else {
             assert!(token["url"].as_str().unwrap().contains(".v1beta."));
@@ -147,7 +152,10 @@ async fn transcription_route_intents_mint_both_providers() {
                 setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
                 true
             );
-            assert_eq!(setup["inputAudioTranscription"], json!({"mode":"VERBATIM"}));
+            assert_eq!(
+                setup["inputAudioTranscription"],
+                json!({"mode":"VERBATIM", "languageCodes":["en-US"]})
+            );
             assert!(body.get("fieldMask").is_none());
         }
         assert!(!token.to_string().contains("fixture-key"));
@@ -372,7 +380,7 @@ async fn expiry_unconfigured_route_and_missing_policy_fail_closed() {
         "invalid_argument"
     );
     let mut extra = request("openai_realtime", 3);
-    extra["context"] = json!({"actor":"hub:".to_owned() + &"b".repeat(64)});
+    extra["context"] = json!({"actor":"hub:".to_owned() + "b".repeat(64).as_str()});
     assert_eq!(code(&f.handle(extra).await), "invalid_argument");
     // Grant expiry (trusted clock) denies before any secret access.
     f.clock.store(1000, Ordering::SeqCst);
@@ -1019,4 +1027,20 @@ async fn deadline_crossed_inside_final_authorization_cannot_poll() {
     .unwrap();
     assert!(r.is_err());
     assert_eq!(polled.load(Ordering::SeqCst), 0, "no poll after deadline");
+}
+
+#[test]
+fn route_language_loads_from_config_and_needs_a_transcription_route() {
+    for (intent, builds) in [("transcription", true), ("realtime", false)] {
+        let settings: coglet_hub::realtime::RealtimeSettings =
+            serde_json::from_value(serde_json::json!({
+                "broker": {"executable": "/usr/bin/true", "python_executable": "/usr/bin/true",
+                    "timeout_secs": 5, "secrets": {"openai": "openai_bb_phone"}},
+                "routes": [{"route": "openai_realtime", "intent": intent, "language": "en-US",
+                    "endpoint": "https://api.openai.com/v1/realtime/client_secrets",
+                    "model": "gpt-4o-transcribe", "secret_name": "openai", "ttl_secs": 300}],
+            }))
+            .unwrap();
+        assert_eq!(settings.build().is_ok(), builds, "{intent}");
+    }
 }

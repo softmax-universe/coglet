@@ -140,8 +140,9 @@ impl RuntimeService {
     ) -> Result<usize> {
         let mut expected = root.clone();
         let mut offset = 0;
-        let mut time_floor = 0;
-        let mut source_floor = 0;
+        let base = state.checkpoint.as_ref();
+        let mut time_floor = base.map_or(0, |b| b.time);
+        let mut source_floor = base.map_or(0, |b| b.source_seq);
         let mut seen = std::collections::BTreeSet::new();
         if let Some(managed) = &state.managed {
             managed.validate_code_history(&state.completed_segments)?;

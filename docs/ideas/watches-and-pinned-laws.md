@@ -40,13 +40,15 @@ Each controller hand-codes these today. The host also has no way to install a ru
 ## Shipped so far
 
 - `sdk/fast-loop/src/watches.rs` with `pinned_watches`/`pinned_laws`, `times`/`rearm`/`until`, kit-granted writable rules and journaled `watch:<name>` reasons; `cargo test --locked -p coglet-fast-loop --test watches_laws` covers zero-`llm.complete` firing, `times`/`rearm`, refused model `unlaw` of a pinned law, exactly-one rising-edge plan request and replay to the same digest (plus `law_replay_cli` and `watch_arc_expr`).
+- `sdk/fast-loop/tests/fixtures/exprs.json` runs as both watch and Arc expressions (`--test watch_arc_expr --test expr_arc_parity`). Like ArcDirector's `exprs.json` it tables expressions against expected values or refusals, but each case is a JSON AST with its own observation, not expression text with a truth score in one shared world.
+- Still open: a watch's numeric score is only compared with its `epsilon`; the staged request carries the `watch:<name>` reason and not the score, so it does not yet feed [think scheduling](think-scheduling-and-prefix-cache.md).
 
 ## Acceptance Criteria
 
-- [ ] `cargo test --locked -p coglet-fast-loop --test watches_laws`:
+- [x] `cargo test --locked -p coglet-fast-loop --test watches_laws`:
   - a pinned law fires with zero `llm.complete` calls;
   - `times` and `rearm` are honoured;
   - a model `unlaw` of a pinned law fails with a reason.
-- [ ] A watch going true stages exactly one plan request, with reason `watch:<name>` in the journal.
-- [ ] Expression fixtures (shape of ArcDirector's `exprs.json`) are shared with the Arc conformance corpus.
-- [ ] Replay of a run with law firings reaches the same `State::digest()`.
+- [x] A watch going true stages exactly one plan request, with reason `watch:<name>` in the journal.
+- [x] Expression fixtures (shape of ArcDirector's `exprs.json`) are shared with the Arc conformance corpus.
+- [x] Replay of a run with law firings reaches the same `State::digest()`.

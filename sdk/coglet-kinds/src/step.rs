@@ -58,6 +58,13 @@ pub enum Input {
         failure: Failure,
     },
     Fault(Fault),
+    /// An event of any other kind the manifest subscribes to, such as
+    /// `webhook.received` from an adapter. The host checks who may send it; the
+    /// source is not passed on. Replies such as `llm.reply` also arrive this way.
+    Event {
+        kind: String,
+        payload: Value,
+    },
 }
 
 /// Returns a file of the code tree, or `None`.
@@ -190,15 +197,25 @@ struct Held {
     pending: Pending,
 }
 
+/// How far the inbox was read.
+#[derive(Default, Serialize, Deserialize)]
+struct Cursor {
+    /// Next unread row, and where it starts.
+    inbox_index: u64,
+    inbox_offset: u64,
+    /// Where the row before it starts, and its id. Empty in older states.
+    #[serde(default)]
+    inbox_last: (u64, String),
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Saved<S> {
     me: String,
     held: Vec<Held>,
     sent: u64,
     blocked: BTreeMap<String, Blocked>,
-    /// Next unread inbox row, and where it starts.
-    inbox_index: u64,
-    inbox_offset: u64,
+    #[serde(flatten)]
+    inbox: Cursor,
     /// Actions without an outcome and timers that have not fired, by host id.
     pending: BTreeMap<String, Pending>,
     alarms: BTreeMap<String, Alarm>,
@@ -238,7 +255,7 @@ pub fn run<C: Coglet, H: Host>(
             let upto = value["payload"]["index"]
                 .as_u64()
                 .ok_or(HostError::InvalidArgument)?;
-            read_inbox(ctx, &mut saved.inbox_index, &mut saved.inbox_offset, upto)?
+            read_inbox(ctx, &mut saved.inbox, upto)?
         } else {
             vec![value]
         };
@@ -285,38 +302,66 @@ fn identity(saved: &str, source: &str) -> Option<String> {
 }
 
 /// Rows up to and including `upto` that no earlier wake has read.
+///
+/// The host may remove rows it no longer needs and number the rest from zero.
+/// Then the last row read is not where it was, and all that are there are new.
 fn read_inbox<H: Host>(
     ctx: &mut Context<'_, H>,
-    index: &mut u64,
-    offset: &mut u64,
+    at: &mut Cursor,
     upto: u64,
 ) -> Result<Vec<Value>, HostError> {
+    let (last, id) = &at.inbox_last;
+    let starts_anew = if id.is_empty() {
+        upto < at.inbox_index
+    } else {
+        // Another row may start elsewhere, so this can be the middle of one.
+        let row = read_row(ctx, *last)?;
+        row.is_none_or(|(line, _)| {
+            serde_json::from_slice::<Value>(&line).map_or(true, |row| row["id"] != id.as_str())
+        })
+    };
+    if starts_anew {
+        *at = Cursor::default();
+    }
     let mut rows = Vec::new();
+    while at.inbox_index <= upto {
+        let start = at.inbox_offset;
+        let (line, end) = read_row(ctx, start)?.ok_or(HostError::InvalidArgument)?;
+        let mut row: Value = serde_json::from_slice(&line).map_err(encoding)?;
+        if row["index"].as_u64() != Some(at.inbox_index) {
+            return Err(HostError::InvalidArgument);
+        }
+        at.inbox_index += 1;
+        at.inbox_offset = end;
+        at.inbox_last = (start, text(&row, "id")?);
+        rows.push(row["event"].take());
+    }
+    Ok(rows)
+}
+
+/// The inbox line that starts at `start`, and where the next one does. `None` if
+/// no whole line is there.
+fn read_row<H: Host>(
+    ctx: &mut Context<'_, H>,
+    start: u64,
+) -> Result<Option<(Vec<u8>, u64)>, HostError> {
     let mut line = Vec::new();
-    while *index <= upto {
-        let at = *offset + line.len() as u64;
-        let chunk = ctx
-            .read_file_range(INBOX_PATH, at, CHUNK)?
-            .filter(|c| !c.is_empty())
-            .ok_or(HostError::InvalidArgument)?;
+    loop {
+        let at = start + line.len() as u64;
+        let chunk = ctx.read_file_range(INBOX_PATH, at, CHUNK)?;
+        let Some(chunk) = chunk.filter(|c| !c.is_empty()) else {
+            return Ok(None);
+        };
         let end = chunk.iter().position(|b| *b == b'\n');
         line.extend_from_slice(&chunk[..end.unwrap_or(chunk.len())]);
         if line.len() > MAX_ROW_BYTES {
             return Err(HostError::ResourceExhausted);
         }
-        if end.is_none() {
-            continue;
+        if end.is_some() {
+            let next = start + line.len() as u64 + 1;
+            return Ok(Some((line, next)));
         }
-        let mut row: Value = serde_json::from_slice(&line).map_err(encoding)?;
-        if row["index"].as_u64() != Some(*index) {
-            return Err(HostError::InvalidArgument);
-        }
-        *index += 1;
-        *offset += line.len() as u64 + 1;
-        line.clear();
-        rows.push(row["event"].take());
     }
-    Ok(rows)
 }
 
 fn shallow(value: &Value, levels: usize) -> bool {
@@ -397,9 +442,15 @@ impl<H: Host> Desk<'_, '_, H> {
                 Err(serde_json::from_value::<Failure>(payload["error"].clone())
                     .map_err(encoding)?)
             }
-            other => {
+            other if other.starts_with("runtime.") => {
                 self.perform(Effect::Log(format!("ignored event {other}")))?;
                 return Ok(None);
+            }
+            other => {
+                return Ok(Some(Input::Event {
+                    kind: other.into(),
+                    payload: payload.clone(),
+                }));
             }
         };
         Ok(match (self.pending.remove(&text(payload, "id")?), result) {
@@ -580,7 +631,7 @@ mod tests {
             offset: u64,
             limit: usize,
         ) -> Result<Option<Vec<u8>>, HostError> {
-            let rest = &self.files[path][offset as usize..];
+            let rest = self.files[path].get(offset as usize..).unwrap_or(&[]);
             Ok(Some(rest[..rest.len().min(limit)].to_vec()))
         }
         fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
@@ -603,13 +654,17 @@ mod tests {
                 json!({"sender_path": "/a", "sender_coglet_id": "", "kind": kind, "payload_json": payload}),
             )
         }
-        fn answer(&mut self, action: &Value, payload: Value) {
-            let mut payload = payload;
+        /// Puts an answer into the inbox without waking the coglet.
+        fn row(&mut self, action: &Value, mut payload: Value) {
             payload["id"] = action["id"].clone();
-            let row = json!({"index": self.inbox, "event": {"kind": "action.outcome", "payload": payload}});
+            let row = json!({"index": self.inbox, "id": action["id"],
+                "event": {"kind": "action.outcome", "payload": payload}});
             let inbox = self.files.entry(INBOX_PATH.into()).or_default();
             inbox.extend(format!("{row}\n").bytes());
             self.inbox += 1;
+        }
+        fn answer(&mut self, action: &Value, payload: Value) {
+            self.row(action, payload);
             self.wake("runtime.inbox", json!({"index": self.inbox - 1, "id": ""}))
                 .unwrap();
         }
@@ -629,9 +684,13 @@ mod tests {
             Ok(Self)
         }
         fn handle(&self, state: &mut Value, input: Input, cx: &mut Cx) -> Result<(), HostError> {
-            if let Input::Message(m) = input {
-                cx.send(&m.from, &m.kind, m.body.clone());
-                *state = m.body;
+            match input {
+                Input::Message(m) => {
+                    cx.send(&m.from, &m.kind, m.body.clone());
+                    *state = m.body;
+                }
+                Input::Event { kind, payload } => cx.send("/b", &kind, payload),
+                _ => {}
             }
             Ok(())
         }
@@ -650,6 +709,61 @@ mod tests {
         let bodies = host.sent().1;
         assert!(bodies[0].starts_with("[[["));
         assert_eq!(bodies[2..].iter().filter(|b| b.starts_with('[')).count(), 0);
+    }
+
+    #[test]
+    fn events_of_adapters_reach_the_handler_and_unknown_ones_of_the_runtime_do_not() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        let payload = json!({"session": "a", "payload_json": "{"});
+        host.wake("session.settled", payload.clone()).unwrap();
+        host.wake("runtime.novelty", json!({})).unwrap();
+        let (actions, bodies) = host.sent();
+        assert_eq!(bodies, ["1", &payload.to_string()]);
+        assert_eq!(actions[1]["args"]["kind"], "session.settled");
+    }
+
+    #[test]
+    fn answers_are_read_when_the_host_has_removed_the_ones_before() {
+        let mut host = Fake::default();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        let yes = json!({"status": "succeeded", "result": {}});
+        for (n, removed) in [false, true, false, true, true].into_iter().enumerate() {
+            host.message("x.y", &n.to_string()).unwrap();
+            host.message("x.y", "\"other\"").unwrap();
+            let (sent, bodies) = host.sent();
+            assert_eq!(bodies[0], n.to_string());
+            if removed {
+                host.files.insert(INBOX_PATH.into(), Vec::new());
+                host.inbox = 0;
+            }
+            // The wake for the first new row gets lost, but not the row.
+            host.row(&sent[0], no.clone());
+            host.answer(&sent[1], yes.clone());
+            let timer = host.timers.pop().expect("the refusal was read");
+            host.wake("runtime.timer", timer).unwrap();
+            let (again, _) = host.sent();
+            host.answer(&again[0], yes.clone());
+        }
+    }
+
+    #[test]
+    fn a_state_from_before_rows_were_remembered_goes_on() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        let (sent, _) = host.sent();
+        host.answer(&sent[0], json!({"status": "succeeded", "result": {}}));
+        let state: Value = serde_json::from_slice(&host.files[STATE_PATH]).unwrap();
+        let mut old = state.clone();
+        old.as_object_mut().unwrap().remove("inbox_last").unwrap();
+        host.files.insert(STATE_PATH.into(), old.to_string().into());
+        host.message("x.y", "2").unwrap();
+        let (sent, _) = host.sent();
+        host.answer(&sent[0], json!({"status": "succeeded", "result": {}}));
+        let state: Value = serde_json::from_slice(&host.files[STATE_PATH]).unwrap();
+        assert_eq!(state["inbox_index"], 2);
+        assert_eq!(state["pending"], json!({}));
     }
 
     #[test]

@@ -81,7 +81,8 @@ final class BrowserSurfaceBackend: SurfaceNativeBackend {
         "browser.batch": "browser-batch-result", "browser.screenshot": "browser-screenshot-result",
         "browser.keep": "browser-empty", "browser.close": "browser-empty", "browser.commit": "browser-commit-result",
         "browser.downloads": "browser-downloads-result", "browser.bookmarks": "browser-bookmarks-result",
-        "browser.history": "browser-history-result", "browser.cookies": "browser-cookies-result"
+        "browser.history": "browser-history-result", "browser.cookies": "browser-cookies-result",
+        "browser.query": "browser-query-result", "browser.edit": "browser-edit-result"
     ]
     static func result(_ result: BrowserSurfaceResult, operation: String) -> NativeSurfaceResult {
         switch result {

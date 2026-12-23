@@ -149,18 +149,18 @@ impl DiskStore {
         // Retain the bytes too: matching hashes alone must not hide a conflict.
         let mut validated: BTreeMap<&str, &[u8]> = BTreeMap::new();
         for blob in snapshot.files.values() {
-            if let Some(bytes) = validated.get(blob.hash.as_str()) {
+            if let Some(bytes) = validated.get(blob.hash().as_str()) {
                 if *bytes != blob.bytes.as_ref() {
                     return Err(invalid("existing blob corrupt"));
                 }
                 continue;
             }
-            let target = blobs.join(&blob.hash);
+            let target = blobs.join(blob.hash());
             if target.exists() {
                 if fs::read(&target)? != blob.bytes.as_ref() {
                     return Err(invalid("existing blob corrupt"));
                 }
-                validated.insert(&blob.hash, &blob.bytes);
+                validated.insert(blob.hash(), &blob.bytes);
                 continue;
             }
             let mut temp = tempfile::NamedTempFile::new_in(&blobs)?;
@@ -170,12 +170,12 @@ impl DiskStore {
             hook(FlushPoint::BlobSynced)?;
             temp.persist(&target).map_err(|e| e.error)?;
             hook(FlushPoint::BlobPublished)?;
-            validated.insert(&blob.hash, &blob.bytes);
+            validated.insert(blob.hash(), &blob.bytes);
         }
         sync_dir(&blobs)?;
         hook(FlushPoint::BlobsSynced)?;
         let hash = snapshot.tree_hash();
-        let index: BTreeMap<_, _> = snapshot.files.iter().map(|(p, b)| (p, &b.hash)).collect();
+        let index: BTreeMap<_, _> = snapshot.files.iter().map(|(p, b)| (p, b.hash())).collect();
         let bytes = serde_json::to_vec(&index)?;
         let trees = self.root.join("trees");
         // A prior interrupted publication may already have left this object.

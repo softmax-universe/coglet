@@ -123,21 +123,57 @@ public enum BrowserOrigin {
 
     /// Normalizes a user-configured origin ("https://example.com" or a bare URL).
     public static func canonicalOrigin(_ string: String) -> String? { canonical(url: string) }
+
+    /// What a person types for a site: an address, or a host alone, which means https.
+    /// `*.example.com` means `example.com`. Nil for a host the extension could not read,
+    /// because one such entry makes it refuse every site.
+    public static func typed(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = (text.contains("://") ? text : "https://\(text)").replacingOccurrences(of: "://*.", with: "://")
+        guard address.rangeOfCharacter(from: CharacterSet(charactersIn: "*%").union(.whitespacesAndNewlines)) == nil,
+              let origin = canonical(url: address), let host = host(origin) else { return nil }
+        // A last label of digits makes a host an IPv4 address, or invalid.
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if let last = labels.last, last.allSatisfy(\.isNumber) {
+            guard labels.count == 4, labels.allSatisfy({ UInt8($0) != nil }) else { return nil }
+        }
+        return origin
+    }
+
+    /// Blocking a site covers its subdomains, http and https, and every port.
+    /// `allowedURL` in the extension applies the same rule.
+    public static func blocking(_ site: String, covers origin: String) -> Bool {
+        guard let blocked = host(site), let host = host(origin) else { return false }
+        return host == blocked || host.hasSuffix(".\(blocked)")
+    }
+    private static func host(_ origin: String) -> String? {
+        guard let host = URLComponents(string: origin)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host.hasSuffix(".") ? String(host.dropLast()) : host
+    }
 }
 
 public struct BrowserTaskContext: Sendable, Equatable {
     public var taskID: String
     public var taskLabel: String?
+    /// Every site except the blocked ones. The extension treats a missing field as false.
+    public var allSites: Bool
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
     /// Native-only mailbox identity; never a guest field or control grant.
     public var observationScope: String?
+    /// Native-only (ADR-0063): whether the extension notes where the person is looking, and
+    /// answers with it. Older extensions ignore it.
+    public var attention: Bool?
+    /// Tells the extension that a second toolbar click can restart this task after a Stop.
+    /// Without it the extension must not send `restart`: an older app would drop the connection.
+    public var canRestart = false
 
-    public init(taskID: String, taskLabel: String? = nil, allowedOrigins: [String] = [],
+    public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
         self.taskID = taskID
         self.taskLabel = taskLabel
+        self.allSites = allSites
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
@@ -151,8 +187,11 @@ public struct BrowserTaskContext: Sendable, Equatable {
             "blocked_origins": .array(blockedOrigins.map { .string($0) }),
             "sensitive_origins": .array(sensitiveOrigins.map { .string($0) })
         ]
+        if allSites { fields["all_sites"] = .bool(true) }
+        if canRestart { fields["can_restart"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
+        if let attention { fields["attention"] = .bool(attention) }
         return .object(fields)
     }
 }
@@ -166,19 +205,20 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history", "browser.cookies"
+        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
     public static let hostOnlyOperations: Set<String> = [
-        "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read"
+        "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
+        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
 
     public static let batchStepKinds: Set<String> = [
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
-        "dismiss_banner", "click_at", "drag_at"
+        "dismiss_banner", "hide", "click_at", "drag_at"
     ]
     public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark", "delete_cookies"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
@@ -226,6 +266,27 @@ public enum BrowserOperationPolicy {
             let mode = try text(fields["mode"], min: 1, max: 16, name: "mode")
             guard extractModes.contains(mode) else { throw BrowserBridgeError.invalidArgument("mode") }
             _ = try range(fields, "max_bytes", 1_024...65_536)
+        case "browser.query":
+            // An XPath expression is data for the browser's own evaluator, never script.
+            try closed(fields, required: ["tab_id", "xpath", "max_nodes"], optional: ["ref", "columns", "depth"])
+            _ = try uint(fields, "tab_id")
+            _ = try text(fields["xpath"], min: 1, max: 1_024, name: "xpath")
+            _ = try range(fields, "max_nodes", 1...512)
+            if fields["ref"] != nil { _ = try ref(fields["ref"]) }
+            if fields["depth"] != nil { _ = try range(fields, "depth", 0...8) }
+            if let asked = fields["columns"] {
+                guard let columns = asked.arrayValue, (1...12).contains(columns.count) else {
+                    throw BrowserBridgeError.invalidArgument("columns must hold 1..12 entries")
+                }
+                for column in columns { _ = try text(column, min: 1, max: 1_024, name: "columns") }
+            }
+        case "browser.edit":
+            try closed(fields, required: ["tab_id", "nav_seq", "edits"], optional: [])
+            _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
+            guard let edits = fields["edits"]?.arrayValue, (1...20).contains(edits.count) else {
+                throw BrowserBridgeError.invalidArgument("edits must hold 1..20 entries")
+            }
+            for edit in edits { try validateEdit(edit) }
         case "browser.batch":
             try closed(fields, required: ["tab_id", "nav_seq", "steps"], optional: [])
             _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
@@ -262,6 +323,60 @@ public enum BrowserOperationPolicy {
         return args
     }
 
+    /// CSS and HTML are data for the extension's fixed code, which decides what reaches the page.
+    /// Only their shape and size are checked here.
+    public static func validateEdit(_ edit: BrowserJSON) throws {
+        guard case .object(let fields) = edit, let kind = fields["kind"]?.stringValue else {
+            throw BrowserBridgeError.invalidArgument("edit must be an object with kind")
+        }
+        func parts() throws {
+            guard (fields["refs"] == nil) != (fields["xpath"] == nil) else { throw BrowserBridgeError.invalidArgument("refs or xpath") }
+            if fields["xpath"] != nil { _ = try text(fields["xpath"], min: 1, max: 1_024, name: "xpath"); return }
+            guard let refs = fields["refs"]?.arrayValue, (1...256).contains(refs.count) else { throw BrowserBridgeError.invalidArgument("refs") }
+            for item in refs { _ = try ref(item) }
+        }
+        func one(_ key: String, of allowed: Set<String>) throws {
+            guard allowed.contains(try text(fields[key], min: 1, max: 16, name: key)) else { throw BrowserBridgeError.invalidArgument(key) }
+        }
+        let places: Set<String> = ["before", "after", "start", "end"]
+        switch kind {
+        case "look":
+            try closed(fields, required: ["kind", "look"], optional: [])
+            try one("look", of: ["dark", "light", "dim", "sepia", "grey", "normal"])
+        case "css":
+            try closed(fields, required: ["kind", "css"], optional: [])
+            _ = try text(fields["css"], min: 1, max: 16_384, name: "css")
+        case "style":
+            try closed(fields, required: ["kind", "css"], optional: ["refs", "xpath"]); try parts()
+            _ = try text(fields["css"], min: 1, max: 2_048, name: "css")
+        case "text":
+            try closed(fields, required: ["kind", "items"], optional: [])
+            guard let items = fields["items"]?.arrayValue, (1...256).contains(items.count) else { throw BrowserBridgeError.invalidArgument("items") }
+            for item in items {
+                guard case .object(let entry) = item else { throw BrowserBridgeError.invalidArgument("items") }
+                try closed(entry, required: ["ref", "text"], optional: []); _ = try ref(entry["ref"])
+                _ = try text(entry["text"], min: 0, max: 4_096, name: "text")
+            }
+        case "replace":
+            try closed(fields, required: ["kind", "find", "with"], optional: [])
+            _ = try text(fields["find"], min: 1, max: 256, name: "find"); _ = try text(fields["with"], min: 0, max: 256, name: "with")
+        case "insert":
+            try closed(fields, required: ["kind", "ref", "where", "html"], optional: []); _ = try ref(fields["ref"])
+            try one("where", of: places.union(["instead"]))
+            _ = try text(fields["html"], min: 1, max: 32_768, name: "html")
+        case "remove":
+            try closed(fields, required: ["kind"], optional: ["refs", "xpath"]); try parts()
+        case "move", "copy":
+            try closed(fields, required: ["kind", "to", "where"], optional: ["refs", "xpath"]); try parts()
+            _ = try ref(fields["to"]); try one("where", of: places)
+        case "undo":
+            try closed(fields, required: ["kind"], optional: ["steps"])
+            if fields["steps"] != nil { _ = try range(fields, "steps", 1...1_000) }
+        default:
+            throw BrowserBridgeError.invalidArgument("unknown edit kind")
+        }
+    }
+
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {
         guard case .object(let fields) = step, let kind = fields["kind"]?.stringValue else {
             throw BrowserBridgeError.invalidArgument("step must be an object with kind")
@@ -289,6 +404,11 @@ public enum BrowserOperationPolicy {
             _ = try range(fields, "timeout_ms", 0...10_000)
         case "dismiss_banner":
             try closed(fields, required: ["kind"], optional: [])
+        case "hide":
+            // Changes only what the page shows, so there is nothing for the person to approve.
+            guard !sensitive else { throw BrowserBridgeError.invalidArgument("hide runs in a batch") }
+            try closed(fields, required: ["kind"], optional: ["ref"])
+            if fields["ref"] != nil { _ = try ref(fields["ref"]) }
         case "click_at":
             try closed(fields, required: ["kind", "x_milli", "y_milli"], optional: [])
             _ = try range(fields, "x_milli", milli); _ = try range(fields, "y_milli", milli)
@@ -388,6 +508,8 @@ public enum BrowserInbound: Sendable, Equatable {
     case frame(id: String, dataURL: String)
     case event(operation: String, payload: BrowserJSON, observationScope: String?)
     case kill(reason: String)
+    /// The person clicked the toolbar again after their Stop. A wish, never an approval.
+    case restart
 }
 
 public enum BrowserEnvelope {
@@ -448,6 +570,9 @@ public enum BrowserEnvelope {
                     throw BrowserBridgeError.invalidArgument("kill")
                 }
                 return .kill(reason: reason)
+            case "restart":
+                try BrowserOperationPolicy.closed(fields, required: ["type"], optional: [])
+                return .restart
             default:
                 throw BrowserBridgeError.invalidArgument("unknown message type")
             }

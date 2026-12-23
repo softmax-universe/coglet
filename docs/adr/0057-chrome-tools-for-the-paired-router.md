@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Authors: Softmax Mac
-- Supersedes / superseded by: Supplements ADR-0049 (browser bridge)
+- Supersedes / superseded by: Supplements ADR-0049 (browser bridge). ADR-0061 adds tabs that are already open
 
 ## Context
 
@@ -21,7 +21,8 @@ person could connect Chrome and still have nothing that could use it.
   and be refused.
 - A conversation turn is one browser task. A call must carry the id of the
   app's current turn. The task ends when the turn does; Stop, a disconnect or a
-  timeout ends browsing for the rest of that turn.
+  timeout ends browsing for the rest of that turn. After the person's Stop, a
+  second click on the toolbar icon sends their request again as a new turn.
 - `browser.commit` is not offered. On this route Softmax cannot send, buy or
   submit, or delete anything on a page. It leaves the page ready and names the
   button to press.
@@ -46,11 +47,13 @@ person could connect Chrome and still have nothing that could use it.
   plugins.
 - A turn that says "Chrome" or "browser" goes to the Computer domain even when
   another app, such as Minecraft, is in front.
-- The planner lists the browser skills in its prompt and answers `read_skill`
-  itself, from a copy of the pack built in softmax-universe/chromelet
-  (`skills/browser/`). Chromelet is the only source. Skills are text and grant
-  nothing, so they stay readable after a page has been read. A turn may read six
-  without using up its other limits.
+- The planner loads the browser skills into the skill library (`coglet-skills`),
+  lists in its prompt at most nine that fit the request and six general ones, and
+  answers `read_skill` and `find_skill` itself. The library is searched in
+  English. The pack is a copy of the one built in softmax-universe/chromelet
+  (`skills/browser/`), which is the only source. Skills are text and grant
+  nothing, so they stay readable after a page has been read. A turn may read or
+  search six times without using up its other limits.
 
 ## Consequences
 
@@ -58,15 +61,16 @@ person could connect Chrome and still have nothing that could use it.
   reading one limits the rest of the turn as reading a page does. Like page
   text, they reach the model provider. Cookie values never leave Chrome.
 - A page that misleads the planner could make it put what it read, including
-  approved history, into an address on another allowed site. The site list is
-  the limit, as it is for page text.
+  approved history, into an address on another allowed site. The sites the person
+  allows are the limit, as for page text. ADR-0060 widens it to every site allowed in
+  Chrome by default.
 - Text from pages on allowed sites reaches the router process on the same Mac,
   and the model provider that already plans Computer turns. It goes nowhere
   else. The app answers these calls only for the router it manages itself.
-- The site list starts empty, so the first request for a site is answered with
-  how to allow it in Settings.
-- A follow-up turn cannot act in tabs from an earlier one, and no turn can act
-  in a tab the person opened.
+- A request for a site that is not allowed is answered with how to allow it. Since
+  ADR-0060 that is in Chrome, unless the person chose to list sites in Settings.
+- A turn acts only in tabs it opened, unless it asks for one that is already open
+  (ADR-0061).
 - A turn that uses Chrome may make 32 tool calls. Other turns keep their earlier
   round and call limits. The time limit for every Computer turn is now five
   minutes, up from two, because the router can't know in advance which it is.

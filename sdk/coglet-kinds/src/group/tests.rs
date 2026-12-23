@@ -241,7 +241,7 @@ fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
     let mut group = group();
     group.config.guards = Some("/lane".into());
     let mut state = up();
-    let mut feed = |state: &mut State, input| {
+    let feed = |state: &mut State, input| {
         let mut cx = Cx::at(SECOND);
         group.handle(state, input, &mut cx).unwrap();
         asked(&cx.effects)

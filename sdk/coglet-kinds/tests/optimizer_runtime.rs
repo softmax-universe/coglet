@@ -300,3 +300,16 @@ fn optimizer_and_group_bring_each_other_back() {
         assert_eq!(guarded(&host)["status"], "up");
     }
 }
+
+#[test]
+fn optimizer_ships_with_the_manifest_the_tests_use() {
+    let read = |raw: &str| {
+        let mut manifest: Value = serde_json::from_str(raw).unwrap();
+        manifest["id"].take();
+        manifest
+    };
+    assert_eq!(
+        read(include_str!("../../../coglets/optimizer/manifest.json")),
+        read(include_str!("../../../coglets/group/manifest.json")),
+    );
+}

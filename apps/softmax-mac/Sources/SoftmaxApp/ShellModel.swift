@@ -93,6 +93,7 @@ final class ShellModel: ObservableObject {
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
+    let screenContext = ScreenContextObserver()
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
@@ -212,6 +213,7 @@ final class ShellModel: ObservableObject {
         }
         foregroundObserver.contextChanged = { [weak self] in self?.faceHost.appContext.updateApps(from: $0) }
         foregroundObserver.start()
+        reconcileScreenContext()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     #if SOFTMAX_TEST_HOST
@@ -358,6 +360,15 @@ final class ShellModel: ObservableObject {
         (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
+    }
+    /// A restart now would lose a request. The router's turn outlives `sendingText` and voice.
+    var turnIsActive: Bool {
+        [.listening, .thinking, .speaking].contains(state) || sendingText || faceHost.hubConversation.turn != nil
+    }
+    /// A restart now would interrupt the person. `NSApp.isActive` is not enough: a menu bar app can
+    /// stay active with no window after its last panel closes, which would hold an update for good.
+    var isInUse: Bool {
+        updateAudioIsActive || turnIsActive || menuBarOpen || NSApp.keyWindow?.isVisible == true
     }
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
@@ -546,7 +557,9 @@ final class ShellModel: ObservableObject {
             defaults.removePersistentDomain(forName: name)
             service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), permitsConnections: false)
         } else {
-            service = BrowserBridgeService()
+            service = BrowserBridgeService(toolbarHandler: { [weak self] click in
+                Task { @MainActor [weak self] in self?.browserToolbarClicked(click) }
+            })
         }
         browserServiceStorage = service
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
@@ -596,7 +609,9 @@ final class ShellModel: ObservableObject {
                 } else { self.receiveHubTurnEvent(event) }
             }
         }
-        updates.start { [weak self] in self?.updateAudioIsActive == true }
+        updates.start(audioIsActive: { [weak self] in self?.updateAudioIsActive == true },
+                      turnIsActive: { [weak self] in self?.turnIsActive == true },
+                      inUse: { [weak self] in self?.isInUse == true })
     }
 
     func refreshPermissions() {

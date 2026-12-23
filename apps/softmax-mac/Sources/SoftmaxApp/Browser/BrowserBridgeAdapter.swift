@@ -37,22 +37,55 @@ public protocol BrowserConsentPresenting: Sendable {
     func cancelAll() async
 }
 
-/// Origin lists and upload roots from Settings. Default-deny: empty allowlist admits nothing.
+/// Site rules and upload roots from Settings. An empty snapshot admits nothing. With
+/// `allSites`, Chrome's own site permission, checked by the extension, is the only list.
 public struct BrowserPolicySnapshot: Sendable, Equatable {
     /// Native-only revision; never serialized into the extension or guest wire.
     public var revision: UInt64
+    public var allSites: Bool
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
     public var uploadRoots: [String]
 
-    public init(allowedOrigins: [String] = [], blockedOrigins: [String] = [],
+    public init(allSites: Bool = false, allowedOrigins: [String] = [], blockedOrigins: [String] = [],
                 sensitiveOrigins: [String] = [], uploadRoots: [String] = [], revision: UInt64 = 0) {
         self.revision = revision
+        self.allSites = allSites
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
         self.uploadRoots = uploadRoots
+    }
+
+    public func blocks(_ origin: String) -> Bool { blockedOrigins.contains { BrowserOrigin.blocking($0, covers: origin) } }
+    public func admits(_ origin: String) -> Bool { !blocks(origin) && (allSites || allowedOrigins.contains(origin)) }
+}
+
+/// What one reading card covered.
+private enum BrowserReadAnswer {
+    case declined
+    case approved(BrowserReadScope)
+}
+private struct BrowserReadScope {
+    let allSites: Bool
+    let sites: [String]
+    let blocked: [String]
+    init(_ policy: BrowserPolicySnapshot) {
+        allSites = policy.allSites
+        blocked = policy.blockedOrigins
+        sites = policy.allSites ? [] : policy.allowedOrigins.filter { !policy.blocks($0) }
+    }
+    var isEmpty: Bool { !allSites && sites.isEmpty }
+    /// False when the person has since opened a site that was not on the card.
+    func covers(_ now: BrowserReadScope) -> Bool {
+        allSites ? Set(blocked).isSubset(of: now.blocked) : !now.allSites && Set(now.sites).isSubset(of: sites)
+    }
+    private static let everySite = "every site you allowed in Chrome"
+    var title: String { allSites ? Self.everySite : sites.count == 1 ? sites[0] : "\(sites.count) allowed sites" }
+    var detail: String {
+        guard allSites else { return BrowserBridgeAdapter.siteList(sites) }
+        return blocked.isEmpty ? Self.everySite : "\(Self.everySite), except \(BrowserBridgeAdapter.siteList(blocked))"
     }
 }
 
@@ -61,6 +94,9 @@ public struct BrowserPolicySnapshot: Sendable, Equatable {
 public protocol BrowserPolicyAuthority: Sendable {
     func dispatch(ifCurrent snapshot: BrowserPolicySnapshot, _ send: () throws -> Void) throws
 }
+
+/// What the person did with the extension's toolbar icon.
+public enum BrowserToolbarClick: Sendable { case stop, restart }
 
 public typealias BrowserEventHandler = @Sendable (String, CBORValue) -> Void
 
@@ -96,6 +132,7 @@ public actor BrowserBridgeAdapter {
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
     private nonisolated let eventRelay: BrowserEventRelay
+    private let toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)?
 
     private var transport: (any BrowserBridgeTransport)?
     private var transportGeneration: UInt64 = 0
@@ -106,9 +143,8 @@ public actor BrowserBridgeAdapter {
     private var commitInFlight = false
     private var activeTasks: [String: String] = [:]
     private var localTaskIDs: [String: String] = [:]
-    /// The person's answer to a reading card, by task token and operation. The value is the
-    /// set of sites the card covered; empty means declined. Never outlives its task or a Stop.
-    private var readApprovals: [String: [String: Set<String>]] = [:]
+    /// The person's answer to a reading card, by task token and operation. Never outlives its task or a Stop.
+    private var readApprovals: [String: [String: BrowserReadAnswer]] = [:]
 
     public init(
         policy: @escaping @Sendable () -> BrowserPolicySnapshot,
@@ -116,8 +152,10 @@ public actor BrowserBridgeAdapter {
         frameStore: PrivateFrameStore = PrivateFrameStore(),
         requestTimeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs,
         eventHandler: BrowserEventHandler? = nil,
-        policyAuthority: (any BrowserPolicyAuthority)? = nil
+        policyAuthority: (any BrowserPolicyAuthority)? = nil,
+        toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil
     ) {
+        self.toolbarHandler = toolbarHandler
         self.policy = policy
         self.policyAuthority = policyAuthority
         self.consent = consent
@@ -189,13 +227,16 @@ public actor BrowserBridgeAdapter {
             frames[id] = dataURL
         case .event(let operation, let payload, let scope):
             if operation == "browser.stopped", payload["reason"]?.stringValue == "user_toolbar_stop" {
+                toolbarHandler?(.stop)
                 await kill(reason: "user_toolbar_stop", notifyExtension: false)
             } else if let cbor = Self.cbor(from: payload) {
                 eventRelay.emit(operation, cbor, observationScope: scope)
             }
         case .kill(let reason):
-            _ = reason
+            if reason == "user_toolbar_stop" { toolbarHandler?(.stop) }
             await kill(reason: "user_toolbar_stop", notifyExtension: false)
+        case .restart:
+            toolbarHandler?(.restart)
         }
     }
 
@@ -234,7 +275,8 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Task lifecycle (host-only operations)
 
-    public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil) async throws {
+    public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil,
+                          canRestart: Bool = false) async throws {
         let token = taskID ?? UUID().uuidString.lowercased()
         let generation = killGeneration
         // Tokens differ across attempts/incarnations. Failed predecessor cleanup
@@ -248,14 +290,16 @@ public actor BrowserBridgeAdapter {
         if taskID == nil { localTaskIDs[cogletID] = token }
         readApprovals[token] = nil
         activeTasks[token] = cogletID
-        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
+        var begin = context(cogletID, label, taskID: token, observationScope: observationScope)
+        begin.canRestart = canRestart
+        _ = try await request("task.begin", args: .object([:]), context: begin)
     }
 
     /// Begins a task that a later Stop, disconnect or timeout ends for good. Pass the
     /// result to `perform(…unlessStoppedSince:)`, which refuses once any of them happened.
-    func beginStoppableTask(cogletID: String, label: String?, taskID: String) async throws -> UInt64 {
+    func beginStoppableTask(cogletID: String, label: String?, taskID: String, canRestart: Bool = false) async throws -> UInt64 {
         let generation = killGeneration
-        try await beginTask(cogletID: cogletID, label: label, taskID: taskID)
+        try await beginTask(cogletID: cogletID, label: label, taskID: taskID, canRestart: canRestart)
         guard generation == killGeneration else { throw BrowserBridgeError.cancelled }
         return generation
     }
@@ -318,6 +362,47 @@ public actor BrowserBridgeAdapter {
                  unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard generation == killGeneration else { throw BrowserBridgeError.cancelled }
         return try await perform(operation, args: args, cogletID: cogletID, taskLabel: taskLabel, taskID: taskID, authorized: authorized)
+    }
+
+    /// Host-only: brings a tab that is already open into the task and returns its page. Either
+    /// the tab in front, or with `earlierTasks`, one that those finished tasks left open.
+    /// `openedOnly` leaves out the person's own tabs among those.
+    func join(earlierTasks: [String]? = nil, tabID: BrowserJSON? = nil, openedOnly: Bool = false,
+              cogletID: String, taskLabel: String?, taskID: String,
+              unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let snapshot = policy()
+        var args: [String: BrowserJSON] = [:]
+        if let earlierTasks { args["tasks"] = .array(earlierTasks.map { .string($0) }) }
+        if let tabID { args["tab_id"] = tabID }
+        if earlierTasks != nil, openedOnly { args["opened_only"] = .bool(true) }
+        let result = try await request(earlierTasks == nil ? "task.join_active" : "task.join_earlier", args: .object(args),
+                                       context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
+        // An extension from before this feature joins the tab but returns no page.
+        guard result["tab_id"] != nil, let url = result["url"]?.stringValue else { throw BrowserBridgeError.unsupported(Self.cannotJoin) }
+        try checkNavigable(url: url, snapshot)
+        return try sanitize("browser.snapshot", result)
+    }
+    static let cannotJoin = "the extension cannot join an open tab"
+
+    /// Host-only: lists the person's own tabs, or with `arrange` closes, groups or moves some
+    /// and lists them again. The extension leaves out tabs on sites that Softmax may not use.
+    func personTabs(arrange: BrowserJSON? = nil, cogletID: String, taskLabel: String?, taskID: String,
+                    unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let snapshot = policy()
+        let result = try await request(arrange == nil ? "task.list_tabs" : "task.arrange_tabs", args: arrange ?? .object([:]),
+                                       context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
+        guard case .object(var fields) = result, let tabs = fields["tabs"]?.arrayValue else { throw BrowserBridgeError.internalError("tabs") }
+        fields["tabs"] = .array(tabs.filter { tab in
+            guard let url = tab["url"]?.stringValue else { return false }
+            return url == "chrome://newtab/" || (try? checkNavigable(url: url, snapshot)) != nil
+        })
+        return try sanitize("browser.tabs", .object(fields))
     }
 
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
@@ -385,15 +470,22 @@ public actor BrowserBridgeAdapter {
                       authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         let token = context.taskID
         guard activeTasks[token] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
-        let blocked = Set(snapshot.blockedOrigins)
-        let sites = snapshot.allowedOrigins.filter { !blocked.contains($0) }
-        guard !sites.isEmpty else { throw BrowserBridgeError.permissionDenied("no site is allowed") }
+        let scope = BrowserReadScope(snapshot)
+        guard !scope.isEmpty else { throw BrowserBridgeError.permissionDenied("no site is allowed") }
         let cookieOrigin = operation == "browser.cookies" ? (args["origin"]?.stringValue ?? "") : nil
-        if let cookieOrigin, !sites.contains(cookieOrigin) { throw BrowserBridgeError.permissionDenied("the site is not allowed") }
-        let covered = readApprovals[token]?[operation]
-        if let covered, covered.isEmpty { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
+        if let cookieOrigin {
+            // An exact origin, not a longer address.
+            guard BrowserOrigin.canonicalOrigin(cookieOrigin) == cookieOrigin else { throw BrowserBridgeError.permissionDenied("the site is not allowed") }
+            try checkOriginAllowed(cookieOrigin, snapshot)
+        }
+        var covered = false
+        switch readApprovals[token]?[operation] {
+        case .declined?: throw BrowserBridgeError.permissionDenied("the person declined this for the task")
         // Sites the person allowed after the card were not on it, so ask again.
-        if covered?.isSuperset(of: sites) != true {
+        case .approved(let card)?: covered = card.covers(scope)
+        case nil: break
+        }
+        if !covered {
             commitInFlight = true
             defer { commitInFlight = false }
             let generation = killGeneration
@@ -405,8 +497,7 @@ public actor BrowserBridgeAdapter {
             let approved = await consent.requestConsent(BrowserConsentRequest(
                 summary: cookieOrigin == nil ? "search page titles, addresses and visit times"
                     : "see cookie names, expiry times and flags, but never their values,",
-                origin: sites.count == 1 ? sites[0] : "\(sites.count) allowed sites",
-                target: Self.siteList(sites), action: cookieOrigin == nil ? "search your browsing history" : "list your cookies",
+                origin: scope.title, target: scope.detail, action: cookieOrigin == nil ? "search your browsing history" : "list your cookies",
                 taskLabel: taskLabel, cogletID: cogletID, coversTask: true))
             // A Stop, a new owner or the end of the task during the card must win.
             guard generation == killGeneration, !Task.isCancelled, activeTasks[token] == cogletID else {
@@ -414,8 +505,7 @@ public actor BrowserBridgeAdapter {
             }
             // The answer is for the task. The card can outlast this one request's
             // deadline, so keep the answer even when the request may no longer run.
-            let answer: Set<String> = approved ? Set(sites) : []
-            readApprovals[token, default: [:]][operation] = answer
+            readApprovals[token, default: [:]][operation] = approved ? .approved(scope) : .declined
             guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
             guard authorized() else { throw BrowserBridgeError.cancelled }
         }
@@ -432,7 +522,7 @@ public actor BrowserBridgeAdapter {
         guard let visits = fields["visits"]?.arrayValue else { throw BrowserBridgeError.internalError("result") }
         fields["visits"] = .array(visits.filter { visit in
             guard let url = visit["url"]?.stringValue, let origin = BrowserOrigin.canonical(url: url) else { return false }
-            return sites.contains(origin) && !url.contains("?") && !url.contains("#")
+            return snapshot.admits(origin) && !url.contains("?") && !url.contains("#")
         })
         return try sanitize(operation, .object(fields))
     }
@@ -484,6 +574,16 @@ public actor BrowserBridgeAdapter {
         try await frameStore.dereference(frameID: frameID, ownerID: ownerID)
     }
 
+    /// Host-only (ADR-0063): turns the extension's notes about where the person is looking on
+    /// or off, and returns them. A fixed read: it starts no task, undoes no Stop, and a
+    /// timeout stops nothing. An older extension answers without them.
+    public func attention(_ on: Bool) async throws -> BrowserJSON? {
+        var asking = context("softmax.setup", nil)
+        asking.attention = on
+        let result = try sanitize("browser.tabs", try await request("browser.tabs", args: .object([:]), context: asking))
+        return on ? result["attention"] : nil
+    }
+
     // MARK: Policy
 
     private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil,
@@ -493,6 +593,7 @@ public actor BrowserBridgeAdapter {
         return BrowserTaskContext(
             taskID: taskID ?? localTaskIDs[cogletID]!,
             taskLabel: label.map { BrowserLimits.truncate($0, maxBytes: 64) },
+            allSites: snap.allSites,
             allowedOrigins: Array(snap.allowedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             blockedOrigins: Array(snap.blockedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             sensitiveOrigins: Array(snap.sensitiveOrigins.prefix(BrowserLimits.maxOriginsPerList)),
@@ -500,15 +601,18 @@ public actor BrowserBridgeAdapter {
     }
 
     func checkOriginAllowed(_ origin: String, _ snapshot: BrowserPolicySnapshot) throws {
-        guard !snapshot.blockedOrigins.contains(origin) else { throw BrowserBridgeError.permissionDenied("origin is blocked") }
-        guard snapshot.allowedOrigins.contains(origin) else { throw BrowserBridgeError.permissionDenied("origin is not on the allowlist") }
+        guard !snapshot.blocks(origin) else { throw BrowserBridgeError.permissionDenied("origin is blocked") }
+        guard snapshot.admits(origin) else { throw BrowserBridgeError.permissionDenied("origin is not on the allowlist") }
     }
 
+    var allowsEverySite: Bool { policy().allSites }
+
     /// True for a site the person could add in Settings: a web address on neither list.
+    /// Never when every site is allowed.
     func needsAllowing(url: String) -> Bool {
         guard let origin = BrowserOrigin.canonical(url: url) else { return false }
         let snapshot = policy()
-        return !snapshot.allowedOrigins.contains(origin) && !snapshot.blockedOrigins.contains(origin)
+        return !snapshot.admits(origin) && !snapshot.blocks(origin)
     }
 
     func checkNavigable(url: String, _ snapshot: BrowserPolicySnapshot) throws {

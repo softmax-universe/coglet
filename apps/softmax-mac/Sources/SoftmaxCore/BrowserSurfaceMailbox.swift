@@ -159,7 +159,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     public static let actionOperations: Set<String> = [
         "browser.open", "browser.snapshot", "browser.extract", "browser.batch", "browser.screenshot",
         "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history", "browser.cookies"
+        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit"
     ]
 
     private enum Stage { case queued, running, done }

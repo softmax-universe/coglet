@@ -7,6 +7,7 @@ mod dispatcher;
 pub mod runtime;
 pub mod secrets;
 pub mod socket;
+mod turn_log;
 pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
 pub use dispatcher::PresenceOutboxDispatcher;
 
@@ -28,6 +29,9 @@ pub struct Settings {
     pub tts_endpoint: String,
     #[serde(default = "default_llm_endpoint")]
     pub llm_endpoint: String,
+    /// The person's language, such as `en-US`. Babybear replies in it unless asked otherwise.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 pub const DEFAULT_TTS_ENDPOINT: &str = "https://api.openai.com/v1/audio/speech";
 pub const DEFAULT_LLM_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
@@ -83,6 +87,10 @@ impl Settings {
             || self.cleaner_model.is_empty()
             || self.cleaner_model.len() > 128
             || !self.cleaner_model.bytes().all(|b| b.is_ascii_graphic())
+            || !self
+                .language
+                .as_deref()
+                .is_none_or(coglet_llm::realtime_token::valid_language)
             || self.model.is_empty()
             || self.model.len() > 128
             || !valid_endpoint(&self.tts_endpoint, DEFAULT_TTS_ENDPOINT)

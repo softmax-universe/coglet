@@ -4,7 +4,9 @@
 //! their private access. Focused child modules implement construction, recovery,
 //! delivery, and deterministic runtime transitions without changing this API.
 
+mod checkpoint;
 mod hosted;
+pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
 pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
@@ -166,6 +168,8 @@ mod native_authority;
 #[cfg(feature = "native-engine")]
 pub mod native_engine;
 mod playback;
+#[cfg(feature = "portable-engine")]
+pub mod portable_engine;
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) mod private_ingress;
 #[cfg(feature = "device")]
@@ -174,6 +178,8 @@ mod recovery;
 mod speech_temporal;
 mod surface_events;
 mod trace;
+#[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+mod transaction_host;
 
 /// Engine implementations must start a fresh instance for every attempt. This
 /// fixture seam also adapts the shared Engine API through opt-in NativeEngine.
@@ -323,6 +329,9 @@ struct ServiceState {
     mail_router: Option<crate::mail_routing::CogletMailRouter>,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
+    /// Present when this journal continues another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint: Option<checkpoint::CheckpointBase>,
     #[serde(default)]
     clock_anchor: Option<clock::ClockAnchor>,
     #[serde(default)]

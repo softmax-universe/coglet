@@ -36,14 +36,16 @@ import FoundationNetworking
         self.session = session; self.ids = ids; self.browserOnly = browserOnly; self.transcriptionOnly = transcriptionOnly
     }
 
-    public func attach(_ socket: RealtimeSocket, model: String, instructions: String) {
+    public func attach(_ socket: RealtimeSocket, model: String, instructions: String, language: VoiceLanguage? = nil) {
         self.socket = socket
         if transcriptionOnly {
+            var transcription: [String: Any] = ["mode": "VERBATIM"]
+            if let language { transcription["languageCodes"] = [language.tag] }
             send(["setup": [
                 "model": model.hasPrefix("models/") ? model : "models/\(model)",
                 "generationConfig": ["responseModalities": ["TEXT"]],
                 "realtimeInputConfig": ["automaticActivityDetection": ["disabled": true]],
-                "inputAudioTranscription": ["mode": "VERBATIM"]
+                "inputAudioTranscription": transcription
             ] as [String: Any]])
             return
         }

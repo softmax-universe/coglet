@@ -48,7 +48,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   pair an installed browser whose identities are pinned without asking (ADR-0056);
   turning the browser off in Settings MUST remove the manifest and MUST persist, so
   the app never pairs it again by itself. Pairing MUST NOT allow any origin or
-  relax consent: an origin still needs the person's explicit entry in Settings, and
+  relax consent: an origin still needs the person's permission in Chrome, and
   `browser.commit` still needs native confirmation. The manifest MUST list ONLY
   that browser's exact pinned store extension ID in `allowed_origins` (e.g., the
   Chrome Web Store ID for Chrome/Arc/Brave/Vivaldi; the Edge Add-ons ID for
@@ -56,6 +56,15 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
+- **App presence for one web origin:** The extension MAY tell pages of
+  `https://cogora.nexus.softmax.com` whether the Softmax app is connected to it, as
+  `{running: true | false | null}`, where `null` means unknown. A page uses this to
+  leave Babybear to the app. `externally_connectable` MUST name only that origin.
+  The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
+- **Babybear without the app:** While the app is not connected, the toolbar action MAY
+  open one small window with `/runtime/babybear.html` of that origin. The extension
+  MUST close it when the app connects, and MUST NOT open it unasked except to bring
+  back a window that it closed for the app.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
@@ -75,7 +84,11 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   DOM, invoking `fetch()` / `XMLHttpRequest`, submitting forms, or bypassing
   `browser.sensitive`. Bulk text, table, and link extraction uses host-owned,
   fixed-code extractors (`browser.extract`) running inside the extension's
-  isolated world with zero guest code execution.
+  isolated world with zero guest code execution. `browser.query` takes an XPath
+  expression, which is data for the browser's own evaluator. It has no effects and
+  reads only the redacted copy that fixed code made of the page. `browser.edit` takes
+  CSS and HTML as data. Fixed code parses them inertly and copies only listed parts
+  into the page, so neither runs, loads an address nor sends anything.
 - **Host-enforced `browser.batch` sensitive-effect barrier:** Every step in
   `browser.batch` MUST be checked by the extension's isolated-world executor
   before dispatch — enforcement NEVER relies on coglet honesty:
@@ -90,7 +103,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
-     `button[type="submit"]`, `input[type="submit"]`, `<form>` submission
+     `button[type="submit"]`, a `button` without a known type (unless it has no
+     form, sits in a banner that is not about a step that is hard to undo, and says
+     only that it closes something),
+     `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
      controls whose accessible name or host-classified origin rule matches
@@ -101,8 +117,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
-     with `permission_denied` on non-allowlisted or host-marked sensitive
-     origins. On allowlisted origins, before dispatching pointer events, the
+     with `permission_denied` on origins that are not allowed or that the host
+     marked sensitive. On allowed origins, before dispatching pointer events, the
      extension MUST hit-test `elementsFromPoint(x, y)`; if the hit element (or
      an ancestor interactive control) is a sensitive/submit/file/password
      target, OR lies inside a cross-origin `<iframe>` whose DOM cannot be
@@ -113,8 +129,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      audited `browser.commit`. Because arbitrary web apps can attach custom JS
      click handlers to unlabelled controls whose side effects cannot be proven
      from DOM heuristics alone, the barrier above is defense-in-depth backed by
-     the user's explicit per-origin allowlist on `browser.control` (default-deny
-     for unlisted origins).
+     the origin policy below on `browser.control` (default-deny for origins that
+     the person has not allowed).
 - **Host-enforced person consent on `browser.commit` (no guest waiver):**
   `browser.commit` carries NO guest-supplied `confirm_mode` or `"preapproved"`
   field. Every admitted `browser.commit` unconditionally displays a native
@@ -127,7 +143,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   1. The card's origin is the origin of the file URL, not of the tab. Its target
      shows the URL without its query and says when a query was removed. A long URL
      is cut in the middle, so the file name stays visible.
-  2. The file's origin MUST be on the allowlist and granted in the extension,
+  2. The file's origin MUST be allowed and granted in the extension,
      before consent and again after redirects. A download that redirects
      elsewhere is cancelled, any finished file is deleted, and the step fails
      with `permission_denied`. Only the final address is checked, so a file may
@@ -165,7 +181,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      The card shows the title and the bookmark's own origin. Its target shows the URL
      without its query and fragment, and says when either was removed. The saved URL
      keeps both.
-  2. The origin MUST be on the allowlist. The step carries only `url` and `title`.
+  2. The origin MUST be allowed. The step carries only `url` and `title`.
      The coglet cannot choose the folder, and the extension refuses titles with
      control characters, invisible characters or characters that change the text
      direction.
@@ -184,8 +200,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      or no answer, refuses them for the rest of the task. It never covers another
      task or another kind of data. The request has no field for approval, and the
      adapter holds the answer.
-  3. The card names up to five allowed sites and how many more there are. If the
-     person allows another site during the task, the next search asks again.
+  3. The card names up to five allowed sites and how many more there are. When every
+     site is allowed, it says so and names the blocked sites in the same way. If the
+     person allows or unblocks a site during the task, the next search asks again.
   4. The person's Stop, a lost connection and the end of the task end the approval.
   5. Results cover allowed origins only, without queries or fragments, one entry per
      address with its last visit time. The search matches only the returned text.
@@ -244,21 +261,62 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   4. It MUST NOT take the screen from another tab that the person was looking at.
 - **Acting on the user's current tab:** When a coglet acts on the user's
   already-open tab, the adapter joins that tab to the task group while working,
-  returns it on completion, and MUST NOT close it.
-- **Origin policy & toolbar kill switch:** The adapter enforces an explicit
-  per-origin allow/deny list allowing only `http://` and `https://` navigation
-  (default-denying `chrome://`, `chrome-extension://`, `file://`, `javascript:`,
-  `data:`, and user-blocked banking/auth origins). Clicking **Stop** in the
+  returns it on completion, and MUST NOT close it or load another address in it.
+  Joining is a host decision and no guest operation. The Mac app offers it only to its
+  own paired router ([ADR-0061](../../docs/adr/0061-chrome-tabs-that-are-already-open.md)):
+  1. It joins only the tab in front of the last focused window, on an allowed origin. A
+     refusal says nothing about the page.
+  2. It MUST be the first use of Chrome in the turn. After any page or browser data has
+     been read in the turn, the app refuses, so that a page cannot steer the router to it.
+     The person's own tab from an earlier turn is refused then too.
+  3. The same barriers apply as in any other task tab.
+- **Where the person is looking:** The Mac app MAY ask what the person has in front of them
+  ([ADR-0063](../../docs/adr/0063-screen-facts-with-each-request.md)). It sends
+  `attention: true` in the private context of a `browser.tabs` request, and the answer then
+  has an `attention` field. This is a host decision and never part of a guest's result:
+  1. Without that field the extension MUST NOT note anything. `attention: false`, a lost
+     connection or a restart MUST make it forget, and open pages MUST stop noting.
+  2. The answer MUST NOT hold words that a page wrote. Those come only with a tab that a task
+     has joined, and pass the same redaction as a snapshot.
+  3. It MUST leave out private windows, blocked and unpermitted sites, password, payment
+     and code fields, and what a form field holds. Text selected in a rich editor MAY come
+     with a joined tab, since a snapshot has it too.
+  4. It keeps at most 20 clicks for at most 10 minutes, in memory only. Events that a page
+     made up MUST NOT count.
+- **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
+  own last 8 browser tasks kept open or had joined. It names those tasks itself. The
+  extension MUST refuse a tab that has since been closed, moved to another window or
+  group, or taken to an origin that is not allowed, and the person's own tab once it is on
+  another origin. A tab that was kept stays open after the later turn too. Between turns
+  no task controls the tab and its network barrier is off.
+- **Origin policy & toolbar kill switch:** Only `http://` and `https://` origins can
+  be allowed, never `chrome://`, `chrome-extension://`, `file://`, `javascript:` or
+  `data:`. An "allowed" origin is one that passes these rules (ADR-0060):
+  1. The person has granted it in Chrome. This grant starts empty.
+  2. The person has not blocked it in Settings. A block MUST cover the site's
+     subdomains, both schemes and every port, and MUST win over any other rule.
+  3. If the person chose "Only use sites I choose" in Settings, the exact origin is
+     also on their list there. This is off by default.
+  The app sends `all_sites: true` with each request when rule 3 is off. The extension
+  MUST treat any other value, or none, as rule 3 being on, so an empty policy allows
+  nothing. With `all_sites`, the extension MUST check rule 1 itself for page access,
+  bookmarks and history. Clicking **Stop** in the
   extension toolbar immediately cancels every in-flight browser action, closes
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
+- **Restart after Stop:** The app MAY send `can_restart: true` with `task.begin`. If the
+  person stops that task, the extension shows that it is stopped until they click the
+  toolbar icon again, and then sends `{"type": "restart"}` once. The extension MUST NOT
+  send it otherwise, because an older app closes the connection. A restart carries no
+  authority. The app MUST start a new task from the person's own request, MUST NOT resume
+  the stopped one, and MUST ask again for every approval.
 
 ### Closed browser wire types
 
 ```idl
 TabId       = u64                    # 0..18446744073709551615
 NavSeq      = u64                    # 0..18446744073709551615
-BrowserUrl  = str(1..2048)           # Adapter enforces http/https + origin allowlist
+BrowserUrl  = str(1..2048)           # Adapter enforces http/https + origin policy
 BrowserRef  = str(1..32)             # Ephemeral element ref valid for current nav_seq
 MilliPos    = 0..10000               # 0.0000..1.0000 viewport-relative integer milli-units
 FrameId     = str                    # ^[0-9a-f]{32}$
@@ -271,9 +329,11 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 |---|---|---|---|---|
 | `browser.tabs` | `browser.control` | read | `{}` → `{connected: bool, browser: str(0..64), tabs: [0*128 {tab_id: TabId, url: BrowserUrl, title: str(0..256), active: bool, group_id?: u64, owned: bool}]}` | Lists up to 128 tabs. By default returns ONLY owned/task-group tabs (plus the user's active tab when explicitly joined), omitting non-owned background user tabs unless the user explicitly enables broader tab visibility in Settings; always strips URL userinfo and configured query secrets. |
 | `browser.open` | `browser.control` | action | `{url: BrowserUrl, tab_id?: TabId, task_label?: str(1..64)}` | Opens `url` in the task tab group (or navigates an owned `tab_id`) and returns an initial bounded snapshot. Rejects disallowed schemes/origins with `permission_denied`. |
-| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
+| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). What floats over the page comes first, up to half of the nodes. The rest keeps document order. If not everything fits, what is in view is kept first. Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
-| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. |
+| `browser.query` | `browser.control` | action | `{tab_id: TabId, xpath: str(1..1024), ref?: BrowserRef, columns?: [1*12 str(1..1024)], depth?: 0..8, max_nodes: 1..512}` | Evaluates one XPath 1.0 expression with the browser's own evaluator over a redacted, inert copy of the page, so neither the expression nor a condition in it can reach a credential field, a hidden form value or the query string of an address. It starts at `ref`, or at `<html>`. Returns `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), value?: str(0..4096), matched: 0..65536, nodes: [0*512 {ref?: BrowserRef, tag: str(1..64), depth: 0..8, text: str(0..1024), attrs: [0*24 {name: str(1..64), value: str(0..1024)}], cells?: [1*12 str(0..1024)], more?: 1..65536}], truncated: bool}`. `columns` are evaluated from each match and answered as `cells` in the same order. `depth` adds an outline of the levels below each match, where `more` counts like siblings that were left out. `value` answers an expression that gives a string, number or boolean. The copy is limited to 20,000 elements. An expression that could freeze the tab fails with `resource_exhausted`. |
+| `browser.edit` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, edits: [1*20 BrowserEdit]}` | Changes what the open page shows, until it reloads (ADR-0064). `BrowserEdit` is `look` (`dark`, `light`, `dim`, `sepia`, `grey`, `normal`), `css` (a style sheet), `style` (declarations for parts), `text` (new text for up to 256 parts), `replace` (words everywhere, also in text that loads later), `insert` (HTML), `remove`, `move`, `copy` or `undo` (the last `steps` edits, or all). Parts are named by `refs` or by one `xpath`, exactly one of the two. Returns `{tab_id, nav_seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" \| "error" \| "navigated", reason?: str(1..64), snapshot}`. An edit is made whole or not at all, and the first refused one stops the rest. The extension MUST refuse: CSS that could load an address, at-rules other than `@media` and `@supports`, `pointer-events` and animations; HTML with scripts, forms, buttons, fields or frames, links to another site that the page does not have, and images that it does not show; changes to credential fields, dialogs and text editors; and every edit on a sensitive origin. After each edit it MUST compare the page's controls that submit, send, buy, delete or take a secret with how they were, and take the edit back if one is disguised, or if the last of its kind that buys, pays, authorizes or takes a secret is hidden. This check is a DOM heuristic. `browser.commit` takes no edits. |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the page's marked ad slots. It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |

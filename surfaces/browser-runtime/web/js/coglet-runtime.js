@@ -1,0 +1,100 @@
+// The one file a page of Cogora's host includes:
+//
+//   <script type="module" src="/runtime/js/coglet-runtime.js"></script>
+//
+// It starts a Worker, registers it with Cogora as a runtime of the signed-in
+// user, and acts as the page's adapter. A coglet can reach only elements that
+// the page marked:
+//
+//   <button data-coglet-click="add">    sends page.click {target: "add"}
+//   <form data-coglet-submit="say">     sends page.submit {target: "say", text},
+//                                       with the value of its first field
+//   <p data-coglet-output="chat">       accepts page.render {target: "chat", text}
+const listeners = new Set();
+const replies = new Map();
+let nextReply = 0;
+let worker, overrun;
+
+function run() {
+  worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module", name: "coglet-runtime" });
+  worker.onmessage = ({ data }) => handlers[data.type]?.(data);
+}
+
+/** The only way to stop Wasm from outside. It ends the connection and with it
+ *  every coglet here. The new Worker registers as a new runtime. */
+function restart(detail) {
+  clearTimeout(overrun);
+  worker.terminate();
+  for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
+  replies.clear();
+  notify({ event: "terminated", ...detail });
+  run();
+}
+
+function notify(event) {
+  for (const listener of listeners) listener(event);
+}
+
+function render({ target, text }) {
+  const element = [...document.querySelectorAll("[data-coglet-output]")]
+    .find((e) => e.dataset.cogletOutput === target);
+  if (!element) return { status: "failed", error: { code: "not_found", message: "no such output", retryable: false } };
+  element.textContent = text; // Never HTML: coglet output is not page code.
+  return { status: "succeeded", result: {} };
+}
+
+const handlers = {
+  action({ action }) {
+    const done = action.capability === "page.render"
+      ? render(action.args)
+      : { status: "failed", error: { code: "permission_denied", message: "not offered", retryable: false } };
+    worker.postMessage({
+      type: "outcome",
+      outcome: { id: action.id, correlation_id: action.correlation_id, ...done },
+    });
+  },
+  "step-begin"({ coglet, wall }) {
+    clearTimeout(overrun);
+    const end = () => restart({ coglet, error: "a step overran its wall time" });
+    // If this page was busy, the end of the step may be waiting to be read.
+    overrun = setTimeout(() => { overrun = setTimeout(end, 250); }, wall / 1000 + 1000);
+  },
+  "step-end"() { clearTimeout(overrun); },
+  broken: ({ error }) => restart({ error }),
+  reply({ reply, ok, error }) {
+    const { resolve, reject } = replies.get(reply);
+    replies.delete(reply);
+    if (error) reject(new Error(error)); else resolve(ok);
+  },
+  status: notify,
+};
+run();
+
+document.addEventListener("click", (event) => {
+  const source = event.target.closest?.("[data-coglet-click]");
+  if (source) emit("page.click", { target: source.dataset.cogletClick });
+});
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest?.("[data-coglet-submit]");
+  if (!form) return;
+  event.preventDefault();
+  emit("page.submit", { target: form.dataset.cogletSubmit, text: form.elements[0].value });
+});
+
+/** Send one page event to every coglet subscribed to it. */
+export function emit(kind, payload) {
+  worker.postMessage({ type: "event", kind, payload });
+}
+/** Watch runtime status. Returns a function that stops watching. */
+export function watch(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+/** Drive or inspect a hosted coglet without Cogora. For development. */
+export function inspect(op, coglet, extra = {}) {
+  return new Promise((resolve, reject) => {
+    const reply = nextReply++;
+    replies.set(reply, { resolve, reject });
+    worker.postMessage({ type: "command", reply, request: { ...extra, op, coglet } });
+  });
+}

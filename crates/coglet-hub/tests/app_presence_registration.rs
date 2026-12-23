@@ -65,6 +65,7 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
         },
@@ -95,12 +96,11 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
     assert_eq!(excess.len(), coglet_llm::computer::CAPABILITIES.len() + 1);
     let frame = register(root_path, &hub_id, excess).await;
     assert_eq!(frame["kind"], "rejected");
-    // The full catalog of 23 is accepted.
+    // The full catalog is accepted.
     let full: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
-    assert_eq!(full.len(), 23);
     let frame = register(root_path, &hub_id, full).await;
     assert_eq!(frame, json!({"kind":"registered","domain":"computer"}));
 

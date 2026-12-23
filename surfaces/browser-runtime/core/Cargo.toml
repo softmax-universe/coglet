@@ -1,0 +1,33 @@
+[package]
+name = "coglet-browser-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Coglet runtime core built as a WASI reactor for a browser Worker"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-engine = { path = "../../../crates/coglet-engine" }
+coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["portable-engine"] }
+serde_json = "1"
+wasm-encoder = { version = "=0.245.1", features = ["wasmparser"] }
+wasmparser = "=0.245.1"
+
+[dev-dependencies]
+coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
+coglet-engine-wasmtime = { path = "../../../crates/coglet-engine-wasmtime" }
+tempfile = "3"
+wasmtime = { version = "=51.0.0", default-features = false, features = ["std", "runtime", "cranelift"] }
+wat = "1.245.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# Standalone like the reference guests: it targets wasm32-wasip1 and must not
+# change the root lock file or the device build.
+[workspace]

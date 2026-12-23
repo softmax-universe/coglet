@@ -1,0 +1,38 @@
+{
+  "babybear": {
+    "wasm": "babybear.wasm",
+    "files": {"catalogs/chat.json": "guests/chat.catalog.json"},
+    "adapter_bindings": {"chat.complete": "chat-model"},
+    "subscriptions": ["page.click", "page.submit", "router.message"],
+    "required_capabilities": ["chat.complete", "page.click", "page.submit", "page.render", "router.message", "router.send"]
+  },
+  "cogent": {
+    "wasm": "cogent.wasm",
+    "files": {"catalogs/chat.json": "guests/chat.catalog.json", "instructions.md": "guests/cogent.md"},
+    "adapter_bindings": {"chat.complete": "chat-model"},
+    "subscriptions": ["router.message"],
+    "required_capabilities": ["chat.complete", "router.message", "router.send"]
+  },
+  "visitor": {
+    "wasm": "cogent.wasm",
+    "files": {"catalogs/chat.json": "guests/chat.catalog.json", "instructions.md": "guests/visitor.md"},
+    "adapter_bindings": {"chat.complete": "chat-model"},
+    "subscriptions": ["router.message"],
+    "required_capabilities": ["chat.complete", "router.message", "router.send"]
+  },
+  "page-counter": {
+    "wasm": "counter.wasm",
+    "subscriptions": ["page.click"],
+    "required_capabilities": ["page.click", "page.render"]
+  },
+  "page-chat": {
+    "wasm": "chat.wasm",
+    "subscriptions": ["page.submit", "router.message"],
+    "required_capabilities": ["page.submit", "page.render", "router.message", "router.send"]
+  },
+  "echo": {
+    "wasm": "chat.wasm",
+    "subscriptions": ["router.message"],
+    "required_capabilities": ["router.message", "router.send"]
+  }
+}

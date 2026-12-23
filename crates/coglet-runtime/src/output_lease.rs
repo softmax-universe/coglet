@@ -133,6 +133,7 @@ impl OutputGate {
     /// Expose one complete framed buffer with exactly one nonblocking syscall.
     /// A short write or backpressure ends the connection; never wait for a peer
     /// while holding publication custody. Buffer construction happens outside.
+    #[cfg(unix)]
     pub(crate) fn send(
         &self,
         stream: &mut std::os::unix::net::UnixStream,
@@ -142,6 +143,7 @@ impl OutputGate {
     }
     /// Optional outbound deadline is checked WITH publication custody, not
     /// before waiting for it. Existing listeners use the exact undated path.
+    #[cfg(unix)]
     pub(crate) fn send_before(
         &self,
         stream: &mut std::os::unix::net::UnixStream,
@@ -153,6 +155,7 @@ impl OutputGate {
     /// Incoming-action authority recheck while owning final publication.
     /// The caller already owns Authority/coordinator custody; the check must
     /// never acquire those locks again or invoke guest/adapter work.
+    #[cfg(unix)]
     pub(crate) fn send_before_checked(
         &self,
         stream: &mut std::os::unix::net::UnixStream,

@@ -79,7 +79,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     private var worded: Set<UInt64> = []
     public var speaks: () -> Bool = { true }
     public var onText: ((_ turn: String, _ text: String, _ chunk: UInt64) -> Void)?
-    /// A silent turn got audio whose words the router never sent (conversation v4 and older).
+    /// A silent or silenced turn got audio whose words the router never sent (conversation v4 and older).
     public var onAudioOnly: ((String) -> Void)?
     public var onFailure: (() -> Void)?
     /// Whether a hub-initiated turn may start now (idle, not onboarding/listening/speaking).
@@ -106,6 +106,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
         guard turn != nil, silent != true else { return }
         silent = true
         speech.stop()
+        if let turn, next > 0, !worded.contains(next - 1) { onAudioOnly?(turn) }
         if final { retireCurrentTurn() }
     }
     private func isSilent() -> Bool {

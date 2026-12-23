@@ -2,7 +2,7 @@
 ; catalog (apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
-browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-history-args / browser-history-result / browser-cookies-args / browser-cookies-result / browser-navigated / browser-stopped
+browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-query-args / browser-query-result / browser-edit-args / browser-edit-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-history-args / browser-history-result / browser-cookies-args / browser-cookies-result / browser-navigated / browser-stopped
 browser-empty = {}
 browser-tab-id = 0..18446744073709551615
 browser-nav-seq = 0..18446744073709551615
@@ -20,7 +20,26 @@ browser-node = {ref: browser-ref, role: tstr .size (1..64), name: browser-title,
 browser-snapshot-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url, title: browser-title, nodes: [0*512 browser-node], truncated: bool}
 browser-extract-args = {tab_id: browser-tab-id, mode: "article" / "tables" / "links", max_bytes: 1024..65536}
 browser-extract-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, text: tstr .size (0..65536), truncated: bool}
-browser-step = {kind: "click" / "hover" / "check", ref: browser-ref} / {kind: "type", ref: browser-ref, text: tstr .size (0..4096)} / {kind: "select", ref: browser-ref, option: tstr .size (1..256)} / {kind: "scroll", ? ref: browser-ref, dy_px: -100000..100000} / {kind: "press_key", key: tstr .size (1..64)} / {kind: "wait_for", text: tstr .size (1..256), timeout_ms: 0..10000} / {kind: "dismiss_banner"} / {kind: "click_at", x_milli: browser-milli, y_milli: browser-milli} / {kind: "drag_at", x_milli: browser-milli, y_milli: browser-milli, to_x_milli: browser-milli, to_y_milli: browser-milli}
+; `xpath` is XPath 1.0, evaluated by the browser over a redacted copy of the page. It is never
+; script and has no effect. `columns` are evaluated from each match and answered as `cells`, in
+; order. `depth` adds the levels below each match.
+browser-xpath = tstr .size (1..1024)
+browser-query-args = {tab_id: browser-tab-id, xpath: browser-xpath, ? ref: browser-ref, ? columns: [1*12 browser-xpath], ? depth: 0..8, max_nodes: 1..512}
+browser-query-attr = {name: tstr .size (1..64), value: tstr .size (0..1024)}
+; `ref` is absent on what may be read but not acted on. `more` counts like siblings left out.
+browser-query-node = {? ref: browser-ref, tag: tstr .size (1..64), depth: 0..8, text: tstr .size (0..1024), attrs: [0*24 browser-query-attr], ? cells: [1*12 tstr .size (0..1024)], ? more: 1..65536}
+; `value` is the answer to an expression that gives a string, number or boolean.
+browser-query-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url, title: browser-title, ? value: tstr .size (0..4096), matched: 0..65536, nodes: [0*512 browser-query-node], truncated: bool}
+; Edits change what this page shows until it reloads. CSS and HTML are data that fixed code
+; checks: they never run, load an address or send anything. `refs` and `xpath` name the parts,
+; and exactly one of the two must be there. `undo` without `steps` takes back every edit.
+browser-edit-refs = [1*256 browser-ref]
+browser-edit-text = {ref: browser-ref, text: tstr .size (0..4096)}
+browser-edit = {kind: "look", look: "dark" / "light" / "dim" / "sepia" / "grey" / "normal"} / {kind: "css", css: tstr .size (1..16384)} / {kind: "style", ? refs: browser-edit-refs, ? xpath: browser-xpath, css: tstr .size (1..2048)} / {kind: "text", items: [1*256 browser-edit-text]} / {kind: "replace", find: tstr .size (1..256), with: tstr .size (0..256)} / {kind: "insert", ref: browser-ref, where: "before" / "after" / "start" / "end" / "instead", html: tstr .size (1..32768)} / {kind: "remove", ? refs: browser-edit-refs, ? xpath: browser-xpath} / {kind: "move" / "copy", ? refs: browser-edit-refs, ? xpath: browser-xpath, to: browser-ref, where: "before" / "after" / "start" / "end"} / {kind: "undo", ? steps: 1..1000}
+browser-edit-args = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, edits: [1*20 browser-edit]}
+; `reason` is a fixed code of the extension, never words from the page.
+browser-edit-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" / "error" / "navigated", ? reason: tstr .size (1..64), snapshot: browser-snapshot-result}
+browser-step = {kind: "click" / "hover" / "check", ref: browser-ref} / {kind: "type", ref: browser-ref, text: tstr .size (0..4096)} / {kind: "select", ref: browser-ref, option: tstr .size (1..256)} / {kind: "scroll", ? ref: browser-ref, dy_px: -100000..100000} / {kind: "press_key", key: tstr .size (1..64)} / {kind: "wait_for", text: tstr .size (1..256), timeout_ms: 0..10000} / {kind: "dismiss_banner"} / {kind: "click_at", x_milli: browser-milli, y_milli: browser-milli} / {kind: "drag_at", x_milli: browser-milli, y_milli: browser-milli, to_x_milli: browser-milli, to_y_milli: browser-milli} / {kind: "hide", ? ref: browser-ref}
 browser-batch = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, steps: [1*20 browser-step]}
 browser-batch-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, completed: 0..20, stop: "done" / "error" / "dialog" / "navigated", snapshot: browser-snapshot-result, ? opened: [1*8 browser-opened-tab]}
 ; A tab that a step of this batch opened on an allowed origin. It is now an owned task tab.
