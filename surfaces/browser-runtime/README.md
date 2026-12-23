@@ -99,7 +99,7 @@ node dev/server.mjs PATH/TO/cogorad     # then open the address it prints
 ```
 
 For answers, also pass the `cogora-adapter` binary and the path of a file with an
-OpenAI API key.
+OpenRouter API key.
 
 A deployed Cogora serves the same files with `--runtime-web-dir build/web`. For
 Babybear there:

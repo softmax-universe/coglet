@@ -21,7 +21,8 @@ person could connect Chrome and still have nothing that could use it.
   and be refused.
 - A conversation turn is one browser task. A call must carry the id of the
   app's current turn. The task ends when the turn does; Stop, a disconnect or a
-  timeout ends browsing for the rest of that turn.
+  timeout ends browsing for the rest of that turn. After the person's Stop, a
+  second click on the toolbar icon sends their request again as a new turn.
 - `browser.commit` is not offered. On this route Softmax cannot send, buy or
   submit, or delete anything on a page. It leaves the page ready and names the
   button to press.

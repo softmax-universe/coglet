@@ -61,6 +61,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   `{running: true | false | null}`, where `null` means unknown. A page uses this to
   leave Babybear to the app. `externally_connectable` MUST name only that origin.
   The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
+- **Babybear without the app:** While the app is not connected, the toolbar action MAY
+  open one small window with `/runtime/babybear.html` of that origin. The extension
+  MUST close it when the app connects, and MUST NOT open it unasked except to bring
+  back a window that it closed for the app.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
@@ -280,6 +284,12 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   extension toolbar immediately cancels every in-flight browser action, closes
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
+- **Restart after Stop:** The app MAY send `can_restart: true` with `task.begin`. If the
+  person stops that task, the extension shows that it is stopped until they click the
+  toolbar icon again, and then sends `{"type": "restart"}` once. The extension MUST NOT
+  send it otherwise, because an older app closes the connection. A restart carries no
+  authority. The app MUST start a new task from the person's own request, MUST NOT resume
+  the stopped one, and MUST ask again for every approval.
 
 ### Closed browser wire types
 

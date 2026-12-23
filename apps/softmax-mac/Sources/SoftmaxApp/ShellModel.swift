@@ -543,7 +543,9 @@ final class ShellModel: ObservableObject {
             defaults.removePersistentDomain(forName: name)
             service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), permitsConnections: false)
         } else {
-            service = BrowserBridgeService()
+            service = BrowserBridgeService(toolbarHandler: { [weak self] click in
+                Task { @MainActor [weak self] in self?.browserToolbarClicked(click) }
+            })
         }
         browserServiceStorage = service
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
