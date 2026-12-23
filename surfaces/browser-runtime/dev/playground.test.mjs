@@ -35,7 +35,7 @@ const model = await site(async (url, { messages }, response) => {
 });
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
-  if (url.pathname === "/cli-auth") {
+  if (url.pathname === "/adopt") {
     const back = new URL(url.searchParams.get("callback"));
     back.searchParams.set("code", account);
     return response.writeHead(200, { "content-type": "text/html" }).end(`<button onclick="location = '${back}'">Create account</button>`);
@@ -171,9 +171,10 @@ await check("the visitor and the world are still there after a reload", async ()
   assert.equal(await ann.page.locator("#name").inputValue(), "Pip");
 });
 async function adopt({ page }) {
-  const opens = page.waitForEvent("popup");
   await page.locator("#sign").click();
-  await (await opens).locator("button").click();
+  await page.waitForURL("**/adopt?**");
+  // On the way back the Cogent gets new code, which takes a while.
+  await page.locator("button").click({ timeout: 30000 });
   await page.locator("body.home.ready").waitFor();
 }
 await check("adopting leads to the den, with the same Cogent and the same things", async () => {

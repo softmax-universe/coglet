@@ -1,7 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
-import { adopt } from "./adopt.js";
+import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
 import { World } from "./playground/world.js";
@@ -229,7 +229,7 @@ $("sign").addEventListener("click", async () => {
   leave();
   try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
 });
-$("have").addEventListener("click", () => adopt({ name: "" }).catch((error) => bear.say(error.message)));
+$("have").addEventListener("click", () => signIn().catch((error) => bear.say(error.message)));
 $("tag").addEventListener("click", () => {
   $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
   $("name").focus({ preventScroll: true });

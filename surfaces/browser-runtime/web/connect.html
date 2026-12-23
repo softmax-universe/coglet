@@ -144,24 +144,27 @@
 
   /** Softmax's own page, in a window of its own, signs in or creates the account. */
   let ticket;
-  async function signIn() {
+  async function signIn(how) {
     // Only a click may open a window, so it cannot wait for the address.
     const shown = open("", "softmax-connect", "popup,width=480,height=720");
     if (!shown) return says("Please allow this page to open a window, and try again.");
-    const asked = await call("POST", "/sign-in").catch(() => undefined);
+    const asked = await call("POST", "/sign-in", how).catch(() => undefined);
     if (!asked?.ok) { shown.close(); return says("I cannot reach Softmax right now. Please try again."); }
     sessionStorage.setItem("before", now.cogent ?? "");
     shown.location = (await asked.json()).url;
     says("Go on in the new window.");
   }
   addEventListener("message", async ({ origin, data }) => {
-    if (origin !== location.origin || typeof data?.connected !== "string" || data.connected === ticket) return;
+    if (origin !== location.origin) return;
+    if (data?.connected === false) return says("Not yet? That is all right. I am here.");
+    if (typeof data?.connected !== "string" || data.connected === ticket) return;
     ticket = data.connected;
     if ((await call("POST", "/claim", { ticket })).ok) again();
     else says("That did not work. Please try again.");
   });
-  $("adopt").addEventListener("click", signIn);
-  $("have").addEventListener("click", signIn);
+  // With a name, though an empty one, that page is about adopting.
+  $("adopt").addEventListener("click", () => signIn({ name: "" }));
+  $("have").addEventListener("click", () => signIn({}));
   $("leave").addEventListener("click", async () => { await call("POST", "/sign-out"); again(); });
   // If somebody signed in elsewhere, or that window could not say so.
   addEventListener("focus", async () => {
