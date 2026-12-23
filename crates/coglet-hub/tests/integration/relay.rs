@@ -5,7 +5,7 @@ use serde_json::json;
 fn batches_dedupe_before_watermarks_and_survive_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("hub.db");
-    let event = json!({"source":"surface:abc","seq":2,"logical_time":7,"type":"example.tick","correlation_id":"11".repeat(16),"payload":{"n":1}});
+    let event = json!({"source":"surface:abc","seq":2,"logical_time":7,"kind":"example.tick","correlation_id":"11".repeat(16),"payload":{"n":1}});
     {
         let mut store = Store::open(&path).unwrap();
         assert_eq!(

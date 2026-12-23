@@ -6,6 +6,10 @@
 //!   another coglet asks for with a `{"line": NAME}` message, as page-chat sends.
 //! - `{"say": TEXT, "do": [ACTION, ...]}` is the answer, and what to do on the page.
 //!   `{"trouble": TEXT}` says why there is none.
+//! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
+//!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
+//!   to this Babybear or one launched later. That is a question too, and only the newest
+//!   question gets its answer.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
@@ -17,6 +21,8 @@ use serde_json::{Value, json};
 
 /// Exchanges the model is reminded of.
 const HISTORY: usize = 8;
+/// The most bytes of JSON for the page. The runtime takes 16 KiB for a text.
+const MAX_SHOWN: usize = 16_000;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
@@ -40,6 +46,9 @@ struct Open {
     said: String,
     /// The path of the cogent that was asked.
     cogent: Option<String>,
+    /// Whether the page can do tasks in Chrome.
+    #[serde(default)]
+    chrome: bool,
 }
 
 /// What the page submits as JSON.
@@ -48,7 +57,10 @@ struct Submitted {
     #[serde(flatten)]
     turn: Turn,
     cogent: Option<String>,
-    /// For the cogent, see `cogent.rs`. Such a submit asks nothing.
+    /// For the cogent, see `cogent.rs`: with the question, or in place of one.
+    chrome: Option<Value>,
+    chrome_task_result: Option<Value>,
+    /// Also for the cogent. Such a submit asks nothing.
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
@@ -66,6 +78,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let Submitted {
                     mut turn,
                     cogent,
+                    chrome,
+                    chrome_task_result,
                     keep: kept,
                     recall,
                 } = serde_json::from_str(text).unwrap_or_default();
@@ -85,22 +99,38 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 turn.text = cut(turn.text.trim()).to_owned();
-                if turn.text.is_empty() {
+                if chrome_task_result.is_some() && cogent.is_none() {
                     continue;
                 }
+                if turn.text.is_empty() && chrome_task_result.is_none() {
+                    continue;
+                }
+                let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
                 let id = match &cogent {
                     Some(path) => {
-                        let ask = json!({"ask": turn, "number": talk.asked}).to_string();
+                        let mut ask = json!({"number": talk.asked});
+                        if let Some(done) = chrome_task_result {
+                            ask["chrome_task_result"] = done;
+                        } else {
+                            ask["ask"] = json!(turn);
+                            if let Some(chrome) = chrome {
+                                ask["ask"]["chrome"] = chrome;
+                            }
+                        }
                         let args = json!({"target_path": path, "kind": "cogent.ask",
-                            "correlation_id": "", "payload_json": ask});
+                            "correlation_id": "", "payload_json": ask.to_string()});
                         act(ctx, &manifest, "router.send", args, event)?
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
-                let said = turn.text;
-                talk.open = Some(Open { id, said, cogent });
+                talk.open = Some(Open {
+                    id,
+                    said: turn.text,
+                    cogent,
+                    chrome: tasks,
+                });
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
             }
@@ -153,20 +183,74 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
-                    if talk.open.take_if(answers).is_none() {
+                    let Some(open) = talk.open.take_if(answers) else {
                         continue;
-                    }
+                    };
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
-                        None => json!({"trouble": said["trouble"].as_str().unwrap_or_default()}),
+                        None if open.chrome && said["chrome_task"].is_object() => {
+                            json!({"chrome_task": said["chrome_task"]})
+                        }
+                        None => {
+                            let why = said["trouble"].as_str();
+                            json!({"trouble": why.unwrap_or("I got an answer that I cannot use.")})
+                        }
                     }
                 }
             }
             _ => continue,
         };
-        let args = json!({"target": "babybear", "text": shown.to_string()});
+        let args = json!({"target": "babybear", "text": fit(shown)});
         act(ctx, &manifest, "page.render", args, event)?;
     }
     Ok(())
+}
+
+/// `shown` as JSON that the page can take. The words give way first, then what comes last
+/// of what to do. A task is not done by halves.
+fn fit(mut shown: Value) -> String {
+    loop {
+        let json = shown.to_string();
+        let Some(over) = json.len().checked_sub(MAX_SHOWN).filter(|over| *over > 0) else {
+            return json;
+        };
+        let say = shown["say"].as_str().unwrap_or_default();
+        if !say.is_empty() {
+            let mut room = json!(say).to_string().len().saturating_sub(over + 2);
+            let fits = |c: &char| {
+                let takes = match c {
+                    '"' | '\\' | '\n' | '\r' | '\t' => 2,
+                    '\0'..' ' => 6,
+                    c => c.len_utf8(),
+                };
+                let left = room.checked_sub(takes);
+                room = left.unwrap_or_default();
+                left.is_some()
+            };
+            shown["say"] = say.chars().take_while(fits).collect::<String>().into();
+        } else if shown["do"].as_array_mut().and_then(Vec::pop).is_none() {
+            shown = json!({"trouble": "That was too long for me to pass on. Please ask for less at once."});
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_too_long_for_the_page_is_cut_where_it_does_least_harm() {
+        let short = json!({"say": "Hi", "do": ["hop"]});
+        assert_eq!(fit(short.clone()), short.to_string());
+        let long = fit(json!({"say": "\"é\n".repeat(9000), "do": ["hop"]}));
+        let read: Value = serde_json::from_str(&long).unwrap();
+        assert!((MAX_SHOWN - 2..=MAX_SHOWN).contains(&long.len()));
+        assert_eq!(read["do"], json!(["hop"]));
+        let many = fit(json!({"say": "Hi", "do": vec!["x".repeat(4096); 16]}));
+        let read: Value = serde_json::from_str(&many).unwrap();
+        assert_eq!(read["do"].as_array().unwrap().len(), 3);
+        let task = json!({"chrome_task": {"id": "1", "task": "é".repeat(8000)}});
+        assert!(fit(task).contains("trouble"));
+    }
 }

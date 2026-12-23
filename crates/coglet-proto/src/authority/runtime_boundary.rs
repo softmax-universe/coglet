@@ -345,6 +345,7 @@ impl Authority {
             operation_id,
             obligation,
             None,
+            None,
             clock,
             |proof, recheck, _| apply(proof, recheck),
         )
@@ -394,6 +395,48 @@ impl Authority {
             None,
             None,
             Some(additional),
+            None,
+            clock,
+            |proof, recheck, _| apply(proof, recheck),
+        )
+    }
+
+    /// A `hub.provision` receipt has no per-target grant for its original
+    /// method: that authority is connection-scoped. Publication requires it, at
+    /// `min_provision_generation` or later, and the target's `hub.receipt` grant
+    /// in one durable writer snapshot.
+    #[allow(clippy::too_many_arguments)]
+    pub fn runtime_boundary_provision_receipt<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        receipt: &Grant,
+        min_provision_generation: u64,
+        delegation_generation: u64,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
+        if receipt.method != "hub.receipt" || min_provision_generation == 0 {
+            return Err("permission_denied".into());
+        }
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            receipt,
+            delegation_generation,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(min_provision_generation),
             clock,
             |proof, recheck, _| apply(proof, recheck),
         )
@@ -437,6 +480,7 @@ impl Authority {
             Some(operation_id),
             None,
             None,
+            None,
             clock,
             |proof, recheck, patch| apply(proof, recheck, patch.as_ref().expect("requested")),
         )
@@ -456,6 +500,7 @@ impl Authority {
         operation_id: Option<&str>,
         obligation: Option<(&Scope, &Grant, &str)>,
         receipt_grant: Option<&Grant>,
+        provision_generation: Option<u64>,
         clock: impl Fn() -> Option<u64>,
         apply: impl FnOnce(
             &Value,
@@ -533,6 +578,16 @@ impl Authority {
                 return Err(denied());
             }
             receipt_expiry = ge.min(se);
+        }
+        let mut provision_expiry = u64::MAX;
+        if let Some(minimum) = provision_generation {
+            let (grant, scoped) =
+                dynamic_targets::authorize_provision_in(&tx, &hub.to_string(), scope, minimum, now)
+                    .map_err(|e| match e {
+                        AuthorityError::Storage => "authority storage unavailable".to_owned(),
+                        _ => denied(),
+                    })?;
+            provision_expiry = grant.min(scoped);
         }
         if let Some(expected) = expected_ref {
             let current: Option<String> = tx.query_row(
@@ -612,6 +667,7 @@ impl Authority {
                 || fresh >= grant_expiry
                 || fresh >= scope_expiry
                 || fresh >= receipt_expiry
+                || fresh >= provision_expiry
                 || fresh >= obligation_expiry
                 || fresh >= alias_expiry
                 || !delegation_expiry.is_some_and(|e| fresh < e)

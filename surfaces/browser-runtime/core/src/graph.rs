@@ -46,6 +46,7 @@ fn names(value: &Value) -> Result<Vec<String>> {
 /// Wasm, which is hex.
 fn open(request: &Value) -> Result<Value> {
     let wasm = unhex(text(request, "wasm")?)?;
+    crate::packaged::check(&wasm)?;
     let members = request["members"].as_array().ok_or("missing members")?;
     let members = members.iter().map(|member| {
         let files = member["files"].as_object().ok_or("missing files")?;

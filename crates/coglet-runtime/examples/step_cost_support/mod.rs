@@ -57,7 +57,7 @@ fn action(index: usize) -> Value {
         "correlation_id":"44444444444444444444444444444444"})
 }
 
-fn escaped(bytes: &[u8]) -> String {
+pub(crate) fn escaped(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("\\{b:02x}")).collect()
 }
 
@@ -108,7 +108,7 @@ fn guest() -> Result<Vec<u8>> {
     ))?)
 }
 
-fn setup(wasm: &[u8]) -> Result<Value> {
+pub(crate) fn setup(wasm: &[u8]) -> Result<Value> {
     // Retained public conformance setup, not a mock execution or publication claim.
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json"))?;
@@ -181,7 +181,7 @@ fn adapter() -> Result<SurfaceSession> {
     Ok(session)
 }
 
-fn native(wasm: &[u8], setup: &Value) -> Result<NativeEngine> {
+pub(crate) fn native(wasm: &[u8], setup: &Value) -> Result<NativeEngine> {
     NativeEngine::new(
         wasm.to_vec(),
         &setup["manifest"]["budgets"],
@@ -214,7 +214,7 @@ fn validate_record(record: &Value, index: usize) -> Result<()> {
     Ok(())
 }
 
-fn is_hex(s: &str, len: usize) -> bool {
+pub(crate) fn is_hex(s: &str, len: usize) -> bool {
     s.len() == len
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))

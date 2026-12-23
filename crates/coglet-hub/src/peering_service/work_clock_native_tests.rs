@@ -286,6 +286,11 @@ async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
         if mode == "delivery" && !work {
             continue;
         }
+        // Without a compiled guest the installed worker only checks that an ask
+        // is refused. A recall goes on to calibration, which needs the guest.
+        if mode == "worker-recall" && !work {
+            continue;
+        }
         let f = Fixture::with_kind(
             origin,
             if mode == "expired" {

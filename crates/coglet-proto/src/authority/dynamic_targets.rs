@@ -393,7 +393,7 @@ impl Authority {
     }
 }
 
-fn authorize_provision_in(
+pub(super) fn authorize_provision_in(
     tx: &rusqlite::Transaction<'_>,
     hub_str: &str,
     scope: &Scope,
