@@ -217,6 +217,21 @@ fn journal_rejects_second_owner_unsafe_permissions_symlink_and_hardlink() {
     assert!(SessionJournal::open(dir.path(), 2).is_err());
 }
 #[test]
+fn journal_opens_below_a_symlinked_ancestor_but_not_through_a_symlinked_directory() {
+    let root = private_dir();
+    let real = root.path().join("real");
+    let journal_dir = real.join("journal");
+    fs::create_dir_all(&journal_dir).unwrap();
+    fs::set_permissions(&journal_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    // macOS reaches its default temporary directory through /var -> /private/var.
+    let alias = root.path().join("alias");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    SessionJournal::open(&alias.join("journal"), 2).unwrap();
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink(&journal_dir, &link).unwrap();
+    assert!(SessionJournal::open(&link, 2).is_err());
+}
+#[test]
 fn deletion_retry_batches_are_bounded_and_failures_do_not_starve_later_sessions() {
     let vendor = Arc::new(Vendor::default());
     vendor.fail_delete.store(true, Ordering::SeqCst);

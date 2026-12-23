@@ -70,7 +70,7 @@ export const TOYS = {
     <path d="M8 24h80c2 34-10 56-28 60H36C18 80 6 58 8 24Z" fill="url(#teal)"/>
     <ellipse cx="48" cy="24" rx="40" ry="11" fill="#0f7468"/><ellipse cx="48" cy="25" rx="34" ry="8" fill="#a7622a"/>
     ${shine(24, 50, 4, 14, 8)}`) },
-  snail: { about: "Gerald, a very slow snail", size: 6.6, at: [74, 71], art: svg("124 88", `
+  snail: { about: "Gerald, a very slow snail", size: 6.6, at: [69, 71], art: svg("124 88", `
     <path d="M10 82c20-14 60-12 76-14 10-2 8-20 8-34 0-10 18-10 18 2 0 26-6 46-30 46Z" fill="url(#leaf)"/>
     <path d="M97 28 92 12M108 28l6-14" stroke="#6aa644" stroke-width="5" stroke-linecap="round"/><circle cx="92" cy="11" r="4.5" fill="#1d2b14"/><circle cx="114" cy="13" r="4.5" fill="#1d2b14"/>
     <circle cx="50" cy="44" r="33" fill="url(#wood)"/>
