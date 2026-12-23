@@ -487,6 +487,20 @@ impl Server {
         })
     }
 
+    /// Conversation depends on no Work peer: if Work ended by itself, keep
+    /// serving until the host is stopped, then shut down.
+    pub(super) async fn outlive_work(
+        self,
+        work_ended: Option<&str>,
+        stop: &mut oneshot::Receiver<()>,
+    ) {
+        if let Some(reason) = work_ended {
+            eprintln!("installed Work ended: {reason}; conversation retained");
+            let _ = stop.await;
+        }
+        self.shutdown().await;
+    }
+
     /// Ends the source session. Its queued events stay for the next start.
     pub(super) async fn shutdown(mut self) {
         self.stop.store(true, Ordering::Release);

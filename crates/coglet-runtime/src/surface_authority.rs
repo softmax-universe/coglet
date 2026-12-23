@@ -393,7 +393,10 @@ impl SurfaceSession {
                 .as_array()
                 .ok_or("missing operations")?
                 .iter()
-                .all(|op| op.as_str().is_some_and(|op| self.operations.contains_key(op)))
+                .all(|op| {
+                    op.as_str()
+                        .is_some_and(|op| self.operations.contains_key(op))
+                })
         {
             return Ok(false);
         }

@@ -164,6 +164,9 @@ pub(crate) use private_store_tests::publication_seed::{seed_store_history, store
 #[cfg(feature = "native-engine")]
 mod detached;
 
+mod durable_ingress;
+#[cfg(feature = "private-ownership-foundation")]
+pub use durable_ingress::PrivateIngressState;
 #[cfg(feature = "native-engine")]
 mod native_authority;
 #[cfg(feature = "native-engine")]
@@ -177,9 +180,6 @@ pub(crate) mod private_ingress;
 pub(crate) mod receiver;
 mod recovery;
 mod speech_temporal;
-mod durable_ingress;
-#[cfg(feature = "private-ownership-foundation")]
-pub use durable_ingress::PrivateIngressState;
 mod surface_events;
 mod trace;
 #[cfg(any(feature = "native-engine", feature = "portable-engine"))]

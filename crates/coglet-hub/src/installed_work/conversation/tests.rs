@@ -514,3 +514,30 @@ async fn a_queued_send_survives_a_runtime_reopen() {
     );
     server.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversation_serves_after_work_ends_until_the_host_stops() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let handler = handler(dir.path());
+    let database = dir.path().join("kernel.db");
+    let store = Arc::new(Mutex::new(Store::open(&database).unwrap()));
+    let config = config(dir.path());
+    let server = Server::start(config.clone(), handler, store, &BTreeSet::new())
+        .await
+        .unwrap();
+    let (stop, mut stopped) = oneshot::channel();
+    let retained = tokio::spawn(async move {
+        server
+            .outlive_work(Some("Work original peer ended"), &mut stopped)
+            .await;
+    });
+    let send = message(1, "conversation.send", chat_send("hi"));
+    let reply = call(&config, send).await.unwrap();
+    assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
+    assert!(!retained.is_finished());
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), retained)
+        .await
+        .unwrap()
+        .unwrap();
+}

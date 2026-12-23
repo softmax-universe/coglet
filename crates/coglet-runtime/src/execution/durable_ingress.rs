@@ -101,9 +101,7 @@ impl RuntimeService {
             PrivateIngressState::Queued
         } else if self.store.record_heads().iter().any(|r| {
             r["status"] == "committed"
-                && r["events"]
-                    .as_array()
-                    .is_some_and(|es| es.contains(&event))
+                && r["events"].as_array().is_some_and(|es| es.contains(&event))
         }) {
             PrivateIngressState::Committed
         } else {
