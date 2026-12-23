@@ -18,10 +18,10 @@ edits to a later decision.
   shows the same list with the same buttons, so nobody needs Softmax to get a site back. `undo` on the page
   removes the entry's edits too.
 - **What is stored is data, not trusted.** Each edit runs through the checks of ADR-0064 on each page, from its
-  text on. When a control that sends, buys, deletes or takes a secret appears later, all kept edits are taken
-  back and checked again with it. An edit that fails is left out until the next load.
+  text on. When a control that sends, buys, deletes or takes a secret appears later, or comes into view, all edits are
+  taken back and checked again with it. An edit that fails is left out until the next load.
 - **Refs become places**: a path, the tag, and short digests of the words and the class. If the words match in
-  one part, that part is taken. If not, the path counts only if the class matches. New text goes
+  one part, that part is taken. If not, the path counts only with an id, or a class that no part beside it has. New text goes
   only where the old words are the same. Otherwise the edit is left out, because a wrong part is worse than none.
 - A script of the extension runs from the start of the page, only on sites with an entry that is on. Looks and
   style sheets come first, so a dark page does not flash white.
@@ -43,5 +43,5 @@ edits to a later decision.
   a control that has just appeared. While a page still loads, looks and style sheets are not checked against its
   controls yet.
 - Sites that change their structure lose edits to single parts. Looks and style sheets last longer.
-- Restored parts are new nodes, so what the person folded open in them closes when they are checked again.
+- A tab that was open while the extension updated follows the list again only after a reload.
 - Kept edits still have no buttons or scripts of their own (ADR-0049).
