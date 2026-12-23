@@ -42,6 +42,9 @@ jobs:
       commit: ${{ steps.check.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - name: Check the commit to release
         id: check
         env:

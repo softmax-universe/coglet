@@ -230,9 +230,14 @@ explicit proof mode while leaving production closed.
 To release main without pushing a tag by hand, dispatch the same workflow on `main`
 with `cut_rc=true` (leave `adhoc=true`). It runs the proof on the chosen commit, tags it
 as the next RC, then dispatches the signed release on the tag. `commit` names the main
-commit to release, and defaults to the newest. The cut refuses a commit that is not on
-main or has no passing Softmax Mac deep run with all of its Mac jobs; dispatch
-`softmax-mac-deep.yml` on `main` to get one. Merges to main can continue meanwhile.
+commit to release, and defaults to the newest, which usually has no finished Mac run yet.
+The cut refuses a commit that:
+
+- is not on main, or is in an earlier release;
+- has no passing Softmax Mac deep run with all of its Mac jobs. Dispatch
+  `softmax-mac-deep.yml` on `main` to get one; merges to main can continue meanwhile;
+- has different workflow files from main. GitHub does not let the workflow token tag it.
+
 Nothing is tagged if the proof fails. Stable versions still need a tag pushed by a person.
 
 ```sh
