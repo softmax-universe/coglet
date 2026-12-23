@@ -1,0 +1,84 @@
+// The two ways a Worker connects to Cogora. Both send `register` first, call
+// `frame` with each frame from Cogora and `closed` once at the end, and return a
+// function that sends a frame.
+
+/** For a page of Cogora's host. */
+export function openSocket(cogora, register, { frame, closed }) {
+  const url = new URL("/v1/runtimes/ws", cogora);
+  url.protocol = url.protocol.replace("http", "ws");
+  const socket = new WebSocket(url);
+  const send = (message) => socket.send(JSON.stringify(message));
+  socket.onopen = () => send(register);
+  socket.onmessage = ({ data }) => frame(JSON.parse(data));
+  socket.onclose = closed;
+  return send;
+}
+
+const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
+const SILENCE = 45_000; // Cogora pings every 15 s.
+
+/** For a page of an extension. Chrome leaves the sign-in out of its WebSockets, but
+ *  not out of its requests to hosts it has a permission for. So a response that
+ *  stays open brings Cogora's frames, and one request after the other takes ours. */
+export function openStream(cogora, register, { frame, closed }) {
+  const gone = new AbortController();
+  const waiting = [];
+  let id, sending = false, silence;
+  const end = () => {
+    if (gone.signal.aborted) return;
+    clearTimeout(silence);
+    gone.abort();
+    closed();
+  };
+  const post = (path, body) => fetch(new URL(path, cogora), {
+    method: "POST", headers: { "content-type": "application/json" }, body,
+    credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
+  });
+
+  /** Sends what waits, and an empty list if nothing does. */
+  async function flush() {
+    if (sending) return; // It takes what was added.
+    sending = true;
+    await null; // The frames of one step go together.
+    do {
+      const list = waiting.splice(0, 1);
+      for (let size = list[0]?.length; waiting.length && (size += waiting[0].length) < LARGEST_LIST;) {
+        list.push(waiting.shift());
+      }
+      const { ok } = await post(`/v1/runtimes/${id}/frames`, new Blob(["[", list.join(), "]"]));
+      if (!ok) throw new Error("not taken");
+    } while (waiting.length);
+    sending = false;
+  }
+
+  async function listen() {
+    const response = await post("/v1/runtimes/stream", JSON.stringify(register));
+    if (!response.ok) {
+      const { error } = await response.json().catch(() => ({}));
+      if (error) frame({ type: "error", message: error });
+      return;
+    }
+    const heard = () => { clearTimeout(silence); silence = setTimeout(end, SILENCE); };
+    let text = "";
+    heard();
+    const events = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let chunk; { value: chunk } = await events.read(), chunk !== undefined;) {
+      heard();
+      // An event ends with an empty line, which may come in two pieces.
+      let from = Math.max(0, text.length - 1), stop;
+      text += chunk;
+      while ((stop = text.indexOf("\n\n", from)) >= 0) {
+        const message = JSON.parse(text.slice("data: ".length, stop));
+        text = text.slice(stop + 2);
+        from = 0;
+        if (message.type === "registered") id = message.runtime_id;
+        if (message.type === "ping") flush().catch(end); else frame(message);
+      }
+    }
+  }
+  listen().catch(() => {}).then(end);
+  return (message) => {
+    waiting.push(JSON.stringify(message));
+    flush().catch(end);
+  };
+}

@@ -22,7 +22,7 @@ import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
 import { canListen, canSpeak, hush, listen, speak } from "./babybear/voice.js";
-import { emit, watch } from "./coglet-runtime.js";
+import { cogora, emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
@@ -184,10 +184,11 @@ class Babybear extends HTMLElement {
 
   async #launch({ runtime }) {
     const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear"), cogent = this.#cogent;
-    const coglets = `/v1/runtimes/${runtime}/coglets`;
+    const coglets = new URL(`/v1/runtimes/${runtime}/coglets`, cogora);
     try {
       const response = await fetch(coglets, {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ source, name: "babybear", route_targets: cogent ? [cogent] : [] }),
       });
@@ -203,7 +204,7 @@ class Babybear extends HTMLElement {
   async #stop() {
     this.#quiet();
     const { url } = this.#coglet;
-    if (url) await fetch(url, { method: "DELETE" }).catch(() => {});
+    if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
 
   #mayShow() {
