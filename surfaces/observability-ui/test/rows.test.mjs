@@ -73,6 +73,30 @@ test('the trend spreads each growth over the time it took', () => {
   assert.equal(rates.trend('a').length, 20);
 });
 
+/** Rates after readings 15 s apart, as a host that leaves counters out gives them. */
+function partly(...steps) {
+  const rates = new Rates();
+  steps.forEach((n, i) => rates.add('a', { at: 1_000_000 + i * 15_000, pid: 1, steps: n, failed: null, sent: null, busySeconds: null }));
+  return rates;
+}
+const known = rates => rates.trend('a').filter(v => v !== null);
+
+test('a counter that was missing is a gap in the trend, not growth from 0', () => {
+  assert.deepEqual(partly(null, 5000, 5001).trend('a').slice(-3), [null, null, 1]);
+  const between = partly(5000, null, 5001);
+  assert.deepEqual(known(between), [], 'neither side of the missing reading is made up');
+  assert.equal(between.perMinute('a', 'steps'), 2, 'and it is no restart, so the history stays');
+  assert.deepEqual(known(partly(5000, null, 5001, 5003)), [2]);
+});
+
+test('a counter that shrank is a restart, also across a missing reading', () => {
+  for (const rates of [partly(5000, 5001, 3), partly(5000, 5001, null, 3)]) {
+    assert.equal(rates.trend('a'), null);
+    assert.equal(rates.perMinute('a', 'steps'), null);
+  }
+  assert.deepEqual(known(partly(5000, null, 3, 4)), [1]);
+});
+
 const FLEET = [
   folder('team', [
     coglet('x', { at: 1, steps: 5, busySeconds: 9, waiting: 2 }, { note: 'Lints', status: 'faulted' }),
