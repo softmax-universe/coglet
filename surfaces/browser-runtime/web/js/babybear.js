@@ -51,12 +51,13 @@ import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
-import { canListen, canSpeak, hush, listen, speak } from "./babybear/voice.js";
+import { offer } from "./babybear/stream.js";
+import { canListen, canSpeak, early, hush, listen, speak } from "./babybear/voice.js";
 import { cogora, emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
-/** Milliseconds that Option is held at least. Shorter is a slip. */
+/** Milliseconds that Option is held at least. Shorter is a slip, and nobody hears it. */
 const HOLD = 250;
 /** The most a page may submit, in bytes. A runtime takes 16 KiB of text in one field. */
 const MOST_SUBMITTED = 16_000;
@@ -230,34 +231,36 @@ class Babybear extends HTMLElement {
   }
 
   /** Any other key or a click means that Option was not meant for Babybear. It listens
-   *  only once the key was held for a moment, so that no slip reaches the microphone. */
+   *  only once the key was held for a moment. Where the sound first stays in the page, it
+   *  begins a little earlier, so that the first word is not lost (babybear/voice.js). */
   #holdToTalk() {
-    let hold; // {timer, listening} from when Option goes down until it is let go
+    let hold; // {since, timer, listening} from when Option goes down until it is let go
+    const slip = () => performance.now() - hold.since < HOLD;
     const drop = (why) => {
       if (!hold) return;
-      const { timer, listening } = hold;
+      const { timer, listening } = hold, slipped = slip();
       hold = undefined;
       clearTimeout(timer);
       if (!listening || this.#listening !== listening) return;
-      if (listening.cancel()) this.#bubble.textContent = `I stopped listening, because ${why}.`;
+      if (listening.cancel() && !slipped) this.#bubble.textContent = `I stopped listening, because ${why}.`;
     };
     addEventListener("keydown", (event) => {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
         return drop(`the key ${event.key} was pressed`);
       }
       if (event.repeat || hold || this.#onlyWords || this.hasAttribute("no-key")) return;
-      const mine = hold = {};
+      const mine = hold = { since: performance.now() };
       mine.timer = setTimeout(async () => {
         const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
         if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
         if (can) mine.listening = this.#listen(true);
         else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
-      }, HOLD);
+      }, HOLD - early(this.hasAttribute("on-device")));
     }, true);
     addEventListener("keyup", (event) => {
       if (event.key !== "Alt" || !hold) return;
       const { listening } = hold;
-      if (!listening) return drop();
+      if (!listening || slip()) return drop();
       hold = undefined;
       event.preventDefault(); // Elsewhere than on a Mac it would open the browser's menu.
       if (this.#listening !== listening) return;
@@ -360,6 +363,7 @@ class Babybear extends HTMLElement {
         this.#reveal();
         if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
         if (this.#coglet?.id) {
+          if (!this.hasAttribute("on-device")) offer();
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;
           this.#waiting = undefined;

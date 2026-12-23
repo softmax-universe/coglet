@@ -1,0 +1,213 @@
+// Talking to Babybear with Cogora hearing it, in Chromium with a real microphone path:
+//
+//   node dev/hear.test.mjs COGORAD COGORA_ADAPTER
+//
+// Run build.sh first. What turns the sound into text is a stand-in (ears.mjs).
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { ears } from "./ears.mjs";
+import { serve, USER } from "./server.mjs";
+import { demos, store } from "./store.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const [cogorad, adapter] = process.argv.slice(2);
+const asked = [];
+const model = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  asked.push(JSON.parse(body).messages.at(-1).content);
+  response.end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
+}).listen(0, "127.0.0.1");
+await once(model, "listening");
+const heard = await ears();
+const dir = mkdtempSync(`${tmpdir()}/coglet-hear-`);
+writeFileSync(`${dir}/key`, "test-key\n");
+
+/** What the microphone hears: a tone of 440 Hz, at 48 kHz. */
+const TONE = 440, tone = Buffer.alloc(44 + 2 * 48_000);
+tone.write("RIFF"); tone.writeUInt32LE(tone.length - 8, 4); tone.write("WAVEfmt ", 8);
+[[16, 4, 16], [1, 2, 20], [1, 2, 22], [48_000, 4, 24], [96_000, 4, 28], [2, 2, 32], [16, 2, 34]]
+  .forEach(([value, size, at]) => tone.writeUIntLE(value, at, size));
+tone.write("data", 36); tone.writeUInt32LE(tone.length - 44, 40);
+for (let i = 0; i < 48_000; i++) tone.writeInt16LE(9000 * Math.sin(2 * Math.PI * TONE * i / 48_000), 44 + 2 * i);
+writeFileSync(`${dir}/tone.wav`, tone);
+
+const cogora = await serve({ cogorad, chat: {
+  adapter, key: `${dir}/key`, url: `http://127.0.0.1:${model.address().port}`, hear: heard.url,
+} });
+await store(cogora.call, `/user/${USER}/cogent`, demos.cogent, { route_targets: [`/user/${USER}/runtimes`] });
+await cogora.call("POST", `/v1/coglets/user/${USER}/cogent:start`);
+const browser = await chromium.launch({ args: [
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${dir}/tone.wav`,
+] });
+
+async function until(test, what) {
+  for (let i = 0; i < 400; i++) {
+    const value = await test();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out: ${what}`);
+}
+/** A page whose browser recognizes speech too, and writes down when it is asked to. */
+function prepare() {
+  window.recognized = 0;
+  window.opened = 0;
+  window.SpeechRecognition = class {
+    static available = async () => "available";
+    start() { window.recognized++; setTimeout(() => this.onaudiostart()); }
+    stop() {
+      this.onresult({ results: [Object.assign([{ transcript: "By the browser." }], { isFinal: true })] });
+      if (!window.slow) this.onend();
+    }
+    abort() {}
+  };
+  Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
+  const media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
+  media.getUserMedia = (how) => { window.opened++; return window.broken ? Promise.reject(new Error("odd")) : open(how); };
+}
+async function open(attributes = "") {
+  const page = await browser.newPage();
+  await page.addInitScript(prepare);
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  const offers = [], bear = page.locator("coglet-babybear");
+  page.on("response", (response) => { if (response.url().endsWith("/v1/runtimes/hear")) offers.push(response.status()); });
+  await page.route("**/runtime/bear.html", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><p>A page</p>
+    <coglet-babybear always cogent="cogent" ${attributes}></coglet-babybear><script type="module" src="/runtime/js/babybear.js"></script>` }));
+  await page.goto(`${cogora.url}/runtime/bear.html`);
+  await until(() => bear.isVisible(), "the bear shows");
+  const bubble = bear.locator("#bubble"), face = bear.locator("#bear");
+  return Object.assign(page, {
+    offers, bear,
+    says: (text) => until(async () => await bubble.textContent() === text, `it says "${text}"`),
+    looks: (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name),
+    count: (what) => page.evaluate((what) => window[what], what),
+    down: () => page.keyboard.down("Alt"), up: () => page.keyboard.up("Alt"),
+  });
+}
+/** The page has asked whether Cogora hears, and got `status`. */
+const offered = async (page, status) => {
+  await until(() => page.offers.length, "it asks who hears");
+  assert.deepEqual(page.offers, [status]);
+  await page.waitForTimeout(50);
+};
+
+let failed = false;
+async function check(name, body) {
+  const began = performance.now();
+  heard.said = (pieces, over) => over ? "Make it cozy." : "Make it cozy".slice(0, 4 * pieces);
+  try {
+    const note = await body();
+    console.log(`ok   ${name} (${Math.round(performance.now() - began)} ms)${note ? `: ${note}` : ""}`);
+  } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.stack}`); }
+}
+
+await check("the sound is with Cogora while Option is held, and the text soon after", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.looks("listening");
+  await page.says("Make it cozy"); // Before the key is let go.
+  const { sound } = heard.talks.at(-1);
+  await until(() => sound.length > 8, "sound comes");
+  await page.evaluate(() => {
+    addEventListener("keyup", () => { window.letGo = performance.now(); }, true);
+    document.querySelector("coglet-babybear").addEventListener("cogent-asked", () => { window.took = performance.now() - window.letGo; });
+  });
+  await page.up();
+  await until(() => asked.at(-1)?.includes("Make it cozy."), "the cogent is asked");
+  const took = Math.round(await page.count("took"));
+  await page.says("Done.");
+  assert.equal(heard.talks.length, 1);
+  assert.equal(heard.talks[0].key, "Bearer test-key");
+  assert.equal(await page.count("recognized"), 0, "the browser recognizes nothing");
+  // It is the microphone's sound, whole and at the right speed.
+  const all = Buffer.concat(sound), samples = new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + all.length));
+  const middle = samples.subarray(samples.length >> 2);
+  let ups = 0;
+  for (let i = 1; i < middle.length; i++) ups += middle[i - 1] < 0 && middle[i] >= 0;
+  const pitch = ups / (middle.length / 16_000);
+  assert.ok(Math.abs(pitch - TONE) < 15, `${pitch} Hz`);
+  await until(() => heard.talks[0].closed, "the connection ends");
+  await page.close();
+  return `the text was there ${took} ms after the key was let go`;
+});
+await check("a slip sends nothing, and another key ends a talk", async () => {
+  const page = await open(), talks = heard.talks.length, questions = asked.length;
+  await offered(page, 204);
+  let sent = 0;
+  page.on("request", (request) => { sent += request.url().includes("/hear/"); });
+  await page.down(); await page.waitForTimeout(170); await page.up();
+  await page.down(); await page.waitForTimeout(170); await page.keyboard.press("e"); await page.up();
+  await page.waitForTimeout(600);
+  assert.equal(await page.count("opened"), 2, "the microphone was on its way");
+  assert.equal(sent, 0, "nothing left the page");
+  assert.equal(await page.bear.locator("#bubble").textContent(), "");
+  await page.down(); await page.says("Make it cozy"); await page.keyboard.press("e");
+  await page.says("I stopped listening, because the key e was pressed."); await page.up();
+  await until(() => heard.talks.at(-1).closed, "the connection ends");
+  assert.equal(heard.talks.length, talks + 1);
+  assert.equal(asked.length, questions, "nothing was asked");
+  await page.close();
+});
+await check("the microphone button ends by itself after a pause", async () => {
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.bear.locator("#bear").click();
+  await page.bear.locator("#mic").click(); await page.looks("listening");
+  await page.says("Done.");
+  assert.equal(asked.length, questions + 1);
+  assert.match(asked.at(-1), /Make it cozy\./);
+  await page.close();
+});
+await check("without words it says so", async () => {
+  heard.said = () => "";
+  const page = await open(), questions = asked.length;
+  await offered(page, 204);
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300); await page.up();
+  await page.says("I heard you, but could not make out any words.");
+  assert.equal(asked.length, questions);
+  await page.close();
+});
+await check("a microphone that does not work this way leaves it to the browser", async () => {
+  const page = await open(), questions = asked.length, talks = heard.talks.length;
+  await offered(page, 204);
+  await page.evaluate(() => { window.broken = window.slow = true; });
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  const letGo = performance.now();
+  await until(() => asked.length > questions, "the cogent is asked");
+  assert.ok(performance.now() - letGo < 2000, "it does not wait for the browser to be done");
+  assert.match(asked.at(-1), /By the browser\./);
+  assert.equal(heard.talks.length, talks);
+  await page.close();
+});
+await check("with `on-device` nothing goes to Cogora", async () => {
+  const page = await open("on-device"), talks = heard.talks.length;
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.deepEqual([page.offers.length, heard.talks.length, await page.count("recognized")], [0, talks, 1]);
+  await page.close();
+});
+await check("when the provider refuses, one talk is lost and the browser takes over", async () => {
+  heard.refuse = 403;
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.says("I could not make out what you said. Please say it again."); await page.up();
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.equal(await page.count("recognized"), 1);
+  await page.close();
+  const next = await open();
+  await offered(next, 404);
+  await next.close();
+});
+
+await browser.close();
+await cogora.close();
+heard.close();
+model.close();
+rmSync(dir, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);
