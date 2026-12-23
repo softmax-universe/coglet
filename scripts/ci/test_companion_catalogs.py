@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fast pull request check of what companion_catalogs.rs asserts, which only runs after a merge to main."""
+"""Fast pull request check of the counts and pins in companion_catalogs.rs, which only runs after a merge to main."""
 import hashlib
 import json
 from pathlib import Path
@@ -24,7 +24,7 @@ class CompanionCatalogTests(unittest.TestCase):
         for path in CATALOGS.glob("*.catalog.v1.json"):
             with self.subTest(catalog=path.name):
                 pin = path.with_suffix(".sha256").read_text().strip()
-                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), pin.removeprefix("sha256:"))
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), pin)
 
 
 if __name__ == "__main__":
