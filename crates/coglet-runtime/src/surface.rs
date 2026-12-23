@@ -928,6 +928,11 @@ impl SurfaceSession {
                     self.enqueue(self.health(now, &body["correlation_id"])?)?;
                 }
                 "kill" => {
+                    // Stop first: only the acknowledgement waits for the WAL.
+                    self.killed = true;
+                    self.grants.clear();
+                    self.stopped = true;
+                    self.expire_reads(now);
                     if self.owns_surface_epoch()
                         && let Some(service) = &self.service
                     {
@@ -936,10 +941,6 @@ impl SurfaceSession {
                             .map_err(|_| "runtime service poisoned")?
                             .kill_surface_events(self.surface(), self.epoch)?;
                     }
-                    self.killed = true;
-                    self.grants.clear();
-                    self.stopped = true;
-                    self.expire_reads(now);
                     self.enqueue(json!({"type":"health","body":{"state":"stopped","clock":now,"pending":0,"correlation_id":body["correlation_id"]}}))?;
                 }
                 "capabilities" => self.install_capabilities(body, now)?,

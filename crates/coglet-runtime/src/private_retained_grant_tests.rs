@@ -59,3 +59,28 @@ fn retained_grant_does_not_survive_an_ownership_transfer() {
     Saga::new(&a, &b, (1, 2), &["speech.start"], "e7").prepare(&node, Role::Old);
     discarded(&mut node);
 }
+
+#[cfg(feature = "native-engine")]
+#[test]
+fn retained_teardown_during_recovery_records_what_to_keep() {
+    let node = Node::owner(&id("coglet", 10), &["speech.position", "speech.start"]);
+    let _session = retained(&node);
+    let mut guard = node.lock();
+    // A detached writer is what an in-progress recovery looks like.
+    let writer = guard.store.detach_writer().unwrap();
+    guard.disconnect_surface_events(&src(), 5);
+    assert!(guard.pending_surface_purges.contains(&(src(), 5, true)));
+    let refused = guard.kill_surface_events(&src(), 5).unwrap_err();
+    assert_eq!(refused, crate::surface::OBSERVATION_BACKPRESSURE);
+    assert!(guard.pending_surface_purges.contains(&(src(), 5, false)));
+    let kept = RuntimeService::purged_surface_state(&guard.state, &src(), 5, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.private_events.len(), 2);
+    assert!(kept.retained_grants.contains_key(&src()));
+    let killed = RuntimeService::purged_surface_state(&kept, &src(), 5, false)
+        .unwrap()
+        .unwrap();
+    assert!(killed.private_events.is_empty() && killed.retained_grants.is_empty());
+    guard.store = writer;
+}

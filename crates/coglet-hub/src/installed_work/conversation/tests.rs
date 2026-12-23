@@ -519,10 +519,11 @@ async fn a_queued_send_survives_a_runtime_reopen() {
     );
     server.shutdown().await;
 
-    // The same mapping keeps the queue; a host without it discards the send.
-    revoke_unmapped(Some(&config), &second).await.unwrap();
+    // Recovery with the same mapping keeps the queue; without it, it discards.
+    let keep = Some((config.owner.clone(), config.source.clone()));
+    second.recover_running_retaining(keep).await.unwrap();
     assert_eq!(queued(&second), 1);
-    revoke_unmapped(None, &second).await.unwrap();
+    second.recover_running().await.unwrap();
     assert_eq!(queued(&second), 0);
 }
 

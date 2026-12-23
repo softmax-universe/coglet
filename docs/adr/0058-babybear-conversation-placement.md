@@ -18,7 +18,8 @@ This supersedes the limits and open questions below where they differ.
 - Queued sends survive runtime restart and session disconnect. They are still
   discarded at grant expiry and on a newer grant epoch, and are never replayed
   past either.
-- Conversation keeps serving when an unrelated Work peer ends.
+- Conversation keeps serving when the Work peer or listener ends. Work stays
+  down until the host is restarted.
 
 ## Context
 

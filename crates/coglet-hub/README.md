@@ -910,9 +910,12 @@ discarded event is not re-sent: send it again under a new operation ID and a
 new `request_id`. A `chat_send` that reuses an admitted `request_id` fails with
 `permission_denied`. Disconnect still revokes everything else the session held;
 only the queue and its grant outlive it. A host started without `conversation`,
-or with another `owner` or `source`, discards the old grant and its queue. That
-is also how an operator clears a full queue: until then a full queue refuses new
-sends. The
+or with another `owner` or `source`, discards the old grant and its queue during
+recovery, before that target can run. A target that is no longer pinned is not
+opened, so its queue is held: pinning it again with the same mapping before the
+grant expires resumes it, and with any other mapping discards it. Starting
+without the mapping is also how an operator clears a full queue: until then it
+refuses new sends and other events for that owner. The
 host's heartbeat runs a queued event only if the owner is started and its pin
 has a `native_schedule`; otherwise the event stays queued.
 
@@ -930,7 +933,8 @@ owner's WAL when asked; it admits no event and stores nothing.
 
 - The receipt is a `messaging.chat_receipt`. `delivered: true` means a committed
   step of the owner coglet consumed the send. `false` means the event left the
-  queue without one. Neither says that a person or a chat network received
+  queue without one, or was never queued because the owner does not subscribe to
+  `messaging.chat_send`. Neither says that a person or a chat network received
   anything.
 - To answer, the owner coglet writes one `messaging.chat_message` as JSON to
   `/data/conversation/replies/<request_id>.json`. The host returns it only if it

@@ -78,17 +78,6 @@ impl Config {
     }
 }
 
-/// Before serving: a queued send of a removed or changed mapping is discarded.
-pub(super) async fn revoke_unmapped(
-    config: Option<&Config>,
-    handler: &DeviceHandler,
-) -> Result<(), String> {
-    handler
-        .revoke_retained_ingress(config.map(|c| (c.owner.clone(), c.source.clone())))
-        .await
-        .map_err(|_| "conversation revocation refused".into())
-}
-
 fn pins_messaging(pin: &TargetPin) -> bool {
     let wanted = CATALOG_SHA256.trim();
     pin.trusted_extension_catalog

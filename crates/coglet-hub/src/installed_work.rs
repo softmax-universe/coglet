@@ -621,6 +621,12 @@ impl coglet_runtime::router_service::Composition for Host {
     {
         self.prepare_local_receivers()
     }
+    #[cfg(feature = "private-ownership-foundation")]
+    fn retained_ingress(&self) -> Option<(String, String)> {
+        let prepared = self.prepared.lock().ok()?;
+        let config = prepared.as_ref()?.settings.conversation.as_ref()?;
+        Some((config.owner.clone(), config.source.clone()))
+    }
     fn entry_authorities(
         &self,
         value: &Value,
@@ -832,8 +838,6 @@ impl coglet_runtime::router_service::Composition for Host {
                         .map_err(|_| "Work peer invalid")
                 })
                 .collect::<Result<_, _>>()?;
-            #[cfg(feature = "private-ownership-foundation")]
-            conversation::revoke_unmapped(settings.conversation.as_ref(), &handler).await?;
             #[cfg(feature = "private-ownership-foundation")]
             let conversation = match settings.conversation {
                 Some(config) => Some(

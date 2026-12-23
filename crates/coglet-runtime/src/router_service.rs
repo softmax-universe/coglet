@@ -109,6 +109,11 @@ pub trait Composition: Send + Sync {
     fn browser_original(&self) -> Option<(crate::browser_work::BrowserBinding, String)> {
         None
     }
+    /// The `(target, source)` whose queued private ingress recovery keeps.
+    /// Every other retained grant is discarded before its target can run.
+    fn retained_ingress(&self) -> Option<(String, String)> {
+        None
+    }
     fn run_connected(
         &self,
         handler: DeviceHandler,
@@ -386,7 +391,8 @@ async fn run_hosted(
         .as_ref()
         .map(|profile| handler.bind_readiness_endpoint(profile))
         .transpose()?;
-    handler.recover_running().await?;
+    let retained = composition.as_ref().and_then(|c| c.retained_ingress());
+    handler.recover_running_retaining(retained).await?;
     let _work_barrier = match config.work_barrier {
         Some(p) => Some(handler.start_work_barrier_endpoint(p).await?),
         None => None,
