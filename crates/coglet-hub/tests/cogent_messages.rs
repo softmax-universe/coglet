@@ -157,10 +157,7 @@ fn private_and_unknown_names_fail_identically() {
         found(sender, "/factory/builder", &builder);
         found(sender, "cog://alice/factory/builder", &builder);
     }
-    assert_eq!(
-        names.resolve(&speaker, "cog://alice"),
-        Ok(Address::Cogent)
-    );
+    assert_eq!(names.resolve(&speaker, "cog://alice"), Ok(Address::Cogent));
 
     // A private child and a name that does not exist give the same answer.
     for sender in [&speaker, &voice] {
