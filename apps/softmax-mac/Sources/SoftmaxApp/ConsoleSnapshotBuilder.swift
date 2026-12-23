@@ -12,7 +12,8 @@ enum ConsoleSnapshotBuilder {
 
     static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
                       inspection: ConsoleInspectionAuthority = .none,
-                      patches: [String: [ConsolePatchRecord]] = [:]) -> [String: Any] {
+                      patches: [String: [ConsolePatchRecord]] = [:],
+                      cohort: ConsoleCohort? = nil) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
         let scope = Self.scope(model: model)
@@ -21,15 +22,18 @@ enum ConsoleSnapshotBuilder {
                                                    state: runtime.state, errorMessage: runtime.errorMessage)
         let surfaceChildren = buildSurfaceChildren(model: model)
 
+        // First, because they are what a person opens the Console for.
+        let elsewhere = cohort?.projection
         let root: [String: Any] = [
             "id": "softmax",
             "segment": "Softmax",
             "label": "Softmax",
             "kind": "cogent",
             "status": model.attentionMessage != nil ? "attention" : runtimeStatus,
-            "subtitle": "runtime \(runtime.state.rawValue) · gen \(runtime.generation) · \(runtime.coglets.count) coglets",
+            "subtitle": elsewhere?.summary
+                ?? "runtime \(runtime.state.rawValue) · gen \(runtime.generation) · \(runtime.coglets.count) coglets",
             "description": "Local Softmax macOS companion Cogent runtime and surface adapters.",
-            "children": [
+            "children": (elsewhere?.groups ?? []) + [
                 [
                     "id": "softmax.runtime",
                     "segment": "Runtime",
@@ -103,6 +107,8 @@ enum ConsoleSnapshotBuilder {
             edges.append(edge("e.rt.exc", "softmax.runtime", "ext.operator", "exceptions", "exception.runtime_attention", active: true, tier: 0))
         }
 
+        edges += elsewhere?.edges ?? []
+
         var annotatedRoot = root
         if !inspection.nodes.isEmpty {
             annotatedRoot = ConsoleInspectionBridge.annotate(root: annotatedRoot, authority: inspection, patches: patches)
@@ -115,6 +121,7 @@ enum ConsoleSnapshotBuilder {
             "scope": scope,
             "brand": "Softmax",
             "live": isRunning,
+            "cloudSignIn": cohort?.cloud == .signedOut,
             "root": annotatedRoot,
             "externals": externals,
             "substrates": substrates,
@@ -124,8 +131,9 @@ enum ConsoleSnapshotBuilder {
 
     static func jsonString(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
                            inspection: ConsoleInspectionAuthority = .none,
-                           patches: [String: [ConsolePatchRecord]] = [:]) -> String? {
-        let payload = build(model: model, authority: authority, inspection: inspection, patches: patches)
+                           patches: [String: [ConsolePatchRecord]] = [:],
+                           cohort: ConsoleCohort? = nil) -> String? {
+        let payload = build(model: model, authority: authority, inspection: inspection, patches: patches, cohort: cohort)
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else {

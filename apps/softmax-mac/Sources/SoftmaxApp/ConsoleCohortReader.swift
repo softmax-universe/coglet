@@ -1,0 +1,227 @@
+import Darwin
+import Foundation
+
+/// Reads `ConsoleCohort` while the Console is on screen. It only reads: from the hub over
+/// its private socket, the list of running programs, and Cogora with the sign-in that
+/// `cloudflared` keeps. That token stays in this process's memory.
+@MainActor
+final class ConsoleCohortReader {
+    nonisolated static let handlerName = "softmaxCohort"
+    nonisolated static let cogora = "https://cogora.nexus.softmax.com"
+
+    private(set) var cohort = ConsoleCohort() {
+        didSet { if cohort != oldValue { changed?() } }
+    }
+    var changed: (() -> Void)?
+    private var local: Task<Void, Never>?
+    private var cloud: Task<Void, Never>?
+    private var login: Task<Void, Never>?
+    private var token: String?
+    private var isWatched: @MainActor () -> Bool = { false }
+
+    func start(hubRoot: @escaping @MainActor () -> URL?, isWatched: @escaping @MainActor () -> Bool) {
+        guard local == nil else { return }
+        self.isWatched = isWatched
+        local = Task { [weak self] in
+            while !Task.isCancelled {
+                if isWatched() {
+                    let root = hubRoot()
+                    let own = Bundle.main.bundlePath + "/"
+                    let (hub, programs) = await Self.offMain { (root.flatMap(Self.readHub), Self.readPrograms(excluding: own)) }
+                    guard !Task.isCancelled, let self else { return }
+                    var next = self.cohort
+                    next.hub = hub
+                    next.programs = programs
+                    self.cohort = next
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        watchCloud()
+    }
+
+    /// Closing the Console ends the reading and forgets what was read.
+    func stop() {
+        local?.cancel(); local = nil
+        cloud?.cancel(); cloud = nil
+        token = nil
+        changed = nil
+        cohort = ConsoleCohort()
+    }
+
+    private func watchCloud() {
+        cloud?.cancel()
+        cloud = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.login != nil { self.cohort.cloud = .signingIn }
+                if self.isWatched(), self.login == nil { await self.readCloud() }
+                let pause = self.cohort.cloud == .loaded ? 10 : 30
+                try? await Task.sleep(for: .seconds(pause))
+            }
+        }
+    }
+
+    private func readCloud() async {
+        let outcome = await Self.fetchCloud(token: token)
+        guard !Task.isCancelled else { return }
+        token = outcome.token
+        var next = cohort
+        next.cloud = outcome.state
+        switch outcome.state {
+        case .loaded: next.cloudCoglets = outcome.coglets
+        case .failed: break
+        default: next.cloudCoglets = []
+        }
+        cohort = next
+    }
+
+    /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
+    func signIn() {
+        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = Self.cloudflared() else { return }
+        cohort.cloud = .signingIn
+        login = Task { [weak self] in
+            // It prints the token: nothing reads or keeps that output.
+            _ = await Self.offMain { Self.run(tool, ["access", "login", Self.cogora], seconds: 300, keepOutput: false) }
+            guard let self else { return }
+            self.login = nil
+            if self.cloud != nil { self.watchCloud() }
+        }
+    }
+
+    // MARK: This Mac
+
+    private nonisolated static let queue = DispatchQueue(label: "com.softmax.app.console-cohort", qos: .utility, attributes: .concurrent)
+    private nonisolated static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in queue.async { continuation.resume(returning: work()) } }
+    }
+
+    nonisolated static func readHub(root: URL) -> ConsoleCohort.Hub? {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        do {
+            try ComputerDomainBridge.connect(fd, root: root)
+            try ComputerDomainBridge.write(["kind": "cohort"], fd: fd)
+            return ConsoleCohort.hub(from: try ComputerDomainBridge.read(fd: fd, deadline: Date().addingTimeInterval(2)))
+        } catch { return nil }
+    }
+
+    /// This user's coglet programs, without the ones this app started and without workers of another one listed.
+    nonisolated static func readPrograms(excluding own: String) -> [ConsoleCohort.Program] {
+        var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        var found: [pid_t: (parent: pid_t, path: String)] = [:]
+        for pid in pids.prefix(Int(max(0, count))) where pid > 0 {
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_uid == geteuid() else { continue }
+            var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+            guard length > 0 else { continue }
+            let path = String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
+            guard ConsoleCohort.isCogletProgram(path), !path.hasPrefix(own) else { continue }
+            found[pid] = (pid_t(info.pbi_ppid), path)
+        }
+        return found.filter { found[$0.value.parent] == nil }
+            .map { ConsoleCohort.Program(pid: $0.key, path: $0.value.path) }
+            .sorted { $0.pid < $1.pid }
+    }
+
+    // MARK: Cogora
+
+    private struct Outcome: Sendable {
+        var state: ConsoleCohort.Cloud
+        var coglets: [ConsoleCohort.CloudCoglet] = []
+        var token: String?
+    }
+    private enum CloudError: Error { case signedOut, failed }
+
+    /// Answers a redirect with itself: Cloudflare sends one to its sign-in page, and the token must not follow it.
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private nonisolated static func fetchCloud(token known: String?) async -> Outcome {
+        if let known {
+            do { return Outcome(state: .loaded, coglets: try await coglets(known), token: known) }
+            catch CloudError.signedOut { /* It ran out. cloudflared may hold a newer one. */ }
+            catch { return Outcome(state: .failed, token: known) }
+        }
+        guard let tool = cloudflared() else { return Outcome(state: .noTool) }
+        // Prints the token of an earlier sign-in, or fails. It never opens a browser.
+        let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10, keepOutput: true) }
+        guard let token = printed.flatMap(token(printed:)) else { return Outcome(state: .signedOut) }
+        do { return Outcome(state: .loaded, coglets: try await coglets(token), token: token) }
+        catch CloudError.signedOut { return Outcome(state: .signedOut) }
+        catch { return Outcome(state: .failed, token: token) }
+    }
+
+    private nonisolated static func coglets(_ token: String) async throws -> [ConsoleCohort.CloudCoglet] {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 15
+        configuration.httpShouldSetCookies = false
+        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var all: [ConsoleCohort.CloudCoglet] = [], cursor: String?
+        repeat {
+            var request = URLRequest(url: page(after: cursor))
+            request.setValue(token, forHTTPHeaderField: "cf-access-token")
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (300..<400).contains(status) || status == 401 || status == 403 { throw CloudError.signedOut }
+            guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
+            all += page.coglets
+            cursor = page.next == cursor ? nil : page.next
+        } while cursor != nil && all.count < ConsoleCohort.mostCloudCoglets
+        return Array(all.prefix(ConsoleCohort.mostCloudCoglets))
+    }
+
+    nonisolated static func page(after cursor: String?) -> URL {
+        var url = URLComponents(string: "\(cogora)/v1/coglets")!
+        url.queryItems = [URLQueryItem(name: "links", value: "true"), URLQueryItem(name: "limit", value: "200")]
+            + (cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
+        // `+` is allowed in a query but means a space there.
+        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return url.url!
+    }
+
+    /// The token in what `cloudflared access token` printed; anything else, such as an error text, is none.
+    nonisolated static func token(printed: Data) -> String? {
+        let text = String(decoding: printed, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
+        guard text.utf8.count <= 16_384, text.split(separator: ".", omittingEmptySubsequences: false).count == 3,
+              !text.split(separator: ".", omittingEmptySubsequences: false).contains(where: \.isEmpty),
+              text.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
+        return text
+    }
+
+    private nonisolated static func cloudflared() -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cloudflared").path
+        return ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared", home]
+            .first(where: FileManager.default.isExecutableFile(atPath:))
+    }
+
+    /// Runs a tool to its end, at most `seconds` long. Nil if it failed. Blocks, so never on the main actor.
+    private nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Int, keepOutput: Bool) -> Data? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = keepOutput ? pipe : FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let deadline = DispatchSource.makeTimerSource(queue: .global())
+        deadline.schedule(deadline: .now() + .seconds(seconds))
+        deadline.setEventHandler { if process.isRunning { process.terminate() } }
+        deadline.resume()
+        let data = keepOutput ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
+        process.waitUntilExit()
+        deadline.cancel()
+        return process.terminationStatus == 0 ? data : nil
+    }
+}

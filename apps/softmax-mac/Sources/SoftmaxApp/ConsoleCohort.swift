@@ -1,0 +1,252 @@
+import Foundation
+
+/// The coglets that run outside this app's own runtime: the ones connected to its hub,
+/// other coglet programs on this Mac, and the person's coglets on Cogora.
+/// Plain values and their projection into the Console snapshot. No I/O here.
+struct ConsoleCohort: Equatable, Sendable {
+    struct Domain: Equatable, Sendable {
+        var name: String
+        var label: String
+        var coglet: String
+        var inFront: Bool
+    }
+    struct Hub: Equatable, Sendable {
+        var face: String
+        var facePresent: Bool
+        var attention: String
+        var domains: [Domain]
+    }
+    struct Program: Equatable, Sendable {
+        var pid: Int32
+        var path: String
+    }
+    struct CloudCoglet: Equatable, Sendable {
+        var id: String
+        var path: String
+        var status: String
+        var owner = ""
+        var about = ""
+        var waiting = 0
+        /// A path or a coglet id.
+        var manager: String?
+        var targets: [String] = []
+    }
+    enum Cloud: Equatable, Sendable { case loading, noTool, signedOut, signingIn, failed, loaded }
+
+    /// Nil while the hub on this Mac does not answer.
+    var hub: Hub?
+    var programs: [Program] = []
+    var cloud: Cloud = .loading
+    /// The last list that Cogora gave. After a failed read it stays, with every status unknown.
+    var cloudCoglets: [CloudCoglet] = []
+
+    static let mostCloudCoglets = 1_000
+}
+
+// MARK: - Reading answers
+
+extension ConsoleCohort {
+    private static func text(_ value: Any?, _ most: Int = 512) -> String? {
+        guard let value = value as? String, !value.isEmpty else { return nil }
+        return ConsoleInspectionBridge.clip(value, most)
+    }
+
+    /// The hub's answer to `{"kind":"cohort"}`.
+    static func hub(from reply: [String: Any]) -> Hub? {
+        guard reply["kind"] as? String == "cohort",
+              let face = reply["face"] as? [String: Any], let faceID = text(face["coglet"]),
+              let attention = text(reply["attention"]),
+              let rows = reply["domains"] as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        let domains: [Domain] = rows.compactMap { row in
+            guard let name = text(row["domain"]), let coglet = text(row["coglet"]), seen.insert(name).inserted else { return nil }
+            return Domain(name: name, label: text(row["label"]) ?? name, coglet: coglet,
+                          inFront: row["in_front"] as? Bool ?? false)
+        }
+        return Hub(face: faceID, facePresent: face["present"] as? Bool ?? false, attention: attention, domains: domains)
+    }
+
+    /// One page of Cogora's `GET /v1/coglets?links=true`. Nil if it is not one.
+    static func cloudPage(from data: Data) -> (coglets: [CloudCoglet], next: String?)? {
+        guard let page = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = page["coglets"] as? [[String: Any]] else { return nil }
+        let coglets: [CloudCoglet] = rows.compactMap { row in
+            guard let id = text(row["coglet_id"]), let path = text(row["path"]), path.hasPrefix("/"),
+                  path.contains(where: { $0 != "/" }) else { return nil }
+            let links = row["links"] as? [String: Any] ?? [:]
+            let metrics = links["metrics"] as? [String: Any] ?? [:]
+            return CloudCoglet(id: id, path: path, status: text(row["status"]) ?? "unknown",
+                               owner: text(row["owner"]) ?? "", about: text(row["description"]) ?? "",
+                               waiting: metrics["queue_depth"] as? Int ?? 0, manager: text(links["managed_by"]),
+                               targets: (links["route_targets"] as? [Any] ?? []).prefix(200).compactMap { text($0) })
+        }
+        return (coglets, text(page["next_cursor"], 4096))
+    }
+
+    /// Whether the program at `path` runs coglets.
+    static func isCogletProgram(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name == "cogletd" || name.hasPrefix("cogletd-") || name == "coglet-hub" || name.hasSuffix("-coglet-companion")
+    }
+
+    /// `…/reachy-control/packages/bin/cogletd-darwin-arm64` is "reachy-control": the folder of
+    /// the project says more than a file name that every project uses.
+    static func programLabel(_ path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        if name.hasSuffix("-coglet-companion") { return String(name.dropLast("-coglet-companion".count)) }
+        let plain: Set<String> = ["bin", "packages", "target", "debug", "release", "build", "dist", "out", "libexec",
+                                  "Helpers", "Contents", "MacOS", "Resources", "node_modules", ".bin", "/"]
+        let folder = (path as NSString).deletingLastPathComponent
+        guard let project = (folder as NSString).pathComponents.last(where: { !plain.contains($0) }) else { return name }
+        return project.hasSuffix(".app") ? String(project.dropLast(4)) : project
+    }
+}
+
+// MARK: - Snapshot
+
+extension ConsoleCohort {
+    struct Projection {
+        var summary: String
+        var groups: [[String: Any]]
+        var edges: [[String: Any]]
+    }
+
+    var projection: Projection {
+        let (local, localEdges) = localGroup()
+        let (cloud, cloudEdges) = cloudGroup()
+        let here = local["children"] as? [[String: Any]] ?? []
+        let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read" : "\(cloudCoglets.count) in the cloud"
+        return Projection(summary: "\(here.count) on this Mac · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
+    }
+
+    private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
+        var children: [[String: Any]] = [], edges: [[String: Any]] = []
+        func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, _ about: String, hubActive: Bool?) {
+            children.append(["id": id, "label": label, "kind": "coglet", "status": status,
+                             "subtitle": subtitle, "description": about])
+            if let hubActive { edges.append(Self.wire("sub.hub", id, "data", active: hubActive)) }
+        }
+        if let hub {
+            add("local.face", "Babybear", hub.facePresent ? "running" : "idle",
+                hub.facePresent ? "connected" : "not connected", "The face you talk to. \(hub.face)", hubActive: hub.facePresent)
+            add("local.attention", "Attention", "running", "in the hub",
+                "Follows which app you are using. \(hub.attention)", hubActive: true)
+            for domain in hub.domains {
+                add("local.app.\(domain.name)", domain.label, "running", domain.inFront ? "connected · in front" : "connected",
+                    "Coglet of the app domain \(domain.name). \(domain.coglet)", hubActive: domain.inFront)
+            }
+        }
+        for program in programs {
+            add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
+                "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
+                "Runs its own coglets, apart from this app's hub. \((program.path as NSString).abbreviatingWithTildeInPath)",
+                hubActive: nil)
+        }
+        return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
+                 "status": hub == nil ? "unknown" : "healthy",
+                 "subtitle": hub == nil ? "Softmax's hub isn't answering" : "connected to the hub, and other coglet programs",
+                 "children": children], edges)
+    }
+
+    private static func wire(_ source: String, _ target: String, _ stream: String, active: Bool) -> [String: Any] {
+        ["id": "\(stream):\(source)>\(target)", "source": source, "target": target, "stream": stream, "active": active]
+    }
+
+    /// Cogora's coglets by path, with a folder wherever a path leads through no coglet.
+    private final class Folder {
+        let path: String
+        var coglet: CloudCoglet?
+        var children: [Folder] = []
+        init(_ path: String) { self.path = path }
+        /// A folder with nothing but one entry is shown as part of that entry's name.
+        var shortened: Folder {
+            var end = self
+            while end.coglet == nil, end.children.count == 1 { end = end.children[0] }
+            return end
+        }
+    }
+
+    private func cloudGroup() -> (group: [String: Any], edges: [[String: Any]]) {
+        let top = Folder("")
+        var folders = ["": top], byID: [String: String] = [:]
+        for coglet in cloudCoglets {
+            var folder = top
+            for part in coglet.path.split(separator: "/") {
+                let path = "\(folder.path)/\(part)"
+                if let known = folders[path] { folder = known; continue }
+                let child = Folder(path)
+                folder.children.append(child); folders[path] = child; folder = child
+            }
+            guard folder.coglet == nil else { continue }
+            folder.coglet = coglet
+            byID[coglet.id] = folder.path
+        }
+
+        let fresh = cloud == .loaded
+        func draw(_ folder: Folder, under parent: String) -> [String: Any] {
+            let kids = drawAll(folder)
+            let name = String(folder.path.dropFirst(parent.count + 1))
+            var node: [String: Any] = ["id": "cloud:\(folder.path)", "label": name, "segment": name, "children": kids,
+                                       // The Console lays out what is inside a group, so a coglet with some is one too.
+                                       "kind": kids.isEmpty ? "coglet" : "group"]
+            if let coglet = folder.coglet {
+                node["cogletType"] = "coglet"
+                node["status"] = fresh ? Self.status(coglet.status) : "unknown"
+                node["subtitle"] = "\(coglet.status) · \(coglet.waiting) waiting"
+                node["description"] = [coglet.about, folder.path, coglet.owner].filter { !$0.isEmpty }.joined(separator: " · ")
+            } else {
+                node["cogletType"] = "directory"
+                node["status"] = "idle"
+                node["subtitle"] = "folder"
+                node["description"] = folder.path
+            }
+            return node
+        }
+        func drawAll(_ folder: Folder) -> [[String: Any]] {
+            folder.children.map(\.shortened).sorted { $0.path < $1.path }.map { draw($0, under: folder.path) }
+        }
+
+        // `/user/me` holds everything, so the group stands for it instead of a box in a box.
+        let start = top.shortened
+        let children = start.coglet == nil ? drawAll(start) : [draw(start, under: "")]
+        let running = cloudCoglets.filter { $0.status == "running" }.count
+        let subtitle: String = switch cloud {
+        case .loading: "Reading your coglets on Cogora…"
+        case .noTool: "Install cloudflared to see your coglets on Cogora"
+        case .signedOut: "Sign in to see your coglets on Cogora"
+        case .signingIn: "Finish signing in, in your browser"
+        case .failed: cloudCoglets.isEmpty ? "Cogora isn't answering" : "Cogora isn't answering. This is what was there last"
+        case .loaded: "\(running) of \(cloudCoglets.count) running" + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
+        }
+        let status = switch cloud {
+        case .loaded: "healthy"
+        case .signedOut, .noTool: "attention"
+        case .loading, .signingIn, .failed: "unknown"
+        }
+
+        // Only between coglets that are shown. One inside its manager needs no wire to say so.
+        var edges: [[String: Any]] = [], seen = Set<String>()
+        func connect(_ source: String?, _ target: String?, _ stream: String) {
+            guard let source, let target, source != target, folders[source]?.coglet != nil, folders[target]?.coglet != nil,
+                  seen.insert("\(stream):\(source)>\(target)").inserted else { return }
+            edges.append(Self.wire("cloud:\(source)", "cloud:\(target)", stream, active: false))
+        }
+        for folder in folders.values.sorted(by: { $0.path < $1.path }) {
+            guard let coglet = folder.coglet else { continue }
+            if let manager = coglet.manager.map({ byID[$0] ?? $0 }), !folder.path.hasPrefix("\(manager)/") {
+                connect(manager, folder.path, "policy")
+            }
+            for target in coglet.targets { connect(folder.path, byID[target] ?? target, "data") }
+        }
+        return (["id": "cloud", "segment": "Cloud", "label": "Cloud", "kind": "group", "status": status,
+                 "subtitle": subtitle, "children": children], edges)
+    }
+
+    private static func status(_ raw: String) -> String {
+        switch raw {
+        case "running", "paused", "faulted", "stopped": raw
+        case "created": "stopped"
+        default: "unknown"
+        }
+    }
+}

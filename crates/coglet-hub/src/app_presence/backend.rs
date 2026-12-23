@@ -50,6 +50,7 @@ pub struct Focus {
 }
 struct Domain {
     id: String,
+    device: EndpointId,
     rules: Vec<MatchRule>,
 }
 struct Local {
@@ -140,6 +141,32 @@ impl AppPresenceBackend {
     }
     pub fn set_handle(&self, handle: FaceHandle) {
         self.local.lock().unwrap().handle = Some(handle);
+    }
+    /// Who is connected right now, for the app's Console. Members that were here
+    /// before and left are not in it.
+    pub fn cohort(&self) -> serde_json::Value {
+        let l = self.local.lock().unwrap();
+        let active = focus(&l).active_app;
+        let domains: Vec<_> = l
+            .domains
+            .iter()
+            .map(|(name, d)| {
+                json!({
+                    "domain": name,
+                    "label": display(name),
+                    "coglet": d.id,
+                    "device": d.device.to_string(),
+                    "in_front": *name == active,
+                })
+            })
+            .collect();
+        json!({
+            "kind": "cohort",
+            "hub": self.host.to_string(),
+            "attention": self.attention,
+            "face": {"coglet": self.face, "present": l.face_present},
+            "domains": domains,
+        })
     }
     pub fn focus(&self) -> Focus {
         let l = self.local.lock().unwrap();
@@ -233,7 +260,7 @@ impl AppPresenceBackend {
             .lock()
             .unwrap()
             .domains
-            .insert(name.clone(), Domain { id, rules });
+            .insert(name.clone(), Domain { id, device, rules });
         if let Err(e) = self.transition("domain connected").await {
             self.local.lock().unwrap().domains.remove(&name);
             return Err(e);

@@ -142,6 +142,13 @@ impl Bridge {
             .await
             .map_err(|_| "registration timeout")?
             .map_err(|_| "registration failed")?;
+        // The Console asks what is connected. That registers nothing.
+        if raw == json!({"kind":"cohort"}) {
+            socket::write(&mut stream, &self.backend.cohort())
+                .await
+                .map_err(|_| "cohort write failed")?;
+            return Ok(());
+        }
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register"
             || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len()

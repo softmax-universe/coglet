@@ -119,7 +119,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
             }
         }
     }
-    private func register(fd: Int32, root: URL, device: String, ticket: UInt64) throws {
+    /// Connects to the hub's private `domains.sock`, only if the folder and socket are this user's own.
+    static func connect(_ fd: Int32, root: URL) throws {
         var info = stat()
         guard lstat(root.path, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR,
               info.st_mode & 0o777 == 0o700 else { throw WireError.invalid }
@@ -127,7 +128,6 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard path.utf8.count < 104 else { throw WireError.invalid }
         var socketInfo = stat()
         guard lstat(path, &socketInfo) == 0, socketInfo.st_uid == geteuid(), socketInfo.st_mode & S_IFMT == S_IFSOCK else { throw WireError.invalid }
-        guard install(fd, ticket: ticket) else { throw WireError.invalid }
         var noSignal: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
         var timeout = timeval(tv_sec: 20, tv_usec: 0)
@@ -141,7 +141,12 @@ final class ComputerDomainBridge: @unchecked Sendable {
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0, current(ticket) else { throw WireError.invalid }
+        guard connected == 0 else { throw WireError.invalid }
+    }
+    private func register(fd: Int32, root: URL, device: String, ticket: UInt64) throws {
+        guard install(fd, ticket: ticket) else { throw WireError.invalid }
+        try Self.connect(fd, root: root)
+        guard current(ticket) else { throw WireError.invalid }
         let plugin = Self.admissiblePluginTools(pluginCatalog().value)
         try Self.write(["kind": "register", "domain": "computer", "device": device,
                         "match_rules": [], "catalog": Self.catalog + BrowserTurnTools.catalog + plugin], fd: fd)
