@@ -404,6 +404,8 @@ impl RuntimeService {
             s += &format!(" status={} fail={}", r["journal"]["status"], r["journal"]["failure"]);
         }
         s += &format!(" unresolved={}", self.state.runtime.unresolved_attempt.is_some());
+        s += &format!(" pending={:?} dispatches={}", self.state.runtime.pending_actions, v["dispatches"]);
+        s += &format!(" hist={}", v.to_string().matches("\"aborted\"").count());
         s
     }
     /// Staged rows that the next step will consume.
