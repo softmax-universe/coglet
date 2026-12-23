@@ -41,7 +41,17 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   another app in front, the facts leave out the page, and only a request that can only mean
   a web page takes the tab. The ban on using it for any
   other request stays.
-- With a page in front, the message with the facts also says to take the open tab. A reply
+- The instructions describe the situation and not trigger words: the person talks while
+  looking at something and seldom names it, the planner has not seen the page until it takes
+  the tab, and taking it changes nothing. They settle first where a request takes place, then
+  say which fact answers which word, such as "this panel" for what covers the page. Earlier
+  versions said to use Chrome when the person mentions it, listed "this page" and "my open
+  tab", and said to ask when unsure. The model has no reasoning step, so it took those as
+  passwords and asked for them.
+- A front tab that Chrome closes to every extension, its Web Store, is named as such. The
+  planner says so and does not offer to try again.
+- With a page in front, the message with the facts also says to start with the open tab. As a
+  backstop, a reply
   that still asks which tab or page is meant, or for certain words, before any tool was
   used is sent back to the model once. It costs one more model call, only for such replies.
   If that call fails, the first reply stands. With another app in front, or the switch off,
