@@ -759,6 +759,15 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("conflict", capability) if CARD_EACH_TIME.contains(&capability) => {
             "The tab has moved on. Take a snapshot, then try once more."
         }
+        ("unavailable", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page can't be read right now. It may not have loaded. Try once more now, without asking. If it fails again, say so and suggest reloading the page."
+        }
+        ("unsupported", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page is in a window without tabs, such as a pop-up or an installed web app, and Softmax works only in normal Chrome windows. Tell the person to open it in one, then ask again."
+        }
+        ("internal" | "failed", "browser.use_open_tab" | "browser.continue_tab") => {
+            "Reading the tab failed. Try once more now, without asking. If it fails again, say that you could not read the page."
+        }
         ("partly_deleted", _) => {
             "Chrome kept at least one of these cookies. Any others were deleted."
         }
