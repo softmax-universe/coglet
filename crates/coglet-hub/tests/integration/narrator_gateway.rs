@@ -626,12 +626,17 @@ async fn narrate(wasm: &[u8], status: u16) {
 
     // 402 is uncertain (no reply, reconciliation); 200 and 401 confirm a reply line.
     let ledger = state.join("llm-gateway.db");
-    let mut exported = Value::Null;
+    let (mut confirmed_at, mut exported_after_reply) = (None, false);
     tokio::time::timeout(Duration::from_secs(90), async {
         loop {
             if let Ok(raw) = std::fs::read(state.join("console.json")) {
                 assert_no_canary("console export", &raw, &canary);
-                exported = serde_json::from_slice(&raw).unwrap();
+                let export: Value = serde_json::from_slice(&raw).unwrap();
+                // Two whole seconds later, so its snapshot cannot predate the reply.
+                exported_after_reply |= confirmed_at.is_some_and(|at| {
+                    export["targets"].is_array()
+                        && export["published_at"].as_u64().unwrap() >= at + 2
+                });
             }
             if let Some(exit) = daemon.0.try_wait().unwrap() {
                 assert_eq!(status, 402, "daemon stopped: {}", text(&stderr));
