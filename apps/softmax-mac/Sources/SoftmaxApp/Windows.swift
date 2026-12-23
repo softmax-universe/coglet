@@ -344,7 +344,7 @@ struct SettingsView: View {
                     }, failure: model.appControlFailure)
             }
             if let reason = model.voiceRouteReason {
-                Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
+                Text("\(model.voiceRouteLabel) is in use for now, because \(VoiceNotices.fallback(reason)).")
             }
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
@@ -423,7 +423,7 @@ private struct ReplySettings: View {
     @ObservedObject var replies: ReplyController
     var body: some View {
         Section("Replies") {
-            SettingsRow(title: "Voice replies", subtitle: replies.modes.outputMuted
+            SettingsRow(title: "Voice replies", subtitle: replies.modes.voice && replies.modes.outputMuted
                 ? "This Mac is muted, so replies show as text." : "Babybear says its replies out loud.") {
                 CogletToggle("Voice replies", id: "settings.audio.voice_replies", registry: model.appControls,
                     window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.voice,
@@ -537,8 +537,8 @@ struct OnboardingView: View {
                         HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub",
                             showsDevelopmentWarning: false)
                         LoginItemControls(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
-                        Text(model.permissions.canUseGlobalPushToTalk
-                            ? "Voice is ready · hold \(model.hotkeyName) in any app to talk to Babybear."
+                        Text(model.permissions.canUseGlobalPushToTalk && model.hasWorkingRouter
+                            ? "Voice is ready · \(model.toggleMode ? "press" : "hold") \(model.hotkeyName) in any app to talk to Babybear."
                             : "Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }

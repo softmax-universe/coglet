@@ -84,7 +84,7 @@ final class FaceHost: ObservableObject {
         }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
-        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
+        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.stopped) }
         runtimeSpeech.willBegin = { [weak self] in
             // A mood may precede its first speech chunk. Only demo teardown
             // resets expression; ordinary playback must preserve that mood.
@@ -283,11 +283,13 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
         if addressed, onEscape?() == true { return true }
-        stopCurrentTurn()
+        // Meant for Babybear: stop everything, including a typed local turn that has not
+        // produced a reply yet and so shows no sign of being active.
+        if addressed { host.cancel() } else { stopCurrentTurn() }
         return addressed
     }
     private func stopCurrentTurn() {
-        guard host.demo || host.hubConversation.turn != nil || host.speech.active
+        guard host.demo || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
             || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
         host.cancel()
@@ -295,6 +297,13 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
     static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {
         !testing && !headless && state != .onboarding && !orbEnabled
+    }
+    /// The orb and this panel both draw Babybear, so switching one swaps the other: never two, never none.
+    func orbChanged(show: () -> Void) {
+        if shell.orbEnabled {
+            if host.visible { hide(stoppingTurn: false) }
+        } else if Self.showsAtLaunch(testing: shell.testing, headless: shell.headlessRoomHost,
+                                     state: shell.state, orbEnabled: false) { show() }
     }
     private func contextMenu() -> NSMenu {
         let menu = NSMenu()
@@ -311,11 +320,12 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     @objc private func hideItem() { hide() }
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
-    func hide() {
+    func hide(stoppingTurn: Bool = true) {
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()
-        host.cancel(); host.setVisible(false); panel.orderOut(nil)
+        if stoppingTurn { host.cancel() }
+        host.setVisible(false); panel.orderOut(nil)
         if let localEscape { NSEvent.removeMonitor(localEscape) }
         if let globalEscape { NSEvent.removeMonitor(globalEscape) }
         localEscape = nil; globalEscape = nil

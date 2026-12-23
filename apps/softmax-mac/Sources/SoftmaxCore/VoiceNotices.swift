@@ -1,0 +1,22 @@
+import Foundation
+
+/// What a person reads when a voice turn goes wrong, above Babybear and in Settings.
+public enum VoiceNotices {
+    public static let router = "That wasn't sent, because the router couldn't take it. Check its connection in Settings."
+    public static let runtime = "That wasn't sent, because this Mac's runtime couldn't take it. Check Runtime & logs in Settings."
+    public static let speech = "That speech wasn't recognized. Try again, or click Babybear and type."
+    public static let stopped = "The router stopped before it finished replying."
+    public static let silence = "Nothing was heard. Hold the key while you talk, then let go."
+
+    /// Why the chosen voice route is not the one in use. Codes come from the voice session.
+    public static func fallback(_ code: String) -> String {
+        switch code {
+        case "hub_disconnected", "offline": "the router is offline"
+        case "token_unavailable", "token_invalid", "token_expired", "token_endpoint_invalid": "the router gave no access to the voice provider"
+        case "setup_timeout", "connection_lost", "provider_error", "transcription_timeout": "the voice provider didn't respond"
+        case "router_conversation_unavailable": "the router couldn't take the last turn"
+        case "local_speech_unavailable": "speech recognition on this Mac didn't work"
+        default: code.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+}

@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         orbSubscription = model.$orbEnabled.removeDuplicates().sink { [weak self] enabled in
             self?.orbOverlay.setVisible(enabled)
+            if self?.orbSubscription != nil { Task { @MainActor [weak self] in self?.face.orbChanged { self?.showFace() } } }
             self?.syncUpdateBubbles()
             self?.invalidateAppControlSnapshots()
         }
@@ -163,19 +164,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
             // first-press audio engine start blocks the main thread.
             model.faceHost.primeListening()
-            if !orbOverlay.isOrbAnchoredBubbleVisible { showFace() }
+            if !model.orbEnabled { showFace() }
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
         }
         model.onProactiveFaceActivity = { [weak self] in
-            guard let self else { return }
-            if !model.testing { showFace() }
+            if let self, !self.model.testing, !self.model.orbEnabled { self.showFace() }
         }
         model.replies.presenter.onChange = { [weak self] in self?.replyChanged() }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
-            if !orbOverlay.isOrbAnchoredBubbleVisible && ((listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible)) { showFace() }
+            if !model.orbEnabled && ((listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible)) { showFace() }
             // Babybear owns voice presentation. PTT must never open the text
             // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()

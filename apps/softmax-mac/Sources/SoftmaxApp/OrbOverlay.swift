@@ -139,10 +139,6 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         onChatFrameChange?()
     }
 
-    var isOrbAnchoredBubbleVisible: Bool {
-        chat?.isVisible == true && conversationAnchor?() == nil && orb?.isVisible == true
-    }
-
     @discardableResult func dismissVisibleBubble() -> Bool {
         guard chat?.isVisible == true else { return false }
         dismissChat()

@@ -505,6 +505,13 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             try model.appControls.perform(request, authorized: { true })
             XCTAssertEqual(calls.last, call)
             owner.menuDidClose(owner.testMenu)
+            // A reply can show Babybear while the menu is open; the click still does what the title says.
+            owner.menuNeedsUpdate(owner.testMenu)
+            model.faceHost.setVisible(!visible)
+            let item = try XCTUnwrap(owner.testMenu.items.first { $0.identifier?.rawValue == "menu.summon_coglet" })
+            _ = item.target?.perform(item.action, with: item)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05)) // the click runs after menu tracking ends
+            XCTAssertEqual(calls.last, call)
         }
         model.faceHost.setVisible(false)
     }
@@ -520,6 +527,16 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertFalse(shows(headless: true))
         XCTAssertFalse(shows(state: .onboarding))
         XCTAssertFalse(shows(orb: true), "the orb already draws Babybear")
+
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
+        model.orbEnabled = true
+        face.orbChanged { XCTFail("the orb replaces Babybear") }
+        XCTAssertFalse(model.faceHost.visible)
+        XCTAssertNotNil(model.faceHost.hubConversation.turn, "swapping how Babybear is drawn must not stop a reply")
+        model.faceHost.hubConversation.stop()
     }
 
     @MainActor

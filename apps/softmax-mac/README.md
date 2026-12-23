@@ -151,8 +151,9 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
   Dragging snaps to the nearest left/right visible-screen edge with a 16-point inset.
   Monitor removal rehomes it on the main display. Toggle off also hides the conversation.
-  Babybear shows at every launch. The menu bar's **Show Babybear** / **Hide Babybear**, and a right-click on
-  Babybear, are the ways to put it away and bring it back.
+  Babybear shows at every launch once onboarding is done, unless the orb is on; switching the orb swaps the two.
+  **Show Babybear** / **Hide Babybear** in the menu bar and the command list bring it back and put it away, and
+  a right-click on Babybear also hides it.
   The conversation's small menu clears the draft or hides the orb. Chat sending
   remains unavailable; runtime speech delivery uses the local ADAPTER above.
   Check for Updates opens the honest Updates placeholder; it does not claim that

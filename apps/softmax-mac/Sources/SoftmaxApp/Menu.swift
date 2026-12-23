@@ -77,6 +77,8 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private var iconName: String?
     private var overlayItem: NSMenuItem?
     private var snapshotPresentation: MenuPresentation?
+    /// What the open menu's Show/Hide title promises, even if a reply brings Babybear up meanwhile.
+    private var titleHidesBabybear = false
 
     init(model: ShellModel, summonCoglet: @escaping () -> Void,
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
@@ -109,8 +111,8 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             invokeAsync: { _, context in try await checkUpdates(context) }) {
                 model.updates.showAvailableUpdate()
             }
-        add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") {
-            if model.faceHost.visible { hideFace() } else { summonCoglet() }
+        add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
+            if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
         }
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Console…", id: "menu.console", action: openConsole)
@@ -158,7 +160,10 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = command.item.identifier?.rawValue else { continue }
             if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
-            if id == "menu.summon_coglet" { command.item.title = BabybearCommand.title(visible: model.faceHost.visible) }
+            if id == "menu.summon_coglet" {
+                titleHidesBabybear = model.faceHost.visible
+                command.item.title = BabybearCommand.title(visible: titleHidesBabybear)
+            }
             menu.addItem(command.item)
             if id == action?.controlID { addSeparator("action") }
             if id == "menu.summon_coglet", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }

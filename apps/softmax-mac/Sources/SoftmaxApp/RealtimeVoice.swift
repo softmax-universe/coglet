@@ -181,6 +181,7 @@ import SoftmaxCore
                   shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                shell.replies.presenter.notice(VoiceNotices.silence)
                 shell.finishSpeechInput(operation: operation)
                 self.finishWarmTurn()
                 return
@@ -194,9 +195,9 @@ import SoftmaxCore
                 guard !Task.isCancelled, self.isCurrent(operation, in: shell) else { return }
                 if shell.hubConnection?.conversationDestination == .remote {
                     shell.voiceRouteReason = "router_conversation_unavailable"
-                    shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+                    shell.recordVoiceTurnFailed(VoiceNotices.router)
                 } else {
-                    shell.recordVoiceTurnFailed("Could not deliver this turn to the local runtime. Check Runtime & logs in Settings.")
+                    shell.recordVoiceTurnFailed(VoiceNotices.runtime)
                 }
                 self.finishTurn(operation, in: shell)
             }
@@ -264,11 +265,16 @@ import SoftmaxCore
                     // Do not diagnose a delivery failure before delivery has been attempted.
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+                    shell.recordVoiceTurnFailed(VoiceNotices.speech)
                     finishTurn(utterance.operationID, in: shell)
                     return
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    shell.replies.presenter.notice(VoiceNotices.silence)
+                    finishTurn(utterance.operationID, in: shell)
+                    return
+                }
                 try await shell.deliverConversation(text, source: .voice, generation: generation)
                 guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 shell.recordVoiceTurnDelivered()
@@ -277,11 +283,11 @@ import SoftmaxCore
                 guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 if shell.hubConnection?.conversationDestination == .remote {
                     shell.voiceRouteReason = "router_conversation_unavailable"
-                    shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+                    shell.recordVoiceTurnFailed(VoiceNotices.router)
                 } else {
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+                    shell.recordVoiceTurnFailed(VoiceNotices.speech)
                 }
                 finishTurn(utterance.operationID, in: shell)
             }
