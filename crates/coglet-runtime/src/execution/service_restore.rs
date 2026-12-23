@@ -92,7 +92,7 @@ impl RuntimeService {
             }
             root["manifest"]["version"] = stored_root["manifest"]["version"].clone();
         }
-        let offset = Self::validate_segments(&state, &root, store.records())?;
+        let offset = Self::validate_segments(&state, &root, store)?;
         state.runtime.records = record_history::RecordHistory::adopt(store.record_rows(offset));
         let code_files = |runtime: &Runtime| {
             runtime
@@ -109,9 +109,7 @@ impl RuntimeService {
         {
             return Err("recovery code/manifest pins differ from configuration".into());
         }
-        state
-            .runtime
-            .validate_recovered(&store.records()[offset..])?;
+        state.runtime.validate_recovered(store, offset)?;
         Self::validate_dispatches(&state, catalog)?;
         state
             .speech_temporal

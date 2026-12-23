@@ -3,7 +3,9 @@
 use super::*;
 
 impl Runtime {
-    pub(super) fn validate_recovered(&self, records: &[Value]) -> Result<()> {
+    /// Validates against the records of `store` from `offset` on, one at a time.
+    pub(super) fn validate_recovered(&self, store: &DurableStore, offset: usize) -> Result<()> {
+        let heads = &store.record_heads()[offset..];
         self.files.validate_work_executor(&self.manifest["id"])?;
         for (hash, bytes) in &self.retained_blobs {
             let raw = hex::decode(bytes.as_str().ok_or("invalid retained blob")?)
@@ -12,7 +14,10 @@ impl Runtime {
                 return Err("retained blob digest mismatch".into());
             }
         }
-        let derived = Self::reconstruct(&self.initial_setup, records)?;
+        let derived = Self::reconstruct_each(
+            &self.initial_setup,
+            store.each_record(offset..store.record_count()),
+        )?;
         if self.contract_profile != derived.contract_profile
             || self.files != derived.files
             || self
@@ -45,7 +50,7 @@ impl Runtime {
         let mut output_hash = None;
         let mut time = 0;
         let mut sealed = false;
-        for record in records {
+        for record in heads {
             if self.trace_id.as_ref() != Some(&record["trace_id"]) {
                 return Err("recovered trace identity mismatch".into());
             }
