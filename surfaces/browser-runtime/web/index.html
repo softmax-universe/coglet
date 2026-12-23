@@ -15,6 +15,7 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
 </style>
 <h1>Coglet runtime in a tab</h1>
+<coglet-babybear coglet="demo/babybear"></coglet-babybear>
 <p id="where">Connecting to Cogora…</p>
 <form id="launch">
   <input name="source" aria-label="Stored coglet" placeholder="Path of a coglet stored in Cogora" required>
@@ -35,6 +36,7 @@
 </section>
 <pre id="log"></pre>
 <script type="module" src="js/coglet-runtime.js"></script>
+<script type="module" src="js/babybear.js"></script>
 <script type="module">
   import { watch } from "./js/coglet-runtime.js";
   const $ = (id) => document.getElementById(id);

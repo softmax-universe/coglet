@@ -95,6 +95,9 @@ public protocol BrowserPolicyAuthority: Sendable {
     func dispatch(ifCurrent snapshot: BrowserPolicySnapshot, _ send: () throws -> Void) throws
 }
 
+/// What the person did with the extension's toolbar icon.
+public enum BrowserToolbarClick: Sendable { case stop, restart }
+
 public typealias BrowserEventHandler = @Sendable (String, CBORValue) -> Void
 
 /// Synchronous routing only; no native effects/consent or adapter state lives here.
@@ -129,6 +132,7 @@ public actor BrowserBridgeAdapter {
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
     private nonisolated let eventRelay: BrowserEventRelay
+    private let toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)?
 
     private var transport: (any BrowserBridgeTransport)?
     private var transportGeneration: UInt64 = 0
@@ -148,8 +152,10 @@ public actor BrowserBridgeAdapter {
         frameStore: PrivateFrameStore = PrivateFrameStore(),
         requestTimeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs,
         eventHandler: BrowserEventHandler? = nil,
-        policyAuthority: (any BrowserPolicyAuthority)? = nil
+        policyAuthority: (any BrowserPolicyAuthority)? = nil,
+        toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil
     ) {
+        self.toolbarHandler = toolbarHandler
         self.policy = policy
         self.policyAuthority = policyAuthority
         self.consent = consent
@@ -221,13 +227,16 @@ public actor BrowserBridgeAdapter {
             frames[id] = dataURL
         case .event(let operation, let payload, let scope):
             if operation == "browser.stopped", payload["reason"]?.stringValue == "user_toolbar_stop" {
+                toolbarHandler?(.stop)
                 await kill(reason: "user_toolbar_stop", notifyExtension: false)
             } else if let cbor = Self.cbor(from: payload) {
                 eventRelay.emit(operation, cbor, observationScope: scope)
             }
         case .kill(let reason):
-            _ = reason
+            if reason == "user_toolbar_stop" { toolbarHandler?(.stop) }
             await kill(reason: "user_toolbar_stop", notifyExtension: false)
+        case .restart:
+            toolbarHandler?(.restart)
         }
     }
 
@@ -266,7 +275,8 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Task lifecycle (host-only operations)
 
-    public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil) async throws {
+    public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil,
+                          canRestart: Bool = false) async throws {
         let token = taskID ?? UUID().uuidString.lowercased()
         let generation = killGeneration
         // Tokens differ across attempts/incarnations. Failed predecessor cleanup
@@ -280,14 +290,16 @@ public actor BrowserBridgeAdapter {
         if taskID == nil { localTaskIDs[cogletID] = token }
         readApprovals[token] = nil
         activeTasks[token] = cogletID
-        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
+        var begin = context(cogletID, label, taskID: token, observationScope: observationScope)
+        begin.canRestart = canRestart
+        _ = try await request("task.begin", args: .object([:]), context: begin)
     }
 
     /// Begins a task that a later Stop, disconnect or timeout ends for good. Pass the
     /// result to `perform(…unlessStoppedSince:)`, which refuses once any of them happened.
-    func beginStoppableTask(cogletID: String, label: String?, taskID: String) async throws -> UInt64 {
+    func beginStoppableTask(cogletID: String, label: String?, taskID: String, canRestart: Bool = false) async throws -> UInt64 {
         let generation = killGeneration
-        try await beginTask(cogletID: cogletID, label: label, taskID: taskID)
+        try await beginTask(cogletID: cogletID, label: label, taskID: taskID, canRestart: canRestart)
         guard generation == killGeneration else { throw BrowserBridgeError.cancelled }
         return generation
     }

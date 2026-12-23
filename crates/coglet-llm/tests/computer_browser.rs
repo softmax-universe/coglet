@@ -145,7 +145,7 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
     assert!(names.contains(&"chrome_act") && !names.iter().any(|n| n.contains("commit")));
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("You cannot submit, send, buy"));
-    assert!(system.contains("remove an ad, banner or pop-up"));
+    assert!(system.contains("that includes donation requests"));
     let opened = &results(&requests[1])[0];
     // Page text can't forge a second control line.
     assert_eq!(

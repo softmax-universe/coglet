@@ -165,6 +165,9 @@ public struct BrowserTaskContext: Sendable, Equatable {
     /// Native-only (ADR-0062): whether the extension notes where the person is looking, and
     /// answers with it. Older extensions ignore it.
     public var attention: Bool?
+    /// Tells the extension that a second toolbar click can restart this task after a Stop.
+    /// Without it the extension must not send `restart`: an older app would drop the connection.
+    public var canRestart = false
 
     public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
@@ -185,6 +188,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
             "sensitive_origins": .array(sensitiveOrigins.map { .string($0) })
         ]
         if allSites { fields["all_sites"] = .bool(true) }
+        if canRestart { fields["can_restart"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
         if let attention { fields["attention"] = .bool(attention) }
@@ -429,6 +433,8 @@ public enum BrowserInbound: Sendable, Equatable {
     case frame(id: String, dataURL: String)
     case event(operation: String, payload: BrowserJSON, observationScope: String?)
     case kill(reason: String)
+    /// The person clicked the toolbar again after their Stop. A wish, never an approval.
+    case restart
 }
 
 public enum BrowserEnvelope {
@@ -489,6 +495,9 @@ public enum BrowserEnvelope {
                     throw BrowserBridgeError.invalidArgument("kill")
                 }
                 return .kill(reason: reason)
+            case "restart":
+                try BrowserOperationPolicy.closed(fields, required: ["type"], optional: [])
+                return .restart
             default:
                 throw BrowserBridgeError.invalidArgument("unknown message type")
             }

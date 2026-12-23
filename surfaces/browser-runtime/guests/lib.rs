@@ -1,5 +1,7 @@
 //! Demo coglets. Each feature builds one of them, because a coglet is a module
 //! with one entry point.
+#[cfg(feature = "babybear")]
+mod babybear;
 #[cfg(feature = "chat")]
 mod chat;
 #[cfg(feature = "counter")]
@@ -12,6 +14,15 @@ use serde_json::Value;
 fn manifest<H: Host>(ctx: &mut Context<'_, H>) -> Result<Value, HostError> {
     let bytes = ctx.read_file("/code/manifest.json")?;
     serde_json::from_slice(&bytes.unwrap_or_default()).map_err(|_| HostError::InvalidArgument)
+}
+
+#[cfg(any(feature = "babybear", feature = "chat"))]
+/// The payload of the `action.outcome` at line `index` of the inbox.
+fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
+    let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
+    let line = index.and_then(|i| lines.split(|b| *b == b'\n').nth(i as usize));
+    let entry: Value = serde_json::from_slice(line.unwrap_or_default()).unwrap_or_default();
+    Ok(entry["event"]["payload"].clone())
 }
 
 /// Ask for `capability` because of `cause`. Returns the action's id.
