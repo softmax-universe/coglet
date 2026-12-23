@@ -40,6 +40,11 @@ pub struct Config<P> {
     /// How often members are asked whether they still take steps.
     #[serde(default = "a_minute")]
     pub heartbeat_us: u64,
+    /// The same while there is no work and nothing to repair. Every question costs
+    /// both sides steps, and a silent member harms nobody then. Ten times
+    /// `heartbeat_us` if left out.
+    #[serde(default)]
+    pub idle_heartbeat_us: Option<u64>,
     /// Open requests are saved, and read back on every wake. Beyond this many
     /// bytes of them, new ones are refused.
     #[serde(default = "a_mebibyte")]
@@ -256,6 +261,10 @@ impl<P: Policy> Group<P> {
             }
         }
         self.hand_out(state, cx);
+        // Work or trouble that came between two idle beats.
+        if state.next_beat > cx.now + self.pace(state) {
+            self.next_beat(state, cx);
+        }
     }
 
     /// Applies a configuration that changed since the last input.
@@ -772,12 +781,36 @@ impl<P: Policy> Group<P> {
     }
 
     fn next_beat(&self, state: &mut State, cx: &mut Cx) {
-        state.next_beat = cx.now + self.config.heartbeat_us;
-        cx.timer(BEAT, self.config.heartbeat_us);
+        let wait = self.pace(state);
+        state.next_beat = cx.now + wait;
+        cx.timer(BEAT, wait);
+    }
+
+    /// How long to wait for the next beat.
+    fn pace(&self, state: &State) -> u64 {
+        let Config {
+            heartbeat_us: busy,
+            idle_heartbeat_us: idle,
+            ..
+        } = self.config;
+        // The questions of the last beat may still be open, older ones should not.
+        let well = |m: &Member| match m.status {
+            Status::Up => m.unanswered <= 1,
+            Status::GivenUp => true,
+            Status::Creating | Status::Starting => false,
+        };
+        let quiet = state.requests.is_empty()
+            && state.items.is_empty()
+            && state.stopping.is_empty()
+            && state.members.values().all(well);
+        if quiet {
+            idle.unwrap_or(busy.saturating_mul(10)).max(busy)
+        } else {
+            busy
+        }
     }
 
     fn beat(&self, state: &mut State, cx: &mut Cx) {
-        self.next_beat(state, cx);
         for coglet in std::mem::take(&mut state.stopping) {
             stop(&mut state.stopping, coglet, cx);
         }
@@ -802,6 +835,7 @@ impl<P: Policy> Group<P> {
             cx.log(format!("{name} is silent"));
             self.look(state, &name, cx);
         }
+        self.next_beat(state, cx);
     }
 }
 

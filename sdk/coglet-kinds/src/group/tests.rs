@@ -125,6 +125,46 @@ fn a_silent_member_is_looked_at() {
     );
 }
 
+/// How long after this step the next beat comes, if the step set one.
+fn next_beat(effects: &[Effect]) -> Option<u64> {
+    effects.iter().rev().find_map(|e| match e {
+        Effect::Timer { name, at } if name == BEAT => Some(at - SECOND),
+        _ => None,
+    })
+}
+
+#[test]
+fn beats_are_rare_while_there_is_nothing_to_do() {
+    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let mut state = up();
+    let beat = || Input::Timer(BEAT.into());
+    let pong = |from| message(from, PONG, json!({"id": BEAT}));
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
+    feed(&mut state, pong("/a"));
+    feed(&mut state, pong("/b"));
+
+    // Work brings the next beat closer, once.
+    let job = |id| message("/me", "worker.job", json!({"id": id, "spec": 1}));
+    assert_eq!(next_beat(&feed(&mut state, job("x"))), Some(busy));
+    assert_eq!(next_beat(&feed(&mut state, job("y"))), None);
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
+    feed(&mut state, pong("/a"));
+    feed(&mut state, pong("/b"));
+    for (member, id) in [("/a", "0"), ("/b", "1")] {
+        let answer = json!({"id": id, "result": {}});
+        feed(&mut state, message(member, "worker.done", answer));
+    }
+    assert!(state.requests.is_empty());
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
+
+    // Whoever did not answer is asked again soon.
+    feed(&mut state, pong("/a"));
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
+    feed(&mut state, pong("/a"));
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
+    assert_eq!(state.members["b"].status, Status::Starting);
+}
+
 #[test]
 fn a_failed_host_request_is_tried_again() {
     let mut state = State::default();
