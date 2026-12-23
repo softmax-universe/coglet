@@ -341,7 +341,12 @@ fn original_work_startup_relay_descriptors_do_not_survive_exec() {
             println!("relay-exec-descriptors-closed");
         }
         Some("owner") => {
-            let (socket, _peer) = UnixStream::pair().unwrap();
+            let (socket, peer) = UnixStream::pair().unwrap();
+            // The pair can land on fd4: keep a peer copy that dup2 cannot close.
+            let high = unsafe { libc::fcntl(peer.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
+            assert!(high >= 10);
+            let _peer = unsafe { UnixStream::from_raw_fd(high) };
+            drop(peer);
             // Only this isolated subprocess may replace fd4; never the test runner.
             let staged = unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
             assert!(staged >= 10);
