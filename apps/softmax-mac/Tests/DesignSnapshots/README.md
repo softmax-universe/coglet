@@ -30,7 +30,7 @@ The two `app-icons` references, with the computer icon in front, come from Actio
 source commit `81d080863d71047b33ac31c9d7c6cb164956335f`. That run matched all 131
 other references.
 
-The two `app-icons-expanded` references come from Actions run
-[51155329939](https://github.com/softmax-universe/coglet/actions/runs/51155329939),
-source commit `296c440d33738e2cab5b22987fdacbbfff2f7d94`. That run matched all 129
-other references.
+The two `app-icons-expanded` references, with text bubbles for the app in front, come from
+Actions run [51257303679](https://github.com/softmax-universe/coglet/actions/runs/51257303679),
+source commit `40e36b3a37c76204f6b6cffb47189e7729a57bce`. That run matched all 131 other
+references.
