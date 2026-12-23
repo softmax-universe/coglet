@@ -36,9 +36,13 @@ impl RuntimeService {
             .is_some_and(|r| r.epoch == epoch)
     }
 
-    #[cfg(feature = "private-ownership-foundation")]
-    pub(crate) fn retains_surface_grant(&self, surface: &str, epoch: u64) -> bool {
-        Self::retains(&self.state, surface, epoch)
+    /// A session ended: discard what it queued unless its grant is retained.
+    pub(crate) fn disconnect_surface_events(&mut self, surface: &str, epoch: u64) {
+        #[cfg(feature = "private-ownership-foundation")]
+        if Self::retains(&self.state, surface, epoch) {
+            return;
+        }
+        let _ = self.purge_surface_events(surface, epoch);
     }
 
     #[cfg(feature = "private-ownership-foundation")]
