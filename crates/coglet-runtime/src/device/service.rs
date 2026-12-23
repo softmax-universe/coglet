@@ -12,6 +12,8 @@ impl DeviceHandler {
             // A target without grants of its own holds none for messages.
             let grants = self.effective_grants(coglet).unwrap_or_default();
             messages.bind(service, &grants)?;
+        } else {
+            service.release_routes()?;
         }
         if let Some(provider) = self.inner.entry_authorities.get(coglet) {
             #[cfg(feature = "native-engine")]
@@ -187,7 +189,7 @@ impl DeviceHandler {
             catalog
                 .as_array_mut()
                 .ok_or_else(|| "invalid catalog".to_owned())?
-                .push(messages.catalog_entry());
+                .push(messages.catalog_entry(coglet));
         }
         #[cfg(feature = "native-engine")]
         if let Some(database) = self.inner.databases.get(coglet) {

@@ -376,7 +376,7 @@ async fn run_hosted(
     let routes_messages = match (message_store, namespace) {
         (Some(open), Some(names)) => {
             let store = open(&config.authority_path.with_file_name("cogent-router.db"))?;
-            handler.bind_messages(Arc::new(crate::CogentMessages::new(names, store)))?;
+            handler.bind_messages(Arc::new(crate::CogentMessages::new(names, store)?))?;
             true
         }
         _ => false,

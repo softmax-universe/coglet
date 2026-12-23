@@ -341,8 +341,8 @@ struct ServiceState {
     clock_anchor: Option<clock::ClockAnchor>,
     #[serde(default)]
     dispatch_order: Vec<String>,
-    /// Listed message names, durable so that every stop path leaves those
-    /// actions to the router.
+    /// Listed message names, and `hub.routing` for an owner. Durable so that
+    /// every stop path leaves those actions to the router.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     message_names: std::collections::BTreeSet<String>,
     #[serde(default)]

@@ -7,7 +7,10 @@ use coglet_runtime::{
     cogent_namespace::{Address, AddressError, CogentNamespace},
     router_service,
 };
-use coglet_types::task_scope::{TaskBudget, TaskScopeRouter};
+use coglet_types::{
+    mail_routing::ErlangMailTable,
+    task_scope::{TaskBudget, TaskScopeRouter},
+};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex},
@@ -34,6 +37,11 @@ fn members() -> Vec<Value> {
         member("factory/tester", 4),
         member("speaker/voice", 5),
     ]
+}
+
+/// A table that sends one domain to one child and names nothing else.
+fn table(domain: &str, child: &str) -> String {
+    format!("receive\n    {{{domain}, *}} -> worker(\"{child}\")\nend\n")
 }
 
 fn parse(bytes: &[u8]) -> Result<CogentNamespace, String> {
@@ -78,6 +86,9 @@ fn invalid_files_stop_startup() {
     let valid = file(members());
     parse(valid.to_string().as_bytes()).unwrap();
     parse(with_children(64).to_string().as_bytes()).unwrap();
+    let mut routed = valid.clone();
+    routed["routes"] = json!(table("task", "factory"));
+    parse(routed.to_string().as_bytes()).unwrap();
 
     let changed = |key: &str, value: Value| {
         let mut file = valid.clone();
@@ -91,7 +102,19 @@ fn invalid_files_stop_startup() {
     };
     let invalid = [
         ("unknown field", changed("owner", json!("x"))),
-        ("routes", changed("routes", json!("receive _ -> self end"))),
+        ("unparsable routes", changed("routes", json!("receive"))),
+        (
+            "routes to self",
+            changed("routes", json!("receive _ -> self end")),
+        ),
+        (
+            "routes to a child",
+            changed("routes", json!(table("task", "factory/builder"))),
+        ),
+        (
+            "routes an unlisted domain",
+            changed("routes", json!(table("build", "factory"))),
+        ),
         ("null routes", changed("routes", Value::Null)),
         (
             "unknown member field",
@@ -150,7 +173,7 @@ fn invalid_files_stop_startup() {
     let repeated = valid.to_string().replacen('{', r#"{"name":"alice","#, 1);
     assert!(parse(repeated.as_bytes()).is_err(), "duplicate field");
 
-    for case in [&invalid[0].1, &invalid[1].1, &plus(member("memory", 100))] {
+    for case in [&invalid[0].1, &invalid[2].1, &plus(member("memory", 100))] {
         let error = start(case);
         assert!(error.starts_with("cogent namespace: "), "{error}");
     }
@@ -261,17 +284,24 @@ fn base() -> Value {
     case["steps"][0]["send"].clone()
 }
 
+/// The factory, coglet 2, is the one owner and may change its routes.
+fn operations(n: u32) -> Vec<&'static str> {
+    let mut all = vec!["task.submit", "build.run"];
+    all.extend((n == 2).then_some("hub.routing"));
+    all
+}
+
 fn coglet_setup(n: u32, subscriptions: &[&str]) -> Value {
     let mut setup = base();
     setup["manifest"]["id"] = json!(id(n));
     setup["manifest"]["subscriptions"] = json!(subscriptions);
-    setup["manifest"]["required_capabilities"] = json!(["task.submit", "build.run"]);
+    setup["manifest"]["required_capabilities"] = json!(operations(n));
     setup["manifest"]["exclusive_outputs"] = json!([]);
     setup
 }
 
 fn grants(n: u32) -> Value {
-    json!({"coglet": id(n), "operations": ["task.submit", "build.run"], "resources": []})
+    json!({"coglet": id(n), "operations": operations(n), "resources": []})
 }
 
 fn hex32(n: u32) -> String {
@@ -324,7 +354,7 @@ impl World {
 
     fn messages(&self) -> CogentMessages {
         let names = parse(self.names.to_string().as_bytes()).unwrap();
-        CogentMessages::new(names, self.router.clone())
+        CogentMessages::new(names, self.router.clone()).unwrap()
     }
 
     fn wal(&self, n: u32) -> std::path::PathBuf {
@@ -423,7 +453,7 @@ fn ended(action: u32, outcome: &str) -> (String, String) {
 #[test]
 fn a_listed_message_passes_admission_at_both_ends() {
     let world = World::new();
-    let entry = world.messages().catalog_entry();
+    let entry = world.messages().catalog_entry(&id(1));
     let manifest = &coglet_setup(1, &["task.submit"])["manifest"];
     admit_manifest(manifest, &json!([entry]), &grants(1)).unwrap();
     assert!(admit_manifest(manifest, &json!([]), &grants(1)).is_err());
@@ -521,6 +551,16 @@ impl MessageStore for Failing {
         if self.commit {
             self.inner.record(sender, action, to, receiver)?;
         }
+        Err("unavailable".into())
+    }
+    fn table(&self, owner: &str) -> Result<Option<String>, String> {
+        self.inner.table(owner)
+    }
+    fn tables(&self) -> Result<Vec<(String, String)>, String> {
+        self.inner.tables()
+    }
+    fn set_table(&self, owner: &str, source: &str, action: Option<&str>) -> Result<(), String> {
+        self.inner.set_table(owner, source, action)?;
         Err("unavailable".into())
     }
 }
@@ -706,4 +746,230 @@ fn messages_flow_while_the_remote_hub_is_unreachable() {
     world.emit(1, vec![submit(7)]);
     world.deliver(NOW);
     assert_eq!(world.received(2), [7]);
+}
+
+// Route tables (section D).
+
+/// Speaker 1, factory 2 with builder 4 and tester 5, and memory 3.
+fn team(routes: &str) -> World {
+    let mut world = World::new();
+    let mut names = file(vec![
+        member("speaker", 1),
+        member("factory", 2),
+        member("memory", 3),
+        member("factory/builder", 4),
+        member("factory/tester", 5),
+    ]);
+    names["routes"] = json!(routes);
+    world.names = names;
+    (1..=5).for_each(|n| world.close(n));
+    (1..=5).for_each(|n| world.open(n));
+    world
+}
+
+/// A message without `to`.
+fn unaddressed(n: u32) -> Value {
+    let mut action = send(n, "task.submit", "", n);
+    action["args"].as_object_mut().unwrap().remove("to");
+    action
+}
+
+fn reroute(n: u32, base_revision: &str, source: &str) -> Value {
+    json!({"id": hex32(n), "capability": "hub.routing", "deadline": DEADLINE,
+        "correlation_id": hex32(n),
+        "args": {"base_revision": base_revision, "source": source}})
+}
+
+fn revision(source: &str) -> String {
+    let table = ErlangMailTable::parse(source).unwrap();
+    coglet_runtime::digest(&table.canonical_bytes())
+}
+
+fn keep() -> String {
+    revision("receive Msg -> self end")
+}
+
+/// The payload of the last outcome or rejection that coglet `n` received.
+fn last_receipt(world: &World, n: u32) -> Value {
+    let rows = world.inbox(n);
+    let receipt = rows.iter().rev().find(|row| {
+        let kind = row["event"]["kind"].as_str().unwrap();
+        matches!(kind, "action.outcome" | "runtime.action_rejected")
+    });
+    receipt.unwrap()["event"]["payload"].clone()
+}
+
+#[test]
+fn addressed_and_routed_messages_have_identical_inbox_rows() {
+    let routes = table("task", "factory");
+    let rows = |action: Value| {
+        let world = team(&routes);
+        world.emit(1, vec![action]);
+        world.deliver(NOW);
+        assert_eq!(world.ended(1), [ended(7, "succeeded")]);
+        world
+            .inbox(2)
+            .into_iter()
+            .map(|mut row| {
+                // The sender's place in its dispatch order is the same too.
+                assert!(row["event"]["seq"].is_u64());
+                row.as_object_mut().unwrap().remove("index");
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let addressed = rows(send(7, "task.submit", "/factory", 7));
+    assert_eq!(addressed.len(), 1);
+    assert_eq!(rows(send(7, "task.submit", "cog://alice", 7)), addressed);
+    assert_eq!(rows(unaddressed(7)), addressed);
+
+    // No clause, or no table, leaves a message for the cogent without a receiver.
+    let world = team(&routes);
+    world.emit(1, vec![send(8, "build.run", "cog://alice", 8)]);
+    world.deliver(NOW);
+    assert_eq!(world.ended(1), [ended(8, "not_found")]);
+    let world = World::new();
+    world.emit(1, vec![unaddressed(9)]);
+    world.deliver(NOW);
+    assert_eq!(world.ended(1), [ended(9, "not_found")]);
+}
+
+#[test]
+fn owner_rewires_its_children_and_recovers_from_conflict() {
+    let mut world = team(&table("task", "factory"));
+    // Only an owner's `hub.routing` is known without an adapter catalog.
+    let manifest = &coglet_setup(2, &[])["manifest"];
+    let admit = |coglet| {
+        let catalog = json!([world.messages().catalog_entry(&id(coglet))]);
+        admit_manifest(manifest, &catalog, &grants(2))
+    };
+    admit(2).unwrap();
+    assert!(admit(3).is_err());
+    let (builder, tester) = (table("task", "builder"), table("task", "tester"));
+    // The change takes its place in emit order among the owner's messages.
+    let own = |n| send(n, "task.submit", "/factory", n);
+    world.emit(
+        2,
+        vec![
+            reroute(10, &keep(), &builder),
+            own(11),
+            send(12, "task.submit", "builder", 12),
+        ],
+    );
+    world.deliver(NOW);
+    assert_eq!(
+        world.ended(2),
+        [
+            ended(10, "succeeded"),
+            ended(11, "succeeded"),
+            ended(12, "succeeded")
+        ]
+    );
+    assert_eq!(world.received(4), [11, 12]);
+    // One pass through the table, from outside and from a child without `to`.
+    world.emit(1, vec![submit(13)]);
+    world.emit(5, vec![unaddressed(14)]);
+    world.deliver(NOW);
+    assert_eq!(world.received(4), [11, 12, 13, 14]);
+    assert!(world.received(2).is_empty());
+
+    // A stale revision answers with where the table stands.
+    world.emit(2, vec![reroute(20, &keep(), &tester)]);
+    world.deliver(NOW);
+    let error = &last_receipt(&world, 2)["error"];
+    assert_eq!(error["code"], "conflict");
+    assert_eq!(error["details"]["revision"], revision(&builder));
+    assert_eq!(
+        error["details"]["source"],
+        ErlangMailTable::parse(&builder)
+            .unwrap()
+            .to_canonical_erlang()
+    );
+
+    // Only names of its own children, and only domains the file lists.
+    let current = revision(&builder);
+    let raw = table("task", &id(4));
+    let refused = [
+        (21, raw.as_str(), "invalid_argument"),
+        (22, &table("task", "speaker"), "invalid_argument"),
+        (23, &table("build", "tester"), "permission_denied"),
+        (
+            24,
+            "receive _ -> worker(\"tester\") end",
+            "permission_denied",
+        ),
+    ];
+    for (n, source, code) in refused {
+        world.emit(2, vec![reroute(n, &current, source)]);
+        world.deliver(NOW);
+        assert_eq!(world.ended(2).last(), Some(&ended(n, code)), "{source}");
+    }
+
+    // The table commits, the outcome is lost, and the retry only reports it.
+    world.emit(2, vec![reroute(25, &current, &tester)]);
+    let router = world.router.clone();
+    world.router = Arc::new(Failing {
+        inner: router.clone(),
+        commit: true,
+    });
+    world.deliver(NOW);
+    world.router = router;
+    world.deliver(NOW);
+    assert_eq!(world.ended(2).last(), Some(&ended(25, "succeeded")));
+    assert_eq!(
+        last_receipt(&world, 2)["result"]["revision"],
+        revision(&tester)
+    );
+    world.emit(1, vec![submit(26)]);
+    world.deliver(NOW);
+    assert_eq!(world.received(5), [26]);
+
+    // A restart without the domain turns the clause into `self` for good.
+    world.names["members"][4]["domains"] = json!([]);
+    world.messages();
+    let kept = "receive {task, *} -> self end";
+    assert_eq!(
+        world.router.table(&id(2)).unwrap().map(|s| revision(&s)),
+        Some(revision(kept))
+    );
+    world.names["members"][4]["domains"] = json!(["task"]);
+    world.emit(1, vec![submit(27)]);
+    world.deliver(NOW);
+    assert_eq!(world.received(2), [27]);
+    assert_eq!(world.received(5), [26]);
+}
+
+#[test]
+fn routing_back_to_the_sender_is_refused() {
+    let world = team(&table("task", "factory"));
+    world.emit(2, vec![reroute(10, &keep(), &table("task", "builder"))]);
+    world.deliver(NOW);
+    // Back through the owner's table, addressed or not, and through the cogent's.
+    world.emit(
+        4,
+        vec![unaddressed(11), send(12, "task.submit", "/factory", 12)],
+    );
+    world.deliver(NOW);
+    assert_eq!(
+        world.ended(4),
+        [
+            ended(11, "permission_denied"),
+            ended(12, "permission_denied")
+        ]
+    );
+    assert!(world.received(4).is_empty());
+    let world = team(&table("task", "speaker"));
+    world.emit(
+        1,
+        vec![unaddressed(13), send(14, "task.submit", "cog://alice", 14)],
+    );
+    world.deliver(NOW);
+    assert_eq!(
+        world.ended(1),
+        [
+            ended(13, "permission_denied"),
+            ended(14, "permission_denied")
+        ]
+    );
+    assert!(world.received(1).is_empty());
 }

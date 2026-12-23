@@ -1,8 +1,11 @@
 //! The operator's cogent namespace file and address resolution
-//! (`spec/cogent-namespace.md`, sections A and B). Nothing here sends a message.
-//! Delivery is in `execution/cogent_messages.rs`.
+//! (`spec/cogent-namespace.md`, sections A, B and D). Nothing here sends a
+//! message. Delivery is in `execution/cogent_messages.rs`.
 
-use coglet_types::mail_routing::is_reserved_nondivertible_domain;
+use coglet_types::mail_routing::{
+    ErlangMailTable, HeadPattern, MailClause, RouteTarget, TermPat,
+    is_reserved_nondivertible_domain,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -21,6 +24,7 @@ struct File {
     name: String,
     messages: Vec<String>,
     members: Vec<FileMember>,
+    routes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +50,8 @@ pub struct CogentNamespace {
     members: BTreeMap<String, Member>,
     /// Coglet ID to its key in `members`.
     paths: BTreeMap<String, String>,
+    /// The cogent's own route table.
+    routes: Option<ErlangMailTable>,
 }
 
 /// What an address names. A name grants nothing: the caller still checks grants.
@@ -149,8 +155,11 @@ impl CogentNamespace {
         {
             return Err("the file and each member must be objects".into());
         }
-        if shape.get("routes").is_some() {
-            return Err("`routes` is not supported yet".into());
+        if shape
+            .get("routes")
+            .is_some_and(|routes| !routes.is_string())
+        {
+            return Err("`routes` must be a string".into());
         }
         // Parse the bytes again: `Value` silently drops duplicate fields.
         let file: File = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -208,12 +217,23 @@ impl CogentNamespace {
                 }
             }
         }
-        Ok(Self {
+        let mut names = Self {
             name: file.name,
             messages,
             members,
             paths,
-        })
+            routes: None,
+        };
+        if let Some(source) = file.routes {
+            let table = ErlangMailTable::parse(&source).map_err(|e| format!("routes: {e}"))?;
+            for clause in table.clauses() {
+                names
+                    .check_clause(None, clause)
+                    .map_err(|code| format!("routes: {code}: {}", clause.to_erlang()))?;
+            }
+            names.routes = Some(table);
+        }
+        Ok(names)
     }
 
     pub fn name(&self) -> &str {
@@ -228,6 +248,97 @@ impl CogentNamespace {
     /// The domains the file lists for the member at `owner` or `owner/child`.
     pub fn domains(&self, path: &str) -> Option<&BTreeSet<String>> {
         self.members.get(path).map(|member| &member.domains)
+    }
+
+    /// The cogent's own route table, from `routes`.
+    pub fn routes(&self) -> Option<&ErlangMailTable> {
+        self.routes.as_ref()
+    }
+
+    pub fn is_listed(&self, coglet: &str) -> bool {
+        self.paths.contains_key(coglet)
+    }
+
+    /// A member with children. It alone has a route table of its own.
+    pub fn is_owner(&self, coglet: &str) -> bool {
+        self.paths.get(coglet).is_some_and(|path| {
+            let prefix = format!("{path}/");
+            self.members
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|(child, _)| child.starts_with(&prefix))
+        })
+    }
+
+    /// The coglet that owns `coglet`, when it is a child.
+    pub fn owner_of(&self, coglet: &str) -> Option<&str> {
+        let (owner, _) = self.paths.get(coglet)?.split_once('/')?;
+        self.members.get(owner).map(|member| member.coglet.as_str())
+    }
+
+    /// What `worker(name)` means in the table of `owner`, or in the cogent's
+    /// own table when `owner` is `None`.
+    fn target(&self, owner: Option<&str>, name: &str) -> Option<&Member> {
+        if !component(name) {
+            return None;
+        }
+        match owner {
+            Some(owner) => self
+                .members
+                .get(&format!("{}/{name}", self.paths.get(owner)?)),
+            None => self.members.get(name),
+        }
+    }
+
+    /// The coglet ID that `worker(name)` names in that table.
+    pub fn worker(&self, owner: Option<&str>, name: &str) -> Option<&str> {
+        self.target(owner, name)
+            .map(|member| member.coglet.as_str())
+    }
+
+    /// Whether the table of `owner` may hold `clause`. The error is the code a
+    /// refused change fails with.
+    pub fn check_clause(
+        &self,
+        owner: Option<&str>,
+        clause: &MailClause,
+    ) -> Result<(), &'static str> {
+        let RouteTarget::Worker(name) = &clause.target else {
+            // The cogent is not a coglet, so it has no `self`.
+            return owner.map(drop).ok_or("invalid_argument");
+        };
+        let child = self.target(owner, name).ok_or("invalid_argument")?;
+        let listed = matches!(
+            &clause.pattern,
+            HeadPattern::Tuple { segments, .. }
+                if matches!(
+                    segments.first(),
+                    Some(TermPat::Atom { value })
+                        if !is_reserved_nondivertible_domain(value)
+                            && child.domains.contains(value)
+                )
+        );
+        listed.then_some(()).ok_or("permission_denied")
+    }
+
+    /// The stored table of `owner` with every clause the file no longer allows
+    /// turned into `self`, or `None` when the file still allows them all.
+    pub fn scrub(
+        &self,
+        owner: &str,
+        table: &ErlangMailTable,
+    ) -> Result<Option<ErlangMailTable>, String> {
+        let mut clauses = table.clauses().to_vec();
+        let mut changed = false;
+        for clause in &mut clauses {
+            if clause.target != RouteTarget::SelfSupervisor
+                && self.check_clause(Some(owner), clause).is_err()
+            {
+                clause.target = RouteTarget::SelfSupervisor;
+                changed = true;
+            }
+        }
+        changed.then(|| ErlangMailTable::new(clauses)).transpose()
     }
 
     /// Resolve a `to` value written by `sender` (a coglet ID).
