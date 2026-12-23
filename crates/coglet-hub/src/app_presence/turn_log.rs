@@ -225,6 +225,8 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
     let reads = step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t));
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
+        // Its answer comes from everything that the coglets read.
+        (_, true) if step["tool"] == coglet_llm::computer::browser::TASK => &["args", "result"],
         (_, true) => &["args", "text"],
         _ => &[],
     };

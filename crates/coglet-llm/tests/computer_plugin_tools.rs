@@ -1,4 +1,4 @@
-use coglet_llm::computer::{CAPABILITIES, Planner};
+use coglet_llm::computer::{CAPABILITIES, Planner, browser};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -53,7 +53,7 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 30);
+    assert_eq!(CAPABILITIES.len(), 31);
     for name in [
         "display.show",
         "display.close",
@@ -72,7 +72,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
 #[test]
 fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let full: Vec<Value> = CAPABILITIES.iter().map(|c| tool(c)).collect();
+    // The host offers browser.task only in place of the other browser operations.
+    let offered = CAPABILITIES.iter().filter(|c| **c != browser::TASK);
+    let full: Vec<Value> = offered.map(|c| tool(c)).collect();
     let (endpoint, server) = fixture(
         vec![json!({"role":"assistant","content":"ok"})],
         |_, req| {
@@ -84,7 +86,7 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .collect();
             // The app's own without context.now, which the host asks for, and the
             // planner's read_skill, find_skill and chrome_code.
-            assert_eq!(names.len(), CAPABILITIES.len() + 2);
+            assert_eq!(names.len(), CAPABILITIES.len() + 1);
             assert!(names.contains(&"read_skill") && names.contains(&"chrome_code"));
             assert!(!names.contains(&"context_now"));
             assert!(names.contains(&"display_show"));

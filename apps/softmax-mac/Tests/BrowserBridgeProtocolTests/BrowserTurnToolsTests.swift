@@ -536,6 +536,28 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertNotNil(code(outside))
     }
 
+    func testPressingAButtonAsksEachTime() async {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        let button: [String: Any] = ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Send the message to Ann"]
+        for count in 1...2 {
+            let pressed = await tools.perform("browser.press", button, turn: "a")
+            XCTAssertNil(code(pressed))
+            let cards = await person.cards
+            XCTAssertEqual(cards.count, count)
+            XCTAssertEqual(cards.last?.summary, "Send the message to Ann")
+        }
+        let commit = chrome.sent.value.last { $0["operation"]?.stringValue == "browser.commit" }
+        XCTAssertEqual(commit?["args"]?["step"], .object(["kind": .string("click"), "ref": .string("e4")]))
+        // The router can't choose another kind of step.
+        let other = button.merging(["step": ["kind": "upload", "ref": "e4", "path": "/etc/passwd"]]) { $1 }
+        let refused = await tools.perform("browser.press", other, turn: "a")
+        XCTAssertEqual(code(refused), "invalid_argument")
+        let task = await tools.perform(BrowserTurnTools.task, ["task": "x"], turn: "a")
+        XCTAssertEqual(code(task), "unsupported")
+    }
+
     func testAnExtensionThatCannotQueryIsOutdated() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
@@ -549,11 +571,13 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     func testCatalogOffersNoCommit() {
-        let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
+        let names = BrowserTurnTools.catalog(wholeTasks: false).compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
             "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
         ])
+        let whole = BrowserTurnTools.catalog(wholeTasks: true).compactMap { $0["name"] as? String }
+        XCTAssertEqual(Set(whole), Set(names).union(["browser.press", "browser.task"]))
     }
 }

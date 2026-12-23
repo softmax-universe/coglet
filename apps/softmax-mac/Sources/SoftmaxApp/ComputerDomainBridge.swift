@@ -27,13 +27,17 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let registrationTimeout: TimeInterval
     /// Extra catalog entries (enabled plugin tools), read at every registration. Not part of the frozen surface catalog.
     private let pluginCatalog: @Sendable () -> Payloads
+    /// Whether the router's coglets do whole Chrome tasks, read at every registration.
+    private let wholeBrowserTasks: @Sendable () -> Bool
     private var registeredPluginTools: [String] = []
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
     init(registrationTimeout: TimeInterval = 2,
          pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
+         wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
          handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
+        self.wholeBrowserTasks = wholeBrowserTasks
         self.handler = handler
     }
 
@@ -144,7 +148,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard connected == 0, current(ticket) else { throw WireError.invalid }
         let plugin = Self.admissiblePluginTools(pluginCatalog().value)
         try Self.write(["kind": "register", "domain": "computer", "device": device,
-                        "match_rules": [], "catalog": Self.catalog + BrowserTurnTools.catalog + plugin], fd: fd)
+                        "match_rules": [],
+                        "catalog": Self.catalog + BrowserTurnTools.catalog(wholeTasks: wholeBrowserTasks()) + plugin], fd: fd)
         lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }

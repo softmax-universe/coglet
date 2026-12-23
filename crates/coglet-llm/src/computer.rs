@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 30] = [
+pub const CAPABILITIES: [&str; 31] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -36,6 +36,7 @@ pub const CAPABILITIES: [&str; 30] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
+    browser::TASK,
 ];
 /// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
 const ROUNDS: usize = 5;
@@ -314,7 +315,9 @@ impl Planner {
         if self.context.is_some() {
             chrome += context::INSTRUCTIONS;
         }
-        if names.values().any(|cap| browser::is_browser(cap)) {
+        if names.values().any(|cap| cap == browser::TASK) {
+            chrome += browser::TASK_INSTRUCTIONS;
+        } else if names.values().any(|cap| browser::is_browser(cap)) {
             chrome += browser::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::CARD_INSTRUCTIONS;

@@ -7,7 +7,7 @@ import SoftmaxBrowserKit
 /// site rules, task tabs and Stop. Each conversation turn is one browser task: its calls
 /// work only while that turn is current, and Stop, a disconnect or a timeout ends
 /// browsing for the rest of the turn. A tab from before the turn joins its task only through
-/// `browser.use_open_tab` or `browser.continue_tab` (ADR-0061). `browser.commit` is not offered on this route: three
+/// `browser.use_open_tab` or `browser.continue_tab` (ADR-0061). `browser.commit` is not offered on this route: four
 /// operations below each stand for one kind of commit step, which asks the person every time.
 @MainActor
 public final class BrowserTurnTools {
@@ -32,13 +32,18 @@ public final class BrowserTurnTools {
         "browser.cookies": "List a site's cookies without values, approved once per task",
         "browser.start_download": "Download a file, approved each time",
         "browser.add_bookmark": "Add a bookmark, approved each time",
-        "browser.delete_cookies": "Delete a site's cookies by name, approved each time"
+        "browser.delete_cookies": "Delete a site's cookies by name, approved each time",
+        "browser.press": "Press a button that sends, buys or deletes, approved each time"
     ]
+    /// Offered in the catalog alone: it asks the router to do whole Chrome tasks with its
+    /// coglets (ADR-0067). They call the operations above.
+    public nonisolated static let task = "browser.task"
     /// The commit step each of these stands for, and the arguments that belong to the step.
     private nonisolated static let commitSteps: [String: (kind: String, fields: [String])] = [
         "browser.start_download": ("download", ["url"]),
         "browser.add_bookmark": ("bookmark", ["url", "title"]),
-        "browser.delete_cookies": ("delete_cookies", ["origin", "names"])
+        "browser.delete_cookies": ("delete_cookies", ["origin", "names"]),
+        "browser.press": ("click", ["ref"])
     ]
     /// What `browser.arrange_tabs` may be given. The extension checks the values.
     private nonisolated static let arrangeFields: Set<String> = ["action", "tab_ids", "name", "color", "place"]
@@ -47,8 +52,11 @@ public final class BrowserTurnTools {
         "browser.open": "url", "browser.start_download": "url", "browser.add_bookmark": "url",
         "browser.cookies": "origin", "browser.delete_cookies": "origin"
     ]
-    public nonisolated static var catalog: [[String: Any]] {
-        operations.sorted { $0.key < $1.key }.map {
+    /// `browser.press` is only for the coglets. Without them the router can't press such a button.
+    public nonisolated static func catalog(wholeTasks: Bool) -> [[String: Any]] {
+        var offered = operations
+        if wholeTasks { offered[task] = "Do Chrome tasks with the router's coglets" } else { offered["browser.press"] = nil }
+        return offered.sorted { $0.key < $1.key }.map {
             ["name": $0.key, "description": $0.value, "parameters": ["type": "object"]]
         }
     }

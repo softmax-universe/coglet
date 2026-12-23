@@ -37,6 +37,9 @@ const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
 const AFTER_BROWSER: Duration = Duration::from_secs(50);
 /// Less than this is no time to read a card, so none is shown.
 const SHORTEST_CARD: Duration = Duration::from_secs(30);
+/// Left after the coglets' work in Chrome, so that the planner can still answer.
+#[cfg(feature = "chrome-coglets")]
+const TO_ANSWER: Duration = Duration::from_secs(40);
 
 /// How long to wait for the app to answer one browser call with `left` of the
 /// turn to go. `None` means too little time remains to send it.
@@ -465,7 +468,7 @@ async fn run_turn(
     } = request;
     let mut completed = None;
     if target == "computer" {
-        let catalog = bridge.catalog()?;
+        let (catalog, coglets) = super::chrome::split(bridge.catalog()?);
         let domain_updates = backend
             .recent_and_held_domain_updates()
             .await
@@ -485,6 +488,10 @@ async fn run_turn(
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let steps = log.clone();
+            #[cfg(feature = "chrome-coglets")]
+            let (coglet_model, coglet_endpoint) = (model.clone(), llm_endpoint.clone());
+            #[cfg(not(feature = "chrome-coglets"))]
+            let _ = coglets;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
@@ -492,6 +499,45 @@ async fn run_turn(
                 .with_language(language)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value));
+            let active = |spare: Duration| {
+                !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
+            };
+            let mut perform = |cap: &str, args: serde_json::Value| {
+                runtime
+                    .block_on(async {
+                        if !active(Duration::ZERO) {
+                            return Err("turn cancelled".to_owned());
+                        }
+                        let mut call =
+                            json!({"kind":"tool_call","capability":cap,"arguments":args});
+                        let press = cap == super::chrome::PRESS;
+                        let value = if press || coglet_llm::computer::browser::is_browser(cap) {
+                            // The app ties the browser task to its own live turn.
+                            call["turn_id"] = json!(app_turn);
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            let asks = press || coglet_llm::computer::browser::may_ask(cap);
+                            // The app withdraws an unanswered card when the turn ends.
+                            app.browser(browser_wait(asks, left), || async {
+                                let mut reply = bridge.request("computer", call).await?;
+                                reply.next_within(COMPUTER_TURN).await
+                            })
+                            .await?
+                        } else if app.unanswered {
+                            not_sent()
+                        } else {
+                            bridge.request("computer", call).await?.next().await?
+                        };
+                        if value["kind"] != "tool_result" {
+                            return Err("invalid tool reply".to_owned());
+                        }
+                        Ok(value["result"].clone())
+                    })
+                    .map_err(|error| {
+                        log.step("tool_failed", json!({"tool":cap,"error":error}));
+                        "Computer tool failed".to_owned()
+                    })
+            };
             planner
                 .run_while_with_modality(
                     &key,
@@ -499,46 +545,35 @@ async fn run_turn(
                     modality,
                     &history,
                     &catalog,
-                    || !stopped.load(Ordering::Acquire) && std::time::Instant::now() < deadline,
+                    || active(Duration::ZERO),
                     |cap, args| {
-                        runtime
-                            .block_on(async {
-                                if stopped.load(Ordering::Acquire)
-                                    || std::time::Instant::now() >= deadline
-                                {
-                                    return Err("turn cancelled".to_owned());
+                        #[cfg(feature = "chrome-coglets")]
+                        if let (coglet_llm::computer::browser::TASK, Some(offered)) =
+                            (cap, &coglets)
+                        {
+                            let task = super::chrome::Task {
+                                offered,
+                                model: &coglet_model,
+                                endpoint: &coglet_endpoint,
+                                key: &key,
+                                task: args["task"].as_str().unwrap_or(&text),
+                                words: &text,
+                                facts: coglet_llm::computer::context::facts(&context),
+                            };
+                            let mut browser = |cap: &str, args: serde_json::Value| {
+                                let result = perform(cap, args.clone())?;
+                                log.step("chrome", json!({"tool":cap,"args":args,"result":result}));
+                                Ok(result)
+                            };
+                            return Ok(match task.run(&mut browser, &|| active(TO_ANSWER)) {
+                                Ok(answer) => json!({"answer": answer}),
+                                Err(error) => {
+                                    log.step("chrome_failed", json!({"error":error}));
+                                    json!({"error": if active(Duration::ZERO) { "unavailable" } else { "cancelled" }})
                                 }
-                                let mut call =
-                                    json!({"kind":"tool_call","capability":cap,"arguments":args});
-                                let browser = coglet_llm::computer::browser::is_browser(cap);
-                                if browser {
-                                    // The app ties the browser task to its own live turn.
-                                    call["turn_id"] = json!(app_turn);
-                                }
-                                let value = if browser {
-                                    let left = deadline
-                                        .saturating_duration_since(std::time::Instant::now());
-                                    let asks = coglet_llm::computer::browser::may_ask(cap);
-                                    // The app withdraws an unanswered card when the turn ends.
-                                    app.browser(browser_wait(asks, left), || async {
-                                        let mut reply = bridge.request("computer", call).await?;
-                                        reply.next_within(COMPUTER_TURN).await
-                                    })
-                                    .await?
-                                } else if app.unanswered {
-                                    not_sent()
-                                } else {
-                                    bridge.request("computer", call).await?.next().await?
-                                };
-                                if value["kind"] != "tool_result" {
-                                    return Err("invalid tool reply".to_owned());
-                                }
-                                Ok(value["result"].clone())
-                            })
-                            .map_err(|error| {
-                                log.step("tool_failed", json!({"tool":cap,"error":error}));
-                                "Computer tool failed".into()
-                            })
+                            });
+                        }
+                        perform(cap, args)
                     },
                 )
                 .map_err(|error| {

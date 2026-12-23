@@ -196,7 +196,8 @@ final class ShellModel: ObservableObject {
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
-                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -559,6 +560,7 @@ final class ShellModel: ObservableObject {
             })
         }
         browserServiceStorage = service
+        service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.updateCompanionBrowser(bundleID: $0)
         }

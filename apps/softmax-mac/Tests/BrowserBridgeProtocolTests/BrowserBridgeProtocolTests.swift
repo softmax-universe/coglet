@@ -1242,6 +1242,9 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         for text in ["", "a b.example", "*", "a.*.example", "300.1.1.1", "1.2.3", "file:///etc/passwd", "https://me:pw@a.example"] {
             XCTAssertFalse(store.addBlockedOrigin(text), text)
         }
+        XCTAssertTrue(store.wholeTasks)
+        store.wholeTasks = false
+        XCTAssertFalse(BrowserPolicyStore(defaults: defaults).wholeTasks)
         let every = store.snapshot()
         XCTAssertTrue(every.admits("https://a.example"))
         store.onlyChosenSites = true

@@ -1,0 +1,10 @@
+[
+  {"path": "/front", "role": "front", "may": [], "knows": ["/", "/library", "/operator", "/checker"]},
+  {"path": "/library", "role": "library", "may": [], "knows": ["/front", "/operator"]},
+  {"path": "/operator", "role": "operator", "knows": ["/front", "/checker", "/reader", "/library"],
+   "may": ["model.chat", "browser.open", "browser.snapshot", "browser.query", "browser.extract", "browser.batch", "browser.edit", "browser.keep", "browser.close", "browser.commit",
+           "browser.use_open_tab", "browser.continue_tab", "browser.list_tabs", "browser.arrange_tabs", "browser.start_download", "browser.downloads", "browser.add_bookmark",
+           "browser.bookmarks", "browser.history", "browser.cookies", "browser.delete_cookies"]},
+  {"path": "/checker", "role": "checker", "may": ["model.chat"], "knows": ["/front", "/operator"]},
+  {"path": "/reader", "role": "reader", "may": ["browser.open", "browser.extract", "browser.close"], "knows": ["/operator"]}
+]
