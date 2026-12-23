@@ -581,17 +581,12 @@ impl Authority {
         }
         let mut provision_expiry = u64::MAX;
         if let Some(minimum) = provision_generation {
-            let (grant, scoped) = dynamic_targets::authorize_provision_in(
-                &tx,
-                &hub.to_string(),
-                scope,
-                minimum,
-                now,
-            )
-            .map_err(|e| match e {
-                AuthorityError::Storage => "authority storage unavailable".to_owned(),
-                _ => denied(),
-            })?;
+            let (grant, scoped) =
+                dynamic_targets::authorize_provision_in(&tx, &hub.to_string(), scope, minimum, now)
+                    .map_err(|e| match e {
+                        AuthorityError::Storage => "authority storage unavailable".to_owned(),
+                        _ => denied(),
+                    })?;
             provision_expiry = grant.min(scoped);
         }
         if let Some(expected) = expected_ref {
