@@ -66,8 +66,8 @@ pub struct Config {
     pub events: Vec<String>,
     /// Wasmtime fuel for one step. The deterministic limit on guest work.
     pub compute: u64,
-    /// Wall-clock limit for one step. A backstop: set it well above what
-    /// `compute` allows, because where it stops a guest is not reproducible.
+    /// Wall-clock limit for one step. A backstop: set it well above what ordinary
+    /// steps take, because where it stops a guest is not reproducible.
     pub wall_time_us: u64,
     pub memory_pages: u32,
     pub stack_bytes: u32,
@@ -210,6 +210,7 @@ pub struct Seat {
     seed: u64,
     step: u64,
     compute_used: u64,
+    time_used: Duration,
 }
 
 #[derive(Default)]
@@ -227,6 +228,7 @@ impl Seat {
             seed,
             step: 0,
             compute_used: 0,
+            time_used: Duration::ZERO,
         }
     }
 
@@ -237,6 +239,13 @@ impl Seat {
     /// Fuel used by the latest step.
     pub fn compute_used(&self) -> u64 {
         self.compute_used
+    }
+
+    /// Processor time of the latest step. Compute does not bound it well: a load that
+    /// misses every cache costs as much compute as an addition and takes a hundred
+    /// times as long. A game that must keep pace limits this over many steps.
+    pub fn time_used(&self) -> Duration {
+        self.time_used
     }
 
     /// The files the Coglet has kept.
@@ -254,7 +263,11 @@ impl Seat {
             seed: self.seed,
         };
         self.step += 1;
-        self.attempt(input)
+        self.time_used = Duration::ZERO; // in case the host panics
+        let start = thread_time();
+        let result = self.attempt(input);
+        self.time_used = thread_time().saturating_sub(start);
+        result
     }
 
     fn attempt(&mut self, input: StepInput) -> Result<Step, Abort> {
@@ -311,6 +324,17 @@ impl Seat {
         self.ids.llm_requests.extend(staged.llm_requests);
         Ok(out)
     }
+}
+
+/// Processor time this thread has used, which waiting for a processor does not add to.
+fn thread_time() -> Duration {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is writable, and this clock exists on every Unix we build for.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+    Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
 }
 
 /// Step many seats, on as many threads as there are processors for this process.
