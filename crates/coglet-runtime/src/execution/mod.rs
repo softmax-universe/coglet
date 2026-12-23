@@ -11,6 +11,7 @@ pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
 pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
+pub(crate) use inbox_admission::FULL as INBOX_FULL;
 #[cfg(test)]
 pub(crate) mod inbox_admission_tests;
 mod record_history;
