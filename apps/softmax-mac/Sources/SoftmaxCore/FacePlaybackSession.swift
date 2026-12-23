@@ -23,7 +23,7 @@ import Foundation
     }
     public func begin() -> UUID {
         // Flush old audio and its completion BEFORE creating a new token.
-        speech.stop()
+        if speech.active { speech.stop() }
         ptt.setState(.speaking)
         operation = ptt.operationID
         let token = speech.begin()

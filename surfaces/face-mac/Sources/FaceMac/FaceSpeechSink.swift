@@ -6,7 +6,10 @@ import Foundation
     func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws
     /// Synchronous native stop and queue flush; never awaits a runtime action.
     func stop()
+    /// Flushes like `stop`, but more speech may follow: the output may stay ready for it.
+    func flush()
 }
+public extension FacePlaybackDevice { func flush() { stop() } }
 public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
 
 /// TTS PCM consumer. The caller owns synthesis, grants, action outcomes and deadlines.
@@ -25,7 +28,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     public var onFinish: ((_ cancelled: Bool) -> Void)?
     public init(device: any FacePlaybackDevice) { self.device = device }
     public func begin() -> UUID {
-        stop()
+        if active { stop() } else { device.flush(); clear() }
         let value = UUID(); token = value; return value
     }
     public func enqueue(_ frame: PCMFrame, token: UUID) throws {
@@ -72,7 +75,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     }
     private func completeIfDrained() {
         guard active, ended, pending == 0 else { return }
-        token = nil; device.stop(); clear(); onChange?(); onFinish?(false)
+        token = nil; device.flush(); clear(); onChange?(); onFinish?(false)
     }
 }
 
@@ -98,8 +101,8 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
 @preconcurrency import AVFoundation
 
 /// AVAudioPlayerNode stop() flushes all scheduled buffers locally.
-/// Every spoken sentence ends in stop(), and restarting the engine costs about 50 ms of
-/// main thread and silence, so the silent engine outlives a stop by a few seconds.
+/// Restarting the engine costs about 50 ms of main thread and silence, so between spoken
+/// sentences it stays on. stop() still ends it at once: the microphone may open next.
 @MainActor public final class EngineFacePlayback: FacePlaybackDevice {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -131,7 +134,8 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
         }
         if !player.isPlaying { player.play() }
     }
-    public func stop() {
+    public func stop() { linger.hold(); player.stop(); engine.stop() }
+    public func flush() {
         player.stop()
         if engine.isRunning { linger.release() }
     }
