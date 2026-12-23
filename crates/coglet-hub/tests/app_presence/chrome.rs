@@ -85,6 +85,12 @@ async fn cogora(folder: &Path) -> (cogent::Settings, Arc<Mutex<Vec<(String, Stri
     let tool = folder.join("cloudflared");
     std::fs::write(&tool, "#!/bin/sh\necho aa.bb.cc\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // A process that another test starts meanwhile holds the file open for a moment, and until
+    // then it can't run.
+    while let Err(e) = std::process::Command::new(&tool).output() {
+        assert_eq!(e.kind(), std::io::ErrorKind::ExecutableFileBusy);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let past = Arc::new(Mutex::new(vec![("In Chrome".into(), "Yes.".into())]));
@@ -97,13 +103,15 @@ async fn cogora(folder: &Path) -> (cogent::Settings, Arc<Mutex<Vec<(String, Stri
                 raw.push(stream.read_u8().await.unwrap());
             }
             let head = String::from_utf8(raw).unwrap().to_lowercase();
+            if head.starts_with("get /v1/connect/cogent ") {
+                let path = br#"{"path":"/user/dana/cogent"}"#;
+                response(stream, "application/json", path).await;
+                continue;
+            }
+            assert!(head.starts_with("post /v1/coglets/user/dana/cogent:ask "));
             let length = head.split_once("content-length: ").unwrap().1;
             let mut body = vec![0; length.lines().next().unwrap().parse().unwrap()];
             stream.read_exact(&mut body).await.unwrap();
-            if head.starts_with("post /v1/commands ") {
-                response(stream, "application/json", br#"{"cwd":"/user/dana"}"#).await;
-                continue;
-            }
             let body: Value = serde_json::from_slice(&body).unwrap();
             let mut past = keeps.lock().unwrap().clone();
             for told in body["body"]["catch_up"]["told"].as_array().unwrap() {

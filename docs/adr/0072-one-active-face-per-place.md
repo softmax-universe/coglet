@@ -55,11 +55,13 @@ conversation and one memory. David: "you should always be talking to your cogent
 don't have a cogent, then a cogent to adopt, and then that cogent should take over whatever
 face is available."
 
-- **Whose it is.** Of someone at Softmax, the cogent at `/user/NAME/cogent` on Cogora. Of
-  others, the one of their Softmax account, and before that the one their browser visits.
+- **Whose it is.** Of someone at Softmax, the cogent that Cogora names at
+  `GET /v1/connect/cogent`, because someone who also adopted one on the web picks between the two.
+  A face asks again after five minutes at most. An older Cogora doesn't know the address, and there
+  it is the one at `/user/NAME/cogent`. Of others, the one of their Softmax account, and before that the one their browser visits.
 - **Someone who has none** is offered one to adopt, and nobody gets one without asking. Adopting
-  must never cut the person off from a cogent they adopted before: it keeps that one, or refuses.
-  Cogora's `/v1/connect/link` doesn't do so yet, so no face may send anybody there until it does.
+  must never cut the person off from a cogent they adopted before. Cogora's `/v1/connect/link` keeps
+  it: it brings that one along with its memory, and asks somebody who then has two which one it is.
 - **The web page and the extension** send what the person says to the cogent, and it answers.
   In front of `cogent.softmax.com`, whose own bear gives way, the extension passes on what the page
   says that it shows and offers, and gives the page the actions from the answer. So the person's
