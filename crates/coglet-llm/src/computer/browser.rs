@@ -10,17 +10,19 @@ use std::{
 };
 
 mod act;
+mod attention;
 pub mod code;
 mod hints;
 pub mod media;
 pub mod prompt;
+pub mod script;
 pub mod tabs;
 pub mod watch;
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
-/// route never submits, sends or buys anything. The app turns the three in
+/// route never submits, sends or buys anything. The app turns the four in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 25] = [
+pub const OPERATIONS: [&str; 26] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -46,11 +48,13 @@ pub const OPERATIONS: [&str; 25] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
+    "browser.add_script",
 ];
-const CARD_EACH_TIME: [&str; 3] = [
+const CARD_EACH_TIME: [&str; 4] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
+    "browser.add_script",
 ];
 const CARD_ONCE_PER_TASK: [&str; 2] = ["browser.history", "browser.cookies"];
 pub const MAX_PAGE_BYTES: usize = 12_000;
@@ -212,7 +216,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         _ => tabs::tool(capability)
             .or_else(|| media::tool(capability))
             .or_else(|| watch::tool(capability))
-            .or_else(|| edit::tool(capability))?,
+            .or_else(|| edit::tool(capability))
+            .or_else(|| script::tool(capability))?,
     };
     Some((
         name,
@@ -349,6 +354,9 @@ impl Session {
             // If the tab has moved on, the extension answers `conflict`.
             "browser.batch" | "browser.edit" => {
                 act::request(&mut args);
+                if let Some(edits) = args.get_mut("edits").and_then(Value::as_array_mut) {
+                    edit::request(edits);
+                }
                 args.insert("nav_seq".into(), json!(nav_seq));
             }
             "browser.history" => {
@@ -368,6 +376,9 @@ impl Session {
                 }
             }
             _ if CARD_EACH_TIME.contains(&capability) => {
+                if capability == "browser.add_script" {
+                    script::check(&args)?;
+                }
                 args.insert("nav_seq".into(), json!(nav_seq));
                 let summary = args.get("summary").and_then(Value::as_str);
                 let summary = clip(summary.unwrap_or(""), MAX_SUMMARY_BYTES).to_owned();
@@ -403,7 +414,7 @@ impl Session {
                     self.persons.extend(raw["tab_id"].as_u64());
                     out["persons_own_tab"] = json!(true);
                 }
-                if let Some(attention) = attention(&raw["attention"]) {
+                if let Some(attention) = attention::shown(&raw["attention"]) {
                     out["attention"] = attention;
                 }
                 let others: Vec<Value> = raw["others"]
@@ -532,6 +543,12 @@ impl Session {
             }),
             "browser.start_download" => {
                 json!({"ok": true, "note": "Started. chrome_downloads shows whether it has finished; it goes on after you answer."})
+            }
+            "browser.add_script" => {
+                self.read_page = true;
+                let mut out = script::result(raw);
+                self.hints.scripted(&mut out);
+                out
             }
             "browser.delete_cookies" => {
                 json!({"ok": true, "note": "Chrome does not say whether each name existed."})
@@ -683,6 +700,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("cancelled", _) => "The person or the app stopped this. Stop working and say so.",
         ("tab_lost", _) => "That tab can no longer be used. Open the page again without tab_id.",
+        (code, "browser.add_script") if script::advice(capability, code).is_some() => {
+            script::advice(capability, code).unwrap_or_default()
+        }
         ("declined", _) => {
             "The person said no, or did not answer the card. Do not ask for this again in this task."
         }
@@ -770,6 +790,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("not_found" | "invalid_argument", "browser.kept") => {
             "Take the id from chrome_kept with action list."
         }
+        ("permission_denied", "browser.kept") => {
+            "That site is marked sensitive or blocked, so its edits stay off. Say so."
+        }
         (_, "browser.edit") => {
             "Some edits may have been made. Take a snapshot before you try again."
         }
@@ -784,59 +807,6 @@ pub fn clip(text: &str, bytes: usize) -> &str {
         end -= 1;
     }
     &text[..end]
-}
-
-/// What the person selected, points at, clicked and sees in front of the page. The
-/// extension's own words stay plain; the page's go under `untrusted_`.
-fn attention(raw: &Value) -> Option<Value> {
-    fn part(raw: &Value, texts: &[(&str, &str, usize)]) -> Option<Value> {
-        let mut out = Map::new();
-        for key in ["kind", "where"] {
-            let word = raw[key]
-                .as_str()
-                .filter(|w| w.len() <= 24 && w.chars().all(|c| c.is_ascii_lowercase() || c == ' '));
-            if let Some(word) = word {
-                out.insert(key.into(), json!(word));
-            }
-        }
-        if let Some(reference) = raw["ref"].as_str() {
-            out.insert("ref".into(), json!(clip(reference, 16)));
-        }
-        for key in ["percent", "seconds_ago"] {
-            if let Some(number) = raw[key].as_u64() {
-                out.insert(key.into(), json!(number));
-            }
-        }
-        if raw["in_cover"] == true {
-            out.insert("in_cover".into(), json!(true));
-        }
-        for (key, shown, bytes) in texts {
-            if let Some(text) = raw[*key].as_str().filter(|text| !text.is_empty()) {
-                out.insert((*shown).into(), json!(clip(text, *bytes)));
-            }
-        }
-        (!out.is_empty()).then_some(Value::Object(out))
-    }
-    let name = [("name", "untrusted_name", 160)];
-    let text = [("text", "untrusted_text", 1_000)];
-    let mut out = Map::new();
-    for (key, texts) in [("selection", &text), ("focus", &name), ("mouse", &name)] {
-        if let Some(value) = part(&raw[key], texts) {
-            out.insert(key.into(), value);
-        }
-    }
-    for (key, texts, most) in [("covers", &text, 3), ("clicks", &name, 8)] {
-        let rows = raw[key].as_array().map_or(&[][..], Vec::as_slice);
-        let rows: Vec<Value> = rows
-            .iter()
-            .filter_map(|row| part(row, texts))
-            .take(most)
-            .collect();
-        if !rows.is_empty() {
-            out.insert(key.into(), json!(rows));
-        }
-    }
-    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 fn render(page: &Value, queries: bool) -> String {

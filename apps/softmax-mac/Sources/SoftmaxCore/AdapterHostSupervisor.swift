@@ -57,8 +57,18 @@ import Glibc
                 } catch { discoveryFailed = true }
             }
         } catch { discoveryFailed = true }
-        for manifest in manifests.values where isEnabled(manifest) { launch(manifest.id) }
+        for manifest in manifests.values {
+            // `launch` reaps for enabled adapters; a disabled one must not linger either.
+            if isEnabled(manifest) { launch(manifest.id) } else { reapStale(manifest) }
+        }
         publish()
+    }
+
+    private func reapStale(_ manifest: ExternalAdapterManifest) {
+        #if canImport(Darwin)
+        StaleAdapterReaper.reap(directory: root.appendingPathComponent(manifest.id),
+            executableName: (manifest.executable as NSString).lastPathComponent)
+        #endif
     }
 
     private func isEnabled(_ manifest: ExternalAdapterManifest) -> Bool {
@@ -105,7 +115,11 @@ import Glibc
             child.currentDirectoryURL = root.appendingPathComponent(id)
             child.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, additions: manifest.environment,
                 home: FileManager.default.homeDirectoryForCurrentUser)
+            // A process spawned elsewhere in the app must not inherit the write end:
+            // any surviving copy would stop EOF from reaching this adapter.
+            _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC)
             child.standardInput = pipe
+            reapStale(manifest)
             child.standardOutput = FileHandle.nullDevice
             child.standardError = FileHandle.nullDevice
             child.terminationHandler = { [weak self] process in

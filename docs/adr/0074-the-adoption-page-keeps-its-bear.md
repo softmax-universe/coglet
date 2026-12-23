@@ -1,4 +1,4 @@
-# ADR-0073: The adoption page keeps its own bear
+# ADR-0074: The adoption page keeps its own bear
 
 - Status: Proposed. The trial for people at Softmax works this way; the owner decides whether it stays.
 - Date: 2026-12-23

@@ -206,7 +206,7 @@ texts to read, and the Cogent can use all of them.
   the same in another browser. A text that the visitor pasted is not in that copy, but the
   model reads it when they talk to the Cogent while it is open.
 - **Beside the Softmax app's bear** this one sits on the left and leaves Option to the app
-  (ADR-0073).
+  (ADR-0074).
 - **In a frame of another site** there is only what `connect.js` shows.
 
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
