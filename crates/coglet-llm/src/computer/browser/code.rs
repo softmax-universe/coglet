@@ -41,7 +41,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// Values may nest as deep as they may be large, and each level takes stack.
 const STACK_BYTES: usize = 64 * 1024 * 1024;
 const DESCRIPTION: &str = r##"Run a short Rhai script that calls Chrome tools in a loop. Use it to visit several pages, or to filter, sort, join or add up what is on them. For one step, use the plain tool. Only what you print, or the last value, comes back, at most 12,000 bytes. look_first in the result names tabs that the script opened or moved: take a chrome_snapshot of one before you use refs in it.
-Functions: open(url) snapshot(tab) snapshot(tab, text) query(tab, xpath) query(tab, xpath, #{columns: #{name: "xpath"}, ref: "e1", depth: 2}) extract(tab, "article"|"tables"|"links") act(tab, [steps]) close(tab) save("Lamps.csv", rows, ["name", "price"]). They work like the chrome_ tools of the same name. save takes a text, or for a .csv a list of maps and the columns in order, and does the quoting. Use it only when the person asked for a file.
+Functions: open(url) snapshot(tab) snapshot(tab, text) query(tab, xpath) query(tab, xpath, #{columns: #{name: "xpath"}, ref: "e1", depth: 2}) extract(tab, "article"|"tables"|"links") act(tab, [steps]) close(tab) save("Lamps.csv", rows, ["name", "price"]). They work like the chrome_ tools of the same name. save takes a text, or for a .csv or .tsv a list of maps and the columns in order, and does the quoting. Use it only when the person asked for a file.
 open, snapshot and act return a page: p.tab_id, p.url, p.title, p.nodes (each with ref, role, name, value). query returns q.matches (with columns: a map of your names plus ref; else tag, text, attrs, ref), q.matched, q.truncated, q.value. extract returns x.text, x.truncated. Pass the newest page or query result as tab, so that refs fit it. A failed call stops the script unless you catch it with try { } catch (e) { e.error }.
 Helpers: number("$1,299.00") gives 1299.0, or () if there is none. print(x) writes lists and maps as JSON. Text: len trim replace split sub_string index_of contains starts_with ends_with to_lower to_upper. Lists: push pop shift len, and these return a new list or value: filter map find some all sort sort_by(list, |x| x.price) reverse slice(from, count) unique sum join contains. Maps: keys values contains remove.
 Rhai is close to Rust and JavaScript: let x = 1; maps are #{a: 1}; lists are [1, 2]; for x in list { } (not for_each); if c { } else { }; `text ${x}`. |a| a + 1 and fn f(a) { } see only their arguments, not outer variables: use for with if when you need one. Missing map keys are (). trim() and replace() return the new text.
@@ -537,7 +537,7 @@ fn engine(host: Rc<Host>, printed: Rc<RefCell<Printed>>, halt: Arc<AtomicBool>) 
     });
     let save = on("browser.save_text");
     engine.register_fn("save", move |name: &str, rows: Array, columns: Array| {
-        let text = library::csv(&rows, &columns)?;
+        let text = library::sheet(name, &rows, &columns)?;
         save(None, json!({"name": name, "text": text}))
     });
     let close = on("browser.close");

@@ -16,13 +16,14 @@ pub mod tabs;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 21] = [
+pub const OPERATIONS: [&str; 22] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
     "browser.list_tabs",
     "browser.arrange_tabs",
     "browser.media",
+    "browser.picture",
     "browser.save_text",
     "browser.snapshot",
     "browser.extract",
@@ -277,6 +278,8 @@ pub struct Session {
     used: bool,
     /// Whether the model has `chrome_query`.
     pub queries: bool,
+    /// Pictures that the model has yet to see.
+    pub pictures: Vec<String>,
 }
 impl Session {
     pub fn new(now: SystemTime) -> Self {
@@ -289,6 +292,7 @@ impl Session {
             read_page: false,
             used: false,
             queries: false,
+            pictures: Vec::new(),
         }
     }
     pub fn begin_reply(&mut self) {
@@ -342,6 +346,14 @@ impl Session {
                     .ok_or("unknown tab_id; use a tab from this task, or chrome_continue_tab for one in other_tabs")?,
             ),
         };
+        // Refs count up again on each page, so an old one can name something else.
+        if matches!(capability, "browser.query" | "browser.picture")
+            && args.contains_key("ref")
+            && let Some(tab) = tab
+            && (nav_seq == Some(0) || self.tabs.get(&tab).copied() != nav_seq)
+        {
+            return Err("this tab has another page now. Take a snapshot, then use its refs");
+        }
         match capability {
             "browser.snapshot" => {
                 args.insert("max_nodes".into(), json!(256));
@@ -349,18 +361,10 @@ impl Session {
             "browser.extract" => {
                 args.insert("max_bytes".into(), json!(MAX_PAGE_BYTES));
             }
+            "browser.media" => media::request(&mut args),
             "browser.query" => {
                 let nodes = if args.contains_key("depth") { 200 } else { 100 };
                 args.insert("max_nodes".into(), json!(nodes));
-                // Refs count up again on each page, so an old one can name something else.
-                if args.contains_key("ref")
-                    && let Some(tab) = tab
-                    && (nav_seq == Some(0) || self.tabs.get(&tab).copied() != nav_seq)
-                {
-                    return Err(
-                        "this tab has another page now. Take a snapshot, then use its refs",
-                    );
-                }
                 self.columns.clear();
                 if let Some(columns) = args.remove("columns") {
                     let Value::Object(columns) = columns else {
@@ -514,6 +518,12 @@ impl Session {
             "browser.media" => {
                 self.read_page = true;
                 media::result(raw)
+            }
+            "browser.picture" => {
+                self.read_page = true;
+                let (about, picture) = media::picture(raw);
+                self.pictures.extend(picture);
+                about
             }
             "browser.save_text" => media::saved(raw),
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
@@ -709,7 +719,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
         }
-        (code, "browser.media" | "browser.save_text")
+        (code, "browser.media" | "browser.picture" | "browser.save_text")
             if media::advice(capability, code).is_some() =>
         {
             media::advice(capability, code).unwrap_or_default()

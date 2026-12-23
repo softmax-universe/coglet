@@ -323,17 +323,22 @@ fn maps(engine: &mut Engine) {
         });
 }
 
-/// A table as CSV. Cells that a spreadsheet would run as a formula stay text.
-pub fn csv(rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> {
-    fn line(out: &mut String, cells: impl Iterator<Item = String>) -> Made<()> {
+/// A table as text. Cells that a spreadsheet would run as a formula stay text.
+pub fn sheet(name: &str, rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> {
+    let between = match name.rsplit('.').next() {
+        Some("csv") => ',',
+        Some("tsv") => '\t',
+        _ => return Err("rows and columns go in a .csv or .tsv file; give a text instead".into()),
+    };
+    fn line(out: &mut String, between: char, cells: impl Iterator<Item = String>) -> Made<()> {
         for (n, cell) in cells.enumerate() {
             if n > 0 {
-                out.push(',');
+                out.push(between);
             }
             let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r'])
                 && cell.replace(',', "").parse::<f64>().is_err();
             let cell = if formula { format!("'{cell}") } else { cell };
-            if cell.contains([',', '"', '\n', '\r']) {
+            if cell.contains([',', ';', '\t', '"', '\n', '\r']) {
                 *out += &format!("\"{}\"", cell.replace('"', "\"\""));
             } else {
                 *out += &cell;
@@ -349,13 +354,14 @@ pub fn csv(rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> {
     };
     let names: Vec<String> = columns.iter().map(super::display).collect();
     let mut out = String::new();
-    line(&mut out, names.iter().cloned())?;
+    line(&mut out, between, names.iter().cloned())?;
     for row in rows {
         let Some(row) = row.read_lock::<Map>() else {
             return Err("each row must be a map".into());
         };
         line(
             &mut out,
+            between,
             names.iter().map(|name| show(row.get(name.as_str()))),
         )?;
     }

@@ -22,6 +22,7 @@ public final class BrowserTurnTools {
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
         "browser.media": "Play, pause or adjust a video or sound in a task tab",
+        "browser.picture": "Look at one picture on a task tab's page",
         "browser.save_text": "Save text as a new file in Downloads",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
@@ -48,6 +49,7 @@ public final class BrowserTurnTools {
         "browser.list_tabs": ("task.list_tabs", []),
         "browser.arrange_tabs": ("task.arrange_tabs", ["action", "tab_ids", "name", "color", "place"]),
         "browser.media": ("task.media", ["tab_id", "action", "player", "value"]),
+        "browser.picture": ("task.picture", ["tab_id", "ref"]),
         "browser.save_text": ("task.save_text", ["name", "text"])
     ]
     /// The argument that names a site the person may still have to allow.
@@ -213,7 +215,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies)
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text")
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
