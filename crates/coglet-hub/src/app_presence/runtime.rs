@@ -14,7 +14,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{OFFER_V5, Source, valid_companion_domain};
+use coglet_proto::conversation::{OFFER_V6, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -136,7 +136,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &OFFER_V5,
+            &OFFER_V6,
         )
         .await?;
         backend.set_handle(face.handle());
@@ -369,6 +369,11 @@ impl Runtime {
                                 }
                                 turn_id
                             });
+                        },
+                        Some(FaceInbound::DismissUpdates { domain, ids }) => {
+                            if backend.dismiss_domain_updates(&domain, ids).await.is_err() {
+                                eprintln!("unread update dismissal failed");
+                            }
                         },
                         Some(FaceInbound::Cancel {turn_id})=>{
                             if let Some(cancel) = cancellations.get(&turn_id) { cancel.send_replace(true); }

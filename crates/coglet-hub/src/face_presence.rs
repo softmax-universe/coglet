@@ -10,13 +10,14 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, PendingDomainUpdate, PresenceBadge, Source, VERSION_V2, VERSION_V3,
-    VERSION_V4, VERSION_V5, conversation_transport_config, encode_base64,
+    self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
+    conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, presets},
 };
+use pending::presence_for_version;
 use std::{
     collections::HashMap,
     future::Future,
@@ -111,6 +112,11 @@ pub enum FaceInbound {
         turn_id: String,
         generation: u64,
     },
+    /// v6: unread updates the user closed.
+    DismissUpdates {
+        domain: String,
+        ids: Vec<String>,
+    },
     Cancel {
         turn_id: String,
     },
@@ -156,6 +162,7 @@ fn uuid_v4() -> String {
 }
 
 mod backend;
+mod pending;
 mod reply_mode;
 pub use backend::{KernelPresenceBackend, StorePresenceBackend};
 
@@ -398,6 +405,12 @@ impl FacePresenceService {
                 Message::ReplyMode { audio: wanted } if version >= VERSION_V5 => {
                     audio.store(wanted, Ordering::SeqCst);
                 }
+                Message::DismissDomainUpdates { domain, ids } if version >= VERSION_V6 => {
+                    let msg = FaceInbound::DismissUpdates { domain, ids };
+                    if sh.inbound.send(msg).await.is_err() {
+                        break;
+                    }
+                }
                 _ => break,
             }
         }
@@ -520,49 +533,6 @@ impl FaceHandle {
             self.with_turn(turn_id, |t| t.chunks_emitted += 1);
         }
         Ok(spoke)
-    }
-
-    /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
-    pub async fn send_presence_update(
-        &self,
-        revision: u64,
-        active_app: &str,
-        badge: Option<PresenceBadge>,
-    ) -> Result<bool> {
-        self.send_presence_update_with_pending(revision, active_app, badge, vec![])
-            .await
-    }
-    pub async fn send_presence_update_with_pending(
-        &self,
-        revision: u64,
-        active_app: &str,
-        badge: Option<PresenceBadge>,
-        pending_updates: Vec<PendingDomainUpdate>,
-    ) -> Result<bool> {
-        let update = Message::PresenceUpdate {
-            revision,
-            active_app: active_app.to_owned(),
-            badge,
-            pending_updates,
-        };
-        if !update.valid() {
-            return Err(FacePresenceError::Speech("invalid presence update".into()));
-        }
-        if let Ok(mut latest) = self.shared.presence.lock() {
-            if matches!(&*latest, Some(Message::PresenceUpdate { revision: old, .. }) if *old > revision)
-            {
-                return Ok(false);
-            }
-            *latest = Some(update.clone());
-        }
-        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
-            return Ok(false);
-        };
-        if version < VERSION_V3 {
-            return Ok(false);
-        }
-        send(&writer, presence_for_version(update, version)).await?;
-        Ok(true)
     }
 
     pub async fn mood(&self, turn_id: &str, mood: Mood) -> Result<bool> {
@@ -704,16 +674,6 @@ impl FaceHandle {
 struct AudioStats {
     frames: u32,
     bytes: usize,
-}
-fn presence_for_version(mut update: Message, version: u32) -> Message {
-    if version < VERSION_V4
-        && let Message::PresenceUpdate {
-            pending_updates, ..
-        } = &mut update
-    {
-        pending_updates.clear();
-    }
-    update
 }
 async fn send(writer: &mpsc::Sender<Message>, message: Message) -> Result<()> {
     writer

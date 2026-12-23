@@ -206,7 +206,9 @@ fn an_open_menu_is_not_the_end_of_the_task() {
     assert!(seen.contains(r#"[e3] "option" "Large" [ ]"#), "{seen}");
     let next = opened["next"].as_str().unwrap();
     assert!(next.contains("An open menu is not a choice yet"));
-    assert!(next.contains("sending, buying, publishing and deleting stay the person's"));
+    assert!(
+        next.contains("Only submitting, sending, buying, publishing and deleting are the person's")
+    );
     let chosen = results(&requests[3])[2]["untrusted_page"].clone();
     assert!(chosen.as_str().unwrap().contains(r#""Large" [x]"#));
 }

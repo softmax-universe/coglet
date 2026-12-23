@@ -85,6 +85,10 @@ public final class HubConnection {
         guard domainUpdatesSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
         try transport.consumeDomainUpdates(domain: domain, turnID: turnID)
     }
+    public func dismissDomainUpdates(domain: String, ids: [String]) throws {
+        guard domainUpdatesSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
+        try transport.dismissDomainUpdates(domain: domain, ids: ids)
+    }
 
     private let account: HubAccount
     private let link: any HubLink

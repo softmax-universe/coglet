@@ -1,6 +1,9 @@
-// Draws one pose of Babybear on a 2D canvas: the "Plush" bear of the Mac app
-// (BearPlush*.swift, and BearFaceFeatures.swift for the older eyes and effects).
+// Draws one pose of Babybear on a 2D canvas as the Mac app does: the 3D head (clay.js),
+// or where that cannot be drawn its flat "Plush" bear (BearPlush*.swift, and
+// BearFaceFeatures.swift for the older eyes and effects). Shadow and effects are the same.
 // Coordinates are those of its 360 x 360 design.
+import { clay } from "./clay.js";
+
 const { sin, cos, abs, max, min, PI } = Math;
 const TAU = 2 * PI, RX = 112, RY = 100, INK = 0x24150e, OUTLINE = 0x2b1a12;
 const clamp = (x, low = 0, high = 1) => max(low, min(high, x));
@@ -54,25 +57,32 @@ export function draw(g, pose) {
   // A feature slides toward the side that the head turns to, and the far side gets narrower.
   p.across = (x) => x + p.yaw * 34 + (x * p.yaw > 0 ? -abs(x) * abs(p.yaw) * 0.25 : 0);
   dot(g, "rgba(0,0,0,.35)", 180 + p.hx * 0.5, 318, 96 * (1 - p.hy * 0.004), 12);
+  // Drawn larger than it shows, for smooth edges.
+  const solid = clay(p, min(640, 2 * g.canvas.width));
+  if (solid) g.drawImage(solid, 0, 0, 360, 360);
   scoped(g, () => {
     g.translate(180 + p.hx, 192 + p.hy);
     g.rotate(p.rot * PI / 180);
     g.scale(p.sx * (1 - 0.6 * p.sq), p.sy * (1 + p.sq));
-    for (const side of [-1, 1]) ear(g, p, side);
-    head(g, p);
-    for (const side of [-1, 1]) {
-      if (p.blush > 0) {
-        const x = p.across(side * 70);
-        dot(g, radial(g, [x, 28, 1], [x, 28, 22], [0, 0xff6ea0, clamp(0.65 * p.blush)], [1, 0xff6ea0, 0]), x, 28, 24, 16);
-      }
-    }
-    for (const side of [-1, 1]) scoped(g, () => eye(g, p, side));
-    for (const side of [-1, 1]) scoped(g, () => brow(g, p, side));
-    mouth(g, p);
+    if (!solid) plush(g, p);
     for (const name of p.fx) if (WORN[name]) scoped(g, () => { g.scale(0.9, 0.9); WORN[name](g, p); });
-    if (p.paw > 0.01) scoped(g, () => paw(g, p));
+    if (p.paw > 0.01 && !solid) scoped(g, () => paw(g, p));
   });
   for (const name of p.fx) if (AROUND[name]) scoped(g, () => AROUND[name](g, p));
+}
+
+function plush(g, p) {
+  for (const side of [-1, 1]) ear(g, p, side);
+  head(g, p);
+  for (const side of [-1, 1]) {
+    if (p.blush > 0) {
+      const x = p.across(side * 70);
+      dot(g, radial(g, [x, 28, 1], [x, 28, 22], [0, 0xff6ea0, clamp(0.65 * p.blush)], [1, 0xff6ea0, 0]), x, 28, 24, 16);
+    }
+  }
+  for (const side of [-1, 1]) scoped(g, () => eye(g, p, side));
+  for (const side of [-1, 1]) scoped(g, () => brow(g, p, side));
+  mouth(g, p);
 }
 
 function ear(g, p, side) {
