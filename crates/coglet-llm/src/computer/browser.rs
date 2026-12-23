@@ -69,8 +69,6 @@ const KEPT_PAGES: usize = 2;
 pub const MAX_LIST_BYTES: usize = 8_000;
 /// The app's limit for the text it quotes on a card.
 const MAX_SUMMARY_BYTES: usize = 256;
-/// Goes with each finished batch of steps, right before the model decides what to do.
-const NEXT: &str = "If any part of the request is still open, do it now with a ref from this page. An open menu is not a choice yet: click the option by its ref. Do not ask which one or offer to do it: when the choice is left to you, take a middle or usual one and name it. Only the last step of a form, such as send or buy, is the person's.";
 /// Fields this module fills in. A model that supplies one is guessing.
 const OWN_FIELDS: [&str; 6] = [
     "nav_seq",
@@ -457,10 +455,7 @@ impl Session {
                 if !opened.is_empty() {
                     out["opened_tabs"] = json!(opened);
                 }
-                if out["stopped_because"] == "done" {
-                    // Without this the model often stops at an open menu and offers to go on.
-                    out["next"] = json!(NEXT);
-                }
+                prompt::go_on(&mut out);
                 out
             }
             "browser.extract" => {
