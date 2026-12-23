@@ -74,6 +74,15 @@ snapshot start or identify instantiation as the dominant cost.
 Raw SHA256: `e311f352d38d19260ef3960f772321d0c7e423d1057bbf5bc72a49cd864a8744`.
 Report SHA256: `ade84cec02cd36ab4791b88c01b19e73d9de43158a28c786819462ec5f9aeaa0`.
 
+## Release-profile runs (2026-12-23 UTC)
+
+Six [release-profile runs](release-2026-12-23/README.md) at source commit
+`6828418830fcc43157a4990fb729359a7386b176`, three on each of two unreserved
+container hosts, all passed the effect and replay checks and missed 0/100
+slots. Step p50 was 31.958 to 34.633 ms, p99 37.973 to 44.861 ms and max
+48.677 ms or less. The synthetic 10 Hz miss above did not recur. The runs do
+not isolate why, and they do not qualify any other rate or workload.
+
 ## Bounded evidence disposition
 
 The 2026-12-14 bounded-work ruling on evidence card
