@@ -45,7 +45,8 @@ pub const MAX_REPLIES_BYTES: usize = 256 * 1024;
 /// Room kept for every reply's ids when a large one is truncated.
 const REPLY_RESERVE: usize = 512;
 const US_PER_MS: u64 = 1000;
-/// Enough of a row's end to hold its `id`: in canonical JSON only `index` and `sender` follow it.
+/// Enough of a row's end to hold its `id`: in canonical JSON only `index` and `sender` follow it,
+/// and `common.cddl` bounds `sender` (71 bytes) and `id` (32), so the key is in the last 160 bytes.
 const ROW_TAIL_BYTES: u64 = 512;
 
 /// Position of the first uncommitted inbox row.
