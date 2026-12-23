@@ -99,15 +99,16 @@ test('metrics show value, unit, limit, level, trend and note, and only what is t
     { name: 'open', label: 'Open', value: 150, unit: 'jobs', max: 100, level: 'warn', trend: [1, 2, null, 3], note: 'filling up' },
     { name: 'ratio', value: 0.123456, level: 'constructor', trend: [1], max: 0 },
     { name: 'phase', value: 'reading' }, { name: 'big', value: 1234567 }, { name: 'mem', value: 2097152, unit: 'B' },
-    { name: evil, value: evil, max: evil, trend: evil, note: evil }, null, 'x',
+    { name: evil, value: evil, unit: 'B', level: { toString: 1, valueOf: 1 }, max: evil, trend: evil, note: evil }, null, 'x',
+    { name: 'long', value: 1, trend: Array(300_000).fill(1) },
   ] }], node);
   const by = cls => wrap.walk().filter(n => (n.attrs.class ?? n.className) === cls);
   assert.deepEqual(by('cv-value').map(n => n.textContent),
-    ['150 of 100 jobs', '0.1235', 'reading', '1,234,567', '2.0 MiB', '—']);
-  assert.deepEqual(by('cv-metric').map(n => n.dataset.level), ['warn', 'ok', 'ok', 'ok', 'ok', 'ok']);
+    ['150 of 100 jobs', '0.1235', 'reading', '1,234,567', '2.0 MiB', '—', '1']);
+  assert.deepEqual(by('cv-metric').map(n => n.dataset.level), ['warn', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
   assert.deepEqual(by('cv-level').map(n => n.textContent), ['warning']);
   assert.deepEqual(by('cv-bar').map(n => n.children[0].style.width), ['100%']);
-  assert.equal(wrap.find('path').length, 1);
+  assert.equal(wrap.find('path').length, 2);
   assert.deepEqual(by('cv-note').map(n => n.textContent), ['filling up']);
   assert.deepEqual(by('cv-source').map(n => n.textContent), ['From the coglet']);
   assert.ok(!wrap.textContent.includes('PWNED'));

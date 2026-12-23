@@ -674,6 +674,8 @@ dialog.obs-search::backdrop { background: var(--backdrop-bg); }
 .obs-root .cv-note, .obs-root .cv-source { font-size: 11px; color: var(--muted); }
 .obs-root .cv-note { display: block; margin-top: 4px; }
 .obs-root .cv-source { flex-shrink: 0; margin-left: auto; }
+/* However long a title is, the source beside it stays in view. */
+.obs-root .declarative-view .sp-section-head h3 { min-width: 0; overflow-wrap: anywhere; }
 .obs-root .sp-body .declarative-view > .multi-pill { display: inline-flex; margin: 0 6px 6px 0; }
 
 /* Respect the OS "reduce motion" preference: no wire flow, no transitions, no smooth effects. */

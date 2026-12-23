@@ -59,7 +59,7 @@ const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v =
 const SCALED = ['ms', '%', 'B'];
 /** 1234567 -> 1,234,567 and 0.123456 -> 0.1235; text stays as it is. */
 function shownValue(value, unit) {
-  if (typeof value !== 'number') return [scalar(value) || '—', unit].filter(Boolean).join(' ');
+  if (typeof value !== 'number') return scalar(value) ? [scalar(value), unit].filter(Boolean).join(' ') : '—';
   if (!Number.isFinite(value)) return '—';
   if (SCALED.includes(unit)) return fmtRate(value, unit);
   const text = value.toLocaleString('en-US', Number.isInteger(value) || Math.abs(value) >= 1000
@@ -68,7 +68,7 @@ function shownValue(value, unit) {
 }
 const LEVELS = { warn: 'warning', bad: 'bad' };
 function metricCard(m) {
-  const level = Object.hasOwn(LEVELS, m.level) ? m.level : 'ok';
+  const level = typeof m.level === 'string' && Object.hasOwn(LEVELS, m.level) ? m.level : 'ok';
   const card = el('div', { class: 'cv-metric', 'data-level': level });
   const top = el('div', { class: 'cv-top' });
   top.append(el('span', {}, scalar(m.label) || scalar(m.name)));
@@ -85,7 +85,7 @@ function metricCard(m) {
     bar.append(fill);
     card.append(bar);
   }
-  const trend = (Array.isArray(m.trend) ? m.trend : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
+  const trend = (Array.isArray(m.trend) ? m.trend.slice(-1000) : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
   if (trend.filter(p => p.v !== null).length > 1) card.append(sparklineSvg(trend, 'currentColor'));
   if (scalar(m.note)) card.append(el('span', { class: 'cv-note' }, scalar(m.note)));
   return card;

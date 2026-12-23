@@ -166,7 +166,7 @@ functions `(normalizedNode) => descriptorArray`. Supported descriptors:
 - `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
 - `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
 - `{ type: 'metrics', title?, items: [{ name, label?, value, unit?, max?, level?, trend?, note? }, ...] }`:
-  one card per number. `max` adds a bar, `level` (`ok`, `warn` or `bad`) a colour and a word, and
+  one card per number. `max` adds a bar, `level` (`ok`, `warn` or `bad`) a colour, with a word for the last two, and
   `trend` (numbers, oldest first) a line.
 - `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
 
