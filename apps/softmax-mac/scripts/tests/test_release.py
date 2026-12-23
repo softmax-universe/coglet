@@ -305,6 +305,36 @@ class ReleasePolicyTests(unittest.TestCase):
         with patch.dict(os.environ,{'SPARKLE_PRIVATE_KEY':base64.b64encode(bytes(64)).decode()}):
             with self.assertRaises(ValueError): release.prepare_sparkle_key('adhoc')
 
+    def test_feed_branch_replaces_builds_but_never_moves_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d); remote = root/'remote.git'; checkout = root/'checkout'
+            git = lambda *a, cwd=checkout: subprocess.run(
+                ('git', *a), cwd=cwd, check=True, capture_output=True, text=True).stdout
+            git('init', '--bare', str(remote), cwd=root); git('init', str(checkout), cwd=root)
+            git('remote', 'add', 'origin', str(remote))
+            def publish(channel, build, cwd=checkout):
+                feed = root/'appcast.xml'
+                # CRLF proves the signed bytes are stored unfiltered.
+                feed.write_bytes(f'<rss xmlns:sparkle="{SPARKLE[1:-1]}"><channel><item>\r\n'
+                    f'<sparkle:version>{build}</sparkle:version><enclosure/></item></channel></rss>'.encode())
+                result = subprocess.run(['bash', str(SCRIPTS/'publish-feed.sh'), channel, str(feed)],
+                                        cwd=cwd, capture_output=True, text=True)
+                return result.returncode, feed.read_bytes()
+            def served(channel):
+                return subprocess.run(('git', 'show', f'softmax-mac-updates:{channel}/appcast.xml'),
+                                      cwd=remote, check=True, capture_output=True).stdout
+            code, first = publish('preview', 9); self.assertEqual((code, served('preview')), (0, first))
+            code, second = publish('preview', 10); self.assertEqual((code, served('preview')), (0, second))
+            code, _ = publish('preview', 9); self.assertEqual((code, served('preview')), (0, second))
+            nested = checkout/'nested'; nested.mkdir()
+            code, _ = publish('preview', 9, nested); self.assertEqual((code, served('preview')), (0, second))
+            code, stable = publish('stable', 9); self.assertEqual((code, served('stable')), (0, stable))
+            self.assertEqual(served('preview'), second)
+            self.assertNotEqual(publish('nightly', 11)[0], 0)
+            self.assertEqual(git('status', '--porcelain'), '')
+            self.assertEqual(git('rev-list', '--count', 'softmax-mac-updates', cwd=remote).strip(), '3')
+            shutil.rmtree(remote); self.assertNotEqual(publish('preview', 11)[0], 0)
+
     def test_isolated_acceptance_keeps_upstream_preference_and_production_trust(self):
         # This guards our integration, not Sparkle's implementation or installed
         # update behavior. The native acceptance card exercises the actual route.
@@ -312,7 +342,7 @@ class ReleasePolicyTests(unittest.TestCase):
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['SUPublicEDKey'], PUBLIC_KEY)
         self.assertEqual(info['SUFeedURL'],
-                         'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml')
+                         'https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml')
         updater = (app / 'Sources/SoftmaxApp/Updates.swift').read_text()
         self.assertIn('SoftmaxReleaseChannel', updater)
         self.assertIn('== "developer-id"', updater)
@@ -324,10 +354,10 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertNotIn('SUFeedURL', updater)
         workflow = (app.parents[1] / '.github/workflows/softmax-mac-release.yml').read_text()
         self.assertIn("!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')", workflow)
-        stable, preview = (workflow.index(f'gh release upload {feed} ') for feed in ('softmax-mac-updates', 'softmax-mac-updates-preview'))
+        stable, preview = (workflow.index(f'publish-feed.sh {channel} ') for channel in ('stable', 'preview'))
         # A preview failure must never keep a stable release from its feed.
         self.assertLess(stable, preview)
-        self.assertLess(workflow.index('appcast_build'), preview)
+        self.assertNotIn('gh release upload', workflow)  # published releases are locked
         doc = (app.parents[1] / 'docs/releasing-softmax-mac.md').read_text()
         self.assertIn('defaults write com.softmax.app SUFeedURL -string', doc)
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)

@@ -176,6 +176,9 @@ async fn naming_chrome_beats_the_game_in_front() {
         .as_str()
         .unwrap();
     assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
+    // The next request waits its turn, but its facts are from when it was asked.
+    say(&mut c, "mute", "Anything new in Chrome?").await;
+    assert_eq!(frame(&mut app).await["capability"], "context.now");
     let open = json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{
         "id":"c1","type":"function",
         "function":{"name":"chrome_open","arguments":"{\"url\":\"https://shop.example/\"}"}}]}}]});
@@ -200,10 +203,12 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(finish(&mut c, "web").await, "The shop is open.");
 
     // An app that does not answer costs the facts, not the turn.
-    say(&mut c, "mute", "Anything new in Chrome?").await;
-    assert_eq!(frame(&mut app).await["capability"], "context.now");
     let (stream, seen) = request(&llm, "/v1/chat/completions").await;
-    assert!(!seen.to_string().contains("app_in_front is the app"));
+    let facts = seen["messages"][seen["messages"].as_array().unwrap().len() - 2].to_string();
+    assert!(
+        facts.contains("another app") && facts.contains("Notes"),
+        "{facts}"
+    );
     let done = json!({"choices":[{"message":{"role":"assistant","content":"No."}}]});
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "mute").await, "No.");
