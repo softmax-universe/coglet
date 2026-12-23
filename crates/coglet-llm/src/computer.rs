@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
 pub mod skills;
-pub const CAPABILITIES: [&str; 25] = [
+pub const CAPABILITIES: [&str; 26] = [
     "screen.active_window",
     "overlay.image",
     "overlay.card",
@@ -20,6 +20,7 @@ pub const CAPABILITIES: [&str; 25] = [
     "browser.continue_tab",
     "browser.snapshot",
     "browser.extract",
+    "browser.query",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -251,11 +252,18 @@ impl Planner {
             }
         };
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
+        let codes = browser::code::NEEDS
+            .iter()
+            .all(|need| names.values().any(|cap| cap == need));
         let mut chrome = String::new();
         if names.values().any(|cap| browser::is_browser(cap)) {
             chrome += browser::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::CARD_INSTRUCTIONS;
+            }
+            if codes {
+                chrome += browser::CODE_INSTRUCTIONS;
+                tools.push(browser::code::tool());
             }
             if !skills.is_empty() {
                 chrome += &skills.index();
@@ -284,17 +292,18 @@ impl Planner {
         let mut session = browser::Session::new(now);
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        let mut code_calls = browser::code::CALLS;
+        let near_end = || {
+            self.deadline
+                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
+        };
         for round in 1..=BROWSER_ROUNDS {
             if round > ROUNDS + skill_rounds && !session.used() {
                 break;
             }
             // A long Chrome task ends with an honest answer, not a dropped turn.
-            let wrap_up = session.used()
-                && (round == BROWSER_ROUNDS
-                    || calls >= BROWSER_CALLS
-                    || self
-                        .deadline
-                        .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP));
+            let wrap_up =
+                session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
             // A browser task needs room for long steps and a written-out answer.
             let long = session.used() || skills.used();
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
@@ -366,15 +375,16 @@ impl Planner {
                 if !skill || !skills.can_read() {
                     calls += 1;
                 }
+                let code = codes && name == browser::code::TOOL;
                 // Skills use shorter tool names, so a copied one is told, not fatal.
                 let cap = match names.get(name) {
                     Some(cap) => cap.as_str(),
-                    None if !skills.is_empty() => "",
+                    None if code || !skills.is_empty() => "",
                     None => return Err("unknown tool call".into()),
                 };
                 let is_browser = browser::is_browser(cap);
                 let over = calls > BROWSER_CALLS;
-                if calls > CALLS && !is_browser && !session.used() {
+                if calls > CALLS && !is_browser && !code && !session.used() {
                     return Err("planner tool budget exceeded".into());
                 }
                 let raw = call["function"]["arguments"]
@@ -396,6 +406,14 @@ impl Planner {
                 } else if skill {
                     // Our own text, so it is fine after a page has been read.
                     skills.read(&args)
+                } else if code {
+                    let stop = || {
+                        if !active() {
+                            return Some(browser::code::Stop::Cancelled);
+                        }
+                        near_end().then_some(browser::code::Stop::Time)
+                    };
+                    browser::code::run(&args, &mut session, &mut code_calls, stop, &mut execute)?
                 } else if cap.is_empty() {
                     json!({"error":"unknown_tool","note":"Use only the offered tools. Chrome tools start with chrome_. There is no commit: keep the tab as waiting and name the button to press."})
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
@@ -408,7 +426,9 @@ impl Planner {
                 } else {
                     execute(cap, args)?
                 };
-                if result.get("untrusted_page").is_some() || result.get("untrusted_text").is_some()
+                if browser::PAGE_KEYS
+                    .iter()
+                    .any(|key| result.get(key).is_some())
                 {
                     pages.push(messages.len());
                 }

@@ -19,6 +19,7 @@ public final class BrowserTurnTools {
         "browser.continue_tab": "Use a tab that an earlier turn left open",
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
+        "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.batch": "Run steps in a task tab",
         "browser.keep": "Leave a task tab open after the task",
         "browser.close": "Close a task tab",
@@ -183,6 +184,8 @@ public final class BrowserTurnTools {
         guard let error = error as? BrowserBridgeError else { return "internal" }
         if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
         if case .unsupported(BrowserBridgeAdapter.cannotJoin) = error { return "extension_outdated" }
+        // The extension's answer to an operation that it does not know yet.
+        if case .unsupported("unknown browser operation") = error { return "extension_outdated" }
         guard case .permissionDenied(let reason) = error else { return error.code }
         if joins {
             if reason == "disallowed URL" { return "not_a_web_page" }

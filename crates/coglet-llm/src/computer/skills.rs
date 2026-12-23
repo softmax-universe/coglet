@@ -59,7 +59,7 @@ impl Skills {
     pub fn index(&self) -> String {
         self.records.iter().fold(INTRO.to_owned(), |index, record| {
             let text = |key: &str| record[key].as_str().unwrap_or("").to_owned();
-            index + &format!("\n  {}: {}", text("path"), text("description"))
+            index + format!("\n  {}: {}", text("path"), text("description")).as_str()
         })
     }
     pub fn used(&self) -> bool {

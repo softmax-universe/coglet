@@ -32,6 +32,7 @@ final class BrowserTurnToolsTests: XCTestCase {
     private final class Extension: BrowserBridgeTransport, @unchecked Sendable {
         let inbox = Inbox()
         let log = LockedBox<[String]>([])
+        let unknown = LockedBox<Set<String>>([])
         let silent = LockedBox<Set<String>>([])
         let lostTab = LockedBox(false)
         /// Joins without returning a page, as extensions did before ADR-0061.
@@ -48,6 +49,9 @@ final class BrowserTurnToolsTests: XCTestCase {
             log.mutate { $0.append(operation) }
             sent.mutate { $0.append(message) }
             guard !silent.value.contains(operation) else { return }
+            if unknown.value.contains(operation) {
+                return answer(["id": .string(id), "error": .object(["code": .string("unsupported"), "message": .string("unknown browser operation")])])
+            }
             if let reason = refused.value[operation] {
                 return answer(["id": .string(id), "error": .object(["code": .string("permission_denied"), "message": .string(reason)])])
             }
@@ -411,12 +415,24 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertNotNil(code(outside))
     }
 
+    func testAnExtensionThatCannotQueryIsOutdated() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        let query: [String: Any] = ["tab_id": 7, "xpath": "//a", "max_nodes": 50]
+        let answer = await tools.perform("browser.query", query, turn: "a")
+        XCTAssertEqual(answer["tab_id"] as? Int, 7)
+        chrome.unknown.mutate { $0 = ["browser.query"] }
+        let old = await tools.perform("browser.query", query, turn: "a")
+        XCTAssertEqual(code(old), "extension_outdated")
+    }
+
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.extract", "browser.history", "browser.keep",
-            "browser.open", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
+            "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
         ])
     }
 }

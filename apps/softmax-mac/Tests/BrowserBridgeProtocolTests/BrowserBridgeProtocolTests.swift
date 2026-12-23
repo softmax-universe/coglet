@@ -291,6 +291,20 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([outOfRange])))
     }
 
+    func testQueryTakesAnExpressionAndNoScript() {
+        func valid(_ extra: [String: BrowserJSON]) -> Bool {
+            let args: [String: BrowserJSON] = ["tab_id": .int(7), "xpath": .string("//li"), "max_nodes": .int(50)]
+            return (try? BrowserOperationPolicy.validateGuest(operation: "browser.query", args: .object(args.merging(extra) { $1 }))) != nil
+        }
+        XCTAssertTrue(valid([:]))
+        XCTAssertTrue(valid(["ref": .string("e1"), "depth": .int(8), "columns": .array([.string("a/@href")])]))
+        for extra: [String: BrowserJSON] in [
+            ["script": .string("1")], ["selector": .string("li")], ["xpath": .string("")], ["max_nodes": .int(513)], ["depth": .int(9)],
+            ["xpath": .string(String(repeating: "a", count: 1_025))], ["columns": .array([])], ["columns": .array([.int(1)])],
+            ["columns": .array(Array(repeating: .string("a"), count: 13))]
+        ] { XCTAssertFalse(valid(extra), "\(extra)") }
+    }
+
     func testOpenRejectsNonHTTPAndCredentialedURLs() {
         for url in ["chrome://settings", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "https://user:pw@example.com/"] {
             XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.open", args: obj(["url": .string(url)])), url)
