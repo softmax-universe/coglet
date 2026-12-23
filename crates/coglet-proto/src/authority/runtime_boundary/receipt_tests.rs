@@ -173,3 +173,51 @@ fn receipt_joint_grants_hold_independent_writer_through_poll_callback() {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[test]
+fn provision_receipt_needs_the_connection_grant_and_the_target_receipt_grant() {
+    let f = ReceiptFixture::new(":memory:", [1000; 5]);
+    let boundary = |minimum, now: u64| {
+        f.authority.runtime_boundary_provision_receipt(
+            f.hub,
+            f.device,
+            &f.coglet,
+            &f.scope,
+            &f.receipt,
+            minimum,
+            13,
+            || Some(now),
+            |_, recheck| recheck().map(|_| ()),
+        )
+    };
+    let denied = Err("permission_denied".to_owned());
+    // The target `hub.receipt` grant alone discloses nothing.
+    assert_eq!(boundary(2, 10), denied);
+    let provision = Grant {
+        method: crate::provision::METHOD.into(),
+        target: None,
+        expires: 100,
+        generation: 2,
+    };
+    f.authority
+        .open_window(std::time::Duration::from_secs(60))
+        .unwrap();
+    let invite = f
+        .authority
+        .issue_invite(
+            f.hub,
+            std::time::Duration::from_secs(60),
+            vec![provision.clone(), f.receipt.clone()],
+        )
+        .unwrap();
+    f.authority.enroll(f.hub, Some(&invite)).unwrap();
+    f.authority
+        .provision_scope(f.hub, &f.scope, &provision)
+        .unwrap();
+    f.authority
+        .provision_scope(f.hub, &f.scope, &f.receipt)
+        .unwrap();
+    assert_eq!(boundary(2, 10), Ok(()));
+    assert_eq!(boundary(3, 10), denied);
+    assert_eq!(boundary(2, 100), denied);
+}
