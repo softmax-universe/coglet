@@ -9,10 +9,11 @@ public enum FaceError: Error { case invalidArgument }
 @MainActor public protocol FaceDriver: AnyObject {
     var state: FaceState { get }
     var expression: FaceExpression { get }
+    /// Strength of `expression`, 0 to 1.
+    var intensity: Double { get }
     var onChange: (() -> Void)? { get set }
     func setState(_ state: FaceState)
     func setExpression(_ name: String, intensity: Int, durationMS: Int) throws
-    func parameters(reduceMotion: Bool) -> FaceParameters
     func tick()
     func reset()
 }
@@ -21,7 +22,7 @@ public enum FaceError: Error { case invalidArgument }
     public private(set) var state: FaceState = .idle
     public private(set) var expression: FaceExpression = .neutral
     public var onChange: (() -> Void)?
-    private var intensity: Double = 0
+    public private(set) var intensity: Double = 0
     private var expiry: TimeInterval?
     private let now: () -> TimeInterval
     public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
@@ -43,35 +44,4 @@ public enum FaceError: Error { case invalidArgument }
         }
     }
     public func reset() { expiry = nil; expression = .neutral; intensity = 0; state = .idle; onChange?() }
-    public func parameters(reduceMotion: Bool) -> FaceParameters {
-        tick()
-        var result = FaceParameters(state: state, reduceMotion: reduceMotion)
-        switch expression {
-        case .neutral: break
-        case .listening: result.headScale = reduceMotion ? 1 : 1 + 0.025 * intensity
-        case .thinking: result.eyeHeight += (26 - result.eyeHeight) * intensity
-        case .speaking:
-            // Semantic speaking may open a quiet mouth, but never invents playback level.
-            result.mouthHeight = max(result.mouthHeight, 16 + 24 * intensity)
-        case .happy: result.happy = intensity
-        case .concerned: result.concerned = intensity
-        }
-        return result
-    }
-}
-
-/// Explicitly simulated, deterministic loop. Does not request audio permissions.
-@MainActor public final class DemoFaceDriver {
-    public let driver: any FaceDriver
-    public init(driver: any FaceDriver) { self.driver = driver }
-    public func step(seconds: Double) {
-        let phase = Int(max(0, seconds).truncatingRemainder(dividingBy: 12)) / 3
-        let envelope = (sin(seconds * 5) + 1) / 2
-        switch phase {
-        case 0: driver.setState(.idle)
-        case 1: driver.setState(.listening(level: envelope))
-        case 2: driver.setState(.thinking)
-        default: driver.setState(.speaking(level: envelope))
-        }
-    }
 }

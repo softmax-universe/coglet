@@ -55,6 +55,14 @@ directly, retains only the pipe's write end, and closes it when stopping. The OS
 closes that end after a parent crash or SIGKILL. This is a cooperative protocol;
 Softmax cannot make arbitrary third-party code obey it.
 
+As a backstop, before launching an adapter (and on refresh for a disabled one)
+Softmax terminates stale copies left by a dead host, so they cannot keep its
+single-instance lock. A process is stale only if it belongs to the current user,
+has been adopted by launchd (parent PID 1), and runs the manifest executable's
+file name from inside that adapter's directory. Its descendants are terminated
+with it. Do not run an adapter executable independently from that directory, for
+example as a LaunchAgent: it matches this definition.
+
 Softmax sends SIGTERM, waits a bounded interval, then uses SIGKILL for a child
 that remains running. Unexpected exits back off from one to thirty seconds.
 Exit 75 requests an immediate restart after a staged update; the new executable

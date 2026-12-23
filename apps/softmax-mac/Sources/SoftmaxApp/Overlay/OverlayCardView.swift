@@ -85,10 +85,6 @@ public final class OverlayCardStore {
         self.onUserClose = onUserClose
     }
 
-    public var liveCards: [OverlayCardState] {
-        cardOrder.compactMap { cardsByID[$0] }
-    }
-
     private var images: [String: CGImage] = [:]
     func setImage(_ image: CGImage, id: String, canvas: OverlayCanvasView) {
         images[id] = image
