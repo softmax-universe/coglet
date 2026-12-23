@@ -500,7 +500,10 @@ async fn a_queued_send_survives_a_runtime_reopen() {
     // A request_id names one send: its reply file cannot answer another.
     let again = message(3, "conversation.send", chat_send("again"));
     let refused = call(&config, again).await.unwrap();
-    assert_eq!(refused["receipt"]["error"]["code"], "permission_denied", "{refused}");
+    assert_eq!(
+        refused["receipt"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
     assert_eq!(queued(&first), 1);
     server.shutdown().await;
     drop(first);
