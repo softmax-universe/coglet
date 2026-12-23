@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 658
 source: praxis-proxy/policy (praxis-policy v0.8.0, Rust) & rossoctl/cortex
@@ -50,10 +50,78 @@ created: 2026-12-11
 - `crates/coglet-runtime/src/intercept.rs`: per-interceptor `InterceptMode` (`Pipeline::push_with_mode`). An `observe` refusal is audited as `intercept.observed`/`would_deny` and the call proceeds; `enforce` blocks the same call. Static grants (the adapter allowlist) are not `observable` and are refused in observe mode; a failed audit still denies (`cargo test --locked -p coglet-runtime --test intercept_modes`).
 - `crates/coglet-runtime/src/intercept_chain.rs`: `ChainedTrace<S: TraceSink>` hash-chains the audit trail (`record_hash = sha256(prev_hash || canonical serde_json of the record)`, genesis prev = 32 zero bytes) and `verify_chain` detects a modified, dropped or reordered record. The hash lives in the wrapper, so `TraceRecord`'s serialized shape and `Pipeline`/`MemoryTrace` behavior are unchanged; an inner sink error still denies with `DenyKind::Audit`. This is tamper-evident, not authenticated: there are no keys, so anyone able to rewrite the whole trail can recompute it, and tail truncation is only detectable against an externally retained head hash (`cargo test --locked -p coglet-runtime --test intercept_chain`).
 - `crates/coglet-runtime/src/intercept_chain.rs` also provides `sign_head` / `sign_chain_head`, `verify_signed_chain` and `verify_signed_prefix` over host-supplied `HeadSigner` / `HeadVerifier` traits. The signed message is the domain-separated preimage `coglet.intercept.chain-head.v1 || chain_len_be64 || head`, so a signature is bound to the chain length: truncation after signing, an altered record or head, a bad signature, and replay of an older signed head against a longer chain are all rejected (the last unless the caller explicitly asks for prefix verification). The runtime holds no key material, picks no algorithm and adds no crypto dependency; real key custody (key storage, rotation, the concrete signature algorithm) remains with the host/broker (`cargo test --locked -p coglet-runtime --test intercept_chain_signed`).
-- Still open: embedding `praxis-policy` (crate evaluation), in-transit redaction/response filtering, host/broker key custody and a concrete signature algorithm for the audit chain head (the host-trait signing seam is done), production dispatch attachment.
+- Still open: embedding `praxis-policy` (evaluated in [Evidence & Outcome](#evidence--outcome); nothing merged), in-transit redaction/response filtering, host/broker key custody and a concrete signature algorithm for the audit chain head (the host-trait signing seam is done), production dispatch attachment.
+
+## Evidence & Outcome
+
+### Recommendation
+
+**Conditional go** for the engine alone (`praxis-policy` with default features), behind an off-by-default Cargo feature on desktop/server profiles. **No-go** for enabling it by default, or for the `builtins` feature, which more than doubles `cogletd`. Conditions for an integration slice:
+
+1. Any `load_config_yaml` error must abort Router boot (see fail-closed below).
+2. Someone accepts about 6 MB of stripped binary growth. We found no size budget in `AGENTS.md` or `ENGINEERING.md`.
+3. iOS and Linux are built and measured first if those profiles want it. Neither was tested here.
+
+This evaluates the crate only. It does not show that the engine does better than the shipped `session_taint.rs` and `intercept.rs` pieces.
+
+### Setup
+
+- Host: `daveey-mini-1`, Apple M6 (12 cores, 32 GB), macOS 27.2.1, `rustc` / `cargo` 1.100.0.
+- Commit: `dbdac7dbe80ff36e6864554b6a694798779389ae`, copied to a throwaway directory. Crate: `praxis-policy` 0.10.0 from crates.io.
+- The host was busy (load averages 52 / 69 / 97 after the run), so treat latencies as rough.
+- Spike: these lines in `crates/coglet-runtime/Cargo.toml`, plus a `--praxis-probe` flag in `cogletd` `main` behind the feature. The engine was linked into `cogletd`, not wired into the intercept `Pipeline`.
+
+```toml
+# [features]
+praxis-policy = ["device", "dep:praxis-policy"]
+praxis-builtins = ["praxis-policy", "praxis-policy/builtins"]
+# [dependencies]
+praxis-policy = { version = "=0.10.0", optional = true }
+```
+
+### Binary size
+
+Command: `cargo build --release -p coglet-runtime --bin cogletd [--features <feature>]` (the baseline added `--locked`), then `stat -f %z`, and again after `strip`. No custom release profile.
+
+| Build | Bytes | Delta | Stripped bytes | Delta |
+| --- | --- | --- | --- | --- |
+| baseline | 27,246,832 | | 21,169,152 | |
+| `praxis-policy` | 34,879,864 | +7,633,032 (+28.0%) | 27,291,656 | +6,122,504 (+28.9%) |
+| `praxis-builtins` | 58,345,592 | +31,098,760 (+114.1%) | 45,836,680 | +24,667,528 (+116.5%) |
+
+### Cold-init latency
+
+The probe times, inside a fresh process: build a multi-thread Tokio runtime, `PolicyEngine::default()`, register APL (`install_builtins` for the builtins build), `load_config_yaml` with one route and no plugins, `initialize()`. Command: `cogletd --praxis-probe valid`, 50 sequential runs per build. The file cache was warm, and JWKS fetches and other plugin start-up are not included.
+
+| Build | Init median | p95 | max | Of which runtime (median) |
+| --- | --- | --- | --- | --- |
+| `praxis-policy` | 1.25 ms | 1.49 ms | 1.60 ms | 0.27 ms |
+| `praxis-builtins` | 1.23 ms | 1.38 ms | 1.60 ms | 0.27 ms |
+
+Whole-process time for a rejected argument (`cogletd --nope`, median of 50) was 7.42 ms baseline, 7.56 ms engine-only and 8.72 ms with builtins.
+
+### MSRV, licences and dependencies
+
+- `cargo info praxis-policy@0.10.0` declares Apache-2.0 and `rust-version` 1.92. The highest declared by any added crate is 1.92, and both feature builds compiled on the `rust-toolchain.toml` pin, 1.100.0.
+- Resolving the feature raised `serde_json` from 1.0.154 to 1.0.157 in `Cargo.lock`, so the feature builds include that bump.
+- Unique normal dependencies for `aarch64-apple-darwin`, from `cargo tree -p coglet-runtime [--features <feature>] -e normal --target aarch64-apple-darwin --prefix none`: 281 baseline, 308 engine-only (+27), 413 with builtins (+132). Licences come from `cargo metadata`.
+- Engine-only additions are all Apache-2.0 and/or MIT (some with the LLVM exception). Seven are `praxis-policy*` crates.
+- The builtins additions also carry BSD-3-Clause, ISC, BSL-1.0, Unicode-3.0, Unlicense and Zlib terms; no declared licence names GPL, MPL, EPL, CDDL, SSPL or BUSL. They pull in `aws-lc-sys` / `aws-lc-rs` (a second crypto library), `cedar-policy`, `cel`, `regorus` (OPA), `jsonwebtoken` and `redis`.
+
+### Fail-closed startup
+
+Command: `cogletd --praxis-probe <case>`. Both feature builds gave the same results.
+
+| Case | `load_config_yaml` result |
+| --- | --- |
+| `plugin`: `kind: unknown/type` | `configuration error: no factory registered for plugin kind 'unknown/type' (plugin 'mystery')` |
+| `disabled`: same, with `mode: disabled` | same error |
+| `pdp`: `global.pdp[].kind: unknown-pdp` | `configuration error: global.pdp[0] declared kind='unknown-pdp' but no factory is registered for that kind; ...` |
+
+**The load fails closed; the engine does not.** After each rejected load, `initialize()` still returned `Ok`, and `invoke_by_name("identity.resolve", ...)` on that engine returned `continue_processing = true`. So a host that logs the error and carries on should be assumed to run with no policy. The probe tried only that one hook.
 
 ## Acceptance Criteria
 
-- [ ] **Crate evaluation & footprint check:** Prototype spike embedding `praxis-policy` behind a Cargo feature flag in the Router reports binary size, cold-init latency, and MSRV compatibility, with fail-closed startup verified on an unknown policy `kind`.
+- [x] **Crate evaluation & footprint check:** Prototype spike embedding `praxis-policy` behind a Cargo feature flag in the Router reports binary size, cold-init latency, and MSRV compatibility, with fail-closed startup verified on an unknown policy `kind`.
 - [ ] **Session Taint exfiltration test:** A coglet holding both a tainted-source read grant and an external-sink write grant is blocked fail-closed when attempting to pass tainted observation data to the external sink, and succeeds when declassified or explicitly approved out-of-band.
 - [ ] **`observe` vs. `enforce` audit test:** Under `observe`, a disallowed `adapter.act` emits a signed audit event without blocking or mutating the trace; flipping to `enforce` blocks the same call deterministically and records the rejection in the journal.

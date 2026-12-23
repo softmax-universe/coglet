@@ -50,9 +50,9 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   passwords and asked for them.
 - A front tab that no extension can read, the Chrome Web Store or one of Chrome's own pages,
   is named as such. The planner says so and does not offer to try again.
-- With a page in front, the message with the facts also says to start with the open tab. As a
-  backstop, a reply that still asks which tab or page is meant, or for certain words, before any tool was
-  used is sent back to the model once. It costs one more model call, only for such replies.
+- With a page in front, the message with the facts also says to start with the open tab.
+  As a backstop, a reply that still asks which tab or page is meant, or for certain words,
+  before any tool was used is sent back to the model once. It costs one more model call, only for such replies.
   If that call fails, the first reply stands. With another app in front, or the switch off,
   asking is right and nothing is sent back.
 - The facts carry the number of the front tab, for the host alone. If the tab taken is

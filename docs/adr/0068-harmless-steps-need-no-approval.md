@@ -34,7 +34,9 @@ them at all. The causes were in several places:
   sign of English, keeps all dialogs closed, because the words can't be judged there.
 - In a dialog with something at stake the rule is the other way round: only a fixed list of
   names works, for leaving it, for choosing a day, size, color or filter, and for details.
-  Options, tabs, ticks and toggles work unless their name has an action word. Before, no
+  Options, tabs, ticks and toggles work unless their name has an action word. In other
+  dialogs, a bare OK or Yes works only where something can be picked, such as a date,
+  and not next to a text field or under a heading such as "Invite people". Before, no
   button in a dialog worked, so an unknown name there must stay refused.
 - After each batch of steps the planner is told to do what is still open, not to offer it.
 

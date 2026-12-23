@@ -181,6 +181,15 @@ def verify_helpers(app):
             app/'Contents/Helpers/coglet-browser-host', '--features', capture=True))
 
 
+def verify_linkage(app):
+    # A movie surface aborts the app when AVKit.framework is not loaded: the
+    # AVPlayerView class cannot be resolved. Check every shipped slice.
+    for arch in ('arm64', 'x86_64'):
+        libraries = run('otool', '-arch', arch, '-L', app/'Contents/MacOS/Softmax', capture=True)
+        if '/System/Library/Frameworks/AVKit.framework/' not in libraries:
+            raise RuntimeError('Softmax does not link AVKit.framework (' + arch + ')')
+
+
 def notarize(path, temp):
     # ASC key is imported into a throwaway keychain profile; no key/password
     # appears in logs or artifacts.
@@ -292,6 +301,7 @@ def main():
             'ARCHS=arm64 x86_64','ONLY_ACTIVE_ARCH=NO')
         app=archive/'Products/Applications/Softmax.app'
         verify_helpers(app)
+        verify_linkage(app)
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)

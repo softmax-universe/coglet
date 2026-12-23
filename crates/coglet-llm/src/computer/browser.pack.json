@@ -49,7 +49,7 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "1. Read the whole text first and choose. Mark little: about one sentence in ten, or only what they asked for.\n2. Find each part by a few of its words:\n\n```call\nquery {\"tab_id\": 7, \"xpath\": \"//p[contains(.,'broke its east bank')]\"}\n```\n\n3. If the whole paragraph matters, colour it:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"refs\": [\"e14\"], \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\n4. To mark one sentence in a paragraph, write the paragraph again word for word, with `mark` around the sentence. Keep its links:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"insert\", \"ref\": \"e14\", \"where\": \"instead\", \"html\": \"<p>It carried coal. <mark>In 1911 a flood broke its east bank.</mark></p>\"}]}\n```\n\n5. A note stands after the part it is about, and shows that it is not the site's text:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"insert\", \"ref\": \"e14\", \"where\": \"after\", \"html\": \"<aside style=\\\"border-left:4px solid #c90;padding:.5em 1em;background:#fffbe6;color:#111\\\"><b>Note:</b> check this date.</aside>\"}]}\n```\n\nA summary is the same box, inserted after the main heading.\n\n## Done when\n\nOnly the parts you chose stand out, and their words are unchanged. Repeat the marked sentences in your answer. Say that the marks go away on a reload, because the page itself is not saved.\n"
+   "inline_payload": "1. Read the whole text first and choose. Mark little: about one sentence in ten, or only what they asked for.\n2. Find each part by a few of its words:\n\n```call\nquery {\"tab_id\": 7, \"xpath\": \"//p[contains(.,'broke its east bank')]\"}\n```\n\n3. If the whole paragraph matters, colour it:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"refs\": [\"e14\"], \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\n4. To mark one sentence in a paragraph, write the paragraph again word for word, with `mark` around the sentence. Keep its links:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"insert\", \"ref\": \"e14\", \"where\": \"instead\", \"html\": \"<p>It carried coal. <mark>In 1911 a flood broke its east bank.</mark></p>\"}]}\n```\n\n5. A note stands after the part it is about, and shows that it is not the site's text:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"insert\", \"ref\": \"e14\", \"where\": \"after\", \"html\": \"<aside style=\\\"border-left:4px solid #c90;padding:.5em 1em;background:#fffbe6;color:#111\\\"><b>Note:</b> check this date.</aside>\"}]}\n```\n\nA summary is the same box, inserted after the main heading.\n\n## Done when\n\nOnly the parts you chose stand out, and their words are unchanged. Repeat the marked sentences in your answer. Say that the marks go away on a reload, because the page itself is not saved. If they want them next time too, see `browser/keep-edits`.\n"
   },
   {
    "path": "browser/apply-for-job",
@@ -818,7 +818,7 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "`edit` changes what the person sees in this tab, like a browser extension does. The site itself does not change, and a reload brings the page back. So do it when asked, without asking first.\n\n## A look for the whole page\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"look\", \"look\": \"dark\"}]}\n```\n\nLooks are `dark`, `light`, `dim`, `sepia`, `grey` and `normal`. `already_dark` means that the page is dark: use `dim` if they want it darker still. Only one look is on at a time, and it changes the colours of your own styles too.\n\n## Size, font, width, colours\n\nLearn the names first: `query` with `//body` and depth 4 shows ids and classes. Your styles win over the site's.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"css\", \"css\": \"body{zoom:1.25} main{max-width:46rem;margin:auto} p,li{font-family:Georgia,serif;line-height:1.7}\"}]}\n```\n\n- Bigger text: `body{zoom:1.25}` works on any site. `font-size` on some parts often misses others.\n- Stop things that move: `*{animation:none;transition:none}`. Free a header that stays on top: `header{position:static}`.\n- To hide something also when the site adds more of it, use `display:none` in `css` with its class.\n- To mark parts that a rule describes, name them with XPath:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"xpath\": \"//li[contains(., 'Remote')]\", \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\nSet the text colour whenever you set a background.\n\n## Words and parts\n\nTake refs from a snapshot or `query`. Put many texts in one edit, but split a long page: about 30 paragraphs at a time.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"text\", \"items\": [{\"ref\": \"e1\", \"text\": \"Emplois\"}, {\"ref\": \"e2\", \"text\": \"À distance\"}]}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"replace\", \"find\": \"Acme\", \"with\": \"the company\"}, {\"kind\": \"remove\", \"xpath\": \"//aside\"}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"move\", \"refs\": [\"e9\", \"e4\", \"e6\"], \"to\": \"e3\", \"where\": \"end\"}, {\"kind\": \"insert\", \"ref\": \"e1\", \"where\": \"after\", \"html\": \"<p><b>Summary:</b> three jobs, two remote.</p>\"}]}\n```\n\n- `text` puts all of it in the first piece of text. If a part has links or bold words to keep, use `insert` with `instead` and write its HTML.\n- `move` and `copy` keep the order of `refs`, so moving a list's items to the `end` of the list sorts it.\n- `where` is `before`, `after`, `start`, `end`, and for `insert` also `instead`.\n- For a new layout, read the content first, insert your version at the `start` of `<main>` or `<body>`, then remove the old parts. Use only what the page says.\n- New HTML can have `style`, tables and `<details>`. It cannot have scripts, buttons or fields. Say so if they want a working widget.\n\n## Undo\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"undo\", \"steps\": 1}]}\n```\n\nLeave out `steps` to undo everything. `undoable` tells how many are left.\n\n## If an edit is refused\n\nIt is taken back whole, the ones before it stay, and `reason` says why.\n\n- `nothing_matched`: no part has that class or path. Look at the page's real names.\n- `hides_control`, `disguises_control`, `changes_control`, `names_control`: the page has a control that buys, sends or deletes, and it must stay visible and say what it does. Choose a smaller part or another style. Do not look for a way around it.\n- `style_loads_address`, `link_not_on_page`, `image_not_on_page`: use only addresses that the page has already.\n- `sensitive_site`: the person asked for this site to be left alone.\n\n## Done when\n\nThe page that comes back reads as asked, and `changed` fits the number of parts you meant. You see text, not the picture, so say what you changed and that a reload or \"undo\" brings the page back.\n"
+   "inline_payload": "`edit` changes what the person sees in this tab, like a browser extension does. The site itself does not change, and a reload brings the page back, unless they want it to stay: see `browser/keep-edits`. So do it when asked, without asking first.\n\n## A look for the whole page\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"look\", \"look\": \"dark\"}]}\n```\n\nLooks are `dark`, `light`, `dim`, `sepia`, `grey` and `normal`. `already_dark` means that the page is dark: use `dim` if they want it darker still. Only one look is on at a time, and it changes the colours of your own styles too.\n\n## Size, font, width, colours\n\nLearn the names first: `query` with `//body` and depth 4 shows ids and classes. Your styles win over the site's.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"css\", \"css\": \"body{zoom:1.25} main{max-width:46rem;margin:auto} p,li{font-family:Georgia,serif;line-height:1.7}\"}]}\n```\n\n- Bigger text: `body{zoom:1.25}` works on any site. `font-size` on some parts often misses others.\n- Stop things that move: `*{animation:none;transition:none}`. Free a header that stays on top: `header{position:static}`.\n- To hide something also when the site adds more of it, use `display:none` in `css` with its class.\n- To mark parts that a rule describes, name them with XPath:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"style\", \"xpath\": \"//li[contains(., 'Remote')]\", \"css\": \"background:#fff3b0;color:#111\"}]}\n```\n\nSet the text colour whenever you set a background.\n\n## Words and parts\n\nTake refs from a snapshot or `query`. Put many texts in one edit, but split a long page: about 30 paragraphs at a time.\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"text\", \"items\": [{\"ref\": \"e1\", \"text\": \"Emplois\"}, {\"ref\": \"e2\", \"text\": \"À distance\"}]}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"replace\", \"find\": \"Acme\", \"with\": \"the company\"}, {\"kind\": \"remove\", \"xpath\": \"//aside\"}]}\n```\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"move\", \"refs\": [\"e9\", \"e4\", \"e6\"], \"to\": \"e3\", \"where\": \"end\"}, {\"kind\": \"insert\", \"ref\": \"e1\", \"where\": \"after\", \"html\": \"<p><b>Summary:</b> three jobs, two remote.</p>\"}]}\n```\n\n- `text` puts all of it in the first piece of text. If a part has links or bold words to keep, use `insert` with `instead` and write its HTML.\n- `move` and `copy` keep the order of `refs`, so moving a list's items to the `end` of the list sorts it.\n- `where` is `before`, `after`, `start`, `end`, and for `insert` also `instead`.\n- For a new layout, read the content first, insert your version at the `start` of `<main>` or `<body>`, then remove the old parts. Use only what the page says.\n- New HTML can have `style`, tables and `<details>`. It cannot have scripts, buttons or fields. Say so if they want a working widget.\n\n## Undo\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"undo\", \"steps\": 1}]}\n```\n\nLeave out `steps` to undo everything that is not kept. `undoable` tells how many are left.\n\n## If an edit is refused\n\nIt is taken back whole, the ones before it stay, and `reason` says why.\n\n- `nothing_matched`: no part has that class or path. Look at the page's real names.\n- `hides_control`, `disguises_control`, `changes_control`, `names_control`: the page has a control that buys, sends or deletes, and it must stay visible and say what it does. Choose a smaller part or another style. Do not look for a way around it.\n- `style_loads_address`, `link_not_on_page`, `image_not_on_page`: use only addresses that the page has already.\n- `sensitive_site`: the person asked for this site to be left alone.\n\n## Done when\n\nThe page that comes back reads as asked, and `changed` fits the number of parts you meant. You see text, not the picture, so say what you changed and that a reload or \"undo\" brings the page back.\n"
   },
   {
    "path": "browser/explain-this",
@@ -1243,6 +1243,60 @@
    "inline_payload": "1. **Broken links.** Extract the links and take each address once. Open them in one tab, one after another, and look at the title and text: \"Not found\", an empty page, or a different page than the link promises. The addresses have lost everything after `?`, so a link that needs it can look broken. Say so. For more than 20, check those in the main text first.\n\n```call\nextract {\"tab_id\": 7, \"mode\": \"links\"}\n```\n\n2. **Accessibility.** In a snapshot, look for buttons, links and pictures without a name, fields without a label, \"click here\", and headings that skip a level. Every item with an empty name is one that a screen reader cannot announce.\n3. **Search engines.** Check that there is one main heading that says what the page is about, that headings follow in order, and that links say where they go.\n4. **How it is built.** You see text and controls, not styles or source. Name a font, colour or technology only if a tool shows it to you, and otherwise say that you cannot see it.\n\n## Reporting\n\nFor each fault: where it is, in words the person can find on the page, whom it hurts, and the fix. The worst first. Count the small ones together.\n\n## Rules\n\n- \"I found 3\" is not \"there are 3\". Say what you checked and what you could not, above all colour contrast and keyboard use.\n- Press nothing that sends or changes something.\n\n## Done when\n\nThe person has a list to work through, and knows which checks were not done.\n"
   },
   {
+   "path": "browser/keep-edits",
+   "canonical_path": "browser/keep-edits",
+   "category": "browser",
+   "title": "Keep changes to a site",
+   "description": "Make a change to a site last, such as always dark or never a sidebar, and list, switch off or remove such changes.",
+   "tags": [
+    "always",
+    "forever",
+    "permanent",
+    "every",
+    "time",
+    "remember",
+    "keep",
+    "stay",
+    "save",
+    "never",
+    "again",
+    "undo",
+    "hide",
+    "dark",
+    "back"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.edit",
+     "browser.kept"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.query",
+    "browser.snapshot"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "An edit goes away when the page reloads. `keep` brings all edits made so far on this page back each time the person opens it. Use it when they say \"always\", \"from now on\", \"every time\" or \"never show me\", and not otherwise. No need to ask first.\n\n## Keep\n\nMake the edits as in `browser/edit-page`, and end with `keep`:\n\n```call\nedit {\"tab_id\": 7, \"edits\": [{\"kind\": \"css\", \"css\": \"#shorts,.shorts-shelf{display:none}\"}, {\"kind\": \"keep\", \"for\": \"site\", \"name\": \"No Shorts\"}]}\n```\n\n- `for` is `site` for a look or a rule that suits every page, and `page` for this address only.\n- Rules last longest. For something that should stay gone, use `css` with its class or id, not `remove` with a ref. Without a good name, use an XPath by its words, such as `//section[h2 = 'Shorts']`.\n- A snapshot still lists what `css` hides, so do not take that for a failure.\n- New texts come back only where the old words are still the same. A news page has other words tomorrow, so say that keeping them there makes no sense.\n- `name` is what the person sees in the list. Say what it does, in their language.\n- Never keep a step of your own, such as a part you hid only to read the page. Undo it first.\n\n## What is kept\n\n```call\nkept {\"action\": \"list\"}\n```\n\nEach one has an `id`, the site, the page if it is for one only, and whether it is `on`. Then:\n\n```call\nkept {\"action\": \"off\", \"id\": \"k1\"}\n```\n\n- `off` for \"show me the normal page for now\", `on` to bring it back, `forget` for \"stop changing this site\". Open tabs change at once.\n- \"Undo that\" right after the edit: `edit` with `undo`, which also stops it from coming back.\n- To change a kept edit, `forget` the old one, make the new edits and keep those.\n- The person can do all of this without you, on the Softmax extension's page in Chrome, under \"Your changes to websites\".\n\n## If it does not work\n\n- `nothing_to_keep`: make the edits first. Those of an earlier visit are gone after a reload.\n- `kept_full`: too many or too big. Offer to remove an old one.\n- `private_window`: nothing is kept from there. Say so.\n- A kept edit that no longer shows: the site changed. Look at its names again, `forget` the old one and make a new one.\n\n## Done when\n\nThe page reads as asked, all edits were completed, and the person knows that it stays, for which pages, and where to switch it off.\n"
+  },
+  {
    "path": "browser/plan-event",
    "canonical_path": "browser/plan-event",
    "category": "browser",
@@ -1402,6 +1456,57 @@
    "inline_payload": "1. Read the rules on the page, and find out how a move is made and how the page answers. If the board is a picture, you cannot see it: say so, and ask the person to read it out.\n2. Write the state down in your reply before each move: the board, what is ruled out, whose turn it is.\n3. Think before you press. Choose the move that rules out the most, not the first that is allowed.\n4. Make one move, then look at the answer:\n\n```call\nact {\"tab_id\": 7, \"steps\": [{\"kind\": \"type\", \"ref\": \"e3\", \"text\": \"50\"}, {\"kind\": \"click\", \"ref\": \"e4\"}]}\n```\n\n5. Correct the state from what the page says, and go on. Put several steps into one call only if no answer comes between them.\n\n## What to know\n\n- Your steps take a second or more. Games against the clock or that need the arrow keys all the time will not work.\n- If they asked for help and not for a solution, give a hint and wait.\n- Against other people, tell the person that playing for them may be against the rules, and only advise.\n- Nothing with a stake of money.\n\n## Done when\n\nThe page says that it is won, lost or finished, or the person has the next move and the reason.\n"
   },
   {
+   "path": "browser/print-page",
+   "canonical_path": "browser/print-page",
+   "category": "browser",
+   "title": "Print a page or save it as a PDF",
+   "description": "Print a web page or save it as a PDF, also without the advertisements, menus and other parts nobody wants on paper.",
+   "tags": [
+    "print",
+    "printer",
+    "pdf",
+    "save as pdf",
+    "paper",
+    "export",
+    "recipe",
+    "receipt",
+    "invoice",
+    "ticket"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.print"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.query",
+    "browser.edit",
+    "browser.keep"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. Get the page. If the site has its own \"Print\" page or a \"Download PDF\" link, that looks better: prefer it.\n2. If they want only a part (\"just the recipe\"), or the page is full of other things, take the rest away first with `edit` remove. It comes back when the page reloads.\n3. `print` with the tab. Chrome's print window opens once you have answered, with the page in front.\n4. Tell them what to do there: press Print, or choose \"Save as PDF\" as the destination and press Save.\n\n## Rules\n\n- You only open the window. Never say that it was printed or saved.\n- One page for each request. For several, open the first and offer the next.\n- For the text alone, a file from `save_text` can serve them better. Offer it if they want to edit the text.\n\n## Done when\n\nThe right page is ready, and they know that the print window opens and which button to press.\n"
+  },
+  {
    "path": "browser/query-page",
    "canonical_path": "browser/query-page",
    "category": "browser",
@@ -1497,6 +1602,56 @@
    "code_sha256": null,
    "runtime_target": null,
    "inline_payload": "1. Find the exact account or post. Names are easy to imitate, so check the handle, the picture's description or the number of followers, and say which one you took.\n2. Look at the button's state before you press it. \"Following\", \"Liked\" or `[x]` means that it is done already, and pressing would undo it.\n3. Other people see most of these, so each one is a commit. Say what it is and who will see it:\n\n```call\ncommit {\"tab_id\": 7, \"step\": {\"kind\": \"click\", \"ref\": \"e14\"}, \"summary\": \"Like Ana Costa's post of 20 Dec about the bakery\"}\n```\n\n4. Look again: the button should have changed. If it did not, look at the list of likes or follows before trying again.\n\n## Rules\n\n- For more than about five, show the list and the number first. Many in a row can get an account locked.\n- Saving to a private list or playlist shows nobody anything, but check that the list is private.\n- Never vote, rate or review for the person unless they gave you the words or the number.\n\n## Done when\n\nEach item shows its new state, and you listed any that did not work.\n"
+  },
+  {
+   "path": "browser/read-aloud",
+   "canonical_path": "browser/read-aloud",
+   "category": "browser",
+   "title": "Read a page aloud",
+   "description": "Read a page, an article, a selection or a summary to the person with a voice, and pause, go on or stop.",
+   "tags": [
+    "read aloud",
+    "read to me",
+    "listen",
+    "voice",
+    "speak",
+    "audio",
+    "hear",
+    "narrate",
+    "pause reading",
+    "stop reading"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.extract",
+     "browser.aloud"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.edit"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. A whole page or article: get the tab, then `aloud` with action speak, its tab_id and `lang` as the page's language, such as \"de\". Do not write the text out yourself: that is slow.\n2. A selection, one part or a summary: `aloud` with action speak and the text. Leave out menus, \"Share\", footnote numbers and web addresses.\n3. If the page is full of other things, take them away first with `edit` remove, or speak only the part that matters.\n4. Say in one short line what you are reading. Do not repeat the text in your answer.\n\n**A long article.** One call reads up to 60,000 letters, about an hour. For a very long page ask whether a spoken summary would do.\n\n**Pause, go on, stop.** `aloud` with that action, without looking at a page. Faster or slower needs speak again with another `speed`, in percent.\n\n## Rules\n\n- Never read out codes, passwords or card numbers.\n- unavailable means that this computer has no voice for it. Say so, and that macOS has more voices in System Settings under Accessibility, Spoken Content.\n\n## Done when\n\nThe state is speaking, or it is silent because they asked you to stop.\n"
   },
   {
    "path": "browser/read-feed",

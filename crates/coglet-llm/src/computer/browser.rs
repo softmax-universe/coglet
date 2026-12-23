@@ -19,7 +19,7 @@ pub mod watch;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 24] = [
+pub const OPERATIONS: [&str; 25] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -34,6 +34,7 @@ pub const OPERATIONS: [&str; 24] = [
     "browser.extract",
     "browser.query",
     "browser.edit",
+    "browser.kept",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -160,12 +161,6 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             }),
             json!(["tab_id", "xpath"]),
         ),
-        "browser.edit" => (
-            "chrome_edit",
-            "Change what the page last shown for tab_id looks like or says, until it reloads. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
-            json!({"tab_id": tab, "edits": {"type": "array", "items": edit::schema()}}),
-            json!(["tab_id", "edits"]),
-        ),
         "browser.batch" => (
             "chrome_act",
             "Run 1 to 20 steps in order on the page last shown for tab_id. Stops at the first failure or navigation and returns the resulting page.",
@@ -232,7 +227,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         _ => tabs::tool(capability)
             .or_else(|| media::tool(capability))
-            .or_else(|| watch::tool(capability))?,
+            .or_else(|| watch::tool(capability))
+            .or_else(|| edit::tool(capability))?,
     };
     Some((
         name,
@@ -306,6 +302,7 @@ impl Session {
                 | "browser.save_text"
                 | "browser.watches"
                 | "browser.downloads"
+                | "browser.kept"
                 | "browser.bookmarks"
                 | "browser.history"
                 | "browser.cookies"
@@ -446,22 +443,7 @@ impl Session {
             }
             "browser.edit" => {
                 let mut out = self.page(&raw["snapshot"]);
-                out["completed_edits"] = json!(raw["completed"].as_u64());
-                out["changed"] = json!(raw["changed"].as_u64());
-                out["undoable"] = json!(raw["undoable"].as_u64());
-                out["stopped_because"] = json!(
-                    ["done", "error", "navigated"]
-                        .into_iter()
-                        .find(|stop| raw["stop"] == *stop)
-                );
-                if let Some(reason) = raw["reason"].as_str() {
-                    // A fixed code. Anything else did not come from the extension's own list.
-                    let plain = |c: char| c.is_ascii_lowercase() || c == '_';
-                    let known = reason.len() <= 64 && reason.chars().all(plain);
-                    let reason = if known { reason } else { "unknown" };
-                    out["reason"] = json!(reason);
-                    out["note"] = json!(edit::advice(reason));
-                }
+                edit::outcome(raw, &mut out);
                 self.hints.edited(&mut out);
                 out
             }
@@ -517,6 +499,7 @@ impl Session {
                 }
                 out
             }
+            "browser.kept" => self.list(raw, "kept", true, edit::kept_row),
             "browser.list_tabs" | "browser.arrange_tabs" => {
                 self.read_page = true;
                 tabs::result(capability, raw)
@@ -786,6 +769,15 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("conflict", capability) if CARD_EACH_TIME.contains(&capability) => {
             "The tab has moved on. Take a snapshot, then try once more."
         }
+        ("unavailable", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page can't be read right now. It may not have loaded. Try once more now, without asking. If it fails again, say so and suggest reloading the page."
+        }
+        ("unsupported", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page is in a window without tabs, such as a pop-up or an installed web app, and Softmax works only in normal Chrome windows. Tell the person to open it in one, then ask again."
+        }
+        ("internal" | "failed", "browser.use_open_tab" | "browser.continue_tab") => {
+            "Reading the tab failed. Try once more now, without asking. If it fails again, say that you could not read the page."
+        }
         ("partly_deleted", _) => {
             "Chrome kept at least one of these cookies. Any others were deleted."
         }
@@ -794,6 +786,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("invalid_argument", "browser.edit") => {
             "An edit has a missing, extra or too long field. Limits: 20 edits; 256 refs or items; css 16384 bytes, or 2048 for style; html 32768; text 4096."
+        }
+        ("not_found" | "invalid_argument", "browser.kept") => {
+            "Take the id from chrome_kept with action list."
         }
         (_, "browser.edit") => {
             "Some edits may have been made. Take a snapshot before you try again."
