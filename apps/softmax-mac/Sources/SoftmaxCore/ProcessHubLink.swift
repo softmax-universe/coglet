@@ -175,6 +175,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             }
             // Hub-initiated (proactive) turns open on v2 when nothing is active.
             if activeTurn == nil, conversationVersion >= 2, opening, !retiredTurns.contains(turn) { activeTurn = turn }
+            if turn != activeTurn, opening, conversationVersion >= 2, !retiredTurns.contains(turn) {
+                // Busy: tell the hub, so it keeps the update instead of counting it as delivered.
+                retireTurn(turn)
+                try? send(["type": "conversation_cancel", "turn_id": turn])
+            }
             guard turn == activeTurn else { return }
             var terminal = false
             switch type {

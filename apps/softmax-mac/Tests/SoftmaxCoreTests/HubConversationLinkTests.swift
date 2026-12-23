@@ -350,4 +350,42 @@ final class HubConversationLinkTests: XCTestCase {
             XCTAssertEqual(commands[index]["audio"] as? Bool, false)
         }
     }
+
+    @MainActor func testUpdateArrivingDuringAnotherTurnIsRejectedOnTheWire() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        read -r pairing
+        echo '{"state":"connected","conversation_version":5}'
+        echo '{"type":"speech_reply","turn_id":"active","text":"one","chunk":0,"final_chunk":false}'
+        echo '{"type":"speech_reply","turn_id":"update","text":"unseen","chunk":0,"final_chunk":true}'
+        read -r cancel
+        case "$cancel" in
+            *conversation_cancel*update*|*update*conversation_cancel*)
+                echo '{"type":"speech_reply","turn_id":"active","text":"two","chunk":1,"final_chunk":true}' ;;
+        esac
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let ready = expectation(description: "ready"), done = expectation(description: "active turn continued")
+        var texts: [String] = []
+        link.onConversation = { event in
+            guard case .speech(_, let text, _, let final) = event else { return }
+            texts.append(text)
+            if final { done.fulfill() }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { if case .ready = $0 { ready.fulfill() } }
+        await fulfillment(of: [ready], timeout: 3)
+        try link.connect(HubPairing(name: "fixture", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:1"]))
+        await fulfillment(of: [done], timeout: 3)
+        XCTAssertEqual(texts, ["one", "two"])
+    }
 }

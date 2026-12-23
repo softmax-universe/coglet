@@ -708,6 +708,21 @@ async fn v5_captions_audio_and_sends_text_only_once_the_device_declines_audio() 
         ) {}
     }
     assert!(silent, "a device that declines audio gets text");
+
+    // A text turn is sent whole, so a busy device can only reject it afterwards.
+    while let Ok(m) = tokio::time::timeout(Duration::from_millis(50), v5.next()).await {
+        m.unwrap();
+    }
+    let (kept, ()) = tokio::join!(handle.speak_proactive("busy", "Later."), async {
+        assert!(matches!(next(&mut v5).await, Message::SpeechReply { .. }));
+        let turn_id = "busy".into();
+        conversation::write(&mut v5.send, &Message::ConversationCancel { turn_id })
+            .await
+            .unwrap();
+    });
+    assert!(!kept.unwrap(), "a rejected update was not delivered");
+    assert!(handle.speak_proactive("idle", "Now.").await.unwrap());
+    assert!(matches!(next(&mut v5).await, Message::SpeechReply { text, .. } if text == "Now."));
     drop(v5);
     wait_present(&handle, false).await;
 
