@@ -444,10 +444,18 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .tp-cell.num { text-align: right; }
 .tp-cell.name { display: flex; color: var(--ink); }
+/* One line for each level a row is in, under the arrows of the rows above. */
+.tp-body .tp-cell.name {
+  background: repeating-linear-gradient(90deg, transparent 0 4px, var(--line) 4px 5px, transparent 5px 16px) 0 0 / 0 100% no-repeat;
+}
+.tp-shape { display: flex; }
+.obs-root .tp-shape button:first-child { border-radius: 6px 0 0 6px; }
+.obs-root .tp-shape button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 /* Cut at its start: the folder next to the name says most. The marks keep `/` in its place. */
 .tp-prefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; color: var(--muted); }
 .tp-name { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.tp-fold { flex-shrink: 0; color: var(--muted); }
+.tp-fold { flex-shrink: 0; color: var(--ink-soft); font-size: 17px; }
+.tp-row:hover .tp-fold { color: var(--mint); }
 .tp-fold:not(:empty) { width: 16px; }
 .tp-below, .tp-cell.faint { color: var(--dim); }
 .tp-body .tp-row:nth-child(n):hover { background: var(--surface-3); }
@@ -457,6 +465,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-row.asleep .tp-cell.name { color: var(--ink-soft); }
 .tp-row.asleep .tp-cell.word { color: var(--muted); }
 .tp-row.container .tp-cell { color: var(--muted); }
+.tp-row.container .tp-cell.name { color: var(--ink); }
 .tp-row.state-running:not(.asleep) .tp-cell.word { color: var(--mint); }
 .tp-row.state-paused .tp-cell.word, .tp-cell.warn { color: var(--amber); }
 .tp-row.state-failing .tp-cell.word, .tp-row.state-failing .tp-name, .tp-cell.bad { color: var(--exc-red-hi); font-weight: 600; }

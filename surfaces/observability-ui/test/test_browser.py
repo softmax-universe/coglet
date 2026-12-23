@@ -86,7 +86,7 @@ def main():
                 grid = page.locator('.tp-grid')
                 expect(grid).to_be_visible()
                 expect(page.locator('.obs-viewport')).to_be_hidden()
-                expect(grid).to_have_attribute('role', 'grid')
+                expect(grid).to_have_attribute('role', 'treegrid')
                 page.evaluate("""() => {
                     const kid = i => ({ id: `k${i}`, label: `w${i}`, kind: 'coglet', status: i ? 'running' : 'faulted',
                         stats: { at: 1000, steps: i, failed: i % 2, busySeconds: i / 10, waiting: 0 } });
@@ -96,6 +96,19 @@ def main():
                         status: 'healthy', children: [0, 1, 2, 3].map(lane) } });
                     __many();
                 }""")
+                # It opens as a tree, folded so far that it fits, and a branch says that something in it fails.
+                expect(grid).to_have_attribute('aria-rowcount', '6')
+                lane0 = page.locator('.tp-row[data-node-id="lane0"]')
+                expect(lane0).to_have_attribute('aria-expanded', 'false')
+                expect(lane0).to_contain_text('FAULT')
+                expect(page.locator('.obs-statusbar')).to_contain_text('1000 shown')
+                lane0.locator('.tp-fold').click()
+                expect(grid).to_have_attribute('aria-rowcount', '256')
+                page.evaluate('__many()')
+                expect(grid).to_have_attribute('aria-rowcount', '256')  # an update folds nothing again
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                page.get_by_role('button', name='List', exact=True).click()
+                expect(grid).to_have_attribute('role', 'grid')
                 expect(grid).to_have_attribute('aria-rowcount', '1001')
                 assert page.locator('.tp-body .tp-row').count() < 80, 'only the rows on screen exist'
                 # In the order they are seen: rows are placed by a transform, not by their order in the page.
@@ -131,6 +144,8 @@ def main():
                 page.keyboard.press('t')
                 expect(grid).to_have_attribute('role', 'treegrid')
                 page.keyboard.press('Home')
+                page.keyboard.press('*')  # opens the rest
+                expect(grid).to_have_attribute('aria-rowcount', '1006')
                 page.keyboard.press('ArrowDown')
                 page.keyboard.press('ArrowLeft')
                 expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'false')
@@ -157,6 +172,7 @@ def main():
                 page.locator('.obs-view-toggle').click()
                 page.reload(wait_until='networkidle')
                 page.locator('.obs-view-toggle').click()
+                expect(grid).to_have_attribute('role', 'grid')  # the choice of the list was kept
                 page.locator('.obs-view-toggle').click()
 
                 # Keyboard focus ring on toolbar controls; none on plain mouse focus.
