@@ -118,7 +118,7 @@ Command: `cogletd --praxis-probe <case>`. Both feature builds gave the same resu
 | `disabled`: same, with `mode: disabled` | same error |
 | `pdp`: `global.pdp[].kind: unknown-pdp` | `configuration error: global.pdp[0] declared kind='unknown-pdp' but no factory is registered for that kind; ...` |
 
-**The load fails closed; the engine does not.** After each rejected load, `initialize()` still returned `Ok`, and `invoke_by_name("identity.resolve", ...)` on that engine returned `continue_processing = true`. A host that logs the error and carries on would run with no policy.
+**The load fails closed; the engine does not.** After each rejected load, `initialize()` still returned `Ok`, and `invoke_by_name("identity.resolve", ...)` on that engine returned `continue_processing = true`. So a host that logs the error and carries on should be assumed to run with no policy. The probe tried only that one hook.
 
 ## Acceptance Criteria
 
