@@ -1,6 +1,16 @@
 use super::*;
 use std::cell::Cell;
 
+/// Enrolled by every fixture; a test provisions its scope when it needs it.
+fn provision_grant() -> Grant {
+    Grant {
+        method: crate::provision::METHOD.into(),
+        target: None,
+        expires: 100,
+        generation: 2,
+    }
+}
+
 struct ReceiptFixture {
     authority: Authority,
     hub: EndpointId,
@@ -40,7 +50,11 @@ impl ReceiptFixture {
             .issue_invite(
                 hub,
                 std::time::Duration::from_secs(60),
-                vec![original.clone(), receipt.clone()],
+                vec![
+                    original.clone(),
+                    receipt.clone(),
+                    provision_grant(),
+                ],
             )
             .unwrap();
         authority.enroll(hub, Some(&invite)).unwrap();
@@ -193,29 +207,8 @@ fn provision_receipt_needs_the_connection_grant_and_the_target_receipt_grant() {
     let denied = Err("permission_denied".to_owned());
     // The target `hub.receipt` grant alone discloses nothing.
     assert_eq!(boundary(2, 10), denied);
-    let provision = Grant {
-        method: crate::provision::METHOD.into(),
-        target: None,
-        expires: 100,
-        generation: 2,
-    };
     f.authority
-        .open_window(std::time::Duration::from_secs(60))
-        .unwrap();
-    let invite = f
-        .authority
-        .issue_invite(
-            f.hub,
-            std::time::Duration::from_secs(60),
-            vec![provision.clone(), f.receipt.clone()],
-        )
-        .unwrap();
-    f.authority.enroll(f.hub, Some(&invite)).unwrap();
-    f.authority
-        .provision_scope(f.hub, &f.scope, &provision)
-        .unwrap();
-    f.authority
-        .provision_scope(f.hub, &f.scope, &f.receipt)
+        .provision_scope(f.hub, &f.scope, &provision_grant())
         .unwrap();
     assert_eq!(boundary(2, 10), Ok(()));
     assert_eq!(boundary(3, 10), denied);
