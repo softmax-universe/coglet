@@ -1,0 +1,12 @@
+nodename b44c6987962e
+Linux 6.18.57 x86_64
+model name	: Intel(R) Xeon(R) Platinum 8488C
+cpus 16
+MemTotal:       64781252 kB
+overlay        overlay 206327216 83896972 113983752  43% /
+0ce91916b6ee04c1699c4d530f9f0e81ee09dc9d92323d1c5dd85bc315b31be9  bin/step_history_probe
+== before 2026-12-23T15:45:08Z
+loadavg 5.03 5.63 4.61 1/656 567
+== after 2026-12-23T15:48:00Z
+loadavg 7.93 7.56 5.56 1/643 2975
+exit 0
