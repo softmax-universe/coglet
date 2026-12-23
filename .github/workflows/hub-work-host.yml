@@ -1,7 +1,7 @@
 name: hub-work-host
 # coglet-hub with `installed-work-host,private-ownership-foundation`. Both are off
 # by default, so no other job builds the installed Work host's conversation module
-# or runs its tests. A cold build cannot fit the 60s pull request budget: this
+# or runs the whole hub suite with them. A cold build cannot fit the 60s pull request budget: this
 # runs on main after a matching merge. Label a PR `hub-ci` or `full-ci` to run it
 # before merging.
 on:
