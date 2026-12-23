@@ -153,8 +153,8 @@ final class ShellModel: ObservableObject {
                                            link: ProcessHubLink(executable: helper))
             connection.onConversation = { [weak self] event in
                 guard let self else { return }
-                if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
-                    self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+                if case .presenceUpdate(_, let activeApp, let badge, let pendingUpdates) = event {
+                    self.applyHubPresenceUpdate(activeApp: activeApp, badge: badge, pendingUpdates: pendingUpdates)
                 } else { self.receiveHubTurnEvent(event) }
             }
             connection.changed = { [weak self, weak connection] in
@@ -208,6 +208,7 @@ final class ShellModel: ObservableObject {
             self?.hubConnection?.foregroundChanged($0)
             self?.realtimeVoice?.activity()
         }
+        foregroundObserver.contextChanged = { [weak self] in self?.faceHost.appContext.updateApps(from: $0) }
         foregroundObserver.start()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
@@ -219,8 +220,8 @@ final class ShellModel: ObservableObject {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
         connection.onConversation = { [weak self] event in
             guard let self else { return }
-            if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
-                self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+            if case .presenceUpdate(_, let activeApp, let badge, let pendingUpdates) = event {
+                self.applyHubPresenceUpdate(activeApp: activeApp, badge: badge, pendingUpdates: pendingUpdates)
             } else { self.receiveHubTurnEvent(event) }
         }
         connection.changed = { [weak self, weak connection] in
@@ -528,6 +529,7 @@ final class ShellModel: ObservableObject {
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
+    private var browserConnectionSubscription: AnyCancellable?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
         // Render the real controls in tests without reading/writing the person's
@@ -544,6 +546,9 @@ final class ShellModel: ObservableObject {
             service = BrowserBridgeService()
         }
         browserServiceStorage = service
+        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
+            self?.updateCompanionBrowser(bundleID: $0)
+        }
         return service
     }
     /// Non-initializing read-only browser bridge state for Observability Console.
@@ -583,8 +588,8 @@ final class ShellModel: ObservableObject {
         if let testingHubConnection, testingHubConnection.onConversation == nil {
             testingHubConnection.onConversation = { [weak self] event in
                 guard let self else { return }
-                if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
-                    self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+                if case .presenceUpdate(_, let activeApp, let badge, let pendingUpdates) = event {
+                    self.applyHubPresenceUpdate(activeApp: activeApp, badge: badge, pendingUpdates: pendingUpdates)
                 } else { self.receiveHubTurnEvent(event) }
             }
         }

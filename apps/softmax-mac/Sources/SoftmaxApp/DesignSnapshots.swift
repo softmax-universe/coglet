@@ -39,7 +39,7 @@ import SoftmaxCore
             if conversationOnly {
                 guard manifest.count == 8, Set(manifest).count == 8 else { throw CocoaError(.fileReadCorruptFile) }
             } else {
-                guard manifest.count == 129, Set(manifest).count == 129 else { throw CocoaError(.fileReadCorruptFile) }
+                guard manifest.count == 133, Set(manifest).count == 133 else { throw CocoaError(.fileReadCorruptFile) }
             }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
@@ -144,6 +144,9 @@ import SoftmaxCore
                     try capture("face-\(expression)", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
                     try capture("face-\(expression)-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 }
+                host.driver.reset()
+                try capture("app-icons", NSSize(width: 220, height: 240), appIcons(host: host, expanded: false))
+                try capture("app-icons-expanded", NSSize(width: 220, height: 240), appIcons(host: host, expanded: true))
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))
                 try capture("about-large", NSSize(width: 420, height: 420), AboutView().environment(\.softmaxTextScale, 1.6))
@@ -151,6 +154,32 @@ import SoftmaxCore
             }
         }
         try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest-\(scaleGroup).json"))
+    }
+
+    /// Icons in their real position over the head. No native app icons: those vary by macOS version.
+    private static func appIcons(host: FaceHost, expanded: Bool) -> some View {
+        let browser = RunningCompanionApp(bundleID: "com.example.browser", name: "Browser", pid: -1)
+        let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "java", pid: -1)
+        let update = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 3)
+        let state = DomainUpdateBubblesState()
+        // Collapsed also covers an app in front that is reachable only through computer use.
+        let notes = RunningCompanionApp(bundleID: "com.example.notes", name: "Notes", pid: -1)
+        state.icons = CompanionApps.icons(
+            context: .init(foreground: expanded ? browser : notes, running: [browser, game, notes],
+                           domains: ["minecraft"], browserBundleID: browser.bundleID),
+            pending: [update])
+        if expanded {
+            state.expandedID = "minecraft"
+            state.bubbles = DomainUpdateBubblesLayout.expand([update])
+        }
+        let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubbleCount: state.bubbles.count)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, onSelectDomain: { _ in })
+                .frame(width: size.width, height: size.height)
+            FacePanelView(host: host, hide: {}, resize: {}).frame(width: 120, height: 120)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     /// Keep each state in light, representative dark enum layouts, and one

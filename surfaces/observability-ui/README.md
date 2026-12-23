@@ -15,6 +15,13 @@ ui.update(snapshot); // ObservabilitySnapshot with required `scope`, `root`, `ed
 ui.destroy();
 ```
 
+`ui.select(nodeId)` selects one node and moves the camera to it (false if there is none), and
+`options.onSelectionChange(nodeIds)` reports each change, so a host can keep the selection in its URL.
+A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
+
+A Rust host can take the files from the `coglet-observability-ui` crate in this directory
+(`FILES`: name, content type and text) and serve them from one path.
+
 Open `example.html` via any static server (`python3 -m http.server 8080` inside this directory) for an interactive demo and local client-side `Import JSON` loader (`<= 2 MiB`, never uploaded).
 
 ## Settled interaction & telemetry contract
