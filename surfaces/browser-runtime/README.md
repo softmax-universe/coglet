@@ -78,13 +78,20 @@ Everywhere else the element is hidden and its coglet is stopped.
   as context. The app's own assistant is part of the app and not a coglet, so
   this one is written for the tab. It has none of the app's tools: it cannot see
   the screen, open apps or control Chrome.
-- **Voice**: the browser reads the answers aloud with a system voice, not the
-  app's. The microphone button shows only if the browser recognizes speech on
-  this computer, because otherwise it would send the sound to its maker.
-  Submitting, the microphone and Escape interrupt an answer.
-- **The face** is the app's flat bear drawn on a canvas. `build.sh` copies the
-  expressions from `apps/softmax-mac`. The app's 3D bear, props and scenes are
-  not here.
+- **Voice**: hold Option (Alt) anywhere on the page, talk, and let go. The
+  microphone button does the same until a pause. The browser reads the answers
+  aloud with a system voice, not the app's. Submitting, talking and Escape
+  interrupt an answer. The app's own key, the right Option, reaches the page too, so
+  while the app runs use the left one.
+- **Where the sound goes**: speech is recognized on this computer if the browser can
+  do that. Otherwise the browser sends the sound to its maker's service, Chrome to
+  Google's. With the attribute `on-device` that never happens, and there is no
+  microphone where the browser cannot do without.
+- **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
+  its flat bear in a browser without a graphics processor. `build.sh` copies the
+  expressions from `apps/softmax-mac`. The app's props and scenes are not here.
+- **In the corner**: with the attribute `floating` the bear is at the bottom right of
+  the window with nothing around it, as the app shows it on the screen.
 - **Whether the app runs** comes from the
   [Softmax extension](https://github.com/softmax-universe/chromelet), which
   answers only pages of Cogora's host. The bear goes away up to a minute after
@@ -98,6 +105,9 @@ Everywhere else the element is hidden and its coglet is stopped.
 - **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
   because its element has the attribute `always`. It talks to `cogent` below the
   user's path, or to another with `?cogent=PATH`.
+- **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
+  serves the live page on this computer with the bear in its corner. Whoever can open
+  it acts as the token's user, so it binds to loopback and refuses other web pages.
 
 ## Softmax Connect
 
@@ -163,6 +173,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
+
+`node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 
 `build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for
 the two `cargo` commands, or change the last argument.

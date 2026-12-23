@@ -4,11 +4,18 @@
 //   <coglet-babybear coglet="demo/babybear"></coglet-babybear>
 //
 // The coglet runs in this tab, holds the conversation and picks the expression.
-// This draws it, and a click opens a field to talk to it. `coglet` is the path of
+// This draws it. `coglet` is the path of
 // the stored coglet, below the user's own path unless it starts with a slash.
 //
 // With `cogent="PATH"`, a coglet that Cogora runs answers and holds the conversation
 // (guests/cogent.rs). PATH is resolved as for `coglet`.
+//
+// A click opens a field to type in. Holding Option (Alt) listens, and letting go sends
+// what was said, as in the app. With the attribute `on-device` nothing listens unless the
+// browser recognizes speech on this computer (babybear/voice.js).
+//
+// With the attribute `floating` the bear is in the bottom right corner of the window, as
+// the app's is on the screen. Otherwise it is where the element is.
 //
 // The bubble starts with the text of the attribute `greeting`, and `talk()` opens the
 // field as a click does.
@@ -26,7 +33,12 @@ import { emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
+/** Seconds that Option is held at least. Shorter is a slip. */
+const HOLD = 0.25;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** Around the floating bear, in the colors that the app has for the same. */
+const GLOWS = { listening: "#f4f2f8cc", speaking: "#ff2d9a80", thinking: "#9c8fc280" };
 
 class Babybear extends HTMLElement {
   #player = new Player(expressions);
@@ -39,6 +51,7 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
+  #held; // since when Option is held down to talk
 
   connectedCallback() {
     if (this.#button) return;
@@ -58,6 +71,14 @@ class Babybear extends HTMLElement {
       form { display: flex; gap: .25rem; margin-top: .5rem; }
       input { font: inherit; flex: 1; min-width: 0; padding: .25rem .5rem; }
       form button { font: inherit; padding: .25rem .4rem; }
+      :host([floating]) { position: fixed; right: .5rem; bottom: .5rem; z-index: 2147483000; width: min(18rem, 100vw - 1rem);
+        display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+      :host([floating]) > * { pointer-events: auto; }
+      :host([floating]) #bear { order: 1; width: 120px; pointer-events: auto; filter: drop-shadow(0 0 3px var(--glow, #9c8fc21a)) drop-shadow(0 7px 12px #0006); }
+      :host([floating]) canvas { transform: scale(1.12); }
+      :host([floating]) :is(#bubble, form) { box-sizing: border-box; max-width: 100%; border: 0; border-radius: .75rem;
+        background: Canvas; color: CanvasText; box-shadow: 0 .1rem .8rem #0005; }
+      :host([floating]) form { width: 100%; margin: 0 0 .5rem; padding: .4rem; }
     </style>
     <p id="bubble" aria-live="polite"></p>
     <button id="bear" part="bear" type="button"><canvas></canvas></button>
@@ -95,16 +116,9 @@ class Babybear extends HTMLElement {
     this.shadowRoot.addEventListener("keydown", (event) => { if (event.key === "Escape") this.#quiet(); });
     this.#mic.addEventListener("click", () => {
       if (this.#listening) return this.#listening.finish();
-      this.#quiet();
-      this.#listening = listen((text) => {
-        this.#listening = undefined;
-        this.#mic.setAttribute("aria-pressed", "false");
-        this.#show("idle");
-        this.#ask(text, true);
-      });
-      this.#mic.setAttribute("aria-pressed", "true");
-      this.#show("listening");
+      this.#listen(false);
     });
+    this.#holdToTalk();
     this.#sound.hidden = !canSpeak;
     const aloud = (now) => {
       localStorage.setItem("babybear-aloud", now);
@@ -119,7 +133,47 @@ class Babybear extends HTMLElement {
   async talk() {
     this.#form.hidden = false;
     this.#field.focus();
-    this.#mic.hidden = !await canListen();
+    this.#mic.hidden = !await canListen(this.hasAttribute("on-device"));
+  }
+
+  #listen(held) {
+    this.#quiet();
+    const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, (text, trouble) => {
+      if (trouble) this.#bubble.textContent = trouble;
+      if (this.#listening !== mine) return;
+      this.#listening = undefined;
+      this.#mic.setAttribute("aria-pressed", "false");
+      this.#show(text ? "thinking" : "idle");
+      this.#ask(text, true);
+    });
+    this.#mic.setAttribute("aria-pressed", "true");
+    this.#show("listening");
+  }
+
+  /** Any other key or a click means that Option was not meant for Babybear. */
+  #holdToTalk() {
+    const drop = () => {
+      if (this.#held === undefined) return;
+      this.#held = undefined;
+      this.#listening?.cancel();
+    };
+    addEventListener("keydown", async (event) => {
+      if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) return drop();
+      if (event.repeat || this.#held !== undefined || this.hidden) return;
+      const held = this.#held = seconds();
+      if (await canListen(this.hasAttribute("on-device")) && this.#held === held) this.#listen(true);
+    }, true);
+    addEventListener("keyup", (event) => {
+      if (event.key !== "Alt" || this.#held === undefined) return;
+      event.preventDefault(); // Elsewhere than on a Mac it would open the browser's menu.
+      if (seconds() - this.#held < HOLD) return drop();
+      this.#held = undefined;
+      if (!this.#listening) return;
+      this.#show("thinking");
+      this.#listening.finish();
+    }, true);
+    addEventListener("pointerdown", drop, true);
+    addEventListener("blur", drop);
   }
 
   #ask(text, voice) {
@@ -227,10 +281,12 @@ class Babybear extends HTMLElement {
   #draw() {
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
     if (this.hidden || !this.isConnected) return;
-    const pixels = Math.round(this.clientWidth * devicePixelRatio);
+    const pixels = Math.round(this.#button.clientWidth * devicePixelRatio);
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
     draw(this.#canvas.getContext("2d"), this.#player.pose(seconds(), calm.matches));
-    this.#button.setAttribute("aria-label", `Babybear, ${this.#player.showing}`);
+    const { showing } = this.#player;
+    this.#button.setAttribute("aria-label", `Babybear, ${showing}`);
+    this.#button.style.setProperty("--glow", GLOWS[showing] ?? "");
     const again = () => this.#draw();
     // Even a still face has to return from a poke.
     this.#next = calm.matches ? { timer: setTimeout(again, 500) } : { frame: requestAnimationFrame(again) };
