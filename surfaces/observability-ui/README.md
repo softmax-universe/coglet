@@ -26,7 +26,12 @@ grows until the person moves the camera. `options.toolbar` is an element of the 
 One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
 tree, folded so far that it fits on a page. The row of a folder, or of a folded coglet, adds up everything in it and
 turns to FAULT if anything in it fails. **List** shows all coglets in one order instead; the choice is kept in
-`localStorage`, which the Softmax app empties when it quits. A node says
+`localStorage`, which the Softmax app empties when it quits.
+
+The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
+arrow keys, `Home` and `End`; `Enter` or a double click takes the first size back. Sizes are kept like that choice.
+
+A node says
 what it did in `stats`; every field is optional, and a column that no node fills is not shown:
 
 | Field | Meaning | Columns |
