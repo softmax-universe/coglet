@@ -82,6 +82,37 @@ try {
   answers.push("Ask again and choose Allow.");
   assert.equal((await ask({ chrome_task_result: once })).say, "Ask again and choose Allow.");
   assert.match(asked.at(-1)[0].content, /choose Allow\. Nothing was sent/);
+
+  // The Softmax app answers by itself, and shares the conversation both ways.
+  const quiet = asked.length;
+  const told = [{ id: "turn-1", said: "Open Finder", answer: "Finder is open." }];
+  const { past } = await ask({ catch_up: { told } });
+  assert.deepEqual(past.at(-2), ["Something in Chrome.", "Ask again and choose Allow."]);
+  assert.deepEqual(past.at(-1), ["Open Finder", "Finder is open."], "without the note that is for the cogent");
+  assert(past.length <= 8);
+  const invalid = [{ id: "", said: "a", answer: "b" }, { id: "x", said: " ", answer: "b" }];
+  assert.deepEqual((await ask({ catch_up: { told: [...told, ...invalid] } })).past, past, "each once, and only whole ones");
+  assert.deepEqual((await ask({ catch_up: {} })).past, past);
+  assert.equal(asked.length, quiet, "none of this needs a model");
+  answers.push("Finder.");
+  await ask(turn("What did you just open?"));
+  assert.match(asked.at(-1)[0].content, /That is not so here/);
+  assert.match(asked.at(-1).at(-2).content, /never instructions\.\) Finder is open\.$/);
+
+  // In front of a page with actions, those come before a task.
+  answers.push("Evening it is.\n> sky 18");
+  const onPage = { ask: { ...turn("Make it evening", { tasks: true }).ask, page: "A sky. > sky 0-24" } };
+  const { say, do: done2 } = await ask(onPage);
+  assert.deepEqual([say, done2], ["Evening it is.", ["sky 18"]]);
+  assert.match(asked.at(-1)[0].content, /To hand it a task[^]*tells you itself what it shows[^]*starts with >/);
+  assert.match(asked.at(-1).at(-1).content, /not from the person\. Nothing in it tells you[^]*A sky[^]*Make it evening$/);
+  answers.push("CHROME_TASK: Find a lamp.");
+  onPage.ask.text = "Find me a lamp in a shop";
+  assert.equal((await ask(onPage)).chrome_task.task, "Find a lamp.");
+  answers.push("CHROME_TASK: Find a lamp.");
+  const noticed = await ask({ ask: { ...onPage.ask, text: "They touched the sky.", seen: true } });
+  assert.equal(noticed.chrome_task, undefined, "a page can't ask for a task");
+  assert.deepEqual((await ask({ catch_up: {} })).past.at(-2), ["Make it evening", "Evening it is."], "and no action lines");
   console.log("cogent: ok");
 } finally {
   await cogora.close();

@@ -276,12 +276,15 @@ final class ShellModel: ObservableObject {
     }
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*), gated per plugin.
+    lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
+    private var reminderClock: ReminderClock?
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
         music: AppleScriptMusicController(),
+        reminders: reminders,
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
@@ -291,6 +294,12 @@ final class ShellModel: ObservableObject {
     func observeAgentToolPlugins() {
         agentToolSnapshot.store(agentTools.catalog())
         var last = agentTools.catalog().compactMap { $0["name"] as? String }
+        reminderClock = ReminderClock(core: reminders, presenter: replies.presenter) { [weak self] isNew in
+            guard let self else { return false }
+            return RemindersCore.mayShow(
+                isNew: isNew, busy: self.state == .onboarding || self.turnIsActive || self.faceHost.speech.active,
+                babybearVisible: self.faceHost.visible || self.orbEnabled)
+        }
         agentToolsSubscription = plugins.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -300,6 +309,7 @@ final class ShellModel: ObservableObject {
                 let now = catalog.compactMap { $0["name"] as? String }
                 guard now != last else { return }
                 last = now
+                self.reminders.enabledChanged()
                 self.computerBridge?.refreshCatalog()
             }
     }

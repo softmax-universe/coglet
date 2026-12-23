@@ -6,7 +6,7 @@ pub(super) fn inbox_identity(method: &str, target: &Value, original: &Value) -> 
 }
 
 impl RuntimeService {
-    fn dispatch_snapshot(&self) -> &Runtime {
+    pub(super) fn dispatch_snapshot(&self) -> &Runtime {
         self.state
             .staged_boundary
             .as_ref()

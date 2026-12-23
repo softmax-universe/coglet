@@ -212,7 +212,7 @@ impl RuntimeService {
 
     /// Fail closed: a field this module does not know must be at its default.
     fn refuse_uncarried(old: &ServiceState, seed: &ServiceState) -> Result<()> {
-        const CARRIED: [&str; 9] = [
+        const CARRIED: [&str; 10] = [
             "runtime",
             "router",
             "dispatches",
@@ -221,6 +221,8 @@ impl RuntimeService {
             // History, or derived from what is carried.
             "completed_segments",
             "dispatch_order",
+            // Bound again by the host on every open.
+            "message_names",
             "staged_boundary",
             "fenced_staged_prefix",
         ];

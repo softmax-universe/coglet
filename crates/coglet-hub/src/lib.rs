@@ -18,6 +18,7 @@ pub use browser::{
 pub mod app_presence;
 pub mod browser;
 pub mod build;
+pub mod cogent_router;
 pub mod face_presence;
 #[cfg(feature = "optimizer-operator")]
 pub mod gate;
@@ -167,6 +168,7 @@ impl Store {
         #[cfg(feature = "private-ownership-foundation")]
         kernel::private_ownership::initialize(&tx)?;
         mail_routing::initialize(&tx)?;
+        cogent_router::initialize(&tx)?;
         tx.commit()?;
         Ok(Self { db })
     }

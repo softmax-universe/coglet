@@ -7,9 +7,9 @@ MUST/SHOULD follow RFC 2119. Grammars come from
 Approval and rationale:
 [cogent namespace and messages](../docs/specs/proposed/2026-12-17-cogent-namespace-and-messages.md).
 
-**Implementation status:** the file (A) and address resolution (B) are
-implemented. Delivery (C) and route tables (D) are not: no message is admitted
-or sent, and a file with `routes` is refused.
+**Implementation status:** the file (A), address resolution (B), delivery (C)
+and the router's place (E) are implemented. Route tables (D) are not: a file with
+`routes` is refused, so a message without `to` fails with `not_found`.
 
 ## A. The operator's file is the namespace
 
@@ -159,3 +159,17 @@ A message carries an optional text key `to` in its action `args`. The common
    domain for it. Reserved domains still cannot be diverted.
 7. If a restart with a changed file removes a child or one of its domains, the
    clauses that relied on it become `self`, as today, and the revision advances.
+
+## E. Where the router runs
+
+The router MUST run in the runtime's process, because the router protocol has no
+request for a coglet to send a message. `coglet-runtime` defines the
+`MessageStore` interface and `coglet-hub` implements it over a local Store, so
+`coglet-runtime` does not depend on `coglet-hub`.
+
+The `cogent-host <config>` binary of `coglet-hub` runs `cogletd
+--router-service` with the router, and keeps its Store in `cogent-router.db`
+beside `authority_path`. Plain `cogletd` validates the file but admits and sends
+no message. The router starts once the local coglets have recovered, and MUST NOT
+need the router hub to be reachable. It delivers nothing while the kill switch is
+latched.

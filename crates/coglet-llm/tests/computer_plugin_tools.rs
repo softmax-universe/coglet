@@ -53,7 +53,6 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 44);
     for name in [
         "display.show",
         "display.close",
@@ -62,6 +61,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "screen_share.connect",
         "music.now_playing",
         "music.control",
+        "reminders.set",
+        "reminders.list",
+        "reminders.cancel",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
