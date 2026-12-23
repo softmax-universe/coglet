@@ -144,7 +144,9 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
         .collect();
     assert!(names.contains(&"chrome_act") && !names.iter().any(|n| n.contains("commit")));
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains("You cannot submit, send, buy"));
+    assert!(system.contains("You cannot submit any other form, send, buy"));
+    assert!(system.contains("Do what the request needs without asking first"));
+    assert!(system.contains("Never answer with an offer to do what was already asked"));
     assert!(system.contains("that includes donation requests"));
     let opened = &results(&requests[1])[0];
     // Page text can't forge a second control line.
@@ -155,6 +157,86 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
     let acted = &results(&requests[2])[1];
     assert_eq!(acted["completed_steps"], 1);
     assert_eq!(acted["stopped_because"], "navigated");
+    // The page is new, so there is nothing to go on with yet.
+    assert!(acted.get("next").is_none());
+}
+
+#[test]
+fn an_open_menu_is_not_the_end_of_the_task() {
+    let menu = |chosen: &str| {
+        let mut page = page(7, 3, "Size");
+        let options = ["Small", "Large"].iter().enumerate();
+        page["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .extend(options.map(|(i, name)| {
+                json!({"ref":format!("e{}", i + 2),"role":"option","name":name,"interactive":true,
+                "disabled":false,"checked":(*name == chosen).to_string()})
+            }));
+        json!({"tab_id":7,"nav_seq":3,"completed":1,"stop":"done","snapshot":page})
+    };
+    let click = |element: &str| {
+        let steps = json!([{"kind":"click","ref":element}]);
+        calls(vec![call("chrome_act", json!({"tab_id":7,"steps":steps}))])
+    };
+    let (planner, requests, server) = provider(4, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => click("e1"),
+        2 => click("e3"),
+        _ => say("Large is chosen."),
+    });
+    planner
+        .run(
+            "k",
+            "choose size large on this page",
+            &catalog(),
+            |cap, args| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ if args["steps"][0]["ref"] == "e1" => menu(""),
+                    _ => menu("Large"),
+                })
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let opened = &results(&requests[2])[1];
+    let seen = opened["untrusted_page"].as_str().unwrap();
+    assert!(seen.contains(r#"[e3] "option" "Large" [ ]"#), "{seen}");
+    let next = opened["next"].as_str().unwrap();
+    assert!(next.contains("An open menu is not a choice yet"));
+    assert!(
+        next.contains("Only submitting, sending, buying, publishing and deleting are the person's")
+    );
+    let chosen = results(&requests[3])[2]["untrusted_page"].clone();
+    assert!(chosen.as_str().unwrap().contains(r#""Large" [x]"#));
+}
+
+#[test]
+fn a_step_that_failed_brings_no_reminder_to_go_on() {
+    for stop in ["error", "dialog", "navigated", "done"] {
+        let (planner, requests, server) = provider(3, |turn, _| match turn {
+            0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            1 => calls(vec![call(
+                "chrome_act",
+                json!({"tab_id":7,"steps":[{"kind":"click","ref":"e1"}]}),
+            )]),
+            _ => say("Stopped."),
+        });
+        planner
+            .run("k", "open the menu on this page", &catalog(), |cap, _| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":0,"stop":stop,"snapshot":page(7, 3, "Size")}),
+                })
+            })
+            .unwrap();
+        server.join().unwrap();
+        let acted = results(&requests.lock().unwrap()[2])[1].clone();
+        assert_eq!(acted["stopped_because"], stop);
+        assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+    }
 }
 
 #[test]

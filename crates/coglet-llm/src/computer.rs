@@ -113,6 +113,22 @@ fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
 /// Hears each step of a turn as it happens: its kind and what it held.
 type Trace = Box<dyn Fn(&str, Value) + Send + Sync>;
 
+/// One client for all turns, so that a turn finds a connection that is still open.
+fn client() -> Result<reqwest::blocking::Client> {
+    static SHARED: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
+    if let Some(client) = SHARED.get() {
+        return Ok(client.clone());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(REPLY)
+        // Long enough for the next request, short enough that a change of network or a
+        // sleep rarely leaves a dead connection behind.
+        .pool_idle_timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|_| "planner setup failed")?;
+    Ok(SHARED.get_or_init(|| client).clone())
+}
+
 pub struct Planner {
     client: reqwest::blocking::Client,
     model: String,
@@ -144,10 +160,7 @@ impl Planner {
             deadline: None,
             language: None,
             trace: None,
-            client: reqwest::blocking::Client::builder()
-                .timeout(REPLY)
-                .build()
-                .map_err(|_| "planner setup failed")?,
+            client: client()?,
         })
     }
     /// Host-only clock seam; never controlled by the model or wire input.
