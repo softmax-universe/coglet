@@ -323,6 +323,45 @@ fn maps(engine: &mut Engine) {
         });
 }
 
+/// A table as CSV. Cells that a spreadsheet would run as a formula stay text.
+pub fn csv(rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> {
+    fn line(out: &mut String, cells: impl Iterator<Item = String>) -> Made<()> {
+        for (n, cell) in cells.enumerate() {
+            if n > 0 {
+                out.push(',');
+            }
+            let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r'])
+                && cell.replace(',', "").parse::<f64>().is_err();
+            let cell = if formula { format!("'{cell}") } else { cell };
+            if cell.contains([',', '"', '\n', '\r']) {
+                *out += &format!("\"{}\"", cell.replace('"', "\"\""));
+            } else {
+                *out += &cell;
+            }
+            fits(out.len(), MAX_TEXT)?;
+        }
+        out.push('\n');
+        Ok(())
+    }
+    let show = |value: Option<&Dynamic>| match value {
+        Some(value) if !value.is_unit() => super::display(value),
+        _ => String::new(),
+    };
+    let names: Vec<String> = columns.iter().map(super::display).collect();
+    let mut out = String::new();
+    line(&mut out, names.iter().cloned())?;
+    for row in rows {
+        let Some(row) = row.read_lock::<Map>() else {
+            return Err("each row must be a map".into());
+        };
+        line(
+            &mut out,
+            names.iter().map(|name| show(row.get(name.as_str()))),
+        )?;
+    }
+    Ok(out)
+}
+
 fn sort_key(value: &Dynamic) -> Value {
     match value.read_lock::<ImmutableString>() {
         Some(text) => clip(&text, SORT_BYTES).into(),

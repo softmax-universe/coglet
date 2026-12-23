@@ -10,17 +10,20 @@ use std::{
 };
 
 pub mod code;
+pub mod media;
 pub mod tabs;
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 19] = [
+pub const OPERATIONS: [&str; 21] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
     "browser.list_tabs",
     "browser.arrange_tabs",
+    "browser.media",
+    "browser.save_text",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -248,7 +251,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             json!({"tab_id": tab, "origin": origin, "names": {"type": "array", "items": {"type": "string"}}, "summary": summary}),
             json!(["tab_id", "origin", "names", "summary"]),
         ),
-        _ => tabs::tool(capability)?,
+        _ => tabs::tool(capability).or_else(|| media::tool(capability))?,
     };
     Some((
         name,
@@ -313,6 +316,7 @@ impl Session {
                 | "browser.use_open_tab"
                 | "browser.list_tabs"
                 | "browser.arrange_tabs"
+                | "browser.save_text"
                 | "browser.downloads"
                 | "browser.bookmarks"
                 | "browser.history"
@@ -507,6 +511,11 @@ impl Session {
                 self.read_page = true;
                 tabs::result(capability, raw)
             }
+            "browser.media" => {
+                self.read_page = true;
+                media::result(raw)
+            }
+            "browser.save_text" => media::saved(raw),
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -699,6 +708,11 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
+        }
+        (code, "browser.media" | "browser.save_text")
+            if media::advice(capability, code).is_some() =>
+        {
+            media::advice(capability, code).unwrap_or_default()
         }
         (code, "browser.list_tabs" | "browser.arrange_tabs") if tabs::advice(code).is_some() => {
             tabs::advice(code).unwrap_or_default()

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 30] = [
+pub const CAPABILITIES: [&str; 32] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -22,6 +22,8 @@ pub const CAPABILITIES: [&str; 30] = [
     "browser.continue_tab",
     "browser.list_tabs",
     "browser.arrange_tabs",
+    "browser.media",
+    "browser.save_text",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -498,14 +500,14 @@ impl Planner {
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or("invalid tool arguments")?;
-                let edit = cap == "browser.edit";
-                if raw.len() > if edit { 65_536 } else { 16_384 } {
+                let long = matches!(cap, "browser.edit" | "browser.save_text");
+                if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err("tool arguments too large".into());
                 }
                 let args = match serde_json::from_str::<Value>(raw) {
                     Ok(args) => args,
-                    // Cut off in the middle of a long edit. Nothing was sent, so it can be split.
-                    Err(_) if edit => {
+                    // Cut off in the middle of a long text. Nothing was sent, so it can be split.
+                    Err(_) if long => {
                         let last = messages.iter_mut().rfind(|m| m["role"] == "assistant");
                         let calls = last.and_then(|m| m["tool_calls"].as_array_mut());
                         for cut in calls
@@ -516,7 +518,7 @@ impl Planner {
                             cut["function"]["arguments"] = json!("{}");
                         }
                         messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":
-                            json!({"error":"cut_off","note":"That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."}).to_string()}));
+                            json!({"error":"cut_off","note":"That was too long to write in one reply, so nothing was changed or saved. Send a smaller part, then go on with the next."}).to_string()}));
                         continue;
                     }
                     Err(_) => return Err("invalid tool arguments".into()),

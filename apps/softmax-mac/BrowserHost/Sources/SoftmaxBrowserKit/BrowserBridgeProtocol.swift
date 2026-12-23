@@ -211,7 +211,8 @@ public enum BrowserOperationPolicy {
     /// Host-only operations the app may send; never reachable from guest args.
     public static let hostOnlyOperations: Set<String> = [
         "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
-        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs"
+        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs",
+        "task.media", "task.save_text"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)

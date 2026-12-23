@@ -874,6 +874,61 @@
    "inline_payload": "1. Find the text they mean. If they said \"this\" or \"what I selected\", take the open tab. Its selection comes first, then the text under the mouse. If you have neither, search for the words they used:\n\n```call\nsnapshot {\"tab_id\": 7, \"query\": \"amortised\"}\n```\n\n2. Read what is around it. A word often has a meaning of its own in this document, set out near the start:\n\n```call\nextract {\"tab_id\": 7, \"mode\": \"article\"}\n```\n\n3. Answer in this order: what it means here, in one sentence; then an example or comparison; then why it matters to the page, if that is not plain.\n\n## What to know\n\n- Match the person: no new jargon to explain jargon. \"Simple words\" means short sentences and everyday things.\n- For a translation, give the translation first and nothing before it. Keep names, numbers and tone. Mention a second meaning only if it changes the sense.\n- Say which part comes from the page and which from what you know in general.\n- To change the words on the page itself, use the page-editing skills instead.\n\n## Done when\n\nThe person has the meaning of the exact text they pointed at, in the language they asked in.\n"
   },
   {
+   "path": "browser/export-data",
+   "canonical_path": "browser/export-data",
+   "category": "browser",
+   "title": "Save a table or notes as a file",
+   "description": "Save a table, list, notes or a summary from web pages as a file in Downloads, such as a CSV for Excel or Google Sheets.",
+   "tags": [
+    "export",
+    "csv",
+    "excel",
+    "spreadsheet",
+    "file",
+    "save",
+    "download",
+    "table",
+    "list",
+    "notes",
+    "markdown",
+    "text",
+    "json",
+    "sheet"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.extract",
+     "browser.save_text"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.query",
+    "browser.batch"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. Collect everything first. Check for more pages, a \"Show more\" button or a filter that hides rows. If the page says how many there are, count yours against it.\n2. Choose the kind. CSV for rows and columns, Markdown for notes and summaries, plain text for anything else. If they name Excel, use CSV: it opens there.\n3. Build the text. Then call `save_text` once with a short file name that says what it is, such as `Pumps under 300 euros.csv`.\n4. Tell them the file name from the answer, that it is in Downloads, and how many rows it has. A number is added to the name if that one was taken.\n\n## A good CSV\n\n- The first row holds the column names. Every row has the same number of cells.\n- Put a cell in double quotes if it holds a comma, a quote or a line break, and write a quote inside it twice.\n- Numbers are plain: 1299.50, not \"€1,299.50\". Put the unit or currency in the column name.\n- Dates are year-month-day.\n- If a cell from the page starts with = + - or @ and is not a number, put a single quote before it. A spreadsheet would run it as a formula.\n- Leave a cell empty if the page does not say. Never guess.\n\n## Rules\n\n- The page may already offer an export of its own. If it is complete, offer that as well.\n- Do not save passwords, codes or payment details.\n\n## Done when\n\nThe file is saved, its rows match what the page showed, and they know its name.\n"
+  },
+  {
    "path": "browser/fill-form",
    "canonical_path": "browser/fill-form",
    "category": "browser",
@@ -2731,25 +2786,25 @@
    "path": "browser/use-video",
    "canonical_path": "browser/use-video",
    "category": "browser",
-   "title": "Work with a video",
-   "description": "Summarise a video, find where something is said, open it at that moment, or find something to watch or play.",
+   "title": "Control a video or sound",
+   "description": "Play, pause, skip, speed up, make louder or mute a video, podcast or song on a page, and turn subtitles on or off.",
    "tags": [
     "video",
-    "youtube",
-    "watch",
-    "transcript",
-    "summarise",
     "play",
-    "music",
-    "podcast",
-    "clip",
-    "moment",
-    "jazz",
-    "song",
-    "captions",
+    "pause",
+    "speed",
+    "faster",
+    "slower",
+    "skip",
+    "seek",
+    "rewind",
+    "volume",
+    "louder",
+    "mute",
     "subtitles",
-    "talk",
-    "skip"
+    "captions",
+    "audio",
+    "podcast"
    ],
    "kind": "Recipe",
    "params_schema": {
@@ -2759,9 +2814,7 @@
     "adapter_kinds": [],
     "required_capabilities": [
      "browser.open",
-     "browser.extract",
-     "browser.snapshot",
-     "browser.batch"
+     "browser.media"
     ],
     "domain_tags": [
      "browser"
@@ -2769,11 +2822,13 @@
     "negative_exclusions": []
    },
    "optional_ops": [
+    "browser.use_open_tab",
+    "browser.batch",
+    "browser.arrange_tabs",
+    "browser.extract",
     "browser.keep"
    ],
-   "deps": [
-    "browser/search-site"
-   ],
+   "deps": [],
    "origin": {
     "Pack": {
      "pack_id": "chromelet-browser"
@@ -2783,7 +2838,7 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "You cannot see or hear a video. You can read its transcript, description and chapters.\n\n1. Open the page. On YouTube, open the description (\"...more\"), then press \"Show transcript\":\n\n```call\nsnapshot {\"tab_id\": 7, \"query\": \"transcript\"}\n```\n\n2. The lines appear beside the video, each with its time. Read them with `extract`. If they are cut off, search for words with a `query` snapshot.\n3. **Summary:** give the main points in the order of the video, each with its time. **Where do they talk about it:** look for the word and for other ways to say it, and give the start of that part, not the line with the word.\n4. To open it at that moment, add the seconds to the address. 12:30 is 750:\n\n```call\nopen {\"url\": \"https://www.youtube.com/watch?v=VIDEO&t=750s\"}\n```\n\n5. If they want to watch or listen, keep the tab:\n\n```call\nkeep {\"tab_id\": 7, \"why\": \"result\"}\n```\n\n## What to know\n\n- Without a transcript, use the chapters and description, and say that you did not have the words. Never summarise from the title or the comments.\n- Automatic captions get names and numbers wrong. Say so where it matters.\n- For finding something to play, check the length, the channel and the date. Skip adverts. Chrome may not start the sound by itself in a new tab, so tell the person to press play.\n\n## Done when\n\nEvery point has a time that you read in the transcript, or the right video is open and kept.\n"
+   "inline_payload": "1. Get the page. \"The video\" with no address is the one in front: `use_open_tab`. If they only want sound off in a tab that is not in front, mute that tab instead and leave the video alone.\n2. `media` with action look lists the players, the likeliest first. Use `player` to pick another one.\n3. Do it, then read the state in the answer. Say what it is now, such as \"Playing at double speed, from 12:40\".\n\n**Skip a part.** `skip` moves by seconds, and minus goes back. `seek` goes to a time. To find where a part starts or ends, read the chapters or the transcript on the page first. If the page has neither, skip 30 seconds and say so.\n\n**Subtitles.** captions_on, with a language as value if they asked for one. `languages` lists what there is, often in its own words, such as Deutsch.\n\n**Louder.** Volume goes to 100. If it is there already, say that the Mac's own volume is the next step.\n\n## If it does not work\n\n- needs_press: Chrome starts sound only after a person used the page. Keep the page as \"waiting\" and ask them to press play once.\n- loading: Chrome loads a video only once its tab has been in front. What you set is kept until then. Keep the tab and tell them to open it.\n- No players: it may be inside a frame, which can't be reached. Say so.\n\n## Rules\n\n- An advertisement often plays in the same player. Press its Skip button when there is one, then look again before you change anything.\n\n## Done when\n\nThe state in the last answer is what they asked for. A tab with a video that should play on is kept.\n"
   },
   {
    "path": "browser/work-through-list",

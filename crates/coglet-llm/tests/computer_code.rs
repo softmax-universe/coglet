@@ -436,3 +436,32 @@ fn the_examples_in_the_description_and_the_skill_run() {
         assert_eq!(seen.len(), 11, "{seen:?}");
     }
 }
+
+#[test]
+fn rows_are_saved_as_a_table_that_spreadsheets_read() {
+    let code = r##"
+        let rows = [#{name: "Coot, blue", price: 5.5, note: "=1+1"}, #{name: "Brent \"Bay\"", price: -3}, #{name: "-12", note: "two\nlines"}];
+        save("Boats.csv", rows, ["name", "price", "note"]);
+        save("Notes.md", "# Notes").file"##;
+    let (out, seen) = play(code, |cap, args| match cap {
+        "browser.save_text" => json!({"file": args["name"], "bytes": 9}),
+        _ => json!({}),
+    });
+    assert_eq!(out["untrusted_output"], "Notes.md\n");
+    let table = "name,price,note\n\"Coot, blue\",5.5,'=1+1\n\"Brent \"\"Bay\"\"\",-3,\n-12,,\"two\nlines\"\n";
+    assert_eq!(
+        seen[0],
+        (
+            "browser.save_text".into(),
+            json!({"name":"Boats.csv","text":table})
+        )
+    );
+    let (out, _) = play(r##"save("a.csv", [1], ["a"])"##, shop);
+    assert!(
+        out["untrusted_error"]
+            .as_str()
+            .unwrap()
+            .contains("must be a map"),
+        "{out}"
+    );
+}
