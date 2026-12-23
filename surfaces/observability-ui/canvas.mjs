@@ -717,8 +717,15 @@ export function createCanvas(rootEl, instId, callbacks) {
   ro?.observe(viewport);
   refreshViewportRect();
 
+  // Rebuilding the scene drops the focused card. Only report focus the canvas itself holds.
+  function focusedNodeId() {
+    const active = svg.getRootNode?.().activeElement;
+    return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
+  }
+
   return {
     setModel(nextModel, isNewScope) {
+      const keepFocusId = isNewScope ? undefined : focusedNodeId();
       cancelDrag();
       refreshViewportRect();
       if (isNewScope) offsets.clear();
@@ -737,6 +744,8 @@ export function createCanvas(rootEl, instId, callbacks) {
         applyCamera();
       }
       syncSelection();
+      // After the camera pass, so LOD and culling visibility are already settled.
+      if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
