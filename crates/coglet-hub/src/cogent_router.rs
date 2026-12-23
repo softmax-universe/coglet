@@ -1,4 +1,5 @@
-//! The local message router's durable record (`spec/cogent-namespace.md`, C.3).
+//! The local message router's durable record (`spec/cogent-namespace.md`, C.3
+//! and D).
 use crate::{Result, Store, audit};
 use coglet_runtime::MessageStore;
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
@@ -8,7 +9,8 @@ use std::{path::Path, sync::Arc, sync::Mutex};
 pub(crate) fn initialize(tx: &Transaction<'_>) -> Result<()> {
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS cogent_router(one INTEGER PRIMARY KEY CHECK(one=1), actor TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS cogent_messages(sender TEXT, action TEXT, receiver TEXT NOT NULL, PRIMARY KEY(sender,action));",
+         CREATE TABLE IF NOT EXISTS cogent_messages(sender TEXT, action TEXT, receiver TEXT NOT NULL, PRIMARY KEY(sender,action));
+         CREATE TABLE IF NOT EXISTS cogent_routes(owner TEXT PRIMARY KEY, source TEXT NOT NULL);",
     )?;
     let actor = format!("hub:{}", iroh::SecretKey::generate().public());
     tx.execute("INSERT OR IGNORE INTO cogent_router VALUES(1,?1)", [actor])?;
@@ -78,6 +80,55 @@ impl MessageStore for CogentRouter {
                 &tx,
                 json!({"method":"cogent.message","actor":sender,"action":action,
                     "to":to,"target":receiver}),
+            )?;
+            Ok(tx.commit()?)
+        })
+    }
+    fn table(&self, owner: &str) -> std::result::Result<Option<String>, String> {
+        self.with(|store| {
+            Ok(store
+                .db
+                .query_row(
+                    "SELECT source FROM cogent_routes WHERE owner=?1",
+                    [owner],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+    }
+    fn tables(&self) -> std::result::Result<Vec<(String, String)>, String> {
+        self.with(|store| {
+            let mut query = store
+                .db
+                .prepare("SELECT owner,source FROM cogent_routes ORDER BY owner")?;
+            let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(rows.collect::<std::result::Result<_, _>>()?)
+        })
+    }
+    fn set_table(
+        &self,
+        owner: &str,
+        source: &str,
+        action: Option<&str>,
+    ) -> std::result::Result<(), String> {
+        self.with(|store| {
+            let tx = store
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT OR REPLACE INTO cogent_routes VALUES(?1,?2)",
+                [owner, source],
+            )?;
+            if let Some(action) = action {
+                tx.execute(
+                    "INSERT INTO cogent_messages VALUES(?1,?2,?1)",
+                    [owner, action],
+                )?;
+            }
+            audit(
+                &tx,
+                json!({"method":"cogent.routes","actor":owner,"action":action,
+                    "revision":coglet_runtime::digest(source.as_bytes())}),
             )?;
             Ok(tx.commit()?)
         })
