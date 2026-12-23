@@ -753,10 +753,7 @@ public actor BrowserBridgeAdapter {
     /// The file card stays open for minutes. A site that the person blocks meanwhile gets no file.
     private func endRequest(_ id: String, unlessPolicyStays snapshot: BrowserPolicySnapshot) async {
         while pending[id] != nil {
-            guard policy() == snapshot else {
-                resume(id, .failure(.permissionDenied("browser policy changed during confirmation")))
-                return await kill(reason: "runtime_kill")
-            }
+            guard policy() == snapshot else { return await kill(reason: "runtime_kill") }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
     }

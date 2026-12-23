@@ -740,7 +740,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         try await wait(for: chrome) { $0.last == "task.attach_file" }
         blocked.mutate { $0.append("https://shop.example") }
         let ended = await waiting.value
-        XCTAssertEqual(ended, "permission_denied")
+        XCTAssertEqual(ended, "cancelled")
         try await wait(for: chrome) { $0.contains("kill") }
     }
 
