@@ -60,8 +60,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   `https://cogora.nexus.softmax.com` and `https://cogent.softmax.com`, also in a frame on
   another site, whether a better face than theirs has their tab, as
   `{running: true | false | null}`. `true` means that the Softmax app is connected, or
-  that the extension's own Babybear is on the tab or, while the app is away, belongs
-  there. `false` means neither, and `null` that nobody can tell. The extension sends it again when it changes.
+  that the extension's own Babybear is on the tab or in its own window, or that the tab
+  is its place while the app is away, also if the person has hidden it. `false` means
+  none of these, and `null` that nobody can tell. The extension sends it again when it
+  changes.
   A page MUST NOT draw a face or listen to the talk key before the first answer, or
   while the answer is `true`. If it can't connect to the extension, it may do both.
   `externally_connectable` MUST name only those two origins. The extension MUST NOT tell a
