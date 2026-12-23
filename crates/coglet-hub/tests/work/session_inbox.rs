@@ -78,11 +78,17 @@ impl Pair {
     async fn build(queued: bool, malformed_page: bool, reverse: bool) -> Self {
         let hub = Endpoint::builder(presets::Minimal)
             .alpns(vec![ALPN.to_vec()])
+            .clear_ip_transports()
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
             .bind()
             .await
             .unwrap();
         let device = Endpoint::builder(presets::Minimal)
             .alpns(vec![ALPN.to_vec()])
+            .clear_ip_transports()
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
             .bind()
             .await
             .unwrap();
