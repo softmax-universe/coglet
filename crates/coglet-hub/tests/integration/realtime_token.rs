@@ -1028,3 +1028,19 @@ async fn deadline_crossed_inside_final_authorization_cannot_poll() {
     assert!(r.is_err());
     assert_eq!(polled.load(Ordering::SeqCst), 0, "no poll after deadline");
 }
+
+#[test]
+fn route_language_loads_from_config_and_needs_a_transcription_route() {
+    for (intent, builds) in [("transcription", true), ("realtime", false)] {
+        let settings: coglet_hub::realtime::RealtimeSettings =
+            serde_json::from_value(serde_json::json!({
+                "broker": {"executable": "/usr/bin/true", "python_executable": "/usr/bin/true",
+                    "timeout_secs": 5, "secrets": {"openai": "openai_bb_phone"}},
+                "routes": [{"route": "openai_realtime", "intent": intent, "language": "en-US",
+                    "endpoint": "https://api.openai.com/v1/realtime/client_secrets",
+                    "model": "gpt-4o-transcribe", "secret_name": "openai", "ttl_secs": 300}],
+            }))
+            .unwrap();
+        assert_eq!(settings.build().is_ok(), builds, "{intent}");
+    }
+}
