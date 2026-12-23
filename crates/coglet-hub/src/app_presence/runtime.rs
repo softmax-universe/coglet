@@ -1,5 +1,7 @@
 //! Face host and domain worker lifetimes are subordinate to the serve process.
-use super::{AppPresenceBackend, Settings, bridge::Bridge, socket::DomainSocket};
+use super::{
+    AppPresenceBackend, Settings, bridge::Bridge, socket::DomainSocket, turn_log, turn_log::TurnLog,
+};
 use crate::face_presence::PresenceBackend;
 use crate::{
     Kernel,
@@ -140,6 +142,7 @@ impl Runtime {
         let (stop, stopping) = oneshot::channel();
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
+        let log_root = root.to_path_buf();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -152,12 +155,15 @@ impl Runtime {
             let mut presence = backend.subscribe();
             let mut cadence = tokio::time::interval(std::time::Duration::from_secs(5));
             cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut log_age = tokio::time::interval(Duration::from_secs(3600));
+            log_age.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     Some(result)=turns.join_next(),if !turns.is_empty()=>{
                         if let Ok(id) = result { cancellations.remove(&id); }
                     },
                     _=cadence.tick()=>{ let _=backend.tick().await; },
+                    _=log_age.tick()=>turn_log::expire(&log_root, std::time::SystemTime::now()),
                     changed=presence.changed()=>{
                         if changed.is_err() { break; }
                         if !presence.borrow().face_present {
@@ -170,12 +176,15 @@ impl Runtime {
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
+                            let log = TurnLog::begin(&log_root, &turn_id);
+                            log.set("source", json!(format!("{source:?}")));
+                            log.set("heard", json!(text));
                             let modality = match source {
                                 Source::Voice => TurnModality::Voice,
                                 Source::Text => TurnModality::Text,
                             };
-                            if generation != handle.generation() || !handle.is_face_present() { continue; }
-                            if turns.len()>=8 || cancellations.contains_key(&turn_id) {let _=handle.fail_turn(&turn_id).await;continue;}
+                            if generation != handle.generation() || !handle.is_face_present() { log.set("outcome", json!("stale")); continue; }
+                            if turns.len()>=8 || cancellations.contains_key(&turn_id) {log.set("outcome", json!("too_many_turns"));let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
                             let mut target=backend.route_with_context(focus_seq);
@@ -196,8 +205,10 @@ impl Runtime {
                             turns.spawn(async move {
                                 let (target, foreground_name)=match target {
                                     Ok(target)=>target,
-                                    Err(reason)=>{let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return turn_id;}
+                                    Err(reason)=>{log.set("outcome", json!("no_route"));log.set("error", json!(reason));let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 };
+                                log.set("route", json!(target));
+                                log.set("app_in_front", json!(foreground_name));
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -236,6 +247,7 @@ impl Runtime {
                                     tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
                                         .await.unwrap_or(text)
                                 } else { text };
+                                log.set("text", json!(text));
                                 if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
@@ -245,9 +257,15 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
+                                match &result {
+                                    _ if *cancelled.borrow() => log.set("outcome", json!("cancelled")),
+                                    Ok(Ok(reply)) => { log.set("outcome", json!("done")); log.set("reply", json!(reply)); },
+                                    Ok(Err(error)) => { log.set("outcome", json!("failed")); log.set("error", json!(error)); },
+                                    Err(()) => log.set("outcome", json!("timed_out")),
+                                }
                                 let completed = match result {
                                     Ok(Ok(reply)) if !*cancelled.borrow() => {
                                         if target != "computer" {
@@ -399,6 +417,7 @@ struct TurnRequest<'a> {
     modality: TurnModality,
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
+    log: TurnLog,
 }
 
 async fn run_turn(
@@ -417,6 +436,7 @@ async fn run_turn(
         modality,
         history,
         stopped,
+        log,
     } = request;
     let mut completed = None;
     if target == "computer" {
@@ -438,10 +458,12 @@ async fn run_turn(
         let mut app = AppCalls::default();
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
+            let steps = log.clone();
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
-                .with_deadline(deadline);
+                .with_deadline(deadline)
+                .with_trace(move |step, value| steps.step(step, value));
             planner
                 .run_while_with_modality(
                     &key,
@@ -485,10 +507,16 @@ async fn run_turn(
                                 }
                                 Ok(value["result"].clone())
                             })
-                            .map_err(|_| "Computer tool failed".into())
+                            .map_err(|error| {
+                                log.step("tool_failed", json!({"tool":cap,"error":error}));
+                                "Computer tool failed".into()
+                            })
                     },
                 )
-                .map_err(|_| "Computer planner failed".to_owned())
+                .map_err(|error| {
+                    log.set("planner_error", json!(error));
+                    "Computer planner failed".to_owned()
+                })
         })
         .await
         .map_err(|_| "planner worker failed")??;

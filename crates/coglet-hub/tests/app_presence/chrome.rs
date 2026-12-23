@@ -83,6 +83,9 @@ async fn naming_chrome_beats_the_game_in_front() {
         .unwrap();
     let root = Path::new(root.path().file_name().unwrap());
     std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let logs = tempfile::tempdir().unwrap();
+    let folder = logs.path().to_str().unwrap();
+    std::fs::write(root.join("conversation-log-dir"), folder).unwrap();
     let lock = StateLock::acquire(root).unwrap();
     let hub = endpoint(vec![conversation::ALPN.to_vec()]).await;
     let device = endpoint(vec![]).await;
@@ -206,4 +209,31 @@ async fn naming_chrome_beats_the_game_in_front() {
     accept.await.unwrap();
     runtime.shutdown().await;
     device.close().await;
+
+    let mut turns = Vec::new();
+    for file in std::fs::read_dir(logs.path()).unwrap().flatten() {
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        turns.extend(
+            text.lines()
+                .map(|l| serde_json::from_str::<Value>(l).unwrap()),
+        );
+    }
+    assert_eq!(turns.len(), 3);
+    assert_eq!(turns[0]["route"], "minecraft");
+    assert_eq!(turns[0]["reply"], "On it.");
+    let web = &turns[1];
+    assert_eq!(web["route"], "computer");
+    assert_eq!(web["app_in_front"], "Minecraft");
+    assert_eq!(web["text"], "Open the shop in Chrome");
+    assert_eq!(web["outcome"], "done");
+    assert_eq!(web["reply"], "The shop is open.");
+    let steps: Vec<_> = web["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["step"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["context", "model", "tool", "model"]);
+    assert_eq!(web["steps"][2]["tool"], "browser.open");
+    assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
 }
