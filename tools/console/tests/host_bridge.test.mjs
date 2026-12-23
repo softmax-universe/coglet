@@ -57,7 +57,7 @@ const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r 
 let caseNo = 0;
 // Boots a fresh host.mjs instance. `inspect` / `operator` are handler objects or null.
 async function boot({inspect = null, operator = null, cohort = null} = {}) {
-  const els = Object.fromEntries(['app', 'import-btn', 'live-btn', 'import-file', 'signin-btn'].map(id => [id, stubElement(id)]));
+  const els = Object.fromEntries(['app', 'host-controls', 'import-btn', 'live-btn', 'import-file', 'signin-btn'].map(id => [id, stubElement(id)]));
   const updates = [];
   const rec = {
     options: undefined, root: undefined, updates, destroyed: 0,
@@ -101,9 +101,9 @@ const spyHandler = (impl = async () => 'ok') => {
 };
 
 // ---- (1) no handlers --------------------------------------------------------
-test('without webkit handlers options carry only brand, allowFreeformEvents and overview', async () => {
+test('without webkit handlers options carry only brand, allowFreeformEvents, overview and the toolbar', async () => {
   const h = await boot();
-  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false, overview: true});
+  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false, overview: true, toolbar: h.els['host-controls']});
   assert.equal('onSendEvent' in h.options, false);
   assert.equal('onJoinSession' in h.options, false);
   assert.equal('onQueryMemories' in h.options, false);
@@ -112,7 +112,7 @@ test('without webkit handlers options carry only brand, allowFreeformEvents and 
 
 test('window.webkit present but with no known handler also yields no callbacks', async () => {
   const h = await boot({});
-  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand', 'overview']);
+  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand', 'overview', 'toolbar']);
 });
 
 // ---- (2) operator bridge ----------------------------------------------------

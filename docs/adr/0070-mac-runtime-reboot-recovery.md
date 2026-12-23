@@ -56,6 +56,9 @@ for any retained deadline. The costs are:
   runtime. A real late receipt is still accepted.
 - `retention_retired_at` after a reboot is a conservative bound, not proof that
   24 real hours passed.
+- After a power loss or crash, the app's own surface ledger is also unclean. It
+  still needs one **Restart runtime** click, as after any crash. That click now
+  works after a reboot. A normal reboot closes the ledger and needs no click.
 - The first launch of a release with this change appends to a WAL that an
   earlier reboot had blocked.
 

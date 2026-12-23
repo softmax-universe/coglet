@@ -86,6 +86,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   let model = null;
   let cam = { x: 0, y: 0, z: 0.35 };
+  let shown = true, undrawn = null; // while hidden, nothing is drawn: `undrawn` says what to catch up on
   let showsWhole = true; // until the person moves the camera
   let vp = { left: 0, top: 0, width: 1200, height: 800 };
   let activeStreams = new Set(['data', 'policy', 'patches']);
@@ -356,8 +357,9 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function syncSelection() {
-    const visible = applyFlowFilter();
-    updateBreadcrumbs(true);
+    const visible = shown ? applyFlowFilter()
+      : !model ? 0 : model.edges.filter(e => edgeMatchesSelection(model, e, selectedIds)).length;
+    if (shown) updateBreadcrumbs(true);
     callbacks.onSelectionChange(selectedIds, visible);
   }
 
@@ -735,31 +737,44 @@ export function createCanvas(rootEl, instId, callbacks) {
     return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
   }
 
+  function drawModel(nextModel, refit, before = model) {
+    const keepFocusId = refit ? undefined : focusedNodeId();
+    cancelDrag();
+    refreshViewportRect();
+    defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
+    for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
+    for (const [id, delta] of offsets) {
+      const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
+    }
+    resetBtn.hidden = offsets.size === 0;
+    const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
+    buildScene(nextModel);
+    if (refit || (callbacks.overview && grown && showsWhole)) fitWholePicture(false);
+    else applyCamera();
+    // After the camera pass, so LOD and culling visibility are already settled.
+    if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+  }
+
   return {
     setModel(nextModel, isNewScope) {
-      const keepFocusId = isNewScope ? undefined : focusedNodeId();
-      cancelDrag();
-      refreshViewportRect();
-      if (isNewScope) offsets.clear();
-      defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
-      for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
-      for (const [id, delta] of offsets) {
-        const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
-      }
-      resetBtn.hidden = offsets.size === 0;
-      const grown = model && (model.worldW !== nextModel.worldW || model.worldH !== nextModel.worldH);
-      buildScene(nextModel);
-      if (isNewScope) {
-        selectedIds.clear();
-        fitWholePicture(false);
-      } else {
-        for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
-        if (callbacks.overview && grown && showsWhole) fitWholePicture(false);
-        else applyCamera();
+      if (isNewScope) { offsets.clear(); selectedIds.clear(); }
+      else for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
+      if (shown) drawModel(nextModel, isNewScope);
+      else {
+        undrawn = { refit: isNewScope || !!undrawn?.refit, before: undrawn ? undrawn.before : model };
+        model = nextModel;
       }
       syncSelection();
-      // After the camera pass, so LOD and culling visibility are already settled.
-      if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    },
+    /** A hidden canvas keeps the selection and draws nothing. */
+    setShown(on) {
+      if (on === shown) return;
+      cancelDrag();
+      shown = on;
+      if (!on || !model) return;
+      if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
+      undrawn = null;
+      syncSelection();
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
@@ -772,6 +787,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     fitWholePicture,
     zoomToNode,
     selectSingle,
+    selectOnly(id) { selectedIds = new Set([id]); syncSelection(); },
     toggleMulti,
     clearSelection,
     focusAndSelect(id, maxZ) { selectedIds = new Set([id]); syncSelection(); zoomToNode(id, maxZ); },
@@ -780,7 +796,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null;
+      model = null; undrawn = null;
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();

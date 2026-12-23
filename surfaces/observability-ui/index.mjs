@@ -1,13 +1,13 @@
 /**
  * Public entrypoint: createObservabilityUI(container, options)
- * Minimal non-truncating top bar, 120fps semantic-zoom SVG canvas,
+ * Minimal non-truncating top bar, a table like `top`, 120fps semantic-zoom SVG canvas,
  * floating telemetry/I-O side panel, and full scope/teardown lifecycle.
  */
 
 import { createCanvas } from './canvas.mjs';
 import { normalizeSnapshot } from './model.mjs';
 import { createPanel, renderDescriptors, viewDescriptors } from './panel.mjs';
-import { createTree } from './tree.mjs';
+import { createTable } from './table.mjs';
 
 let instanceSeq = 0;
 
@@ -71,7 +71,7 @@ export function createObservabilityUI(container, options = {}) {
 
   const findBtn = document.createElement('button');
   findBtn.type = 'button';
-  findBtn.className = 'btn-outline';
+  findBtn.className = 'obs-find btn-outline';
   findBtn.append(document.createTextNode('Find '), Object.assign(document.createElement('kbd'), { textContent: '/' }));
 
   const liveBtn = Object.assign(document.createElement('button'), {
@@ -79,13 +79,16 @@ export function createObservabilityUI(container, options = {}) {
   });
   liveBtn.setAttribute('aria-pressed', 'true');
 
-  topbar.append(brandWrap, spacer, streamGroup, lensGroup, findBtn, liveBtn);
+  const viewBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'obs-view-toggle btn-outline' });
+
+  topbar.append(brandWrap, spacer, streamGroup, lensGroup, findBtn);
   rootEl.append(topbar);
 
   const statusbar = document.createElement('footer');
   statusbar.className = 'obs-statusbar';
   const statusLeft = document.createElement('span');
-  statusLeft.textContent = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
+  const MAP_HELP = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
+  const TABLE_HELP = '↑ ↓: move · Enter: details · /: filter · t: tree · i: active only · < >: sort by the next column · r: reverse';
   const statusRight = document.createElement('span');
   statusbar.append(statusLeft, statusRight);
 
@@ -105,10 +108,10 @@ export function createObservabilityUI(container, options = {}) {
 
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
-    onZoomToNode: (id) => canvas.zoomToNode(id),
+    onZoomToNode: (id) => { showTable(false); canvas.zoomToNode(id); },
     onSelectSingle: (id) => canvas.selectSingle(id),
     onToggleMulti: (id) => canvas.toggleMulti(id),
-    onFocusAndSelect: (id) => canvas.focusAndSelect(id),
+    onFocusAndSelect: (id) => (showsTable ? showInTable(id) : canvas.focusAndSelect(id)),
   }, options);
 
   const canvas = createCanvas(rootEl, instId, {
@@ -117,8 +120,11 @@ export function createObservabilityUI(container, options = {}) {
     onZoomChange: (pct) => { zoomOut.textContent = `${pct}%`; },
     onSelectionChange: (selIds, wireCount) => {
       panel.render(currentModel, selIds);
+      rootEl.classList.toggle('has-selection', selIds.size > 0);
+      table.setSelection(selIds);
       if (!currentModel) return;
       reportSelection(selIds);
+      if (showsTable) return;
       if (selIds.size === 0) {
         statusRight.textContent = `${currentModel.brand} · ${currentModel.nodes.size} nodes · ${currentModel.edges.length} wires`;
       } else {
@@ -126,18 +132,25 @@ export function createObservabilityUI(container, options = {}) {
       }
     },
   });
-  const tree = createTree(rootEl, (id, multi) => multi ? canvas.toggleMulti(id) : canvas.selectSingle(id),
-    { subtitles: options.overview === true });
-  const treeBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'obs-tree-toggle btn-outline', textContent: 'Tree View' });
-  const showTree = (show) => {
-    tree.element.hidden = !show;
-    rootEl.classList.toggle('tree-view', show);
-    treeBtn.textContent = show ? 'Canvas View' : 'Tree View';
-    treeBtn.setAttribute('aria-pressed', String(show));
+  const table = createTable(rootEl, {
+    // A paused table can hold rows that are gone.
+    onSelect: (id, multi) => currentModel?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
+    onStatus: (text) => { statusRight.textContent = text; },
+  });
+  topbar.append(...[table.toolbar, options.toolbar, viewBtn, liveBtn].filter(Boolean));
+  let showsTable = false;
+  const showTable = (show) => {
+    showsTable = show;
+    rootEl.classList.toggle('table-view', show);
+    viewBtn.textContent = show ? 'Map' : 'Table';
+    viewBtn.title = show ? 'Show who sends to whom, as a map' : 'Show one row per coglet, like top';
+    statusLeft.textContent = show ? TABLE_HELP : MAP_HELP;
+    canvas.setShown(!show);
+    table.show(show);
   };
-  showTree(options.overview === true);
-  treeBtn.addEventListener('click', () => showTree(tree.element.hidden));
-  rootEl.querySelector('.obs-hud-top').append(treeBtn);
+  function showInTable(id) { canvas.selectOnly(id); table.reveal(id); }
+  showTable(options.overview === true);
+  viewBtn.addEventListener('click', () => showTable(!showsTable));
   rootEl.append(statusbar);
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
@@ -146,12 +159,17 @@ export function createObservabilityUI(container, options = {}) {
   }
   loadBtn.addEventListener('click', () => { loadBtn.classList.add('active'); pureBtn.classList.remove('active'); canvas.setLoadLens(true); });
   pureBtn.addEventListener('click', () => { pureBtn.classList.add('active'); loadBtn.classList.remove('active'); canvas.setLoadLens(false); });
-  findBtn.addEventListener('click', () => { if (currentModel) panel.openSearch(currentModel); });
+  const find = () => {
+    if (!currentModel) return;
+    if (showsTable) table.focusFilter(); else panel.openSearch(currentModel);
+  };
+  findBtn.addEventListener('click', find);
   liveBtn.addEventListener('click', () => {
     const on = liveBtn.getAttribute('aria-pressed') !== 'true';
     liveBtn.setAttribute('aria-pressed', String(on));
     liveBtn.textContent = on ? '◉ Live' : '⏸ Paused';
     rootEl.classList.toggle('paused', !on);
+    table.setPaused(!on);
   });
 
   const onKeyDown = (e) => {
@@ -159,9 +177,9 @@ export function createObservabilityUI(container, options = {}) {
       if (e.key === 'Escape') panel.closeSearch();
       return;
     }
-    if (e.key === 'f' || e.key === 'F') { e.preventDefault(); canvas.fitWholePicture(true); }
+    if ((e.key === 'f' || e.key === 'F') && !showsTable) { e.preventDefault(); canvas.fitWholePicture(true); }
     else if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
-      e.preventDefault(); if (currentModel) panel.openSearch(currentModel);
+      e.preventDefault(); find();
     } else if (e.key === 'Escape') { panel.closeSearch(); canvas.clearSelection(); }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -187,12 +205,12 @@ export function createObservabilityUI(container, options = {}) {
         currentScope = next.scope;
         brandTitle.textContent = next.brand.toUpperCase();
         canvas.setModel(next, isNewScope);
-        tree.render(next);
+        table.render(next, isNewScope);
       } catch (err) {
         currentModel = null;
         currentScope = null;
         canvas.clear();
-        tree.render(null);
+        table.render(null);
         panel.resetState();
         panel.render(null, new Set());
         statusRight.textContent = 'Invalid snapshot';
@@ -205,6 +223,7 @@ export function createObservabilityUI(container, options = {}) {
     /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;
+      if (showsTable) { showInTable(id); return true; }
       // What is inside a compact container is drawn from 225% on.
       const { parentId } = currentModel.nodes.get(id);
       canvas.focusAndSelect(id, currentModel.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
@@ -213,7 +232,7 @@ export function createObservabilityUI(container, options = {}) {
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
       canvas.destroy();
-      tree.destroy();
+      table.destroy();
       panel.destroy();
       rootEl.remove();
     },

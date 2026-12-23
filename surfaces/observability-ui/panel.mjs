@@ -459,6 +459,28 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
   }
 
+  /** Everything of the model that the panel shows. The numbers of the table and places on the map are not. Null if a host's section can't be compared. */
+  function contentOf(model, selectedIds) {
+    const nodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
+    const peer = id => [id, model.nodes.get(id)?.address];
+    try { return JSON.stringify([
+      nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
+      model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target)]),
+      nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
+    ], (key, value) => (key.startsWith('_') ? undefined : value)); } catch { return null; }
+  }
+
+  /** An update that changes nothing here leaves the panel alone, with its focus, its selected text and what is typed in it. */
+  function update(model, selectedIds) {
+    const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
+    if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
+      state.lastModel = model;
+      return;
+    }
+    state.content = content;
+    render(model, selectedIds);
+  }
+
   // Drawing replaces every element of the panel. A reader of the same node keeps the
   // patches they opened and the log filter they are typing in.
   function render(model, selectedIds) {
@@ -578,7 +600,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   });
 
   return {
-    render,
+    render: update,
     openSearch(model) {
       state.lastModel = model;
       searchInput.value = '';

@@ -16,7 +16,8 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         "canvas.mjs": "text/javascript; charset=utf-8",
         "panel.mjs": "text/javascript; charset=utf-8",
         "routing.mjs": "text/javascript; charset=utf-8",
-        "tree.mjs": "text/javascript; charset=utf-8",
+        "rows.mjs": "text/javascript; charset=utf-8",
+        "table.mjs": "text/javascript; charset=utf-8",
         "styles.css": "text/css; charset=utf-8",
     ]
     static let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"
@@ -31,7 +32,7 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       <link rel="stylesheet" href="./styles.css">
       <style>
         html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d11; }
-        #host-controls { position: fixed; left: 204px; bottom: 38px; z-index: 45; display: flex; gap: 6px; }
+        #host-controls { display: flex; gap: 6px; }
         #host-controls button { font: 11px ui-monospace, Menlo, monospace; color: #b6cad4; background: #0d151b; border: 1px solid #273943; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
         #host-controls button:hover { border-color: #82dfb0; color: #e2edf2; }
       </style>
@@ -63,7 +64,10 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
       if (result !== 'ok') throw new Error('operator request failed');
     };
-    const options = { brand: 'Softmax', allowFreeformEvents: false, overview: true };
+    const options = {
+      brand: 'Softmax', allowFreeformEvents: false, overview: true,
+      toolbar: document.getElementById('host-controls'),
+    };
     if (bridge) {
       options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
       options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });

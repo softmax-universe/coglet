@@ -358,7 +358,7 @@
 }
 .obs-root button:focus-visible, .obs-root summary:focus-visible, .obs-root a:focus-visible,
 .obs-root [tabindex]:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
-.obs-root .obs-tree-row:focus-visible { outline-offset: -2px; background: var(--surface-3); }
+.obs-root .tp-grid:focus-visible { outline-width: 1px; outline-offset: -1px; border-radius: 0; }
 .obs-root .log-filter-input:focus-visible, .obs-root input:focus-visible,
 .obs-root textarea:focus-visible, .obs-root select:focus-visible {
   outline: 2px solid var(--mint); outline-offset: 1px;
@@ -401,19 +401,71 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 
 /* Wires: hidden/inactive flows use display: none (zero offscreen @keyframes) */
 .wire-label { pointer-events: none; }
-.obs-reset-layout, .obs-tree-toggle { pointer-events: auto; flex: none; background: var(--surface-1); }
+.obs-reset-layout { pointer-events: auto; flex: none; background: var(--surface-1); }
 .obs-reset-layout[hidden] { display: none; }
 .obs-hud-top { flex-wrap: wrap; }
-.obs-tree {
-  position: absolute; inset: 92px 0 30px; overflow: auto; padding: 12px;
-  background: var(--bg); z-index: 20; text-align: left;
+/* The table, like top. One font size, 22px a row, colour only for what matters. */
+.table-view .obs-viewport, .table-view .obs-minimap, .table-view .obs-hud-top { visibility: hidden; }
+.table-view .obs-zoom, .table-view .obs-brand > button, .table-view .obs-streams,
+.table-view .obs-pill-group[aria-label="Load indicator lens"], .table-view .obs-topbar > .obs-find { display: none; }
+.obs-table {
+  position: absolute; inset: 46px 0 28px; z-index: 20; display: flex; flex-direction: column;
+  background: var(--bg); font: 12px/22px var(--mono); color: var(--ink-soft); text-align: left;
 }
-.obs-tree[hidden] { display: none; }
-.obs-tree-branch { width: 100%; margin: 0; }
-.obs-tree-children { padding-left: 22px; border-left: 1px solid var(--line); }
-.obs-tree-row { display: block; width: 100%; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.obs-tree-row:hover { background: var(--surface-3); }
-.tree-view .obs-viewport, .tree-view .obs-minimap { visibility: hidden; }
+.obs-table[hidden] { display: none; }
+.tp-summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 6px 12px;
+  border-bottom: 1px solid var(--line); background: var(--surface-2);
+}
+.tp-chips, .tp-sums { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.tp-toggles { display: none; align-items: center; gap: 6px; min-width: 0; }
+.table-view .tp-toggles { display: flex; }
+.obs-root .tp-chips button { font: 12px var(--mono); padding: 3px 7px; }
+.obs-root .tp-chips button[data-group="failing"] { color: var(--exc-red-hi); font-weight: 600; }
+.obs-root .tp-chips button[data-group="paused"] { color: var(--amber); }
+.tp-sums { gap: 0 16px; color: var(--muted); }
+.tp-sums b { color: var(--ink); font-weight: 600; }
+.tp-sums .bad, .tp-sums .bad b { color: var(--exc-red-hi); }
+.tp-filter {
+  width: 26ch; min-width: 0; flex-shrink: 1; padding: 4px 7px; font: 12px var(--mono); color: var(--ink);
+  background: var(--surface-1); border: 1px solid var(--line-hi); border-radius: 5px;
+}
+.tp-grid { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.tp-body { position: relative; }
+.tp-ruler { position: absolute; visibility: hidden; height: 0; overflow: hidden; }
+.tp-row {
+  display: grid; column-gap: 1ch; height: 22px; padding: 0 12px;
+  position: absolute; left: 0; right: 0; top: 0; cursor: pointer; contain: strict; font-variant-numeric: tabular-nums;
+}
+.tp-head { position: sticky; z-index: 2; cursor: default; background: var(--surface-3); border-bottom: 1px solid var(--line); color: var(--muted); }
+.obs-root .tp-head button { font: inherit; line-height: 21px; padding: 0; border: 0; color: inherit; background: none; }
+.obs-root .tp-head button:hover { color: var(--ink); text-decoration: underline; }
+.obs-root .tp-head button.sorted { color: var(--mint); font-weight: 600; }
+.tp-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tp-cell.num { text-align: right; }
+.tp-cell.name { display: flex; color: var(--ink); }
+/* Cut at its start: the folder next to the name says most. The marks keep `/` in its place. */
+.tp-prefix { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; color: var(--muted); }
+.tp-name { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tp-fold { flex-shrink: 0; color: var(--muted); }
+.tp-fold:not(:empty) { width: 16px; }
+.tp-below, .tp-cell.faint { color: var(--dim); }
+.tp-body .tp-row:nth-child(n):hover { background: var(--surface-3); }
+.tp-body .tp-row.cursor { box-shadow: inset 2px 0 0 var(--line-hi); }
+.tp-grid:focus .tp-row.cursor { box-shadow: inset 2px 0 0 var(--mint); background: var(--surface-3); }
+.obs-table .tp-body .tp-row.selected { background: var(--btn-active-bg); }
+.tp-row.asleep .tp-cell.name { color: var(--ink-soft); }
+.tp-row.asleep .tp-cell.word { color: var(--muted); }
+.tp-row.container .tp-cell { color: var(--muted); }
+.tp-row.state-running:not(.asleep) .tp-cell.word { color: var(--mint); }
+.tp-row.state-paused .tp-cell.word, .tp-cell.warn { color: var(--amber); }
+.tp-row.state-failing .tp-cell.word, .tp-row.state-failing .tp-name, .tp-cell.bad { color: var(--exc-red-hi); font-weight: 600; }
+.tp-cell.busy:not(.faint) { color: var(--ink); background: linear-gradient(var(--tag-out-border), var(--tag-out-border)) right / 0 100% no-repeat; }
+.tp-cell.trend svg { display: block; width: 100%; height: 14px; margin: 4px 0; }
+.tp-cell.trend path { fill: var(--cyan); }
+.tp-empty { margin: 24px 12px; color: var(--muted); }
+@media (min-width: 900px) { .table-view.has-selection .obs-table { right: 420px; } }
+@media (min-width: 900px) { .table-view.has-selection .obs-panel { top: 46px; right: 0; bottom: 28px; width: 420px; border-radius: 0; box-shadow: none; } }
 .wire-base { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .wire-flow { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; display: none; }
 @keyframes obsDashFlow { to { stroke-dashoffset: -48; } }

@@ -17,9 +17,31 @@ ui.destroy();
 
 `ui.select(nodeId)` selects one node and moves the camera to it (false if there is none), and
 `options.onSelectionChange(nodeIds)` reports each change, so a host can keep the selection in its URL.
-`options.overview: true` is for a host whose reader wants everything at a glance. It opens in Tree View,
-with each node's subtitle. The canvas shows what is inside groups at every zoom, and keeps the whole
-picture in view, as it or the window changes size, until the person moves the camera.
+`options.overview: true` is for a host whose reader wants everything at a glance. It opens on the table
+below, and its map shows what is inside groups at every zoom and keeps the whole picture in view as it
+grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar.
+
+## The table
+
+One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. A node says
+what it did in `stats`; every field is optional, and a column that no node fills is not shown:
+
+| Field | Meaning | Columns |
+| --- | --- | --- |
+| `at` | when the counters were read, in ms; without it there are no rates | |
+| `steps`, `failed`, `sent` | counters that only grow until the host restarts | STEP/M, FAILED, SENT/M, STEPS |
+| `busySeconds` | time spent in steps, or processor time where there are no `steps` | %BUSY, MS/STEP, TIME+ |
+| `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
+| `pid`, `owner`, `code` | | PID, OWNER, CODE |
+
+`node.note` is the ABOUT text; if it is left out, `subtitle` is. Rates cover the last minute of what the page has
+seen, so the host calls `update()` with every reading, and the trend covers five minutes. A number that no
+host reported stays blank and is never shown as 0.
+
+Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
+arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
+`t` shows the tree, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
+
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 
 A Rust host can take the files from the `coglet-observability-ui` crate in this directory
@@ -34,8 +56,8 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 - **Click-to-toggle & multi-select flow isolation**: Single-click opens the floating side panel and shows only IN/OUT wires for that node/subtree; clicking the same card again closes the panel. `Shift`/`⌘`/`Ctrl`-click, `Shift`-drag marquee, or `+` peer buttons multi-select `2+` nodes and show only direct wires between them.
 - **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
 - **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data.
-- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move and a full-width, flush-left `Tree View`. Same-scope updates preserve manual offsets; a scope change clears them.
-- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). **Tree View** is a WAI-ARIA `tree` with roving tabindex: `↓/↑` next/previous visible row, `→` expand or enter first child, `←` collapse or go to parent, `Home/End` first/last, `Enter/Space` select. Collapsed branches and focus persist across same-scope updates.
+- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move. Same-scope updates preserve manual offsets; a scope change clears them.
+- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `grid`, or a `treegrid` with `t`, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
 - **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
 
 ## Live router export adapter
