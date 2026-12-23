@@ -272,6 +272,10 @@ impl Session {
             hints: hints::Hints::default(),
         }
     }
+    /// What the person asked for, so that reminders fit it.
+    pub fn about(&mut self, text: &str) {
+        self.hints.request(text);
+    }
     pub fn begin_reply(&mut self) {
         self.shown = self.tabs.clone();
     }

@@ -175,6 +175,25 @@ fn a_look_at_a_part_or_a_cut_page_is_not_compared() {
 }
 
 #[test]
+fn a_question_about_a_beginning_asks_for_older_entries() {
+    for (asked, noted) in [
+        ("In which version did it add dark mode?", true),
+        ("Is it open on Sunday?", false),
+    ] {
+        let mut chrome = Session::new(UNIX_EPOCH);
+        chrome.about(asked);
+        let out = chrome.result("browser.open", &page(1, "Notes"));
+        assert_eq!(out["note"].to_string().contains("older entries"), noted);
+        chrome.begin_reply();
+        let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
+        chrome.request("browser.batch", steps).unwrap();
+        let raw = json!({"completed":1,"stop":"done","snapshot":page(1, "Version 4")});
+        let out = chrome.result("browser.batch", &raw);
+        assert_eq!(out["note"].to_string().contains("older entries"), noted);
+    }
+}
+
+#[test]
 fn a_table_in_a_pdf_is_for_a_script() {
     let mut chrome = Session::new(UNIX_EPOCH);
     chrome.queries = true;

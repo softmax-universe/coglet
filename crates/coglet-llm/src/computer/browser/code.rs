@@ -138,6 +138,7 @@ pub fn run(
         }
     };
     session.used = true;
+    let by_words = source.contains(".contains(") || source.contains(".index_of(");
     let halt = Arc::new(AtomicBool::new(false));
     let (ask, asked) = sync_channel(0);
     let (answer, answers) = sync_channel(1);
@@ -242,6 +243,8 @@ pub fn run(
             "{note}{}calls_made counts the calls that already ran. Do not repeat steps that changed something.",
             if note.is_empty() { "" } else { " " }
         ));
+    } else if by_words && made > 3 {
+        out["note"] = json!(super::hints::BY_WORDS);
     }
     Ok(out)
 }

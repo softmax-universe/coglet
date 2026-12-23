@@ -12,7 +12,9 @@ const COMES_BACK: &str = "This tab closes when you finish. The edits come back w
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
 const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
-const ONE_PAGE: &str = "This is one page, as far as it has loaded. If what was asked for is in it, answer. If not, do not say yet that it is missing: for a list or feed call chrome_load_more and read again. Otherwise open the page's own links that may lead there, one after the other, and links on the pages behind them. If the question is when something began, read the older entries too.";
+const ONE_PAGE: &str = "If what was asked for is in this text, answer. If not, do not say yet that it is missing, because this is only one page as far as it has loaded. If it is a list or feed, call chrome_load_more now and read again. Otherwise open the page's own links that may lead there, one after the other, and links on the pages behind them.";
+const BEGAN: &str = "The person asks when or where something began. A page that mentions it is no proof that it began there: a change to it says that it is older. Open the older entries too before you answer.";
+pub const BY_WORDS: &str = "If the script chose items by fixed words, it missed those that say it another way, and took some that say the opposite. For what a message or text means, print the text of each one and choose by reading it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -33,11 +35,27 @@ pub struct Hints {
     press: Option<u64>,
     /// The running call asked only for a part of the page.
     part: bool,
+    /// The request is about when something began.
+    began: bool,
     /// The running edit also has them come back on later visits.
     stored: bool,
 }
 
 impl Hints {
+    pub fn request(&mut self, text: &str) {
+        const WORDS: [&str; 7] = [
+            "when did",
+            "since when",
+            "which version",
+            "what version",
+            "which release",
+            "first added",
+            "introduced",
+        ];
+        let text = text.to_lowercase();
+        self.began = WORDS.iter().any(|words| text.contains(words));
+    }
+
     pub fn asked(&mut self, capability: &str, args: &Map<String, Value>) {
         self.tab = args.get("tab_id").and_then(Value::as_u64);
         self.part = capability == "browser.query" || args.contains_key("query");
@@ -94,6 +112,8 @@ impl Hints {
         .join(" ");
         if !note.trim().is_empty() {
             out["note"] = json!(note.trim());
+        } else if self.began && out["note"].is_null() {
+            out["note"] = json!(BEGAN);
         }
     }
 
@@ -131,6 +151,8 @@ impl Hints {
             && out["opened_tabs"].is_null()
         {
             out["note"] = json!(UNCHANGED);
+        } else if self.began && out["note"].is_null() {
+            out["note"] = json!(BEGAN);
         }
     }
 

@@ -473,3 +473,18 @@ fn rows_are_saved_as_a_table_that_spreadsheets_read() {
         "{out}"
     );
 }
+
+#[test]
+fn a_script_that_judges_by_words_is_told_to_read() {
+    let visit = |rule: &str| {
+        let code = format!(
+            r#"let out = [];
+for n in 0..4 {{ let p = open("https://shop.example/lamps"); let t = extract(p, "article").text; {rule} close(p); }}
+out"#
+        );
+        play(&code, shop).0
+    };
+    let judged = visit(r#"if t.contains("can you") { out.push(p.url); }"#);
+    assert!(judged["note"].as_str().unwrap().contains("by reading"));
+    assert!(visit("out.push(t);")["note"].is_null());
+}
