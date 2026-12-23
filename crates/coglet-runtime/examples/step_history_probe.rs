@@ -30,8 +30,9 @@ mod history {
     const OWNER: &str = "coglet:1111111111111111111111111111111111111111111111111111111111111111";
     const SURFACE: &str =
         "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    // One logical hour: deadlines and grants outlive every accepted history length.
-    const HORIZON: u64 = 3_600_000_000;
+    // An action deadline may be at most 60 s ahead. Logical time advances 1 ms per
+    // step (not the wall-clock period), so one deadline covers every accepted length.
+    const HORIZON: u64 = 60_000_000;
     const MAX_STEPS: usize = 30_000;
 
     fn action(id: String) -> Value {
@@ -193,7 +194,7 @@ mod history {
             std::thread::sleep(
                 (origin + PERIOD * index as u32).saturating_duration_since(Instant::now()),
             );
-            let logical_time = index as u64 * 100_000;
+            let logical_time = index as u64 * 1_000;
             ensure!(
                 adapter.send(
                     &cbor(
