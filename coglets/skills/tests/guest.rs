@@ -352,7 +352,9 @@ fn an_overdue_timer_runs_before_a_command_in_its_batch() {
 /// What a checkpoint with `forget` does: drops the first `gone` rows and renumbers the rest.
 fn forget(files: &mut Files, gone: usize) {
     let mut kept = Vec::new();
-    let rows = files[INBOX].split(|b| *b == b'\n').filter(|r| !r.is_empty());
+    let rows = files[INBOX]
+        .split(|b| *b == b'\n')
+        .filter(|r| !r.is_empty());
     for (index, row) in rows.skip(gone).enumerate() {
         let mut row: Value = serde_json::from_slice(row).unwrap();
         row["index"] = json!(index);
