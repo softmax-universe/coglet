@@ -165,6 +165,17 @@ async function story(browser) {
     await second.frame.locator(apart ? "#wake" : "#adopt").waitFor();
     await two.close();
   });
+  await check("without a cookie there is no bear, and all the words can be read", async () => {
+    const lost = await browser.newContext(size);
+    await lost.route("**/v1/connect", (route) => route.fulfill({ json: { state: "nobody" } }));
+    const there = await visit(lost);
+    await there.frame.locator("#wake").click();
+    await reads(there.frame.locator("#says"), "in a tab of my own");
+    const [text, offers] = await Promise.all(["#says", "#offers"].map((each) => there.frame.locator(each).boundingBox()));
+    assert.ok(offers.y >= text.y + text.height, "the buttons are below the text");
+    await picture(there, "4-no-cookie");
+    await lost.close();
+  });
   await check("hidden once, it stays away from the site for this visit", async () => {
     const page = await visit(context);
     await page.frame.locator("#hide").click();

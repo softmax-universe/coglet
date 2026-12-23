@@ -8,28 +8,36 @@
 <style>
   :root { color-scheme: light; font: .95rem/1.4 system-ui, sans-serif; }
   [hidden] { display: none !important; }
+  /* No box: the site shows behind everything, so whatever has text brings its own ground. */
   body { margin: 0; padding: .75rem; box-sizing: border-box; }
-  main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .5rem; padding: 1.75rem 1rem 1rem; border-radius: 1rem;
-    background: #fff; color: #222; box-shadow: 0 .1rem .6rem #0004; }
-  p { margin: 0; text-align: center; overflow-wrap: anywhere; }
-  coglet-babybear { width: 100%; }
-  coglet-babybear::part(bear) { width: 9rem; margin: auto; }
-  #wake { all: unset; cursor: pointer; border-radius: 50%; }
-  #wake canvas { display: block; width: 9rem; height: 9rem; }
-  :focus-visible { outline: 2px solid; }
+  main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: .5rem; }
+  #says, #offers button { background: Canvas; color: CanvasText; box-shadow: 0 .1rem .6rem #0004; }
+  #says { margin: 0; padding: .5rem .75rem; border-radius: .75rem; overflow-wrap: anywhere; }
+  #says:empty { display: none; }
+  /* The look of the floating bear, but in the frame's flow, which gives the frame its size. */
+  coglet-babybear { position: static; z-index: auto; width: 100%; }
+  #wake { all: unset; cursor: pointer; border-radius: 50%; filter: drop-shadow(0 0 3px #9c8fc21a) drop-shadow(0 7px 12px #0006); }
+  #wake canvas { display: block; width: 120px; height: 120px; transform: scale(1.12); }
+  /* Seen on light and on dark sites. */
+  #wake:focus-visible, #offers :focus-visible { outline: 2px solid #fff; box-shadow: 0 0 0 4px #222; }
   button { font: inherit; cursor: pointer; }
-  #adopt { padding: .4rem 1rem; border: 0; border-radius: 2rem; background: #222; color: #fff; }
-  .plain { padding: 0; border: 0; background: none; color: #555; font-size: .8rem; text-decoration: underline; }
-  #hide { position: absolute; top: .4rem; right: .6rem; font-size: 1rem; text-decoration: none; }
+  #offers { justify-self: start; display: grid; justify-items: start; gap: .4rem; }
+  /* Beside the bear, which is 120px wide, while there is one. */
+  :is(#wake, coglet-babybear):not([hidden]) ~ #offers { position: absolute; left: 0; bottom: .25rem; max-width: calc(100% - 130px); }
+  #offers button { padding: .3rem .75rem; border: 0; border-radius: 1rem; font-size: .8rem; text-align: left; }
+  #offers #adopt { background: #222; color: #fff; border: 1px solid #fff6; font-size: .95rem; }
+  #offers #hide { padding: 0; width: 1.5rem; height: 1.5rem; text-align: center; }
 </style>
 <main>
-  <button id="hide" class="plain" type="button" aria-label="Hide">×</button>
   <p id="says" aria-live="polite"></p>
-  <button id="wake" type="button" aria-label="Talk to this Cogent" hidden><canvas width="288" height="288"></canvas></button>
-  <coglet-babybear always on-device cogent="cogent" hidden></coglet-babybear>
-  <button id="adopt" type="button" hidden>Adopt me</button>
-  <button id="have" class="plain" type="button" hidden>I have a Softmax account</button>
-  <button id="leave" class="plain" type="button" hidden>Sign out</button>
+  <button id="wake" type="button" aria-label="Talk to this Cogent" hidden><canvas width="240" height="240"></canvas></button>
+  <coglet-babybear always floating on-device cogent="cogent" hidden></coglet-babybear>
+  <div id="offers">
+    <button id="hide" type="button" aria-label="Hide">×</button>
+    <button id="adopt" type="button" hidden>Adopt me</button>
+    <button id="have" type="button" hidden>I have a Softmax account</button>
+    <button id="leave" type="button" hidden>Sign out</button>
+  </div>
 </main>
 <script type="module">
   const $ = (id) => document.getElementById(id);
