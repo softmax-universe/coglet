@@ -48,8 +48,8 @@ public enum CalendarAccess: Sendable { case notAsked, allowed, refused }
     public func events(_ args: [String: Any]) async throws -> [String: Any] {
         guard Set(args.keys).isSubset(of: ["from", "to"]) else { throw AgentToolArguments.Failure.invalid }
         let local = LocalTime(timeZone: timeZone())
-        guard let from = args["from"] == nil ? now() : local.date(args["from"]),
-              let to = args["to"] == nil ? from.addingTimeInterval(7 * Self.day) : local.date(args["to"]) else { return LocalTime.invalid }
+        guard let from = args["from"] == nil ? now() : local.dateOrNext(args["from"]),
+              let to = args["to"] == nil ? from.addingTimeInterval(7 * Self.day) : local.dateOrNext(args["to"]) else { return LocalTime.invalid }
         guard to > from, to.timeIntervalSince(from) <= Self.maxRange else {
             return ["error": "InvalidRange", "note": "to must be after from, by 31 days at most."]
         }
@@ -61,7 +61,10 @@ public enum CalendarAccess: Sendable { case notAsked, allowed, refused }
             return ["error": "NotAllowed", "note": "macOS does not let Softmax read the calendar. The person can allow full access in System Settings, Privacy & Security, Calendars."]
         case .allowed: break
         }
-        let found = await reader.events(from: from, to: to).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+        // An event that only touches an edge of the range belongs to the day before or after.
+        let found = await reader.events(from: from, to: to)
+            .filter { $0.start < to && ($0.end > from || $0.start >= from) }
+            .sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
         var result: [String: Any] = ["now": local.string(now()), "from": local.string(from), "to": local.string(to),
                                      "events": found.prefix(Self.maxEvents).map { Self.describe($0, local) }]
         if found.count > Self.maxEvents { result["left_out"] = found.count - Self.maxEvents }

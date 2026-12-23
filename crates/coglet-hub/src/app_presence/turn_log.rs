@@ -303,8 +303,9 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
     let reads = reads_private(step);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
-        // Its answer comes from everything that the coglets read.
-        (_, true) if step["tool"] == coglet_llm::computer::browser::TASK => &["args", "result"],
+        // A task's answer comes from everything that the coglets read, and tools outside
+        // Chrome, such as a new reminder, say back what they were given.
+        (_, true) if repeats(step) => &["args", "result", "text"],
         (_, true) => &["args", "text"],
         _ => &[],
     };
@@ -317,6 +318,13 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
         }
     }
     reads
+}
+
+fn repeats(step: &Value) -> bool {
+    use coglet_llm::computer::browser::TASK;
+    step["tool"]
+        .as_str()
+        .is_some_and(|tool| tool == TASK || !tool.starts_with("browser."))
 }
 
 fn secret_name(name: &str) -> bool {
@@ -657,6 +665,12 @@ mod tests {
                 json!({"tool":"calendar.events","args":{},
                 "result":{"events":[{"untrusted_title":"clinic"}]}}),
             );
+            log.step(
+                "tool",
+                json!({"tool":"reminders.set","args":{"text":"clinic","in_seconds":60},
+                "result":{"id":1,"text":"clinic"}}),
+            );
+            log.step("model", json!({"text":"Next is the clinic"}));
             log.set("reply", json!("Next is the clinic"));
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);

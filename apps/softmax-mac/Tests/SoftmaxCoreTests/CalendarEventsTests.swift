@@ -68,6 +68,25 @@ import XCTest
         XCTAssertNotNil(result["events"])
     }
 
+    func testAMidnightThatClocksSkipStillStartsItsDay() async throws {
+        let core = core(zone: try XCTUnwrap(TimeZone(identifier: "Africa/Cairo")))
+        let day = try await core.events(["from": "2026-04-24T00:00:00", "to": "2026-04-25T00:00:00"])
+        XCTAssertEqual(day["from"] as? String, "2026-04-24T01:00:00")
+        let nonsense = try await core.events(["from": "2026-02-30T00:00:00"])
+        XCTAssertEqual(nonsense["error"] as? String, "InvalidTime")
+    }
+
+    func testLeavesOutEventsThatOnlyTouchTheRange() async throws {
+        reader.all = [event("Before", -1800), event("Reminder", 0, 0), event("Last", 86_400 - 1800), event("Next day", 86_400)]
+        let result = try await core().events(["to": "2026-12-24T02:00:00"])
+        XCTAssertEqual((result["events"] as? [[String: Any]])?.map { $0["untrusted_title"] as? String }, ["Reminder", "Last"])
+    }
+
+    func testALongTitleStaysSmall() {
+        XCTAssertLessThanOrEqual(UntrustedText.line("e" + String(repeating: "\u{301}", count: 100_000)).utf8.count, 1600)
+        XCTAssertEqual(UntrustedText.line(String(repeating: "a", count: 300)).count, 200)
+    }
+
     func testReadsNothingBeforeThePersonHasAllowedIt() async throws {
         let core = core()
         reader.access = .notAsked

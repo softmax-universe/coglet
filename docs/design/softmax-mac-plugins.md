@@ -352,10 +352,12 @@ Calendar app. It only reads.
   `com.apple.security.personal-information.calendars` in its signature, because it uses the hardened runtime.
 - **Strangers can write a title** by sending an invitation. The key starts with `untrusted_`, the text is
   cut to 200 characters on one line, and once a turn has read events the hub refuses everything except
-  the calendar, setting and listing reminders, and text cards (`calendar::allowed_after`). So a title
-  cannot make that turn open an address that carries other titles.
-- **The conversation log** keeps only the size of the events and of the replies after them, like visited pages.
-- The spoken or written answer stays in the short conversation history, as any other reply does.
+  the calendar and setting and listing reminders (`calendar::allowed_after`). So a title cannot make that
+  turn open or show an address that carries other titles. Later turns are not covered: the answer stays in the
+  short conversation history, and a title saved as a reminder comes back when reminders are listed.
+- **The conversation log** keeps only the size of the events and of what follows from them, like visited pages.
+- **Shared conversations.** If the person shares conversations with their cogent, an answer about the
+  calendar is shared like any other.
 - Not yet: adding events, places and guests, and a warning before a meeting starts.
 
 ## Non-goals

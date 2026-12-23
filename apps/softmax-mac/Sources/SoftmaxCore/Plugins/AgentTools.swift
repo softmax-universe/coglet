@@ -89,7 +89,9 @@ enum UntrustedText {
         let line = String(String.UnicodeScalarView(text.unicodeScalars.map {
             CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0
         }))
-        return String(line.trimmingCharacters(in: .whitespaces).prefix(200))
+        // One character can hold any number of combining marks, so count both.
+        let short = line.trimmingCharacters(in: .whitespaces).prefix(200)
+        return String(String.UnicodeScalarView(short.unicodeScalars.prefix(400)))
     }
 }
 
@@ -104,6 +106,16 @@ struct LocalTime {
         guard let text = raw as? String, let date = formatter("yyyy-MM-dd'T'HH:mm:ss").date(from: text),
               string(date) == text else { return nil }
         return date
+    }
+
+    /// Clocks can skip a time, in some places midnight itself. That means the first moment after it.
+    func dateOrNext(_ raw: Any?) -> Date? {
+        guard let utc = TimeZone(secondsFromGMT: 0), let written = LocalTime(timeZone: utc).date(raw) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: written)
+        calendar.timeZone = timeZone
+        return calendar.date(from: parts)
     }
 
     private func formatter(_ format: String) -> DateFormatter {
