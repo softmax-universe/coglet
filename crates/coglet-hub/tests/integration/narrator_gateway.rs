@@ -663,6 +663,29 @@ async fn narrate(wasm: &[u8], status: u16) {
     })
     .await
     .unwrap_or_else(|_| {
+        let db = rusqlite::Connection::open(&ledger).unwrap();
+        let tables: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        for table in tables {
+            let mut q = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+            let names: Vec<String> = q.column_names().iter().map(|s| s.to_string()).collect();
+            let mut rows = q.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                let cells: Vec<String> = (0..names.len())
+                    .map(|i| {
+                        let v = format!("{:?}", row.get::<_, rusqlite::types::Value>(i).unwrap());
+                        format!("{}={}", names[i], v.chars().take(120).collect::<String>())
+                    })
+                    .collect();
+                eprintln!("DBG {table} {cells:?}");
+            }
+        }
+        eprintln!("DBG provider={} status={status}", provider.requests.lock().unwrap().len());
         panic!(
             "gateway did not finish: {} export={exported}",
             text(&stderr)
