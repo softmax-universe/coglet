@@ -157,3 +157,13 @@ The comparator tolerance and accessibility exemptions remain unchanged.
 A native raster comparison is not proof of acoustic performance, a real-account
 TCC allow/deny cycle, signed updates or notarization. Those remain with their
 existing owners; do not claim them from this visual suite.
+
+## Contrast findings on readable text
+
+Run `51348471277` at `324cc0fb` failed the dark Settings audit on "Voice replies",
+a 14 pt medium row title. The failure text now includes the pixels on screen:
+`#F3F4FB` ink on `#20232F`, 14.26:1, with nothing drawn over the label. Making the
+window taller did not clear it, and the same label passed after scrolling. So the
+finding depends on the string and where it is rasterized, like the 13 pt findings
+above. The audit stays unexempted. Read `pixels:` in the failure before changing a
+colour, and if the ink is sound, change the row's place or text instead.

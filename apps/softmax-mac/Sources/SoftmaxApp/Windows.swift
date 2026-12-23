@@ -419,21 +419,21 @@ struct SettingsView: View {
     }
 }
 
-/// The same two switches as the bubble above Babybear.
+/// The same two switches as the bubble above Babybear, with the default first.
 private struct ReplySettings: View {
     let model: ShellModel
     @ObservedObject var replies: ReplyController
     var body: some View {
         Section("Replies") {
+            SettingsRow(title: "Text replies", subtitle: "Replies show in a bubble above Babybear.") {
+                CogletToggle("Text replies", id: "settings.audio.text_replies", registry: model.appControls,
+                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.text,
+                    failure: model.appControlFailure)
+            }
             SettingsRow(title: "Voice replies", subtitle: replies.modes.voice && replies.modes.outputMuted
                 ? "This Mac is muted, so replies show as text." : "Babybear says its replies out loud.") {
                 CogletToggle("Voice replies", id: "settings.audio.voice_replies", registry: model.appControls,
                     window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.voice,
-                    failure: model.appControlFailure)
-            }
-            SettingsRow(title: "Text replies", subtitle: "Replies show in a bubble above Babybear.") {
-                CogletToggle("Text replies", id: "settings.audio.text_replies", registry: model.appControls,
-                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.text,
                     failure: model.appControlFailure)
             }
         }
