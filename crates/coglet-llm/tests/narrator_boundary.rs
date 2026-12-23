@@ -192,7 +192,8 @@ impl Engine for Guest {
             }
         }
         Ok(EngineReport {
-            usage: json!({"compute":outcome.compute_used,"host_bytes":outcome.host_bytes_used,
+            // Scripted like `MockEngine`: the engine's count includes the memory scans.
+            usage: json!({"compute":outcome.compute_used,"host_bytes":0,
                 "memory_pages":256,"wall_time_us":1}),
             failure: None,
         })
