@@ -10,6 +10,7 @@ pub const CUT: &str = "that address is not complete: the part after ? is left ou
 const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not kept go with it. If the person should see it, call chrome_keep with why \"result\".";
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
+const STOPPED: &str = "The step after the completed ones failed, and none behind it ran. A step that submits, sends or deletes is always refused here. If other steps are left, look at the page and do them now without that one.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -66,8 +67,15 @@ impl Hints {
             2 => "",
             _ => TOO_OFTEN,
         };
+        let read = self.pages.len();
+        let many = (fresh && read >= 5).then(|| format!("You have opened {read} different pages. Before you answer about them, decide for each one, by name, whether it fits the request, and leave out none that does."));
         let next = next_link(raw).map(|at| format!("The link to the next page of this list is {at}. If the answer may be further on, click it with chrome_act in this tab, and again on each page after it. Addresses that you make up do not work."));
-        let note = [note, next.as_deref().unwrap_or("")].join(" ");
+        let note = [
+            note,
+            many.as_deref().unwrap_or(""),
+            next.as_deref().unwrap_or(""),
+        ]
+        .join(" ");
         if !note.trim().is_empty() {
             out["note"] = json!(note.trim());
         }
@@ -154,12 +162,19 @@ pub(super) fn loaded(raw: &Value) -> Value {
     json!({"tab_id": raw["tab_id"].as_u64(), "grew": grew, "note": note})
 }
 
+pub fn stopped(out: &mut Value) {
+    if out["stopped_because"] == "error" {
+        out["note"] = json!(STOPPED);
+    }
+}
+
 /// `text` is an extract: tables have cells between tabs, and lists of links an address.
+/// Even three rows were added up wrongly without a script.
 pub fn rows(text: &str) -> Option<&'static str> {
     (text
         .lines()
         .filter(|line| line.contains('\t') && !line.contains("\thttp"))
         .count()
-        > 5)
+        > 3)
     .then_some(COUNT)
 }

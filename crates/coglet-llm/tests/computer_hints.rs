@@ -26,6 +26,18 @@ fn a_page_that_was_read_before_says_so() {
 }
 
 #[test]
+fn many_pages_are_judged_one_by_one() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    for n in 1..=6 {
+        let url = format!("https://s.example/mail/{n}");
+        chrome.request("browser.open", json!({"url":url})).unwrap();
+        let out = chrome.result("browser.open", &page(n, &format!("Message {n}")));
+        let note = out["note"].as_str().unwrap_or("");
+        assert_eq!(note.contains("each one"), n >= 5, "{n}: {note}");
+    }
+}
+
+#[test]
 fn an_edited_tab_that_will_close_says_so_until_it_is_kept() {
     let mut chrome = Session::new(UNIX_EPOCH);
     chrome.result("browser.open", &page(1, "Memo"));

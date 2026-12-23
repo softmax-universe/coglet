@@ -463,6 +463,7 @@ impl Session {
                     out["opened_tabs"] = json!(opened);
                 }
                 prompt::go_on(&mut out);
+                hints::stopped(&mut out);
                 out
             }
             "browser.extract" => {
@@ -775,7 +776,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "origin must be the site alone with no slash at the end. Give 1 to 8 names, exactly as chrome_cookies lists them. Long names may need separate calls."
         }
         ("invalid_argument", "browser.query") => {
-            "The XPath is not valid. This is XPath 1.0: no matches(), ends-with(), regular expressions or CSS selectors. Put text in quotes. columns takes 1 to 12, depth is 0 to 8."
+            "The XPath is not valid, or longer than 1024 bytes. This is XPath 1.0: no matches(), ends-with(), current(), regular expressions or CSS selectors. For several facts, send several short ones. Put text in quotes. columns takes 1 to 12, depth is 0 to 8."
         }
         ("resource_exhausted", "browser.query") => {
             "That expression would take too long on this page. Search once with //, then narrow it with plain steps, or start from a ref."
