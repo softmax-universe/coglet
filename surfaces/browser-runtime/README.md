@@ -159,15 +159,18 @@ It puts a frame with `web/connect.html` in the corner.
 - **Adopt me** opens softmax.com in a new window, where they sign in or create an
   account. The same Cogent is theirs after that, with what was said.
 - **With an account** that has a Cogent, they get that one.
-- **The site around it** learns how high the frame is, and nothing about the visitor.
-- **While the Softmax app runs**, its bear is on the screen, so the frame shows only the
-  words, the text field and the buttons. The extension has to tell pages of the public
-  host whether it runs. Without that the bear shows too.
+- **The site around it** learns how high the frame is, which depends on what it shows,
+  and nothing else about the visitor.
+- **One bear on a computer**: while the Softmax app or its extension shows one, the frame
+  has only the words, the text field and the buttons, and neither listens nor speaks. The
+  extension tells, so it has to accept pages of the public host. Without it the frame's
+  bear shows.
 
 The public host's own page, at its plain address, is `cogent.html`: Softmax's home page
 with the same script. There holding Option works wherever the keyboard is, the bear cannot
 be hidden, and speech goes to the browser's maker if the browser cannot recognize it on
-the computer. On other sites it never does.
+the computer. On other sites it never does, and neither if one of them has that page in a
+frame.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari

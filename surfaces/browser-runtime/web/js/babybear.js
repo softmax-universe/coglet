@@ -23,7 +23,9 @@
 // Babybear shows in one place: in the Softmax app while that runs on this computer,
 // else in the window that the Softmax extension opens, whose element has the
 // attribute `window`, else here. Anywhere else the coglet is stopped and nothing drawn. An element
-// with the attribute `always` is for trying things out: it shows in any case.
+// with the attribute `always` shows in any case. Its page adds the attribute `words` while
+// another face is there: then only the bubble and the field show, and it neither listens
+// nor speaks.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
@@ -41,6 +43,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const GLOWS = { listening: "#f4f2f8cc", speaking: "#ff2d9a80", thinking: "#9c8fc280" };
 
 class Babybear extends HTMLElement {
+  static observedAttributes = ["words"];
   #player = new Player(expressions);
   #button; #canvas; #next;
   #appRuns; // undefined until known
@@ -63,6 +66,8 @@ class Babybear extends HTMLElement {
       :host { display: inline-block; width: 12rem; font: 1rem/1.4 system-ui, sans-serif; }
       [hidden], :host([hidden]) { display: none !important; }
       #bear { all: unset; display: block; width: 100%; aspect-ratio: 1; cursor: pointer; border-radius: 50%; }
+      :host([words]) :is(#mic, #sound) { display: none !important; }
+      :host([words]) #bear { visibility: hidden; }
       :focus-visible { outline: 2px solid; }
       canvas { display: block; width: 100%; height: 100%; }
       #bubble { margin: 0 0 .5rem; padding: .5rem .75rem; border: 1px solid; border-radius: .75rem;
@@ -94,11 +99,23 @@ class Babybear extends HTMLElement {
     new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
+    this.attributeChangedCallback();
     if (this.hasAttribute("always")) return;
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
     else watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
     watchSoftmaxApp((runs) => { this.#appRuns = runs; this.#settle(); });
   }
+
+  attributeChangedCallback() {
+    if (!this.#button) return; // Not on the page yet.
+    if (this.#onlyWords) {
+      this.#quiet();
+      this.#form.hidden = false; // There is no bear to click.
+    }
+    this.#draw();
+  }
+
+  get #onlyWords() { return this.hasAttribute("words"); }
 
   #converse() {
     this.#button.addEventListener("click", () => {
@@ -171,11 +188,11 @@ class Babybear extends HTMLElement {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
         return drop(`the key ${event.key} was pressed`);
       }
-      if (event.repeat || hold) return;
+      if (event.repeat || hold || this.#onlyWords) return;
       const mine = hold = {};
       mine.timer = setTimeout(async () => {
         const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
-        if (hold !== mine || !this.isConnected || this.hidden) return;
+        if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
         if (can) mine.listening = this.#listen(true);
         else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
       }, HOLD);
@@ -218,7 +235,7 @@ class Babybear extends HTMLElement {
     if (this.#listening) return; // The person has the word.
     this.#show("idle");
     if (told.say === undefined) this.#show("oops");
-    else if (canSpeak && this.#sound.ariaPressed === "true") {
+    else if (canSpeak && !this.#onlyWords && this.#sound.ariaPressed === "true") {
       speak(text, (now) => this.#show(now ? "speaking" : "idle"));
     }
   }
@@ -304,7 +321,7 @@ class Babybear extends HTMLElement {
 
   #draw() {
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
-    if (this.hidden || !this.isConnected) return;
+    if (this.hidden || !this.isConnected || this.#onlyWords) return;
     const pixels = Math.round(this.#button.clientWidth * devicePixelRatio);
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
     draw(this.#canvas.getContext("2d"), this.#player.pose(seconds(), calm.matches));
