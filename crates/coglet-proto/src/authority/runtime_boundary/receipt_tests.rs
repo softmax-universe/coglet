@@ -50,11 +50,7 @@ impl ReceiptFixture {
             .issue_invite(
                 hub,
                 std::time::Duration::from_secs(60),
-                vec![
-                    original.clone(),
-                    receipt.clone(),
-                    provision_grant(),
-                ],
+                vec![original.clone(), receipt.clone(), provision_grant()],
             )
             .unwrap();
         authority.enroll(hub, Some(&invite)).unwrap();
