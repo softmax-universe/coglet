@@ -187,7 +187,7 @@ public final class BrowserTurnTools {
                 result = try await adapter.personTabs(arrange: operation == "browser.arrange_tabs" ? args : nil,
                                                       cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                       unlessStoppedSince: generation, authorized: { fence.isOpen })
-                task.hasListed = true
+                if operation == "browser.list_tabs" { task.hasListed = true }
             } else {
                 let call = try Self.adapterCall(operation, args)
                 result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",

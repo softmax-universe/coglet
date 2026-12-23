@@ -7,7 +7,7 @@ const MAX_BYTES: usize = 12_000;
 
 /// Added when the app offers both operations.
 pub const INSTRUCTIONS: &str = r#"
-- When the request is about the tabs they have open ("close the duplicates", "group my trip tabs", "which tab is playing", "find the tab with the invoice"), call chrome_list_tabs before any other chrome_ tool, then chrome_arrange_tabs. Both work only before a page was read in this turn, and a listed tab can't be read in the same turn: show it, and say that they can now ask about it. Close only tabs that the request clearly covers. If it leaves that open, as "clean up my tabs" does, close duplicates and empty tabs, group the rest, and offer more. Say how many you closed and that you can bring them back."#;
+- When the request is about the tabs they have open ("close the duplicates", "group my trip tabs", "which tab is playing", "find the tab with the invoice"), call chrome_list_tabs before any other chrome_ tool, then chrome_arrange_tabs. Both work only before a page was read in this turn, and a listed tab can't be read in the same turn: show it, and say that they can now ask about it. Close only tabs that the request clearly covers. If it leaves that open, as "clean up my tabs" does, close exact duplicates and empty tabs, group the rest, and offer more. Say how many you closed and that you can bring them back."#;
 
 pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Value)> {
     Some(match capability {
@@ -73,6 +73,9 @@ pub(super) fn advice(code: &str) -> Option<&'static str> {
         "not_found" => {
             "Nothing was done: one of these tabs is gone, or there is nothing to reopen. Call chrome_list_tabs again."
         }
+        "deadline_exceeded" => {
+            "No answer came in time. Some of the tabs may already be changed, so say that you do not know the outcome."
+        }
         "invalid_argument" => {
             "Nothing was done. Give tab_ids once each for everything but reopen, exactly one for show, place for move alone, and name or color for group alone. A name is at most 64 bytes."
         }
@@ -80,7 +83,7 @@ pub(super) fn advice(code: &str) -> Option<&'static str> {
     })
 }
 
-const PARTLY_ARRANGED: &str = "Not all were done. A page with unsaved changes may be asking the person before it closes, a pinned tab can't join a group, and the tab in view can't sleep. chrome_list_tabs shows how things are now.";
+const PARTLY_ARRANGED: &str = "Not all were done. A page with unsaved changes may be asking the person before it closes, a pinned tab can't join a group, the tab in view can't sleep, and a site blocked since then does not reopen. chrome_list_tabs shows how things are now.";
 
 /// One of the person's tabs. Short, because people have a hundred of them.
 fn line_for(tab: &Value) -> String {

@@ -479,6 +479,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         tools.turnChanged()
         let back = await tools.perform("browser.arrange_tabs", ["action": "reopen"], turn: "b")
         XCTAssertEqual(back["done"] as? Int, 1)
+        let unseen = await tools.perform("browser.arrange_tabs", close, turn: "b")
+        XCTAssertEqual(code(unseen), "not_listed", "reopening is not a list")
         chrome.refused.mutate { $0 = ["task.list_tabs": "tab is not part of this task"] }
         let outdated = await tools.perform("browser.list_tabs", [:], turn: "b")
         XCTAssertEqual(code(outdated), "extension_outdated")

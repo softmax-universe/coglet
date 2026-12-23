@@ -19,7 +19,9 @@ requests. Softmax could use only the tab in front and the tabs it had opened.
   counted, private windows are not mentioned, and tabs that a task controls are left out.
 - Arranging shows, closes, reopens, groups, pins, mutes, moves or unloads tabs. There is
   no card: the person asked for it in the same turn, and the last clean-up can be reopened.
-  What was typed in a closed page is lost, but a page may still ask before it closes.
+  What was typed in a closed page is lost, but a page may still ask before it closes, and
+  then the others go on without it. Only tabs with the very same address, also after `#`,
+  are marked as duplicates.
 - Both come before any page is read in the turn, and tabs can be arranged only after they
   were listed in it. A page that was read therefore cannot ask to see or close them.
 - Titles are written by pages. After a list, the turn can't use the tab in front, a
@@ -37,6 +39,9 @@ requests. Softmax could use only the tab in front and the tabs it had opened.
 
 - The titles and addresses of the listed tabs reach the model provider. Only the planner's
   judgement decides whether a request is about the tabs.
+- A title can still mislead the planner within the request: into closing or grouping the
+  wrong tabs, which can be undone, or into opening a page whose address repeats what the
+  list said. The site rules are the only limit on that last one, as after reading any page.
 - The memory of closed tabs is lost when the extension's worker or Chrome restarts.
   Chrome's own list of recently closed tabs still has them.
 - An older extension cannot do either, and the app says that it needs an update.
