@@ -363,6 +363,13 @@ fn receipt_waits_for_drain(accepted: bool, over_socket: bool) {
     let surface = format!("surface:{}", "b".repeat(64));
     let id = "4".repeat(32);
     fill(&mut service.state, 10);
+    // The transport reads the supervised clock, which needs an anchor before
+    // any dispatch exists.
+    #[cfg(all(unix, feature = "native-engine"))]
+    if over_socket {
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("capacity".into(), 0))));
+        service.supervised_now().unwrap();
+    }
     // Added after the fill, so no capacity was reserved for this receipt: the
     // room is gone, as after earlier large receipts.
     let action = json!({"coglet":owner,"id":id,"capability":"expression.set",
