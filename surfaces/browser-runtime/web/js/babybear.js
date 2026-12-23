@@ -42,7 +42,9 @@
 //   the eyes. `head()` is where the bear is in the window, and `posed`, a function, gets
 //   every pose that is drawn, for something it wears.
 // - `engaged` is whether the person talks to it, waits for an answer or hears one. Each
-//   question fires `cogent-asked`. `giveUp()` forgets one that waits for a session.
+//   question fires `cogent-asked`. `waits` is whether one waits for the coglet, and
+//   `giveUp()` forgets it. `cogent-lost` says that the coglet will not come before the page
+//   connects again, and `lost` is whether that is so.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
@@ -75,6 +77,7 @@ class Babybear extends HTMLElement {
   #listening; // {finish, cancel}
   #lost; // what to say once there is a connection again
   #waiting; // the arguments of the last #ask, while no coglet runs
+  #down = false; // whether the runtime gave up
   #awaits = 0; // until when an answer may still come, in milliseconds
   #speaks = false;
   #recalled; // resolves recall()
@@ -147,6 +150,8 @@ class Babybear extends HTMLElement {
   ask(text) { this.#ask(text, false); }
   notice(text) { if (!this.engaged) this.#ask(text, false, true); }
   get engaged() { return Boolean(this.#listening || this.#waiting || this.#speaks || this.#field?.value.trim() || performance.now() < this.#awaits); }
+  get waits() { return Boolean(this.#waiting); }
+  get lost() { return this.#down || Boolean(this.#coglet?.failed); }
   giveUp() { this.#waiting = undefined; }
   head() { return this.#button.getBoundingClientRect(); }
   look(x, y) { Object.assign(this.#gaze, { toX: x, toY: y }); }
@@ -306,6 +311,11 @@ class Babybear extends HTMLElement {
   }
 
   #runtime({ event, runtime, path, coglet }) {
+    if (event === "signed-out" || event === "failed") {
+      this.#down = true;
+      return void this.dispatchEvent(new CustomEvent("cogent-lost"));
+    }
+    if (event === "connected" || event === "terminated") this.#down = false;
     if (event === "connected") this.#tab = { runtime, path };
     else if (event === "disconnected" || event === "terminated") {
       this.#tab = this.#coglet = undefined;
@@ -313,7 +323,10 @@ class Babybear extends HTMLElement {
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
       this.#quiet();
     }
-    else if (event === "fault" && coglet === this.#coglet?.id) this.#coglet = { failed: true };
+    else if (event === "fault" && coglet === this.#coglet?.id) {
+      this.#coglet = { failed: true };
+      this.dispatchEvent(new CustomEvent("cogent-lost"));
+    }
     else return;
     this.#settle();
   }
@@ -330,6 +343,7 @@ class Babybear extends HTMLElement {
         const change = wanted ? await this.#launch(tab) : await this.#stop();
         if (tab === this.#tab) this.#coglet = change;
         this.#reveal();
+        if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
         if (this.#coglet?.id) {
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;

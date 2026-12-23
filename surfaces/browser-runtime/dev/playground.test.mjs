@@ -285,8 +285,22 @@ await check("two quick questions make one Cogent, without room for one the page 
   answer = "Found my words.";
   await back.field.fill("Are you there?");
   await back.field.press("Enter");
-  await until(async () => (await back.bubble.textContent()) === answer, "it starts again", 14);
+  await until(async () => (await back.bubble.textContent()) === answer, "it starts again");
+  fails = 9;
+  await back.page.reload();
+  await back.page.locator("body.ready").waitFor();
+  await back.page.locator("[data-ask]").first().click();
+  await back.reads("I cannot find my words");
   await back.context.close();
+  const slow = await person();
+  await slow.page.route("**/core.wasm", async (route) => { await new Promise((resolve) => setTimeout(resolve, 9500)); await route.continue(); });
+  answer = "Worth the wait.";
+  const asks = asked.length;
+  await slow.page.locator("[data-ask]").first().click();
+  await until(async () => (await slow.bubble.textContent()).includes("still fetching"), "it asks for patience", 12);
+  await slow.reads(answer);
+  assert.equal(asked.length, asks + 1);
+  await slow.context.close();
 });
 await check("starting over makes them a stranger again", async () => {
   await ann.page.locator("[data-over]").click();
