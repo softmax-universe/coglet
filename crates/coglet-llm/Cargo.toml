@@ -30,5 +30,8 @@ libc = "0.2"
 
 [dev-dependencies]
 coglet-runtime = { path = "../coglet-runtime" }
+coglet-engine = { path = "../coglet-engine" }
+coglet-engine-wamr = { path = "../coglet-engine-wamr" }
+coglet-transform = { path = "../coglet-transform" }
 hex = "0.4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
