@@ -1,5 +1,6 @@
 //! Passes each request on to another coglet, or asks the host about it, and sends
-//! the answer back to whoever asked.
+//! the answer back to whoever asked. `after` answers when a timer fires, and `forever`
+//! passes every message on.
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use coglet_kinds::step::{ReadCode, code_json};
 use coglet_kinds::{Coglet, Cx, Input, run};
@@ -14,6 +15,10 @@ impl Coglet for Relay {
     }
     fn handle(&self, asker: &mut String, input: Input, cx: &mut Cx) -> Result<(), HostError> {
         match input {
+            Input::Message(m) if self.0["forever"].is_string() => {
+                cx.send(self.0["forever"].as_str().unwrap_or(""), "ask", m.body);
+            }
+            Input::Timer(_) => cx.send(asker, "answer", json!("time")),
             Input::Message(m) if m.kind == "ask" => {
                 *asker = m.from;
                 if let Some(to) = self.0["to"].as_str() {
@@ -21,6 +26,8 @@ impl Coglet for Relay {
                 } else if let Some(capability) = self.0["ask"].as_str() {
                     let request = json!({"request_json": m.body.to_string()});
                     cx.call("asked", capability, request);
+                } else if let Some(after) = self.0["after"].as_u64() {
+                    cx.timer("after", after);
                 }
             }
             Input::Message(m) => cx.send(asker, "answer", m.body),

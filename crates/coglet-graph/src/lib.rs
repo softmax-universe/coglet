@@ -8,9 +8,16 @@
 //!
 //! A graph lives as long as its [`Graph`] value. Its journals sit in a private
 //! temporary folder and are deleted with it, because they hold what members read.
-use coglet_runtime::{NativeEngine, RuntimeService, TrustedExtensionCatalog, cbor, digest};
+//! Only a killed process leaves them behind.
+//!
+//! After [`Graph::next`] has failed once the graph has stopped for good: an answer
+//! to an old question could otherwise pass for the answer to a new one.
+use coglet_runtime::{
+    CheckpointChange, NativeEngine, RuntimeService, TrustedExtensionCatalog, cbor, digest,
+};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +32,16 @@ const RUNTIME_BYTES: u32 = 8 * 1024 * 1024;
 const STACK_BYTES: u32 = 64 * 1024;
 /// How often a waiting graph looks whether it was cancelled.
 const LOOK: Duration = Duration::from_millis(50);
+/// The longest message, and the longest answer to a call, as JSON. The runtime
+/// takes no longer ones.
+const MAX_MESSAGE: usize = 240 * 1024;
+const MAX_ANSWER: usize = 512 * 1024;
+/// How much may wait for one member, or for the embedding program.
+const MAX_WAITING: usize = 256;
+/// A journal keeps each version of every file. After this many steps, or this much
+/// input, a member goes on in a new one.
+const JOURNAL_STEPS: u64 = 32;
+const JOURNAL_BYTES: usize = 512 * 1024;
 
 pub struct Member {
     pub path: String,
@@ -110,6 +127,44 @@ struct Slot {
     /// Correlation ids of actions that wait for an outcome.
     open: BTreeMap<String, Value>,
     steps: u64,
+    /// When its next timer is due.
+    timer: Option<u64>,
+    catalog: TrustedExtensionCatalog,
+    journal: Journal,
+}
+
+/// The journal in use: its file, its number, and what went into it.
+#[derive(Default)]
+struct Journal {
+    file: PathBuf,
+    number: u64,
+    steps: u64,
+    bytes: usize,
+}
+
+impl Slot {
+    /// Goes on in a new journal if this one has grown long.
+    fn renew(&mut self) -> Result<()> {
+        if self.journal.steps < JOURNAL_STEPS && self.journal.bytes < JOURNAL_BYTES {
+            return Ok(());
+        }
+        let setup = self.service.checkpoint(CheckpointChange {
+            forget: true,
+            ..CheckpointChange::default()
+        })?;
+        let number = self.journal.number + 1;
+        let file = self.journal.file.with_extension(format!("{number}.wal"));
+        self.service =
+            RuntimeService::open_with_catalog(&file, &setup, QUEUE, self.catalog.clone())?;
+        // Best effort: the folder goes with the graph.
+        let _ = std::fs::remove_file(&self.journal.file);
+        self.journal = Journal {
+            file,
+            number,
+            ..Journal::default()
+        };
+        Ok(())
+    }
 }
 
 pub struct Graph {
@@ -119,6 +174,7 @@ pub struct Graph {
     out: VecDeque<Message>,
     count: u64,
     now: u64,
+    stopped: bool,
     _dir: tempfile::TempDir,
 }
 
@@ -233,6 +289,7 @@ impl Graph {
             out: VecDeque::new(),
             count: 0,
             now: wall_clock(),
+            stopped: false,
             _dir: dir,
         })
     }
@@ -240,13 +297,18 @@ impl Graph {
     /// Queues a message from the embedding program.
     pub fn send(&mut self, to: &str, kind: &str, body: Value) -> Result<()> {
         let slot = self.slots.iter_mut().find(|s| s.path == to);
-        slot.ok_or_else(|| format!("no member at {to}"))?
-            .queue
-            .push_back(Work::Message(Message {
-                from: OUTSIDE.into(),
-                kind: kind.into(),
-                body,
-            }));
+        let slot = slot.ok_or_else(|| format!("no member at {to}"))?;
+        if body.to_string().len() > MAX_MESSAGE {
+            return Err("the message is too long".into());
+        }
+        if slot.queue.len() >= MAX_WAITING {
+            return Err(format!("too much is waiting for {to}"));
+        }
+        slot.queue.push_back(Work::Message(Message {
+            from: OUTSIDE.into(),
+            kind: kind.into(),
+            body,
+        }));
         Ok(())
     }
 
@@ -254,6 +316,15 @@ impl Graph {
     /// when `active` turns false, when a member's step fails, or when nothing is left
     /// that could lead to a message.
     pub fn next(&mut self, host: &mut dyn Host, active: &dyn Fn() -> bool) -> Result<Message> {
+        if self.stopped {
+            return Err("the graph has stopped".into());
+        }
+        let result = self.run(host, active);
+        self.stopped = result.is_err();
+        result
+    }
+
+    fn run(&mut self, host: &mut dyn Host, active: &dyn Fn() -> bool) -> Result<Message> {
         loop {
             if !active() {
                 return Err("cancelled".into());
@@ -263,6 +334,16 @@ impl Graph {
             }
             while let Ok(answer) = self.answers.1.try_recv() {
                 self.answered(answer);
+            }
+            // Also while members are busy, or a timeout would never come.
+            let now = self.now.max(wall_clock());
+            for slot in &mut self.slots {
+                if slot.timer.is_some_and(|at| at <= now) {
+                    self.now = now;
+                    slot.service.queue_due_timers(now)?;
+                    // The step that takes the timer finds the next one.
+                    slot.timer = None;
+                }
             }
             // Between two steps other members get a turn: take the least worked one.
             let ready = (0..self.slots.len())
@@ -275,18 +356,9 @@ impl Graph {
                 self.step(n, host)?;
                 continue;
             }
-            let timer = self.next_timer();
-            let waiting = self.slots.iter().any(|s| !s.open.is_empty());
-            if timer.is_none() && !waiting {
+            let mut slots = self.slots.iter();
+            if !slots.any(|s| !s.open.is_empty() || s.timer.is_some()) {
                 return Err("nothing left to do".into());
-            }
-            let now = wall_clock();
-            if timer.is_some_and(|at| at <= now) {
-                self.now = self.now.max(now);
-                for slot in &mut self.slots {
-                    slot.service.queue_due_timers(self.now)?;
-                }
-                continue;
             }
             match self.answers.1.recv_timeout(LOOK) {
                 Ok(answer) => self.answered(answer),
@@ -294,14 +366,6 @@ impl Graph {
                 Err(RecvTimeoutError::Disconnected) => return Err("no answers".into()),
             }
         }
-    }
-
-    fn next_timer(&self) -> Option<u64> {
-        let timers = self
-            .slots
-            .iter()
-            .flat_map(|s| s.service.state_snapshot().pending_timers);
-        timers.filter_map(|t| t["at"].as_u64()).min()
     }
 
     fn answered(&mut self, (member, action, result): Answer) {
@@ -315,34 +379,51 @@ impl Graph {
         self.count += 1;
         let (now, count) = (self.now, self.count);
         let slot = &mut self.slots[n];
+        slot.renew()?;
         slot.steps += 1;
+        slot.journal.steps += 1;
         // Wakes that already wait in the service go first.
         let work = (slot.service.queued() == 0)
             .then(|| slot.queue.pop_front())
             .flatten();
         match work {
             Some(Work::Message(message)) => {
+                let body = message.body.to_string();
+                slot.journal.bytes += body.len();
                 let source = digest(format!("coglet-hosted-surface-v1:{}", slot.id).as_bytes());
                 slot.service.deliver_event(&json!({
                     "source": format!("surface:{source}"), "kind": MESSAGE, "seq": now, "logical_time": now,
                     "payload": {"sender_coglet_id": address(&message.from), "sender_path": message.from,
-                        "kind": message.kind, "payload_json": message.body.to_string()},
+                        "kind": message.kind, "payload_json": body},
                     "correlation_id": format!("{count:032x}"),
                 }))?;
             }
             Some(Work::Outcome(id, result)) => {
                 let correlation = slot.open.remove(&id).ok_or("an answer to no call")?;
                 let mut outcome = json!({"id": id, "correlation_id": correlation});
+                let result = result.and_then(|value| {
+                    let value = value.to_string();
+                    if value.len() > MAX_ANSWER {
+                        return Err(Failure::new("resource_exhausted", "the answer is too long"));
+                    }
+                    slot.journal.bytes += value.len();
+                    Ok(value)
+                });
                 match result {
                     Ok(value) => {
                         outcome["status"] = json!("succeeded");
-                        outcome["result"] =
-                            json!({"status": "ok", "payload_json": value.to_string()});
+                        outcome["result"] = json!({"status": "ok", "payload_json": value});
                     }
                     Err(failure) => {
+                        let code = outcome_code(&failure.code);
+                        // An empty message is not allowed there.
+                        let message = match failure.message.as_str() {
+                            "" => code,
+                            message => clip(message, 1024),
+                        };
                         outcome["status"] = json!("failed");
-                        outcome["error"] = json!({"code": outcome_code(&failure.code),
-                            "message": failure.message, "retryable": failure.retryable});
+                        outcome["error"] = json!({"code": code, "message": message,
+                            "retryable": failure.retryable});
                     }
                 }
                 slot.service.deliver_outcome(&outcome, now)?;
@@ -350,9 +431,10 @@ impl Graph {
             None => {}
         }
         let seed = digest(format!("{}:{}", slot.id, slot.steps).as_bytes());
+        let trace = digest(format!("{}/{}", slot.id, slot.journal.number).as_bytes());
         let mut grants = slot.may.clone();
         grants.push(SEND.into());
-        let context = json!({"trace_id": &slot.id[7..39], "logical_time": now, "boundary": [],
+        let context = json!({"trace_id": &trace[..32], "logical_time": now, "boundary": [],
             "seed": u64::from_str_radix(&seed[..15], 16).map_err(|e| e.to_string())?,
             "budgets": slot.budgets, "grants": grants});
         let Some(record) = slot.service.step_hosted(&context, &mut slot.engine)? else {
@@ -364,6 +446,8 @@ impl Graph {
                 slot.path, record["journal"]["failure"]
             ));
         }
+        let timers = slot.service.state_snapshot().pending_timers;
+        slot.timer = timers.iter().filter_map(|t| t["at"].as_u64()).min();
         for dispatch in self.slots[n].service.take_dispatches(now)? {
             let slot = &mut self.slots[n];
             let action = &dispatch.action;
@@ -386,9 +470,18 @@ impl Graph {
                 continue;
             }
             let to = text(args, "target_path").to_owned();
-            let body = serde_json::from_str(text(args, "payload_json"));
-            let (Ok(body), true) = (body, slot.knows.contains(&to)) else {
+            if !slot.knows.contains(&to) {
                 reply.send(Err(Failure::new("permission_denied", "not a known path")));
+                continue;
+            }
+            let body = text(args, "payload_json");
+            if body.len() > MAX_MESSAGE {
+                let long = Failure::new("resource_exhausted", "the message is too long");
+                reply.send(Err(long));
+                continue;
+            }
+            let Ok(body) = serde_json::from_str(body) else {
+                reply.send(Err(Failure::new("invalid_argument", "not JSON")));
                 continue;
             };
             let message = Message {
@@ -396,17 +489,30 @@ impl Graph {
                 kind: text(args, "kind").into(),
                 body,
             };
-            if to != OUTSIDE {
-                let other = self.slots.iter_mut().find(|s| s.path == to);
-                let other = other.ok_or("a known path without a member")?;
-                other.queue.push_back(Work::Message(message));
-            } else {
-                self.out.push_back(message);
+            let other = self.slots.iter_mut().find(|s| s.path == to);
+            let waiting = other.as_ref().map_or(self.out.len(), |s| s.queue.len());
+            if waiting >= MAX_WAITING {
+                let mut full = Failure::new("unavailable", "too much is waiting there");
+                full.retryable = true;
+                reply.send(Err(full));
+                continue;
+            }
+            match other {
+                Some(other) => other.queue.push_back(Work::Message(message)),
+                None => self.out.push_back(message),
             }
             reply.send(Ok(json!({"status": "delivered"})));
         }
         Ok(())
     }
+}
+
+fn clip(text: &str, bytes: usize) -> &str {
+    let mut end = bytes.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 fn address(path: &str) -> String {
@@ -444,7 +550,8 @@ fn open_member(member: Member, wal: &std::path::Path) -> Result<Slot> {
     let setup = json!({"manifest": manifest, "initial_files": files,
         "initial_effect_ids": {"actions": [], "timers": [], "llm_requests": []},
         "initial_inbox_wakes": [], "initial_timers": [], "initial_llm_requests": []});
-    let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog(&capabilities)?)?;
+    let catalog = catalog(&capabilities)?;
+    let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog.clone())?;
     let engine = NativeEngine::new(member.wasm, &budgets, RUNTIME_BYTES, STACK_BYTES)?;
     Ok(Slot {
         path: member.path,
@@ -457,5 +564,11 @@ fn open_member(member: Member, wal: &std::path::Path) -> Result<Slot> {
         queue: VecDeque::new(),
         open: BTreeMap::new(),
         steps: 0,
+        timer: None,
+        catalog,
+        journal: Journal {
+            file: wal.into(),
+            ..Journal::default()
+        },
     })
 }

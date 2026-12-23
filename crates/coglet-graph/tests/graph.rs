@@ -116,4 +116,56 @@ fn cancelling_does_not_wait_for_a_slow_call() {
     assert_eq!(graph.next(&mut host, &active).unwrap_err(), "cancelled");
     assert!(began.elapsed() < Duration::from_secs(10));
     assert_eq!(host.0.len(), 1);
+    // An answer to that question can't pass for one to the next.
+    graph.send("/a", "ask", json!({"x": 2, "y": 2})).unwrap();
+    assert!(graph.next(&mut host, &|| true).is_err());
+}
+
+/// Answers with text of the length it is asked for.
+struct Lengths;
+impl Host for Lengths {
+    fn call(&mut self, _: &str, _: &str, request: Value, reply: Reply) {
+        reply.send(match request["length"].as_u64() {
+            Some(length) => Ok(json!("x".repeat(length as usize))),
+            None => Err(Failure::new("unavailable", "")),
+        });
+    }
+}
+
+#[test]
+fn long_work_and_too_long_text_do_not_wear_a_member_out() {
+    let mut graph = pair(&["sum.add"], &["/a"]);
+    let mut ask = |request: Value| {
+        graph.send("/a", "ask", request).unwrap();
+        graph.next(&mut Lengths, &|| true).unwrap().body
+    };
+    for _ in 0..24 {
+        let answer = ask(json!({"length": 200_000}));
+        assert_eq!(answer["ok"].as_str().unwrap().len(), 200_000);
+    }
+    // Too long for a call, then too long to pass on, then a failure without text.
+    for (request, code) in [
+        (json!({"length": 1_200_000}), "resource_exhausted"),
+        (json!({"length": 300_000}), "resource_exhausted"),
+        (json!({}), "unavailable"),
+    ] {
+        assert_eq!(ask(request), json!({"failed": code}));
+    }
+    assert_eq!(ask(json!({"length": 1})), json!({"ok": "x"}));
+    assert!(graph.send("/a", "ask", json!("x".repeat(300_000))).is_err());
+}
+
+#[test]
+fn a_timer_fires_while_others_are_busy() {
+    let mut graph = Graph::open(vec![
+        member("/t", json!({"after": 300_000}), &[], &[OUTSIDE]),
+        member("/a", json!({"forever": "/b"}), &[], &["/b"]),
+        member("/b", json!({"forever": "/a"}), &[], &["/a"]),
+    ])
+    .unwrap();
+    graph.send("/a", "ask", json!(1)).unwrap();
+    graph.send("/t", "ask", json!(1)).unwrap();
+    let began = Instant::now();
+    let active = || began.elapsed() < Duration::from_secs(20);
+    assert_eq!(graph.next(&mut Lengths, &active).unwrap().body, "time");
 }
