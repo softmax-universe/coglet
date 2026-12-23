@@ -107,11 +107,13 @@ final class BrowserTurnToolsTests: XCTestCase {
         ["tab_id": 7, "nav_seq": 1, "url": "https://shop.example/receipt.pdf", "summary": "Save the receipt"]
     }
 
+    private let blocked = LockedBox(["https://blocked.example"])
     private func rig(connected: Bool = true, person: Person = Person(false),
-                     allowed: [String] = ["https://shop.example"], allSites: Bool = false) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
+                     allowed: [String] = ["https://shop.example"], allSites: Bool = false,
+                     timeoutNs: UInt64 = 5_000_000_000, fileCardNs: UInt64 = BrowserBridgeAdapter.fileCardNs) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
-            consent: person, requestTimeoutNs: 5_000_000_000)
+            policy: { [blocked] in BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: blocked.value) },
+            consent: person, requestTimeoutNs: timeoutNs, fileCardNs: fileCardNs)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
         return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn },
@@ -697,10 +699,55 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(old), "extension_outdated")
     }
 
+    /// The extension shows the card, so the app neither asks nor learns which file it was.
+    func testAFileIsChosenOnTheExtensionsCard() async throws {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person, timeoutNs: 500_000_000, fileCardNs: 10_000_000_000)
+        turn = "a"
+        let file: [String: Any] = ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Your CV"]
+        let given = await tools.perform("browser.attach_file", file, turn: "a")
+        XCTAssertEqual(given["tab_id"] as? Int, 7)
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.attach_file"])
+        let cards = await person.cards
+        XCTAssertTrue(cards.isEmpty)
+        let named = await tools.perform("browser.attach_file", file.merging(["path": "/etc/passwd"]) { $1 }, turn: "a")
+        XCTAssertEqual(code(named), "invalid_argument")
+
+        // It may take the person longer than any other request may take.
+        chrome.silent.mutate { $0 = ["task.attach_file"] }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file", file, turn: "a")) }
+        try await Task.sleep(nanoseconds: 900_000_000)
+        XCTAssertFalse(chrome.log.value.contains("kill"))
+        turn = nil
+        tools.turnChanged()
+        let ended = await waiting.value
+        XCTAssertEqual(ended, "cancelled")
+
+        turn = "b"
+        tools.turnChanged()
+        chrome.silent.mutate { $0 = [] }
+        chrome.refused.mutate { $0 = ["task.attach_file": "the person declined to give a file"] }
+        let declined = await tools.perform("browser.attach_file", file, turn: "b")
+        XCTAssertEqual(code(declined), "declined")
+    }
+
+    func testBlockingASiteEndsTheWaitForAFile() async throws {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        chrome.silent.mutate { $0 = ["task.attach_file"] }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file",
+            ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Your CV"], turn: "a")) }
+        try await wait(for: chrome) { $0.last == "task.attach_file" }
+        blocked.mutate { $0.append("https://shop.example") }
+        let ended = await waiting.value
+        XCTAssertEqual(ended, "cancelled")
+        try await wait(for: chrome) { $0.contains("kill") }
+    }
+
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog(wholeTasks: false).compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.add_script", "browser.aloud", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
+            "browser.add_bookmark", "browser.add_script", "browser.aloud", "browser.arrange_tabs", "browser.attach_file", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.kept", "browser.list_tabs",
             "browser.load_more", "browser.media", "browser.open", "browser.picture", "browser.print", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
             "browser.watch", "browser.watches"
