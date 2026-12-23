@@ -48,11 +48,10 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   versions said to use Chrome when the person mentions it, listed "this page" and "my open
   tab", and said to ask when unsure. The model has no reasoning step, so it took those as
   passwords and asked for them.
-- A front tab that Chrome closes to every extension, its Web Store, is named as such. The
-  planner says so and does not offer to try again.
+- A front tab that no extension can read, the Chrome Web Store or one of Chrome's own pages,
+  is named as such. The planner says so and does not offer to try again.
 - With a page in front, the message with the facts also says to start with the open tab. As a
-  backstop, a reply
-  that still asks which tab or page is meant, or for certain words, before any tool was
+  backstop, a reply that still asks which tab or page is meant, or for certain words, before any tool was
   used is sent back to the model once. It costs one more model call, only for such replies.
   If that call fails, the first reply stands. With another app in front, or the switch off,
   asking is right and nothing is sent back.

@@ -741,7 +741,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "Chrome was already used in this turn, so the person's open tab is off limits until they ask again. If you need it, say so."
         }
         ("not_a_web_page", _) => {
-            "Chrome lets no extension see the tab in front: it is one of Chrome's own pages, a new tab or the Chrome Web Store. Trying again won't help, so don't offer to. If the request needs another website, open that. Otherwise say why you can't see the page."
+            "Chrome lets no extension see this page: it is one of Chrome's own pages, a new tab or the Chrome Web Store. Trying again won't help, so don't offer to. If the request needs another website, open that. Otherwise say why you can't see the page."
         }
         ("not_found", "browser.use_open_tab") => "There is no open tab in Chrome to use. Say so.",
         ("not_found", "browser.continue_tab") => {

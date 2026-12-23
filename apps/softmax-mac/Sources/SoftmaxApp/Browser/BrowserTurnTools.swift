@@ -251,8 +251,9 @@ public final class BrowserTurnTools {
         // The extension's answer to an operation that it does not know yet.
         if case .unsupported("unknown browser operation") = error { return "extension_outdated" }
         guard case .permissionDenied(let reason) = error else { return error.code }
+        // Chrome's own pages and its store, which no extension can read.
+        if reason == "disallowed URL" { return "not_a_web_page" }
         if joins {
-            if reason == "disallowed URL" { return "not_a_web_page" }
             if reason == "tab is not part of this task" { return "extension_outdated" }
             if reason == "origin not allowed", !everySite { return "site_not_allowed" }
         }
