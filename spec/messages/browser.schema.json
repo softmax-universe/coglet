@@ -30,6 +30,12 @@
           "$ref": "#/$defs/browser-query-result"
         },
         {
+          "$ref": "#/$defs/browser-edit-args"
+        },
+        {
+          "$ref": "#/$defs/browser-edit-result"
+        },
+        {
           "$ref": "#/$defs/browser-batch"
         },
         {
@@ -424,6 +430,412 @@
       },
       "required": [
         "downloads"
+      ],
+      "type": "object"
+    },
+    "browser-edit": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "look"
+            },
+            "look": {
+              "anyOf": [
+                {
+                  "const": "dark"
+                },
+                {
+                  "const": "light"
+                },
+                {
+                  "const": "dim"
+                },
+                {
+                  "const": "sepia"
+                },
+                {
+                  "const": "grey"
+                },
+                {
+                  "const": "normal"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "look"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "css": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 16384,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            "kind": {
+              "const": "css"
+            }
+          },
+          "required": [
+            "kind",
+            "css"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "css": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            "kind": {
+              "const": "style"
+            },
+            "refs": {
+              "$ref": "#/$defs/browser-edit-refs"
+            },
+            "xpath": {
+              "$ref": "#/$defs/browser-xpath"
+            }
+          },
+          "required": [
+            "kind",
+            "css"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/browser-edit-text"
+              },
+              "maxItems": 256,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "const": "text"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "find": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            "kind": {
+              "const": "replace"
+            },
+            "with": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 256,
+                  "minLength": 0,
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "find",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "html": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 32768,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            "kind": {
+              "const": "insert"
+            },
+            "ref": {
+              "$ref": "#/$defs/browser-ref"
+            },
+            "where": {
+              "anyOf": [
+                {
+                  "const": "before"
+                },
+                {
+                  "const": "after"
+                },
+                {
+                  "const": "start"
+                },
+                {
+                  "const": "end"
+                },
+                {
+                  "const": "instead"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "ref",
+            "where",
+            "html"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "remove"
+            },
+            "refs": {
+              "$ref": "#/$defs/browser-edit-refs"
+            },
+            "xpath": {
+              "$ref": "#/$defs/browser-xpath"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "move"
+                },
+                {
+                  "const": "copy"
+                }
+              ]
+            },
+            "refs": {
+              "$ref": "#/$defs/browser-edit-refs"
+            },
+            "to": {
+              "$ref": "#/$defs/browser-ref"
+            },
+            "where": {
+              "anyOf": [
+                {
+                  "const": "before"
+                },
+                {
+                  "const": "after"
+                },
+                {
+                  "const": "start"
+                },
+                {
+                  "const": "end"
+                }
+              ]
+            },
+            "xpath": {
+              "$ref": "#/$defs/browser-xpath"
+            }
+          },
+          "required": [
+            "kind",
+            "to",
+            "where"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "undo"
+            },
+            "steps": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "browser-edit-args": {
+      "additionalProperties": false,
+      "properties": {
+        "edits": {
+          "items": {
+            "$ref": "#/$defs/browser-edit"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        },
+        "nav_seq": {
+          "$ref": "#/$defs/browser-nav-seq"
+        },
+        "tab_id": {
+          "$ref": "#/$defs/browser-tab-id"
+        }
+      },
+      "required": [
+        "tab_id",
+        "nav_seq",
+        "edits"
+      ],
+      "type": "object"
+    },
+    "browser-edit-refs": {
+      "items": {
+        "$ref": "#/$defs/browser-ref"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+    },
+    "browser-edit-result": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "maximum": 65536,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completed": {
+          "maximum": 20,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nav_seq": {
+          "$ref": "#/$defs/browser-nav-seq"
+        },
+        "reason": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "snapshot": {
+          "$ref": "#/$defs/browser-snapshot-result"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "const": "done"
+            },
+            {
+              "const": "error"
+            },
+            {
+              "const": "navigated"
+            }
+          ]
+        },
+        "tab_id": {
+          "$ref": "#/$defs/browser-tab-id"
+        },
+        "undoable": {
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tab_id",
+        "nav_seq",
+        "completed",
+        "changed",
+        "undoable",
+        "stop",
+        "snapshot"
+      ],
+      "type": "object"
+    },
+    "browser-edit-text": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/browser-ref"
+        },
+        "text": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 4096,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "text"
       ],
       "type": "object"
     },
