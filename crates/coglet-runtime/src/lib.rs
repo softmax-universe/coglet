@@ -91,8 +91,6 @@ mod transcript_export;
 pub use device::TranscriptExportGuard;
 #[cfg(feature = "device")]
 pub use transcript_export::TranscriptExportPin;
-#[cfg(any(feature = "native-engine", feature = "portable-engine"))]
-mod wasi;
 #[cfg(feature = "wasmtime-engine")]
 pub mod wasmtime_engine;
 #[cfg(all(unix, feature = "browser-provider-native"))]

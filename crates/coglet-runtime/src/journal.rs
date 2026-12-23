@@ -280,7 +280,7 @@ impl DurableStore {
             }
         }
         // Wasm has no advisory locks. Its host must open the backing file
-        // exclusively (an OPFS sync access handle is exclusive by definition).
+        // exclusively, or keep it to itself in memory.
         #[cfg(not(target_family = "wasm"))]
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;

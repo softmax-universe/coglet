@@ -323,7 +323,12 @@ fn bytes_for_large_memory() -> Vec<u8> {
 #[test]
 fn native_layer_refuses_imports_outside_the_policy() {
     let _test = TEST.lock().unwrap();
-    for (name, signature, policy) in [("db", "i32 i32 i32 i32", 1), ("read", "i32 i32", 2)] {
+    for (name, signature, policy) in [
+        ("db", "i32 i32 i32 i32", 1),
+        ("_db", "i32 i32 i32 i32", 1),
+        ("read", "i32 i32", 2),
+        ("_read", "i32 i32", 2),
+    ] {
         let import =
             format!(r#"(import "coglet_v0" "{name}" (func (param {signature}) (result i32)))"#);
         let bytes = guest(&import, "i32.const 0");

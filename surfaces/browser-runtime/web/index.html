@@ -18,6 +18,7 @@
 <p id="where">Connecting to Cogora…</p>
 <form id="launch">
   <input name="source" aria-label="Stored coglet" placeholder="Path of a coglet stored in Cogora" required>
+  <input name="target" aria-label="May send to" placeholder="May send to this path and below">
   <button>Launch here</button>
 </form>
 <p id="launched"></p>
@@ -41,6 +42,7 @@
   watch(({ event, path, owner, step, error, coglet, ...rest }) => {
     if (event === "connected") {
       runtime = rest.runtime;
+      $("launch").elements.target.value ||= path.split("/").slice(0, 3).join("/");
       $("where").textContent = `This tab is ${path}, a runtime of ${owner}.`;
     }
     if (event === "disconnected") $("where").textContent = "Not connected to Cogora. Trying again…";
@@ -50,10 +52,12 @@
   });
   $("launch").onsubmit = async (event) => {
     event.preventDefault();
+    const { source, target } = event.target.elements;
+    const route_targets = target.value ? [target.value] : [];
     const response = await fetch(`/v1/runtimes/${runtime}/coglets`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ source: event.target.elements.source.value }),
+      body: JSON.stringify({ source: source.value, route_targets }),
     });
     const made = await response.json();
     $("launched").textContent = made.path ? `Runs here as ${made.path}` : made.error;

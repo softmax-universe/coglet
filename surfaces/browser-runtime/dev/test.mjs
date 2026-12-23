@@ -29,9 +29,10 @@ async function until(test, what) {
 const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.runtimes;
 
 /** A page with the include, once Cogora lists its runtime. */
-async function open() {
+async function open(prepare = () => {}) {
   const known = new Set((await runtimes()).map((r) => r.runtime_id));
   const page = await browser.newPage();
+  await prepare(page);
   page.on("pageerror", (e) => console.error("page error:", e.message));
   page.on("console", (m) => m.type() === "error" && console.error("console:", m.text()));
   page.events = [];
@@ -43,7 +44,9 @@ async function open() {
   return page;
 }
 async function launch(page, source, name) {
-  const { status, body } = await cogora.call("POST", `/v1/runtimes/${page.runtime}/coglets`, { source, name });
+  const { status, body } = await cogora.call("POST", `/v1/runtimes/${page.runtime}/coglets`, {
+    source, name, route_targets: [`/user/${USER}`],
+  });
   assert.equal(status, 201, JSON.stringify(body));
   return body;
 }
@@ -86,7 +89,7 @@ await check("Cogora launches a stored coglet in the tab and page events reach it
   return `step wall times ${times.map((t) => Math.round(t / 1000)).join(", ")} ms`;
 });
 await check("the page's own launch button works", async () => {
-  await a.locator("#launch input").fill(`${DEMO}/page-chat`);
+  await a.locator("#launch input[name=source]").fill(`${DEMO}/page-chat`);
   await a.locator("#launch button").click();
   await until(async () => (await on(a)).length === 2, "second coglet");
 });
@@ -145,6 +148,23 @@ await check("a step that overruns its wall time ends the runtime, and the tab re
   assert.deepEqual(fresh.coglets, []);
   await launch(a, `${DEMO}/page-counter`);
   await click(a); await shows(a, "count", "1 clicks");
+});
+await check("a broken core ends the runtime, and the tab registers a new one", async () => {
+  // A host function that fails unwinds the core and leaves it unusable.
+  const page = await open((page) => page.route("**/js/engine.js", async (route) => {
+    const response = await route.fetch();
+    const guard = 'if (this.#guest) throw';
+    const body = (await response.text()).replace(guard, `if (step === 2n) throw new Error("test"); ${guard}`);
+    assert.match(body, /step === 2n/);
+    await route.fulfill({ response, body });
+  }));
+  await launch(page, `${DEMO}/page-counter`);
+  for (let i = 0; i < 2; i++) await click(page);
+  await seen(page, "terminated");
+  await until(async () => (await runtimes()).every((r) => r.runtime_id !== page.runtime), "the old runtime is gone");
+  await until(async () => (await runtimes()).length === 2, "new runtime");
+  await page.close();
+  await until(async () => (await runtimes()).length === 1, "the page is gone");
 });
 if (parity) await check("steps match the native WAMR interpreter", async () => {
   // Keep the launch that Cogora sends, for the native run.

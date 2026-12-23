@@ -101,20 +101,7 @@ pub(crate) fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub(crate) fn reserved_collision(path: &str) -> bool {
-    [
-        "/data/inbox.jsonl",
-        crate::heard::PATH,
-        coglet_types::work_clock::PROJECTION_PATH,
-        "/logs/events.jsonl",
-    ]
-    .iter()
-    .any(|reserved| {
-        path == *reserved
-            || path.starts_with(&format!("{reserved}/"))
-            || reserved.starts_with(&format!("{path}/"))
-    })
-}
+pub(crate) use coglet_fs::reserved_collision;
 
 // A fixed-size reduction permits vectorization without short-circuiting each
 // byte. Every byte is still checked; chunks bound work before early rejection.
@@ -271,6 +258,27 @@ impl Snapshot {
         }
         let _ = snapshot.4.set(decoded);
         Ok(snapshot)
+    }
+
+    /// Files and descriptors for one step; nothing changes until `commit_step`.
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    pub(crate) fn begin_step(&self) -> Result<coglet_wasi::Wasi> {
+        Ok(coglet_wasi::Wasi::new(self.decoded_fs()?))
+    }
+
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    pub(crate) fn commit_step(&mut self, wasi: coglet_wasi::Wasi) -> Result<()> {
+        *self = self.project_fs(wasi.commit())?;
+        Ok(())
+    }
+
+    /// Show the guest the structured log lines the host has staged this step.
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    pub(crate) fn sync_events_log(&self, wasi: &mut coglet_wasi::Wasi) -> Result<()> {
+        match self.files().get(coglet_fs::EVENTS) {
+            Some(encoded) => wasi.sync_events_log(&decode_hex(encoded)?),
+            None => Ok(()),
+        }
     }
 
     #[cfg(any(feature = "native-engine", feature = "portable-engine"))]

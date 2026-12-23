@@ -20,6 +20,17 @@ function run() {
   worker.onmessage = ({ data }) => handlers[data.type]?.(data);
 }
 
+/** The only way to stop Wasm from outside. It ends the connection and with it
+ *  every coglet here. The new Worker registers as a new runtime. */
+function restart(detail) {
+  clearTimeout(overrun);
+  worker.terminate();
+  for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
+  replies.clear();
+  notify({ event: "terminated", ...detail });
+  run();
+}
+
 function notify(event) {
   for (const listener of listeners) listener(event);
 }
@@ -44,17 +55,12 @@ const handlers = {
   },
   "step-begin"({ coglet, wall }) {
     clearTimeout(overrun);
-    overrun = setTimeout(() => {
-      // The only way to stop Wasm from outside. It ends the connection and with
-      // it every coglet here. The new Worker registers as a new runtime.
-      worker.terminate();
-      for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
-      replies.clear();
-      notify({ event: "terminated", coglet, error: "a step overran its wall time" });
-      run();
-    }, wall / 1000 + 1000);
+    const end = () => restart({ coglet, error: "a step overran its wall time" });
+    // If this page was busy, the end of the step may be waiting to be read.
+    overrun = setTimeout(() => { overrun = setTimeout(end, 250); }, wall / 1000 + 1000);
   },
   "step-end"() { clearTimeout(overrun); },
+  broken: ({ error }) => restart({ error }),
   reply({ reply, ok, error }) {
     const { resolve, reject } = replies.get(reply);
     replies.delete(reply);

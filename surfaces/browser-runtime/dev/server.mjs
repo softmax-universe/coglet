@@ -51,7 +51,7 @@ export async function serve({ cogorad, port, log = "warn" }) {
     const text = await response.text();
     return { status: response.status, body: text && JSON.parse(text) };
   }
-  /** Store a coglet that may send to every runtime of the user, and to `echo`. */
+  /** Store a coglet that may send to everything of the user when Cogora runs it. */
   async function store(name, wasm, manifest, budgets = {}) {
     const path = `/user/${USER}/demo/${name}`;
     const { status, body } = await call("POST", "/v1/coglets", {

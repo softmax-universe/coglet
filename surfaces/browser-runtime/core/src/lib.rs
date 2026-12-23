@@ -2,7 +2,7 @@
 //!
 //! A thin JSON command layer over the ordinary `RuntimeService`: same WAL,
 //! same filesystem and effect rules, same journal records as `cogletd`. Files
-//! reach the WAL through the WASI host in `js/wasi.js`.
+//! reach the WAL through the WASI host in `web/js/wasi.js`.
 //!
 //! The Worker is the trusted host here. It is trusted by this page only: a
 //! person can always change what runs in their own browser, so the server must
@@ -18,7 +18,8 @@ use std::path::Path;
 pub type Result<T> = std::result::Result<T, String>;
 
 const QUEUE: usize = 128;
-/// What a coglet may do with the page. `js/coglet-runtime.js` implements it.
+/// What a coglet may do with the page. `web/js/coglet-runtime.js`
+/// implements it.
 const PAGE_CATALOG: &str = include_str!("page.catalog.json");
 
 /// One hosted coglet. Generic so the native parity test drives the same code.

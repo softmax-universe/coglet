@@ -82,13 +82,17 @@ pub fn validate_path(path: &str) -> Result<()> {
 fn guest_writable(path: &str, append: bool) -> Result<()> {
     validate_path(path)?;
     if path.starts_with("/code/")
-        || matches!(path, INBOX | HEARD | WORK_CLOCK | EVENTS)
-        || reserved_alias(path)
+        || reserved_collision(path)
         || (path.starts_with("/logs/") && !append)
     {
         return Err(Error::PermissionDenied);
     }
     Ok(())
+}
+
+/// A host-owned path, or one that would alias it as a file or a directory.
+pub fn reserved_collision(path: &str) -> bool {
+    matches!(path, INBOX | HEARD | WORK_CLOCK | EVENTS) || reserved_alias(path)
 }
 
 // Protect implicit reserved directories even before the first host write.
@@ -104,10 +108,20 @@ fn reserved_alias(path: &str) -> bool {
     })
 }
 
+/// One append to a `/logs/...` file, as invoked by the guest or host.
+/// `file_offset` is the file's byte length immediately before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogAppend {
+    pub path: String,
+    pub file_offset: u64,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Clone, Debug)]
 struct Blob {
     bytes: Arc<[u8]>,
-    hash: String,
+    /// Computed when first asked for, since most versions of a file never are.
+    hash: Arc<std::sync::OnceLock<String>>,
     // Git object identity differs from the raw content digest above. Shared
     // across COW tree copies, but replaced whenever this blob's bytes change.
     git_id: Arc<std::sync::OnceLock<[u8; 32]>>,
@@ -116,9 +130,12 @@ impl Blob {
     fn new(bytes: &[u8]) -> Self {
         Self {
             bytes: bytes.into(),
-            hash: digest(bytes),
+            hash: Default::default(),
             git_id: Arc::new(std::sync::OnceLock::new()),
         }
+    }
+    fn hash(&self) -> &String {
+        self.hash.get_or_init(|| digest(&self.bytes))
     }
 }
 /// Cloning shares both the tree and immutable file blobs. First mutation copies
@@ -152,7 +169,7 @@ impl Snapshot {
         validate_path(path)?;
         self.files
             .get(path)
-            .map(|b| b.hash.as_str())
+            .map(|b| b.hash().as_str())
             .ok_or(Error::NotFound)
     }
     /// ABI snapshot: paths to lowercase hex, including every mount.
@@ -179,6 +196,13 @@ impl Snapshot {
     }
     pub fn transaction(&self) -> Transaction {
         Transaction { view: self.clone() }
+    }
+    /// The same files without `/logs`, for hosts that take the logs elsewhere.
+    pub fn without_logs(mut self) -> Self {
+        if self.files().any(|(path, _)| path.starts_with("/logs/")) {
+            Arc::make_mut(&mut self.files).retain(|path, _| !path.starts_with("/logs/"));
+        }
+        self
     }
     fn put(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_destination(path)?;

@@ -1,21 +1,21 @@
 //! Engine-neutral host seam for one attempt: ABI imports go to the staged
 //! `StepHost`, WASI file calls to a copy-on-write overlay. No ambient host I/O.
-use crate::wasi;
 use crate::{Result, StepHost};
 use coglet_engine::{GuestMemory, Host, StepBudget};
+use coglet_wasi::Wasi;
 use serde_json::{Value, json};
 
 pub(super) struct TransactionHost<'a> {
     host: &'a mut StepHost,
-    pub(super) wasi: wasi::Wasi,
+    pub(super) wasi: Wasi,
 }
 impl TransactionHost<'_> {
     pub(super) fn new(host: &mut StepHost) -> Result<TransactionHost<'_>> {
-        let wasi = wasi::Wasi::new(&host.files)?;
+        let wasi = host.files.begin_step()?;
         Ok(TransactionHost { host, wasi })
     }
     pub(super) fn commit(self) -> Result<()> {
-        self.wasi.commit(&mut self.host.files)
+        self.host.files.commit_step(self.wasi)
     }
 }
 impl Host for TransactionHost<'_> {
@@ -44,8 +44,9 @@ impl Host for TransactionHost<'_> {
                 }
             })?;
             if name == "log" && result == 0 {
-                self.wasi
-                    .sync_events_log(&self.host.files)
+                self.host
+                    .files
+                    .sync_events_log(&mut self.wasi)
                     .map_err(coglet_engine::Error::Trap)?;
             }
             budget.check_deadline()?;

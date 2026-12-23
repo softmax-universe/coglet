@@ -218,6 +218,7 @@ dependencies = [
  "coglet-engine-wamr",
  "coglet-fs",
  "coglet-types",
+ "coglet-wasi",
  "hex",
  "libc",
  "serde",
@@ -233,6 +234,14 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "coglet-wasi"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-fs",
 ]
 
 [[package]]

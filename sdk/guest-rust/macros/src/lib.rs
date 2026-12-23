@@ -3,16 +3,23 @@ use quote::quote;
 use syn::{ItemFn, parse_macro_input};
 
 /// Export a synchronous `fn(&mut Context<H>, &[Event]) -> Result<(), HostError>`.
+///
+/// `#[coglet(raw)]` exports a `fn(&mut Context<H>, &[u8]) -> Result<(), HostError>`
+/// instead, which reads the encoded events itself with `cbor::events`.
 #[proc_macro_attribute]
 pub fn coglet(attr: TokenStream, item: TokenStream) -> TokenStream {
-    if !attr.is_empty() {
-        return syn::Error::new(
-            proc_macro::Span::call_site().into(),
-            "coglet takes no arguments",
-        )
-        .to_compile_error()
-        .into();
-    }
+    let invoke = match attr.to_string().as_str() {
+        "" => quote!(invoke),
+        "raw" => quote!(invoke_raw),
+        _ => {
+            return syn::Error::new(
+                proc_macro::Span::call_site().into(),
+                "the only argument coglet takes is `raw`",
+            )
+            .to_compile_error()
+            .into();
+        }
+    };
     let function = parse_macro_input!(item as ItemFn);
     if function.sig.asyncness.is_some() || function.sig.unsafety.is_some() {
         return syn::Error::new_spanned(&function.sig, "coglet must be safe and synchronous")
@@ -31,7 +38,7 @@ pub fn coglet(attr: TokenStream, item: TokenStream) -> TokenStream {
         #[cfg(target_arch = "wasm32")]
         #[unsafe(no_mangle)]
         pub extern "C" fn handle(ptr: u32, len: u32, step: u64, logical_time: u64, seed: u64) -> i32 {
-            ::coglet_guest_rust::__private::invoke(ptr, len, step, logical_time, seed, #name)
+            ::coglet_guest_rust::__private::#invoke(ptr, len, step, logical_time, seed, #name)
         }
     }.into()
 }

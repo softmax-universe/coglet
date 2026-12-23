@@ -20,10 +20,10 @@ browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:ru
 integration-test-support = ["native-engine", "browser-provider-native", "dep:tempfile", "dep:wat", "iroh/unstable-custom-transports"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
-native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-db"]
+native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-wasi", "dep:coglet-db"]
 # Engine-neutral step execution for hosts that supply their own `coglet_engine::Engine`
 # (for example the browser). Pulls in no native engine, socket or database code.
-portable-engine = ["dep:coglet-engine"]
+portable-engine = ["dep:coglet-engine", "dep:coglet-wasi"]
 # Opt-in Wasmtime verification backend (engine selection + WAMR parity only).
 # Off by default; does not enable `native-engine` or any device/store surface.
 wasmtime-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-engine-wasmtime"]
@@ -42,6 +42,7 @@ coglet-engine = { path = "../coglet-engine", optional = true }
 coglet-engine-wamr = { path = "../coglet-engine-wamr", optional = true }
 coglet-engine-wasmtime = { path = "../coglet-engine-wasmtime", optional = true }
 coglet-fs = { path = "../coglet-fs" }
+coglet-wasi = { path = "../coglet-wasi", optional = true }
 libc = "0.2"
 coglet-types = { path = "../coglet-types" }
 coglet-proto = { path = "../coglet-proto", optional = true }

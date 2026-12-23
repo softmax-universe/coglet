@@ -287,6 +287,12 @@ class PathClassificationTests(unittest.TestCase):
         self.assertIn("python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v", docs)
         self.assertIn("RUN_CONSOLE_TESTS", docs)
 
+    def test_docs_installs_the_rust_toolchain_only_explicitly(self):
+        docs = (ROOT / ".github/workflows/docs.yml").read_text()
+        self.assertIn("RUSTUP_AUTO_INSTALL: '0'", docs)
+        self.assertEqual(docs.count("rustup toolchain install"), 1)
+        self.assertLess(docs.index("rustup toolchain install"), docs.index("test_native_workspace.py"))
+
     def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
         conformance = (ROOT / ".github/workflows/conformance-deep.yml").read_text()
         stability = (ROOT / ".github/workflows/stability.yml").read_text()

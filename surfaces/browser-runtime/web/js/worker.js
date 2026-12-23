@@ -7,6 +7,7 @@ import { MemoryFile } from "./wasi.js";
 const SOCKET = new URL("/v1/runtimes/ws", import.meta.url);
 SOCKET.protocol = SOCKET.protocol.replace("http", "ws");
 const LONGEST_WAIT = 30_000; // Between two tries to connect.
+const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 
 const coglets = new Map(); // id -> {name, wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
@@ -60,7 +61,8 @@ function run(id) {
     const { step, actions, next_timer } = result;
     clearTimeout(coglet.timer);
     if (next_timer != null) {
-      coglet.timer = setTimeout(() => run(id), Math.max(0, (next_timer - now()) / 1000) + 1);
+      const wait = Math.max(0, (next_timer - now()) / 1000) + 1;
+      coglet.timer = setTimeout(() => run(id), Math.min(wait, LONGEST_TIMER));
     }
     if (step) {
       const compute = step.usage.compute;
@@ -177,7 +179,8 @@ async function signedIn() {
 async function start() {
   const early = [];
   self.onmessage = ({ data }) => early.push(data);
-  core = await loadCore(await WebAssembly.compileStreaming(fetch(new URL("../core.wasm", import.meta.url))));
+  core = await loadCore(await WebAssembly.compileStreaming(fetch(new URL("../core.wasm", import.meta.url))),
+    (error) => post({ type: "broken", error: String(error) }));
   self.onmessage = ({ data }) => fromPage[data.type]?.(data);
   early.forEach((data) => fromPage[data.type]?.(data));
   for (let wait = 1000; ; wait = Math.min(2 * wait, LONGEST_WAIT)) {

@@ -17,7 +17,8 @@ and they run in the tab. This is an experiment, not a supported surface.
 1. The Worker opens a WebSocket to `/v1/runtimes/ws` and sends `register`. The
    tab gets a path, `/user/<handle>/runtimes/<name>`.
 2. `POST /v1/runtimes/{id}/coglets` sends it the code of a stored coglet, which
-   then runs here as `/user/<handle>/runtimes/<name>/<coglet>`.
+   then runs here as `/user/<handle>/runtimes/<name>/<coglet>`. It may send
+   only to the `route_targets` in that request.
 3. After every step the Worker reports what the coglet asked for. Cogora carries
    out `router.send`, so coglets in several tabs, and those that Cogora runs
    itself, reach each other by path.
@@ -77,7 +78,8 @@ the two `cargo` commands, or change the last argument.
 - A step that overruns its time limit ends the whole Worker, and with it the
   other coglets in the tab.
 - A failed step ends the coglet. It has to be launched again.
-- A journal grows in memory for as long as its coglet runs.
+- A journal grows in memory for as long as its coglet runs. When the memory is
+  full, the Worker starts again without its coglets.
 - ABI 1.2 reads, Work and database coglets are refused.
 - A step takes about 40 to 120 ms with a 1.3 MB guest, because the runtime hashes
   and compares the whole snapshot several times.

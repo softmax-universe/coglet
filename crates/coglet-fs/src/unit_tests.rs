@@ -14,7 +14,7 @@ fn rename_shares_blob_bytes_and_cached_identity() {
     let moved = &tx.view.files["/data/target"];
     assert!(Arc::ptr_eq(&source.bytes, &moved.bytes));
     assert!(Arc::ptr_eq(&source.git_id, &moved.git_id));
-    assert_eq!(source.hash, moved.hash);
+    assert_eq!(source.hash(), moved.hash());
     assert!(!tx.view.files.contains_key("/data/source"));
     assert_eq!(old.tree_hash(), old_hash);
     assert_eq!(old.read("/data/target").unwrap(), b"replaced");
