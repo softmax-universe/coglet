@@ -42,14 +42,18 @@ pub struct CheckpointChange<'a> {
     pub code: Option<&'a Value>,
     /// Queued events, by `source` and `seq`, that the guest will never see.
     pub without: &'a [(&'a str, u64)],
-    /// Leaves out what is finished: inbox rows before the first one whose wake
-    /// is still queued, and the ids of effects that are no longer open. Without
-    /// this, both grow for as long as the coglet lives.
+    /// Leaves out inbox rows before the first one whose wake is still queued,
+    /// and the ids of effects that are no longer open. Without this, both grow
+    /// for as long as the coglet lives.
     ///
     /// Rows are numbered from zero again, and so are the queued wakes. Only for
-    /// guests that notice this: a wake for a row they have already read means
-    /// that the file starts anew. An id can be used again afterwards, so the
-    /// caller must not repeat a step's `seed` either.
+    /// guests that notice this, by the `id` of the last row they read.
+    ///
+    /// A row without a wake need not have been read: an aborted step consumes
+    /// the wakes and leaves the rows. A caller that wants the guest to see them
+    /// goes back to the state before such a step first. A row whose wake is in
+    /// `without` is gone too. And an effect id can be used again afterwards, so
+    /// the caller must not repeat a step's `seed`.
     pub forget: bool,
 }
 
