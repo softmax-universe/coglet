@@ -35,7 +35,7 @@ const model = await site(async (url, { messages }, response) => {
 });
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
-  if (url.pathname === "/cli-auth") {
+  if (url.pathname === "/adopt") {
     const back = new URL(url.searchParams.get("callback"));
     back.searchParams.set("code", account);
     return response.writeHead(200, { "content-type": "text/html" }).end(`<button onclick="location = '${back}'">Create account</button>`);
@@ -171,9 +171,10 @@ await check("the visitor and the world are still there after a reload", async ()
   assert.equal(await ann.page.locator("#name").inputValue(), "Pip");
 });
 async function adopt({ page }) {
-  const opens = page.waitForEvent("popup");
   await page.locator("#sign").click();
-  await (await opens).locator("button").click();
+  await page.waitForURL("**/adopt?**");
+  // On the way back the Cogent gets new code, which takes a while.
+  await page.locator("button").click({ timeout: 30000 });
   await page.locator("body.home.ready").waitFor();
 }
 await check("adopting leads to the den, with the same Cogent and the same things", async () => {
@@ -239,6 +240,24 @@ await check("somebody who never talked keeps the name and the world too, until t
   await cat.page.locator("body.ready:not(.home)").waitFor();
   assert.deepEqual([await cat.page.locator("#name").inputValue(), await cat.page.locator("#own").inputValue()], ["", ""], "the next visitor sees nothing of it");
   await cat.context.close();
+  account = "ann";
+});
+await check("a new account brings along what somebody only played with", async () => {
+  account = "eli";
+  const eli = await person();
+  await eli.thing("ball").focus();
+  await eli.page.keyboard.press("ArrowRight");
+  const ball = await eli.at("ball");
+  await eli.page.locator("#have").click();
+  await eli.page.waitForURL("**/adopt?**");
+  await eli.page.locator("button").click({ timeout: 30000 });
+  await eli.page.locator("body.home.ready").waitFor();
+  await eli.reads("You signed it!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.page.reload();
+  await eli.reads("You came back!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.context.close();
   account = "ann";
 });
 await check("it remarks by itself without what they pasted, and never over a question", async () => {
