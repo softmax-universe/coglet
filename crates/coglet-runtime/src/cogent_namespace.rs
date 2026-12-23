@@ -91,6 +91,10 @@ fn coglet_id(text: &str) -> bool {
         .is_some_and(coglet_types::mail_routing::valid_sha256_hex)
 }
 
+pub(crate) fn adapter_operation(name: &str) -> String {
+    format!("message name {name:?} is an adapter operation")
+}
+
 fn message_name(name: &str) -> Result<(), String> {
     let Some((domain, verb)) = name.split_once('.') else {
         return Err(format!("message name {name:?} is not a capability name"));
@@ -103,6 +107,9 @@ fn message_name(name: &str) -> Result<(), String> {
         || HOST_DOMAINS.contains(&domain)
     {
         return Err(format!("message name {name:?} is reserved"));
+    }
+    if crate::catalog::is_operation(name) {
+        return Err(adapter_operation(name));
     }
     Ok(())
 }

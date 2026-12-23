@@ -135,7 +135,7 @@ fn catalog_pin<'de, D: serde::Deserializer<'de>>(
 }
 
 impl TargetPin {
-    pub(super) fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
+    pub(crate) fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
         if let Some(pins) = &self.trusted_extension_catalogs {
             if self.trusted_extension_catalog.is_some()
                 || pins.is_empty()
