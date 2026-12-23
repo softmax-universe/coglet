@@ -7,11 +7,18 @@ enum DomainUpdateBubblesLayout {
     static let maxBobAmplitude: CGFloat = 2
     static let overheadGap: CGFloat = 0
 
-    static func panelSize(icons: [CompanionAppIcon], bubblesHeight: CGFloat) -> CGSize {
+    static func panelSize(icons: [CompanionAppIcon], bubblesHeight: CGFloat,
+                          visibleHeight: CGFloat = UnreadBubblesView.maxHeight) -> CGSize {
         let iconWidth = CompanionIconLayout.rowWidth(icons)
         guard bubblesHeight > 0 else { return CGSize(width: iconWidth, height: CompanionIconLayout.rowHeight) }
         return CGSize(width: max(UnreadBubblesView.width + UnreadBubblesView.margin * 2, iconWidth),
-                      height: CompanionIconLayout.rowHeight + min(bubblesHeight, UnreadBubblesView.maxHeight))
+                      height: CompanionIconLayout.rowHeight + min(bubblesHeight, visibleHeight))
+    }
+
+    /// What fits beside the head, on whichever side has more room, so bubbles never cover it.
+    static func visibleHeight(anchor: CGRect, in visibleFrame: CGRect) -> CGFloat {
+        let room = max(visibleFrame.maxY - anchor.maxY, anchor.minY - visibleFrame.minY)
+        return min(UnreadBubblesView.maxHeight, max(80, room - overheadGap - CompanionIconLayout.rowHeight))
     }
 
     /// Keeps the icons over the head when a screen edge pushes the wider bubbles aside.
@@ -41,6 +48,7 @@ final class DomainUpdateBubblesState: ObservableObject {
     /// Bubbles for one app: the one in front, or the one whose icon was clicked.
     @Published var unread: UnreadBubbles?
     @Published var bubblesHeight: CGFloat = 0
+    @Published var visibleHeight = UnreadBubblesView.maxHeight
     @Published var iconOffset: CGFloat = 0
     /// No room above the head: rows are mirrored so icons stay nearest to it.
     @Published var isBelowHead = false
@@ -58,6 +66,7 @@ final class DomainUpdateBubblesOverlay {
     private var panel: NSPanel?
     private var floatingView: NSView?
     private var reduceMotionObserver: NSObjectProtocol?
+    private var textScaleObserver: NSObjectProtocol?
     private var lastInput: (apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?)?
     private var imagePIDs: [String: Int32] = [:]
     /// App whose icon was clicked to show its bubbles, until another app comes to the front.
@@ -81,6 +90,11 @@ final class DomainUpdateBubblesOverlay {
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.syncFloatAnimation() }
+        }
+        textScaleObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.textScaleMayHaveChanged() }
         }
     }
 
@@ -122,7 +136,11 @@ final class DomainUpdateBubblesOverlay {
         if state.icons != icons { state.icons = icons }
         syncReadoutEscapeMonitor()
         let shown = !icons.isEmpty && (model.faceHost.visible || model.orbEnabled) && anchor != nil
-        hidden = hidden.filter { domain, _ in updates.contains { $0.domain == domain } }
+        if let pickedDomain, !updates.contains(where: { $0.domain == pickedDomain }) { self.pickedDomain = nil }
+        // Updates vanish while the router is away and return unchanged, so keep what can be compared.
+        hidden = hidden.filter { domain, earlier in
+            !earlier.items.isEmpty || updates.contains { $0.domain == domain }
+        }
         syncBubbles(shown ? bubbleUpdate(icons) : nil)
         guard shown, let anchor else {
             panel?.orderOut(nil)
@@ -131,10 +149,13 @@ final class DomainUpdateBubblesOverlay {
         }
         let target = ensurePanel()
         syncPanelAppearance(target)
-        let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubblesHeight: state.bubblesHeight)
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
         if let visibleFrame = screen?.visibleFrame {
+            let visibleHeight = DomainUpdateBubblesLayout.visibleHeight(anchor: anchor, in: visibleFrame)
+            if state.visibleHeight != visibleHeight { state.visibleHeight = visibleHeight }
+            let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubblesHeight: state.bubblesHeight,
+                                                           visibleHeight: visibleHeight)
             let frame = OrbGeometry.overheadFrame(
                 anchor: anchor,
                 size: size,
@@ -188,6 +209,11 @@ final class DomainUpdateBubblesOverlay {
                 pickedDomain = update.domain
             }
         }
+        resync()
+    }
+
+    private func textScaleMayHaveChanged() {
+        guard let measured, measured.scale != UserDefaults.standard.double(forKey: "textScale") else { return }
         resync()
     }
 
@@ -277,6 +303,8 @@ final class DomainUpdateBubblesOverlay {
         floatingView = nil
         if let reduceMotionObserver { NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver) }
         reduceMotionObserver = nil
+        if let textScaleObserver { NotificationCenter.default.removeObserver(textScaleObserver) }
+        textScaleObserver = nil
     }
 
     private func ensurePanel() -> NSPanel {
@@ -432,7 +460,7 @@ struct DomainUpdateBubblesView: View {
     @ViewBuilder private var bubbles: some View {
         if let unread = state.unread {
             UnreadBubblesView(unread: unread, isBelowHead: state.isBelowHead,
-                              contentHeight: state.bubblesHeight, actions: actions)
+                              contentHeight: state.bubblesHeight, visibleHeight: state.visibleHeight, actions: actions)
         }
     }
 }

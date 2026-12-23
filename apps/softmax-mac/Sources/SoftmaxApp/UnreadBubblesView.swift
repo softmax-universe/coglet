@@ -13,22 +13,24 @@ struct UnreadBubblesActions {
 
 /// Unread updates as text bubbles, the newest nearest to the head and the stack farthest away.
 struct UnreadBubblesView: View {
-    static let width: CGFloat = 280
-    static let maxHeight: CGFloat = 340
+    nonisolated static let width: CGFloat = 280
+    nonisolated static let maxHeight: CGFloat = 340
     /// Room for the shadow.
-    static let margin: CGFloat = 8
+    nonisolated static let margin: CGFloat = 8
 
     let unread: UnreadBubbles
     let isBelowHead: Bool
     /// Natural height of all the bubbles, from `naturalHeight`.
     let contentHeight: CGFloat
+    /// The list scrolls beyond this.
+    var visibleHeight = UnreadBubblesView.maxHeight
     let actions: UnreadBubblesActions
 
     var body: some View {
-        if contentHeight > Self.maxHeight {
+        if contentHeight > visibleHeight {
             ScrollView(.vertical) { list }
                 .defaultScrollAnchor(isBelowHead ? .top : .bottom)
-                .frame(width: Self.width + Self.margin * 2, height: Self.maxHeight)
+                .frame(width: Self.width + Self.margin * 2, height: visibleHeight)
         } else {
             list
         }

@@ -868,11 +868,26 @@ final class ConversationTests: XCTestCase {
         bubbles.selectIcon("minecraft")
         XCTAssertNil(bubbles.state.unread, "clicking the icon hides them")
         XCTAssertGreaterThan(bubbles.state.icons[0].unread, 0)
+        bubbles.sync(apps: .init(foreground: game, running: [game, notes]), updates: [], anchor: head)
+        sync()
+        XCTAssertNil(bubbles.state.unread, "a router reconnect is not news")
         receive(1...6, revision: 4)
         XCTAssertEqual(bubbles.state.unread?.shown.first?.id, "6", "something new shows them again")
         front = notes
         sync()
         XCTAssertNil(bubbles.state.unread, "in the background it is a dot again")
+        bubbles.selectIcon("minecraft")
+        XCTAssertNotNil(bubbles.state.unread)
+        bubbles.sync(apps: .init(foreground: notes, running: [game, notes]), updates: [], anchor: head)
+        sync()
+        XCTAssertNil(bubbles.state.unread, "a click on the icon shows only the updates of that moment")
+
+        let screen = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let middle = CGRect(x: 500, y: 340, width: 120, height: 120)
+        let height = DomainUpdateBubblesLayout.visibleHeight(anchor: middle, in: screen)
+        let size = DomainUpdateBubblesLayout.panelSize(icons: bubbles.state.icons, bubblesHeight: 900, visibleHeight: height)
+        XCTAssertFalse(OrbGeometry.overheadFrame(anchor: middle, size: size, in: screen, gap: 0).intersects(middle),
+                       "bubbles must not cover the head")
     }
 }
 

@@ -329,7 +329,9 @@ impl Runtime {
                             });
                         },
                         Some(FaceInbound::DismissUpdates { domain, ids }) => {
-                            let _ = backend.dismiss_domain_updates(&domain, ids).await;
+                            if backend.dismiss_domain_updates(&domain, ids).await.is_err() {
+                                eprintln!("unread update dismissal failed");
+                            }
                         },
                         Some(FaceInbound::Cancel {turn_id})=>{
                             if let Some(cancel) = cancellations.get(&turn_id) { cancel.send_replace(true); }
