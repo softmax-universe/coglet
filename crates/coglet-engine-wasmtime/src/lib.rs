@@ -5,10 +5,14 @@ use coglet_engine::{
 };
 use std::{
     cell::{Cell, RefCell},
-    sync::{Arc, Condvar, Mutex},
-    time::Instant,
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
-use wasmtime::{Caller, Config, Extern, Linker, Memory, ResourceLimiter, Store, Val};
+use wasmtime::{
+    Caller, Config, EngineWeak, Extern, InstancePre, Linker, Memory, ResourceLimiter, Store,
+    UpdateDeadline, Val,
+};
 pub const COMPUTE_MODE: &str = "wasmtime-51.0.0-cranelift-fuel-v1";
 pub const BUILD: &str = "wasmtime-51.0.0-cranelift-fuel-v1";
 #[cfg(test)]
@@ -42,14 +46,95 @@ pub struct Wasmtime {
     allow_db: bool,
     allow_read: bool,
 }
+/// Compiled once by `load`. Any number may stay loaded, and steps of different or
+/// equal modules run in parallel: every step owns its store.
 #[derive(Clone)]
-pub struct Module {
-    bytes: Arc<[u8]>,
+pub struct Module(Arc<Compiled>);
+struct Compiled {
+    bytes: Box<[u8]>,
+    pre: InstancePre<State>,
+    /// Static admission proof key; mode, compute and deadline are never cached.
+    memory_pages: u32,
+    runtime_bytes: u32,
+    stack_bytes: u32,
+    admission: Admission,
 }
 pub struct WasmtimeInstance {
-    engine: wasmtime::Engine,
-    module: wasmtime::Module,
+    module: Module,
     limits: Limits,
+}
+/// How often running guests compare the clock with their own deadline.
+const TICK: Duration = Duration::from_millis(1);
+/// Modules share one engine per stack size, which is an engine-wide setting. An
+/// engine and its ticker thread end with the last module compiled for them.
+fn engine(stack_bytes: u32) -> Result<wasmtime::Engine> {
+    static ENGINES: Mutex<Option<HashMap<u32, EngineWeak>>> = Mutex::new(None);
+    let mut engines = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
+    let engines = engines.get_or_insert_default();
+    engines.retain(|_, engine| engine.upgrade().is_some());
+    if let Some(engine) = engines.get(&stack_bytes).and_then(EngineWeak::upgrade) {
+        return Ok(engine);
+    }
+    let mut config = Config::new();
+    // Shared admission enforces the exact frozen feature set.
+    config
+        .consume_fuel(true)
+        .epoch_interruption(true)
+        .max_wasm_stack(stack_bytes as usize)
+        .wasm_backtrace_max_frames(std::num::NonZeroUsize::new(5))
+        .wasm_relaxed_simd(false)
+        .wasm_simd(false)
+        .wasm_memory64(false)
+        .wasm_multi_memory(false)
+        .cranelift_nan_canonicalization(false);
+    let engine = wasmtime::Engine::new(&config).map_err(|e| Error::Trap(e.to_string()))?;
+    let weak = engine.weak();
+    std::thread::Builder::new()
+        .name("wasmtime-deadline".into())
+        .stack_size(128 * 1024)
+        .spawn({
+            let weak = weak.clone();
+            move || {
+                while let Some(engine) = weak.upgrade() {
+                    engine.increment_epoch();
+                    drop(engine);
+                    std::thread::sleep(TICK);
+                }
+            }
+        })
+        .map_err(|e| Error::Trap(e.to_string()))?;
+    engines.insert(stack_bytes, weak);
+    Ok(engine)
+}
+impl Module {
+    fn compile(wasm: &[u8], limits: &Limits, admission: Admission) -> Result<Self> {
+        admit_with(wasm, limits, admission)?;
+        let engine = engine(limits.stack_bytes)?;
+        let module = wasmtime::Module::new(&engine, wasm).map_err(|_| Error::UnqualifiedModule)?;
+        let mut linker = Linker::new(&engine);
+        linker.allow_shadowing(true); // A module may import one function twice.
+        for import in module.imports() {
+            let wasmtime::ExternType::Func(ty) = import.ty() else {
+                return Err(Error::UnqualifiedModule);
+            };
+            let (module, name) = (import.module().to_owned(), import.name().to_owned());
+            linker
+                .func_new(import.module(), import.name(), ty, move |c, a, r| {
+                    host_call(c, &module, &name, a, r)
+                })
+                .map_err(map_error)?;
+        }
+        Ok(Self(Arc::new(Compiled {
+            bytes: wasm.into(),
+            pre: linker
+                .instantiate_pre(&module)
+                .map_err(|_| Error::UnqualifiedModule)?,
+            memory_pages: limits.memory_pages,
+            runtime_bytes: limits.runtime_bytes,
+            stack_bytes: limits.stack_bytes,
+            admission,
+        })))
+    }
 }
 fn check(l: &Limits) -> Result<()> {
     if l.compute_mode != COMPUTE_MODE {
@@ -110,36 +195,27 @@ impl Engine for Wasmtime {
     }
     fn load(&self, wasm: &[u8], limits: &Limits) -> Result<Module> {
         check(limits)?;
-        admit_with(wasm, limits, self.admission())?;
+        let module = Module::compile(wasm, limits, self.admission())?;
         check(limits)?;
-        Ok(Module {
-            bytes: Arc::from(wasm),
-        })
+        Ok(module)
     }
     fn instantiate(&self, module: &Module, limits: Limits) -> Result<WasmtimeInstance> {
         check(&limits)?;
-        admit_with(&module.bytes, &limits, self.admission())?;
-        let mut config = Config::new();
-        config
-            .consume_fuel(true)
-            .epoch_interruption(true)
-            .max_wasm_stack(limits.stack_bytes as usize)
-            .wasm_relaxed_simd(false)
-            .wasm_simd(false)
-            .wasm_memory64(false)
-            .wasm_multi_memory(false)
-            .cranelift_nan_canonicalization(false);
-        // Shared admission enforces the exact frozen feature set. Each instance
-        // owns its engine, so one watchdog cannot interrupt a concurrent step.
-        let engine = wasmtime::Engine::new(&config).map_err(|e| Error::Trap(e.to_string()))?;
-        let compiled =
-            wasmtime::Module::new(&engine, &*module.bytes).map_err(|_| Error::UnqualifiedModule)?;
+        let loaded = &module.0;
+        let module = if loaded.stack_bytes != limits.stack_bytes {
+            Module::compile(&loaded.bytes, &limits, self.admission())?
+        } else {
+            // The proof is reusable only under the exact static policy it was made for.
+            if loaded.memory_pages != limits.memory_pages
+                || loaded.runtime_bytes != limits.runtime_bytes
+                || loaded.admission != self.admission()
+            {
+                admit_with(&loaded.bytes, &limits, self.admission())?;
+            }
+            module.clone()
+        };
         check(&limits)?;
-        Ok(WasmtimeInstance {
-            engine,
-            module: compiled,
-            limits,
-        })
+        Ok(WasmtimeInstance { module, limits })
     }
 }
 struct Bound {
@@ -212,8 +288,8 @@ impl ResourceLimiter for Bound {
         1
     }
 }
-// Private store state never escapes handle and is not Send. Wasmtime requires
-// 'static store data; this pointer addresses handle's scoped host-reference slot.
+// Private store state never escapes handle. Wasmtime requires 'static store data;
+// this pointer addresses handle's scoped host-reference slot.
 struct State {
     host: *mut std::ffi::c_void,
     budget: StepBudget,
@@ -334,48 +410,6 @@ fn host_call(
     results[0] = Val::I32(value as i32);
     Ok(())
 }
-struct Watchdog {
-    signal: Arc<(Mutex<bool>, Condvar)>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-impl Watchdog {
-    fn start(engine: wasmtime::Engine, deadline: Instant) -> Result<Self> {
-        let signal = Arc::new((Mutex::new(false), Condvar::new()));
-        let s = signal.clone();
-        let thread = std::thread::Builder::new()
-            .name("wasmtime-deadline".into())
-            .stack_size(128 * 1024)
-            .spawn(move || {
-                let (lock, cv) = &*s;
-                let done = lock.lock().unwrap_or_else(|e| e.into_inner());
-                let (done, _) = cv
-                    .wait_timeout_while(
-                        done,
-                        deadline.saturating_duration_since(Instant::now()),
-                        |v| !*v,
-                    )
-                    .unwrap_or_else(|e| e.into_inner());
-                if !*done {
-                    engine.increment_epoch();
-                }
-            })
-            .map_err(|e| Error::Trap(e.to_string()))?;
-        Ok(Self {
-            signal,
-            thread: Some(thread),
-        })
-    }
-}
-impl Drop for Watchdog {
-    fn drop(&mut self) {
-        let (lock, cv) = &*self.signal;
-        *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        cv.notify_one();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
 fn map_error(e: wasmtime::Error) -> Error {
     if let Some(e) = e.downcast_ref::<Error>() {
         return e.clone();
@@ -384,8 +418,24 @@ fn map_error(e: wasmtime::Error) -> Error {
         Some(wasmtime::Trap::OutOfFuel) => Error::ComputeExhausted,
         Some(wasmtime::Trap::Interrupt) => Error::DeadlineExceeded,
         Some(wasmtime::Trap::StackOverflow) => Error::MemoryExhausted,
-        _ => Error::Trap(e.to_string()),
+        Some(trap) => Error::Trap(format!("{trap}{}", place(&e))),
+        None => Error::Trap(e.to_string()),
     }
+}
+/// Where in the guest it was. The names are the guest's own and of any length.
+fn place(e: &wasmtime::Error) -> String {
+    let Some(trace) = e.downcast_ref::<wasmtime::WasmBacktrace>() else {
+        return String::new();
+    };
+    let frames = trace.frames().iter().map(|frame| match frame.func_name() {
+        Some(name) => name
+            .chars()
+            .take(100)
+            .flat_map(char::escape_default)
+            .collect(),
+        None => format!("function {}", frame.func_index()),
+    });
+    format!(" in {}", frames.collect::<Vec<String>>().join(" < "))
 }
 impl Instance for WasmtimeInstance {
     fn handle(self, input: StepInput, host: &mut dyn Host) -> StepOutcome {
@@ -403,8 +453,9 @@ impl Instance for WasmtimeInstance {
             }
             let l = &self.limits;
             let budget = StepBudget::new(l.compute, l.host_bytes, l.deadline)?;
+            let pre = &self.module.0.pre;
             let mut store = Store::new(
-                &self.engine,
+                pre.module().engine(),
                 State {
                     host,
                     budget,
@@ -420,30 +471,19 @@ impl Instance for WasmtimeInstance {
             );
             store.limiter(|s| &mut s.bound);
             store.set_fuel(l.compute).map_err(map_error)?;
+            // Each tick only makes the guest look at its own absolute deadline.
             store.set_epoch_deadline(1);
-            let _watchdog = Watchdog::start(self.engine.clone(), l.deadline)?;
-            let mut linker = Linker::new(&self.engine);
-            for import in self.module.imports() {
-                let module = import.module().to_owned();
-                let name = import.name().to_owned();
-                if linker.get(&mut store, &module, &name).is_ok() {
-                    continue;
-                }
-                let wasmtime::ExternType::Func(ty) = import.ty() else {
-                    return Err(Error::UnqualifiedModule);
-                };
-                let m = module.clone();
-                let n = name.clone();
-                linker
-                    .func_new(&module, &name, ty, move |c, a, r| {
-                        host_call(c, &m, &n, a, r)
-                    })
-                    .map_err(map_error)?;
-            }
+            store.epoch_deadline_callback(|store| {
+                Ok(if store.data().budget.check_deadline().is_ok() {
+                    UpdateDeadline::Continue(1)
+                } else {
+                    UpdateDeadline::Interrupt
+                })
+            });
             let result = (|| -> Result<()> {
                 store.data().budget.before_guest_call()?;
-                let instance = linker
-                    .instantiate(&mut store, &self.module)
+                let instance = pre
+                    .instantiate(&mut store)
                     .map_err(|_| Error::MemoryExhausted)?;
                 let call_check = |s: &Store<State>| -> Result<()> {
                     s.data().budget.check_deadline()?;

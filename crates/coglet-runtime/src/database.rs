@@ -132,7 +132,7 @@ pub struct DatabaseHost<'h, 'db> {
     ordinary: &'h mut StepHost,
     calls: Vec<V>,
     poisoned_return: bool,
-    wasi: Option<crate::wasi::Wasi>,
+    wasi: Option<coglet_wasi::Wasi>,
 }
 impl<'h, 'db> DatabaseHost<'h, 'db> {
     pub fn new(unit: &'h mut Unit<'db>, ordinary: &'h mut StepHost) -> Self {
@@ -165,7 +165,7 @@ impl<'h, 'db> DatabaseHost<'h, 'db> {
         }
         if outcome.result.is_ok()
             && let Some(wasi) = self.wasi.take()
-            && let Err(error) = wasi.commit(&mut self.ordinary.files)
+            && let Err(error) = self.ordinary.files.commit_step(wasi)
         {
             outcome.result = Err(Error::Trap(error));
         }
@@ -216,8 +216,7 @@ impl Host for DatabaseHost<'_, '_> {
         budget.check_deadline()?;
         if module == "wasi_snapshot_preview1" {
             if self.wasi.is_none() {
-                self.wasi =
-                    Some(crate::wasi::Wasi::new(&self.ordinary.files).map_err(Error::Trap)?);
+                self.wasi = Some(self.ordinary.files.begin_step().map_err(Error::Trap)?);
             }
             let wasi = self.wasi.as_mut().ok_or(Error::InvalidArgument)?;
             let result = wasi.call(name, args, memory, budget);
@@ -239,7 +238,9 @@ impl Host for DatabaseHost<'_, '_> {
                 && result == 0
                 && let Some(wasi) = self.wasi.as_mut()
             {
-                wasi.sync_events_log(&self.ordinary.files)
+                self.ordinary
+                    .files
+                    .sync_events_log(wasi)
                     .map_err(Error::Trap)?;
             }
             self.calls.push(

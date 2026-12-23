@@ -82,6 +82,8 @@ grant/delegation generations and optional native schedule.
 The closed daemon JSON additionally supplies `identity_path`, `authority_path`,
 `validator_path`, optional `invite` and `hub_addr`. It verifies device identity,
 dials the pinned router and enrolls; startup does not provision authority.
+A latched kill switch stops the daemon before it dials, except for enrollment-only
+`home_peering` without a composition owner, which still enrolls and reports health.
 Identity/invite bytes are never logged. Missing recovery-executor custody fails
 closed. Boot artifact admission precedes endpoint readiness.
 

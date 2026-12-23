@@ -57,4 +57,4 @@ jobs:
             test_go.GoEmitterTests.test_ambiguity_fails_closed
       - name: Enforce <60s CI budget
         working-directory: .
-        run: python3 scripts/ci/check_ci_budget.py --job go --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job go --budget 55

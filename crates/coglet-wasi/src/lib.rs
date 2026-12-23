@@ -1,11 +1,10 @@
 //! Restricted WASI preview1 file ops on a coglet-fs copy-on-write overlay.
 //! No ambient host paths, sockets, clocks, or random.
-use crate::Snapshot;
 use coglet_engine::{Error, GuestMemory, Result, StepBudget};
-use coglet_fs::Transaction;
+use coglet_fs::{LogAppend, Snapshot, Transaction};
 use std::collections::BTreeMap;
 
-pub(super) const NOTCAPABLE: u32 = 76;
+const NOTCAPABLE: u32 = 76;
 const BADF: u32 = 8;
 const EXIST: u32 = 20;
 const INVAL: u32 = 28;
@@ -19,6 +18,15 @@ const OFLAG_DIRECTORY: u32 = 2;
 const OFLAG_EXCL: u32 = 4;
 const OFLAG_TRUNC: u32 = 8;
 const FDFLAG_APPEND: u32 = 1;
+const NAMETOOLONG: u32 = 37;
+
+/// What a metered call costs beyond the call itself: for each byte of a file that a
+/// change copies, and for each iovec or directory entry it visits.
+const BYTE_COMPUTE: u64 = 8;
+const ITEM_COMPUTE: u64 = 1_000;
+/// The longest path of a metered guest, in bytes and in parts.
+const MAX_PATH: u32 = 1024;
+const MAX_PATH_PARTS: usize = 16;
 
 #[derive(Clone)]
 enum Fd {
@@ -35,14 +43,15 @@ enum Fd {
     },
 }
 
-pub(super) struct Wasi {
+pub struct Wasi {
     overlay: Transaction,
     fds: BTreeMap<u32, Fd>,
     next_fd: u32,
     /// Successful `/logs` appends since the last drain, in invocation order.
-    appends: Vec<crate::LogAppend>,
+    appends: Vec<LogAppend>,
     /// Offline rehearsal only; normal execution has no additional read policy.
     declared_reads: Option<Vec<String>>,
+    metered: bool,
 }
 
 fn read_declared(declared: &[String], path: &str) -> bool {
@@ -54,10 +63,9 @@ fn read_declared(declared: &[String], path: &str) -> bool {
 }
 
 impl Wasi {
-    pub(super) fn new(files: &Snapshot) -> crate::Result<Self> {
-        let overlay = files.decoded_fs()?.transaction();
-        Ok(Self {
-            overlay,
+    pub fn new(files: &Snapshot) -> Self {
+        Self {
+            overlay: files.transaction(),
             fds: BTreeMap::from([
                 (0, Fd::Stdin),
                 (1, Fd::Stdout),
@@ -69,30 +77,44 @@ impl Wasi {
             next_fd: 6,
             appends: Vec::new(),
             declared_reads: None,
-        })
+            metered: false,
+        }
     }
 
-    pub(super) fn restrict_reads(&mut self, paths: Vec<String>) {
+    /// Charge the step's compute for the work of each call, so that compute bounds
+    /// the time a guest can spend here. Without it, only the deadline does.
+    pub fn metered(mut self) -> Self {
+        self.metered = true;
+        self
+    }
+
+    fn charge(&self, budget: &mut StepBudget, bytes: usize, items: usize) -> Result<()> {
+        if self.metered {
+            let bytes = (bytes as u64).saturating_mul(BYTE_COMPUTE);
+            let items = (items as u64).saturating_mul(ITEM_COMPUTE);
+            budget.charge_compute(bytes.saturating_add(items))?;
+        }
+        Ok(())
+    }
+
+    pub fn restrict_reads(&mut self, paths: Vec<String>) {
         self.declared_reads = Some(paths);
     }
 
     /// Take appends recorded by calls since the previous drain. The caller
     /// drains after EVERY guest call (even an errno return: earlier iovecs of
     /// that call stay in the overlay) so host-import ordering is preserved.
-    pub(super) fn take_appends(&mut self) -> Vec<crate::LogAppend> {
+    pub fn take_appends(&mut self) -> Vec<LogAppend> {
         std::mem::take(&mut self.appends)
     }
 
-    pub(super) fn commit(self, files: &mut Snapshot) -> crate::Result<()> {
-        *files = files.project_fs(self.overlay.commit())?;
-        Ok(())
+    /// The files after a successful step. Drop `self` instead to abort.
+    pub fn commit(self) -> Snapshot {
+        self.overlay.commit()
     }
 
-    pub(super) fn sync_events_log(&mut self, files: &Snapshot) -> crate::Result<()> {
-        let Some(encoded) = files.files().get("/logs/events.jsonl") else {
-            return Ok(());
-        };
-        let bytes = crate::filesystem::decode_hex(encoded)?;
+    /// Bring the overlay's events log up to `bytes`, the host's whole copy.
+    pub fn sync_events_log(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
         let current = self
             .overlay
             .snapshot()
@@ -104,12 +126,12 @@ impl Wasi {
         if bytes.len() > current.len() {
             self.overlay
                 .host_append_log(&bytes[current.len()..])
-                .map_err(fs_string)?;
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }
 
-    pub(super) fn call(
+    pub fn call(
         &mut self,
         name: &str,
         args: &[u64],
@@ -150,7 +172,7 @@ impl Wasi {
             }
             "fd_prestat_get" => self.fd_prestat_get(args, memory),
             "fd_prestat_dir_name" => self.fd_prestat_dir_name(args, memory),
-            "path_open" => self.path_open(args, memory),
+            "path_open" => self.path_open(args, memory, budget),
             "fd_close" => self.fd_close(args),
             "fd_read" => self.fd_read_write(args, memory, budget, false),
             "fd_write" => self.fd_read_write(args, memory, budget, true),
@@ -161,7 +183,7 @@ impl Wasi {
             "fd_fdstat_get" => self.fd_fdstat_get(args, memory),
             "fd_filestat_get" => self.fd_filestat_get(args, memory),
             "path_filestat_get" => self.path_filestat_get(args, memory),
-            "fd_readdir" => self.fd_readdir(args, memory),
+            "fd_readdir" => self.fd_readdir(args, memory, budget),
             "fd_sync" | "fd_datasync" | "fd_advise" => self.require_fd(u32arg(args, 0)?),
             "fd_allocate"
             | "fd_fdstat_set_flags"
@@ -206,7 +228,12 @@ impl Wasi {
         Ok(0)
     }
 
-    fn path_open(&mut self, args: &[u64], memory: &mut dyn GuestMemory) -> Result<u32> {
+    fn path_open(
+        &mut self,
+        args: &[u64],
+        memory: &mut dyn GuestMemory,
+        budget: &mut StepBudget,
+    ) -> Result<u32> {
         let path =
             match self.resolve(u32arg(args, 0)?, memory, u32arg(args, 2)?, u32arg(args, 3)?)? {
                 Ok(path) => path,
@@ -245,6 +272,7 @@ impl Wasi {
                 return Ok(errno);
             }
         } else if truncate {
+            self.charge(budget, self.file_len(&path), 0)?;
             let truncated = fs_errno(self.overlay.truncate(&path, 0));
             if let Err(errno) = truncated {
                 return Ok(errno);
@@ -380,6 +408,7 @@ impl Wasi {
             let vec = plus(iovs, i.checked_mul(8).ok_or(Error::InvalidPointer)?)?;
             let ptr = get32(memory, vec)?;
             let len = get32(memory, plus(vec, 4)?)?;
+            self.charge(budget, 0, 1)?;
             if writing {
                 let current = self.file_len(&path);
                 let positional = !(append && at.is_none());
@@ -398,6 +427,8 @@ impl Wasi {
                     return Err(Error::HostBytesExhausted);
                 }
                 budget.charge_host_bytes(hole)?;
+                // Writing replaces the whole file.
+                self.charge(budget, current + hole as usize + len as usize, 0)?;
                 let bytes = memory.read(ptr, len)?;
                 copied += u64::from(len);
                 let result = if positional {
@@ -410,7 +441,7 @@ impl Wasi {
                     return Ok(Err(errno));
                 }
                 if path.starts_with("/logs/") && !bytes.is_empty() {
-                    self.appends.push(crate::LogAppend {
+                    self.appends.push(LogAppend {
                         path: path.clone(),
                         file_offset: current as u64,
                         bytes: bytes.clone(),
@@ -554,13 +585,19 @@ impl Wasi {
         }
     }
 
-    fn fd_readdir(&self, args: &[u64], memory: &mut dyn GuestMemory) -> Result<u32> {
+    fn fd_readdir(
+        &self,
+        args: &[u64],
+        memory: &mut dyn GuestMemory,
+        budget: &mut StepBudget,
+    ) -> Result<u32> {
         let fd = u32arg(args, 0)?;
         let prefix = match self.fds.get(&fd) {
             Some(Fd::Preopen(root)) => (*root).to_owned(),
             Some(Fd::File { .. }) => return Ok(NOTDIR),
             _ => return Ok(BADF),
         };
+        self.charge(budget, 0, self.overlay.snapshot().files().count())?;
         let mut entries = BTreeMap::new();
         let pfx = format!("{prefix}/");
         for (path, _) in self.overlay.snapshot().files() {
@@ -618,6 +655,7 @@ impl Wasi {
         // the step's host-byte allowance before coglet-fs allocates.
         let growth = size.saturating_sub(self.file_len(&path) as u64);
         budget.charge_host_bytes(growth)?;
+        self.charge(budget, self.file_len(&path) + growth as usize, 0)?;
         Ok(fs_errno(self.overlay.truncate(&path, size as usize))
             .err()
             .unwrap_or(0))
@@ -683,7 +721,13 @@ impl Wasi {
         let Some(Fd::Preopen(root)) = self.fds.get(&fd) else {
             return Ok(Err(BADF));
         };
+        if self.metered && len > MAX_PATH {
+            return Ok(Err(NAMETOOLONG));
+        }
         let raw = memory.read(ptr, len)?;
+        if self.metered && raw.split(|b| *b == b'/').count() > MAX_PATH_PARTS {
+            return Ok(Err(NAMETOOLONG));
+        }
         let Ok(relative) = std::str::from_utf8(&raw) else {
             return Ok(Err(NOTCAPABLE));
         };
@@ -701,7 +745,7 @@ fn open_allowed(path: &str, mutate: bool, log_append: bool) -> bool {
         return coglet_fs::validate_path(path).is_ok();
     }
     if path.starts_with("/data/") {
-        return !crate::filesystem::reserved_collision(path);
+        return !coglet_fs::reserved_collision(path);
     }
     path.starts_with("/logs/") && log_append && path != coglet_fs::EVENTS
 }
@@ -725,10 +769,6 @@ fn fs_code(error: coglet_fs::Error) -> u32 {
 
 fn fs_errno<T>(result: coglet_fs::Result<T>) -> std::result::Result<T, u32> {
     result.map_err(fs_code)
-}
-
-fn fs_string(error: coglet_fs::Error) -> String {
-    error.to_string()
 }
 
 fn u32arg(args: &[u64], index: usize) -> Result<u32> {

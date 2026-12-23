@@ -1,0 +1,187 @@
+// Softmax Connect in Chromium, against a real cogorad:
+//
+//   node dev/connect.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]
+//
+// Run build.sh first. Two sites include the script, and a stand-in for softmax.com
+// signs people in. Each is a site of its own for the browser, which decides what
+// happens to cookies.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { serve } from "./server.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const [cogorad, adapter, pictures] = process.argv.slice(2);
+
+async function site(handler) {
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    await handler(new URL(request.url, "http://site"), body && JSON.parse(body), response, request);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return { port: server.address().port, close: () => { server.closeAllConnections(); server.close(); } };
+}
+const html = (response, text) => response.writeHead(200, { "content-type": "text/html" }).end(text);
+
+/** The model says how many messages it got, and what the instructions begin with. */
+const asked = [];
+const provider = await site((url, body, response) => {
+  asked.push(body.messages);
+  const turns = body.messages.filter((m) => m.role === "user").length;
+  response.end(JSON.stringify({ choices: [{ message: { content: `Answer ${turns}` } }] }));
+});
+/** Whoever arrives at softmax.com is `account`, once they click. */
+let account = "ann";
+const softmax = await site((url, body, response, request) => {
+  if (url.pathname === "/cli-auth") {
+    const back = `${url.searchParams.get("callback")}?code=${account}`;
+    return html(response, `<title>Softmax</title><button onclick="location = '${back}'">Create account</button>`);
+  }
+  if (url.pathname.endsWith("/exchange")) return response.end(JSON.stringify({ token: `usr_${body.code}`, expires_at: "" }));
+  if (url.pathname.endsWith("/whoami")) return response.end(JSON.stringify({ subject_id: request.headers.authorization.slice(11) }));
+  response.writeHead(404).end();
+});
+const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);
+writeFileSync(`${keys}/key`, "test-key\n");
+const cogora = await serve({
+  cogorad, accounts: `http://localhost:${softmax.port}`,
+  chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${provider.port}` },
+});
+const shop = await site((url, body, response) => html(response, `<!doctype html><title>A shop</title>
+  <body style="font: 1rem system-ui; background: #e8f0e4"><h1>A shop</h1><p>Buy our honey.</p>
+  <script src="${cogora.publicUrl}/runtime/js/connect.js" async></script>`));
+
+let failed = false;
+async function check(name, body) {
+  const began = performance.now();
+  try {
+    await body();
+    console.log(`ok   ${name} (${Math.round(performance.now() - began)} ms)`);
+  } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.stack}`); }
+}
+async function until(test, what) {
+  for (let i = 0; i < 400; i++) {
+    const value = await test();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+/** Opens the shop. Its frame is on another site than the shop. */
+let apart; // whether the browser keeps the cookies of framed sites apart for each site around
+async function visit(context, host = "localhost") {
+  const page = await context.newPage();
+  if (apart) {
+    const devtools = await context.newCDPSession(page);
+    await devtools.send("Network.enable");
+    await devtools.send("Network.setCookieControls", { enableThirdPartyCookieRestriction: true,
+      disableThirdPartyCookieMetadata: true, disableThirdPartyCookieHeuristics: true });
+  }
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  await page.goto(`http://${host}:${shop.port}/`);
+  const frame = page.frameLocator("iframe");
+  return { page, frame, bubble: frame.locator("#bubble"), field: frame.locator("coglet-babybear input") };
+}
+const picture = async ({ page }, name) => pictures && page.screenshot({ path: `${pictures}/${name}.png` });
+const reads = (locator, text) => until(async () => (await locator.textContent().catch(() => "")).includes(text), `"${text}"`);
+async function say({ field, bubble }, text, answer) {
+  await field.fill(text);
+  await field.press("Enter");
+  await reads(bubble, answer);
+}
+/** Clicks `button`, and then through softmax.com in the window that opens. */
+async function through(seen, button) {
+  const opens = seen.page.waitForEvent("popup");
+  await seen.frame.locator(button).click();
+  const popup = await opens;
+  const closed = popup.waitForEvent("close");
+  await popup.locator("button").click();
+  await closed;
+}
+
+const size = { viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 };
+
+async function story(browser) {
+  const context = await browser.newContext(size);
+  let seen;
+  await check("a stranger sees a bear, and nothing is made until they click it", async () => {
+    seen = await visit(context);
+    await reads(seen.frame.locator("#says"), "nobody has adopted me");
+    await seen.frame.locator("#wake").waitFor();
+    await until(async () => (await seen.page.locator("iframe").boundingBox()).height > 200, "the frame has room");
+    assert.deepEqual(await context.cookies(), []);
+    await picture(seen, "1-stranger");
+  });
+  await check("a click gives them a Cogent that would like to be adopted", async () => {
+    await seen.frame.locator("#wake").click();
+    await reads(seen.bubble, "you can adopt me");
+    await say(seen, "Hi there", "Answer 1");
+    assert.match(asked.at(-1)[0].content, /Nobody has adopted you yet/);
+    assert.ok(await seen.frame.locator("html").evaluate((e) => e.scrollWidth <= e.clientWidth), "it fits its frame");
+    await picture(seen, "2-visitor");
+  });
+  await check("the visitor and the conversation are still there on the next page", async () => {
+    await seen.page.reload();
+    await seen.bubble.waitFor({ state: "attached" });
+    await seen.frame.locator("#adopt").waitFor();
+    await seen.frame.locator("#bear").click();
+    await say(seen, "Me again", "Answer 2");
+  });
+  await check("adopting it goes through softmax.com and keeps what was said", async () => {
+    account = `ann-${apart}`;
+    await through(seen, "#adopt");
+    await reads(seen.bubble, "You adopted me!");
+    assert.ok(!await seen.frame.locator("#adopt").isVisible());
+    await picture(seen, "3-adopted");
+    await say(seen, "Do you remember me?", "Answer 3");
+    const [system, first] = asked.at(-1);
+    assert.match(system.content, /the cogent of the person you talk to/);
+    assert.equal(first.content, "Hi there");
+  });
+  await check("their account opens the same Cogent in another browser", async () => {
+    const other = await browser.newContext(size);
+    const there = await visit(other);
+    await through(there, "#have");
+    await reads(there.bubble, "your own Cogent");
+    await say(there, "And here?", "Answer 4");
+    await other.close();
+  });
+  await check("who comes back is known, and can sign out", async () => {
+    const back = await visit(context);
+    await back.frame.locator("#leave").click();
+    await reads(back.frame.locator("#says"), "nobody has adopted me");
+  });
+  await check(apart ? "on another site they are a stranger again" : "another site knows them too", async () => {
+    const two = await browser.newContext(size);
+    const first = await visit(two);
+    await first.frame.locator("#wake").click();
+    await first.frame.locator("#adopt").waitFor();
+    const second = await visit(two, "bakery.localhost");
+    await second.frame.locator(apart ? "#wake" : "#adopt").waitFor();
+    await two.close();
+  });
+  await check("hidden once, it stays away from the site for this visit", async () => {
+    const page = await visit(context);
+    await page.frame.locator("#hide").click();
+    await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone");
+    await page.page.reload();
+    await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone again");
+  });
+  await context.close();
+}
+
+for (apart of [false, true]) {
+  console.log(`Cookies of framed sites: ${apart ? "kept apart" : "shared"}`);
+  const browser = await chromium.launch();
+  await story(browser, apart);
+  await browser.close();
+}
+await cogora.close();
+for (const each of [provider, softmax, shop]) each.close();
+rmSync(keys, { recursive: true });
+process.exit(failed ? 1 : 0);

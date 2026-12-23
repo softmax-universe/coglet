@@ -13,9 +13,10 @@ on:
       - 'rust-toolchain.toml'
   schedule:
     # A new runner image changes rust-cache's key, and GitHub evicts old caches.
-    # Without a cache the rust check can miss its budget, so reseed often.
-    # An unchanged cache makes these runs short. Dispatch this to reseed now.
-    - cron: '41 */3 * * *'
+    # Without a cache the rust check has little budget to spare, so reseed often:
+    # caches have been evicted within 20 minutes of their last use. An unchanged
+    # cache makes these runs short. Dispatch this to reseed now.
+    - cron: '41 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,12 +58,25 @@ jobs:
             ~/.rustup/toolchains
             ~/.rustup/update-hashes
           key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      # Naming the toolchain keeps rustup from also installing clippy and the Wasm
+      # target when the cache is gone. rust-cache hashes this variable into its key,
+      # so rust.yml and ci-cache.yml need the same step.
+      - name: Select the pinned toolchain
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup run "$channel" cargo fmt --version ||
+            rustup toolchain install "$channel" --no-self-update --profile minimal --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: pr-rust
+          # The wire types build beside the other two crates, in their own directory.
+          workspaces: |
+            . -> target
+            . -> target-types
       - name: Compile the dependencies of the rust check
         run: |
-          cargo test --no-run --locked -p coglet-types --lib
+          CARGO_TARGET_DIR=target-types cargo test --no-run --locked -p coglet-types --lib
           cargo test --no-run --locked -p coglet-fs --test filesystem
           cargo test --no-run --locked -p coglet-actors
   apple-check:

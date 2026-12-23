@@ -9,8 +9,8 @@ import SoftmaxBrowserKit
 import SoftmaxScreen
 #endif
 
-/// Settings-backed policy. Default-deny: no origin is allowed until the person adds it, and a
-/// paired browser can reach none until then. Stored values are canonical http(s) origins only.
+/// Settings-backed policy. Every site the person allowed in Chrome, except blocked ones, or
+/// only the sites they chose here (ADR-0060). Chrome allows none until the person does. Stored values are canonical http(s) origins only.
 public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendable {
     private let defaults: UserDefaults
     // Settings mutation, coherent snapshots, and the final nonce send share one lock.
@@ -38,6 +38,23 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
     /// False until a browser is paired or switched for the first time. Off is stored too, so
     /// automatic pairing never turns back on something the person turned off.
     public var hasBrowserChoice: Bool { lock.withLock { defaults.object(forKey: "browser.enabled") != nil } }
+    /// Off by default: Softmax may use every site the person allowed in Chrome, except the
+    /// blocked ones (ADR-0060). On, it may use only `allowedOrigins`.
+    public var onlyChosenSites: Bool {
+        get { lock.withLock { defaults.bool(forKey: "browser.onlyChosenSites") } }
+        set {
+            lock.withLock {
+                guard onlyChosenSites != newValue else { return }
+                revision &+= 1
+                defaults.set(newValue, forKey: "browser.onlyChosenSites")
+            }
+        }
+    }
+    /// On by default: a request may say where the person is looking (ADR-0063).
+    public var sharesAttention: Bool {
+        get { lock.withLock { defaults.object(forKey: "context.enabled") as? Bool ?? true } }
+        set { lock.withLock { defaults.set(newValue, forKey: "context.enabled") } }
+    }
     public var allowedOrigins: [String] { get { list("browser.allowed") } set { set(newValue, forKey: "browser.allowed") } }
     public var blockedOrigins: [String] { get { list("browser.blocked") } set { set(newValue, forKey: "browser.blocked") } }
     public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { set(newValue, forKey: "browser.sensitive") } }
@@ -45,7 +62,7 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
 
     public func snapshot() -> BrowserPolicySnapshot {
         lock.withLock {
-            BrowserPolicySnapshot(allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
+            BrowserPolicySnapshot(allSites: !onlyChosenSites, allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
                                   sensitiveOrigins: sensitiveOrigins, uploadRoots: uploadRoots, revision: revision)
         }
     }
@@ -63,11 +80,26 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
 
     @discardableResult
     public func addAllowedOrigin(_ text: String) -> Bool {
-        guard let origin = BrowserOrigin.canonicalOrigin(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-        lock.withLock { if !allowedOrigins.contains(origin) { allowedOrigins.append(origin) } }
-        return true
+        guard let origin = BrowserOrigin.typed(text) else { return false }
+        return add(origin, to: \.allowedOrigins)
+    }
+    /// Refuses a site past the wire limit, because the extension would never hear about it.
+    private func add(_ origin: String, to list: ReferenceWritableKeyPath<BrowserPolicyStore, [String]>) -> Bool {
+        lock.withLock {
+            if self[keyPath: list].contains(origin) { return true }
+            guard self[keyPath: list].count < BrowserLimits.maxOriginsPerList else { return false }
+            self[keyPath: list].append(origin)
+            return true
+        }
     }
     public func removeAllowedOrigin(_ origin: String) { lock.withLock { allowedOrigins.removeAll { $0 == origin } } }
+
+    @discardableResult
+    public func addBlockedOrigin(_ text: String) -> Bool {
+        guard let origin = BrowserOrigin.typed(text) else { return false }
+        return add(origin, to: \.blockedOrigins)
+    }
+    public func removeBlockedOrigin(_ origin: String) { lock.withLock { blockedOrigins.removeAll { $0 == origin } } }
 }
 
 /// Writes/removes `com.softmax.browser.json` for ONE browser, while it is paired, listing
@@ -185,6 +217,7 @@ public final class BrowserBridgeService: ObservableObject {
         hostExecutable: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SoftmaxBrowserHost"),
         consent: any BrowserConsentPresenting = NativeBrowserConsentPresenter(),
         eventHandler: BrowserEventHandler? = nil,
+        toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil,
         permitsConnections: Bool = true,
         manifestInstaller: BrowserManifestInstaller? = nil,
         isInstalled: @escaping @MainActor (BrowserTrustEntry) -> Bool = {
@@ -200,7 +233,8 @@ public final class BrowserBridgeService: ObservableObject {
         self.installer = manifestInstaller ?? BrowserManifestInstaller(hostExecutable: hostExecutable)
         self.enabled = store.enabledBrowsers
         let policy = store
-        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler, policyAuthority: policy)
+        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler, policyAuthority: policy,
+                                            toolbarHandler: toolbarHandler)
     }
 
     public func unavailableReason(_ kind: BrowserKind) -> String? {
@@ -239,6 +273,24 @@ public final class BrowserBridgeService: ObservableObject {
         if connectedBrowser == kind { revokeRuntimeLeases(); current?.close() }
         stopServerIfIdle()
         message = nil
+    }
+
+    /// The browser that is connected, as macOS names it.
+    public var connectedBundleID: String? { connectedBrowser.flatMap { trust.entry(for: $0)?.bundleID } }
+
+    /// What the person is looking at in the connected browser, or nothing (ADR-0063).
+    public func attention() async -> [String: Any]? {
+        guard store.sharesAttention, connectedBrowser != nil,
+              let value = try? await adapter.attention(true), store.sharesAttention,
+              let data = try? value.serialized() else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+    /// The switch in Settings. Off makes the extension forget and stop at once.
+    public func setSharesAttention(_ on: Bool) {
+        store.sharesAttention = on
+        guard connectedBrowser != nil else { return }
+        let adapter = self.adapter
+        Task { _ = try? await adapter.attention(on) }
     }
 
     /// Settings "Stop browser control" and runtime Kill.
@@ -330,7 +382,9 @@ public final class BrowserBridgeService: ObservableObject {
                     // The extension cannot tell an open native port from a missing host
                     // until something arrives. This fixed read starts no task and lets its
                     // setup page show "Connected". The reply arrives in the loop below.
-                    Task { _ = try? await adapter.perform("browser.tabs", args: .object([:]), cogletID: "softmax.setup") }
+                    // It also tells the extension whether to note where the person is looking.
+                    let attends = self.store.sharesAttention
+                    Task { _ = try? await adapter.attention(attends) }
                     for await data in stream { await adapter.receive(data, generation: generation) }
                     lease.revoke()
                     await adapter.transportClosed(generation: generation)

@@ -83,6 +83,9 @@ async fn naming_chrome_beats_the_game_in_front() {
         .unwrap();
     let root = Path::new(root.path().file_name().unwrap());
     std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let logs = tempfile::tempdir().unwrap();
+    let folder = logs.path().to_str().unwrap();
+    std::fs::write(root.join("conversation-log-dir"), folder).unwrap();
     let lock = StateLock::acquire(root).unwrap();
     let hub = endpoint(vec![conversation::ALPN.to_vec()]).await;
     let device = endpoint(vec![]).await;
@@ -102,6 +105,7 @@ async fn naming_chrome_beats_the_game_in_front() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            language: None,
             // Refuses at once, so replies arrive as text.
             tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
             llm_endpoint: format!("http://{}/v1/chat/completions", llm.local_addr().unwrap()),
@@ -115,7 +119,7 @@ async fn naming_chrome_beats_the_game_in_front() {
     let mut app = register(
         root,
         json!({"kind":"register","domain":"computer","device":id,"match_rules":[],
-            "catalog":[{"name":"browser.open","parameters":{"type":"object"}}]}),
+            "catalog":[{"name":"browser.open","parameters":{"type":"object"}},{"name":"context.now","parameters":{"type":"object"}}]}),
     )
     .await;
     let mut game = register(
@@ -158,7 +162,20 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(finish(&mut c, "game").await, "On it.");
 
     say(&mut c, "web", "Open the shop in Chrome").await;
-    let (stream, _) = request(&llm, "/v1/chat/completions").await;
+    // Before planning, the hub asks what is on screen.
+    let asked = frame(&mut app).await;
+    assert_eq!(asked["capability"], "context.now");
+    socket::write(
+        &mut app,
+        &json!({"kind":"tool_result","id":asked["id"],"result":{"app_in_front":"Notes"}}),
+    )
+    .await
+    .unwrap();
+    let (stream, first) = request(&llm, "/v1/chat/completions").await;
+    let facts = first["messages"][first["messages"].as_array().unwrap().len() - 2]["content"]
+        .as_str()
+        .unwrap();
+    assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
     let open = json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{
         "id":"c1","type":"function",
         "function":{"name":"chrome_open","arguments":"{\"url\":\"https://shop.example/\"}"}}]}}]});
@@ -181,6 +198,15 @@ async fn naming_chrome_beats_the_game_in_front() {
     let done = json!({"choices":[{"message":{"role":"assistant","content":"The shop is open."}}]});
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "web").await, "The shop is open.");
+
+    // An app that does not answer costs the facts, not the turn.
+    say(&mut c, "mute", "Anything new in Chrome?").await;
+    assert_eq!(frame(&mut app).await["capability"], "context.now");
+    let (stream, seen) = request(&llm, "/v1/chat/completions").await;
+    assert!(!seen.to_string().contains("app_in_front is the app"));
+    let done = json!({"choices":[{"message":{"role":"assistant","content":"No."}}]});
+    response(stream, "application/json", done.to_string().as_bytes()).await;
+    assert_eq!(finish(&mut c, "mute").await, "No.");
 
     // Without Chrome control in the app, the game keeps the request.
     drop(app);
@@ -206,4 +232,39 @@ async fn naming_chrome_beats_the_game_in_front() {
     accept.await.unwrap();
     runtime.shutdown().await;
     device.close().await;
+
+    // The log has its own writer, which may still be finishing.
+    let mut turns = Vec::new();
+    for _ in 0..100 {
+        turns = std::fs::read_dir(logs.path())
+            .unwrap()
+            .flat_map(|f| std::fs::read_to_string(f.unwrap().path()))
+            .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
+            .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
+            .collect();
+        if turns.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(turns.len(), 4);
+    assert_eq!(turns[0]["route"], "minecraft");
+    assert_eq!(turns[0]["reply"], "On it.");
+    let web = &turns[1];
+    assert_eq!(web["route"], "computer");
+    assert_eq!(web["app_in_front"], "Minecraft");
+    assert_eq!(web["text"], "Open the shop in Chrome");
+    assert_eq!(web["outcome"], "done");
+    assert_eq!(web["reply"], "The shop is open.");
+    let steps: Vec<_> = web["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["step"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["context", "model", "tool", "model"]);
+    // Which screen facts there were and their size, not what they said.
+    assert_eq!(web["steps"][0]["attention"], json!({"app_in_front":7}));
+    assert_eq!(web["steps"][2]["tool"], "browser.open");
+    assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
 }

@@ -2,6 +2,7 @@
 import base64
 import plistlib
 import re
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -22,6 +23,22 @@ def version_for_tag(tag):
     if not match:
         raise ValueError('Expected softmax-mac-vX.Y.Z[-rcN|-betaN]')
     return match[1]
+
+def next_rc_tag(refs):
+    """Next RC of the newest version, or of its next patch once that is stable."""
+    versions = {}
+    for ref in refs:
+        match = re.fullmatch(r'(?:refs/tags/)?softmax-mac-v(\d+)\.(\d+)\.(\d+)(?:-(rc|beta)(\d+))?', ref.strip())
+        if match:
+            kinds = versions.setdefault(tuple(map(int, match.group(1, 2, 3))), {})
+            kinds.setdefault(match[4] or 'stable', []).append(int(match[5] or 0))
+    if not versions:
+        raise ValueError('No existing Softmax release tag')
+    version = max(versions)
+    rc = max(versions[version].get('rc', [0])) + 1
+    if 'stable' in versions[version]:
+        version, rc = (*version[:2], version[2] + 1), 1
+    return 'softmax-mac-v{}.{}.{}-rc{}'.format(*version, rc)
 
 def require_mode(mode, tag, event):
     version_for_tag(tag)
@@ -71,6 +88,15 @@ def validate_appcast(path, dmg, version, build, prefix):
     if len(base64.b64decode(signature, validate=True)) != 64:
         raise ValueError('Missing/invalid Ed25519 signature')
     return signature
+
+def appcast_build(path):
+    """The single build number an appcast offers."""
+    root = ET.parse(path).getroot()
+    builds = {element.text for element in root.iter(SPARKLE + 'version')}
+    builds |= {enclosure.get(SPARKLE + 'version') for enclosure in root.iter('enclosure')} - {None}
+    if len(builds) != 1 or not re.fullmatch(r'[0-9]+', value := builds.pop() or ''):
+        raise ValueError('Missing or ambiguous appcast build')
+    return int(value)
 
 def configure_bundle(app, version, build, mode, proof_public_key=None):
     path = Path(app) / 'Contents/Info.plist'
@@ -174,3 +200,9 @@ def signature_matches(details, entitlements, identity, team, identifier, expecte
         and (identifier is None or fields['Identifier'] == identifier)
         and entitlements == expected_entitlements
     )
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] != ['next-rc']:
+        sys.exit('usage: release_policy.py next-rc < tag refs')
+    print(next_rc_tag(sys.stdin))

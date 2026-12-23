@@ -177,10 +177,11 @@ async fn fence_loss(process: bool, cancel: bool) {
         .unwrap();
         let inner = authority
             .leased_pool(
-                &s.http(),
+                &s.http().unwrap(),
                 &leases,
                 attribution,
-                coglet_llm::inference_lease::HttpInferenceTransport::new(s.http()).unwrap(),
+                coglet_llm::inference_lease::HttpInferenceTransport::new(s.http().unwrap())
+                    .unwrap(),
                 s.provider.clone(),
             )
             .unwrap();

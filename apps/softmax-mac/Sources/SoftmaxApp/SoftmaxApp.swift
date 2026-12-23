@@ -247,12 +247,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     private lazy var updateTermination = {
         let deferral = UpdateAudioDeferral()
-        deferral.audioIsActive = { [weak self] in self?.model.updateAudioIsActive == true }
+        deferral.audioIsActive = { [weak self] in self?.model.updates.installationIsHeld == true }
         return deferral
     }()
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // The installer requests termination asynchronously. A new audio turn
+        // The installer requests termination asynchronously. A new turn
         // can start between the Sparkle continuation and AppKit receiving quit.
         if let token = model.updates.installationToken, updateTermination.postponeIfActive({ [weak self] in
             guard let self, self.model.updates.installationToken == token else {
@@ -286,6 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.computerBridge?.stop()
         model.localHubSupervisor?.stop()
         model.foregroundObserver.stop()
+        model.screenContext.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
         replyBubble.shutdown(); updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()

@@ -28,7 +28,8 @@ Pairing means opening the private socket, writing the manifest, and accepting th
 pinned extension. On later launches the manifest is rewritten, because the app may
 have moved.
 
-Unchanged: the allowed-sites list starts empty and only the person adds to it,
+Unchanged: Softmax can use no site until the person allows it (ADR-0060 moved that
+choice from a list in Settings to Chrome's own permission),
 `browser.commit` always shows native confirmation, both ends check code signatures,
 the socket and token are private, and `softmax://connect/<browser>` only opens
 Settings.
@@ -36,7 +37,7 @@ Settings.
 ## Alternatives
 
 - Keep the switch and link to it from the extension: one more step, and it
-  protects nothing that the empty site list does not.
+  protects nothing that the person's choice of sites does not.
 - Let the `softmax://` link turn the browser on: any web page can open that link.
 - Ask in a dialog at launch: it would interrupt people who never use the extension.
 

@@ -1,9 +1,7 @@
 //! Opt-in, qualified interpreter route. No ambient host I/O.
-use crate::wasi;
+use super::transaction_host::{TransactionHost, engine_failure};
 use crate::{Engine, EngineReport, Result, StepHost, cbor, digest, validate};
-use coglet_engine::{
-    Engine as SharedEngine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput,
-};
+use coglet_engine::{Engine as SharedEngine, Instance, Limits, StepInput};
 use coglet_engine_wamr::{EntryError, Wamr};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -123,60 +121,6 @@ impl NativeEngine {
         })
     }
 }
-struct TransactionHost<'a> {
-    host: &'a mut StepHost,
-    wasi: wasi::Wasi,
-}
-impl TransactionHost<'_> {
-    fn new(host: &mut StepHost) -> Result<TransactionHost<'_>> {
-        let wasi = wasi::Wasi::new(&host.files)?;
-        Ok(TransactionHost { host, wasi })
-    }
-    fn commit(self) -> Result<()> {
-        self.wasi.commit(&mut self.host.files)
-    }
-}
-impl Host for TransactionHost<'_> {
-    fn call(
-        &mut self,
-        module: &str,
-        name: &str,
-        args: &[u64],
-        memory: &mut dyn GuestMemory,
-        budget: &mut StepBudget,
-    ) -> coglet_engine::Result<u32> {
-        budget.check_deadline()?;
-        if module == "coglet_v0"
-            && (["emit", "timer", "llm", "log"].contains(&name)
-                || (name == "read" && self.host.read_context.is_some()))
-            && args.len() == 2
-        {
-            let ptr = u32::try_from(args[0]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
-            let len = u32::try_from(args[1]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
-            let raw = memory.read(ptr, len)?;
-            let result = self.host.import(name, &raw).map_err(|error| {
-                if error == "resource_exhausted: host call diagnostics" {
-                    coglet_engine::Error::HostBytesExhausted
-                } else {
-                    coglet_engine::Error::Trap(error)
-                }
-            })?;
-            if name == "log" && result == 0 {
-                self.wasi
-                    .sync_events_log(&self.host.files)
-                    .map_err(coglet_engine::Error::Trap)?;
-            }
-            budget.check_deadline()?;
-            return Ok(result as u32);
-        }
-        if module == "wasi_snapshot_preview1" {
-            let result = self.wasi.call(name, args, memory, budget);
-            self.host.log_stream.extend(self.wasi.take_appends());
-            return result;
-        }
-        Err(coglet_engine::Error::UnqualifiedModule)
-    }
-}
 impl Engine for NativeEngine {
     fn metadata(&self) -> Option<Value> {
         let metadata = Wamr::interpreter().metadata();
@@ -272,20 +216,6 @@ impl NativeEngine {
             failure,
         })
     }
-}
-
-pub(super) fn engine_failure(error: coglet_engine::Error) -> Value {
-    use coglet_engine::Error::*;
-    let (kind, code) = match &error {
-        ComputeExhausted => ("compute", "resource_exhausted"),
-        MemoryExhausted => ("memory", "resource_exhausted"),
-        HostBytesExhausted => ("host_bytes", "resource_exhausted"),
-        DeadlineExceeded => ("wall", "deadline_exceeded"),
-        InvalidPointer | InvalidArgument => ("invalid_argument", "invalid_argument"),
-        GuestReturn(_) | GuestExit(_) => ("guest_return", "invalid_argument"),
-        _ => ("trap", "unavailable"),
-    };
-    json!({"kind":kind,"error":{"code":code,"message":error.to_string(),"retryable":false}})
 }
 
 #[cfg(test)]
