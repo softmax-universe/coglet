@@ -7,7 +7,7 @@ import SoftmaxBrowserKit
 /// site rules, task tabs and Stop. Each conversation turn is one browser task: its calls
 /// work only while that turn is current, and Stop, a disconnect or a timeout ends
 /// browsing for the rest of the turn. A tab from before the turn joins its task only through
-/// `browser.use_open_tab` or `browser.continue_tab` (ADR-0061). `browser.commit` is not offered on this route: three
+/// `browser.use_open_tab` or `browser.continue_tab` (ADR-0061). `browser.commit` is not offered on this route: four
 /// operations below each stand for one kind of commit step, which asks the person every time.
 @MainActor
 public final class BrowserTurnTools {
@@ -26,6 +26,9 @@ public final class BrowserTurnTools {
         "browser.save_text": "Save text as a new file in Downloads",
         "browser.watch": "Look at a part of a page again later and notify the person",
         "browser.watches": "List or stop what is being watched",
+        "browser.print": "Open Chrome's print window for a task tab after the task",
+        "browser.load_more": "Scroll a task tab until its list has stopped growing",
+        "browser.aloud": "Read a page or a text aloud",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
         "browser.kept": "List, switch off or remove the person's kept page edits",
@@ -39,13 +42,18 @@ public final class BrowserTurnTools {
         "browser.start_download": "Download a file, approved each time",
         "browser.add_bookmark": "Add a bookmark, approved each time",
         "browser.delete_cookies": "Delete a site's cookies by name, approved each time",
+        "browser.press": "Press a button that sends, buys or deletes, approved each time",
         "browser.add_script": "Run a script on a task tab's page, with its code approved each time"
     ]
+    /// Offered in the catalog alone: it asks the router to do whole Chrome tasks with its
+    /// coglets (ADR-0069). They call the operations above.
+    public nonisolated static let task = "browser.task"
     /// The commit step each of these stands for, and the arguments that belong to the step.
     private nonisolated static let commitSteps: [String: (kind: String, fields: [String])] = [
         "browser.start_download": ("download", ["url"]),
         "browser.add_bookmark": ("bookmark", ["url", "title"]),
-        "browser.delete_cookies": ("delete_cookies", ["origin", "names"])
+        "browser.delete_cookies": ("delete_cookies", ["origin", "names"]),
+        "browser.press": ("click", ["ref"])
     ]
     /// Operations that exist on this route alone, and what each may be given. The extension
     /// checks the values.
@@ -56,15 +64,21 @@ public final class BrowserTurnTools {
         "browser.picture": ("task.picture", ["tab_id", "ref"]),
         "browser.save_text": ("task.save_text", ["name", "text"]),
         "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
-        "browser.watches": ("task.watches", ["action", "id"])
+        "browser.watches": ("task.watches", ["action", "id"]),
+        "browser.print": ("task.print", ["tab_id"]),
+        "browser.load_more": ("task.load_more", ["tab_id"]),
+        "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"])
     ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [
         "browser.open": "url", "browser.start_download": "url", "browser.add_bookmark": "url",
         "browser.cookies": "origin", "browser.delete_cookies": "origin"
     ]
-    public nonisolated static var catalog: [[String: Any]] {
-        operations.sorted { $0.key < $1.key }.map {
+    /// `browser.press` is only for the coglets. Without them the router can't press such a button.
+    public nonisolated static func catalog(wholeTasks: Bool) -> [[String: Any]] {
+        var offered = operations
+        if wholeTasks { offered[task] = "Do Chrome tasks with the router's coglets" } else { offered["browser.press"] = nil }
+        return offered.sorted { $0.key < $1.key }.map {
             ["name": $0.key, "description": $0.value, "parameters": ["type": "object"]]
         }
     }
@@ -89,11 +103,16 @@ public final class BrowserTurnTools {
         /// Set once that was more than the list of the person's tabs.
         var hasReadPage = false
         var hasListed = false
+        /// Set once the extension is to open the print window when the task ends.
+        var prints = false
+        /// Set when the person cut the turn short.
+        var isCancelled = false
         init(turn: String) { self.turn = turn }
     }
 
     private let adapter: @MainActor () -> BrowserBridgeAdapter
     private let currentTurn: @MainActor () -> String?
+    private let wholeTasks: @MainActor () -> Bool
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
@@ -109,8 +128,10 @@ public final class BrowserTurnTools {
     public private(set) var stoppedRequest: String?
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
-                currentTurn: @escaping @MainActor () -> String?) {
+                currentTurn: @escaping @MainActor () -> String?,
+                wholeTasks: @escaping @MainActor () -> Bool) {
         self.adapter = adapter
+        self.wholeTasks = wholeTasks
         self.currentTurn = currentTurn
     }
 
@@ -132,13 +153,17 @@ public final class BrowserTurnTools {
         return true
     }
 
+    /// Call when the person cancels a turn or starts another before it is over, ahead of
+    /// `turnChanged`. What was to happen at the end then doesn't.
+    public func turnCancelled() { active?.isCancelled = true }
+
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
     public func turnChanged() {
         guard let task = active, task.turn != currentTurn() else { return }
         active = nil
         task.fence.close()
         if task.generation != nil { earlier = Array((earlier + [task.id]).suffix(Self.maxEarlier)) }
-        let adapter = adapter(), interrupted = task.callsInFlight > 0, previous = closing
+        let adapter = adapter(), interrupted = task.callsInFlight > 0 || task.isCancelled && task.prints, previous = closing
         closing = Task {
             await previous?.value
             if interrupted { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
@@ -148,6 +173,8 @@ public final class BrowserTurnTools {
 
     public func perform(_ operation: String, _ arguments: [String: Any], turn: String?) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
+        // The router may not have heard yet that the person turned this off.
+        guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
         guard let turn, turn == currentTurn() else { return Self.failure("cancelled") }
         guard JSONSerialization.isValidJSONObject(arguments),
               let data = try? JSONSerialization.data(withJSONObject: arguments),
@@ -204,6 +231,7 @@ public final class BrowserTurnTools {
                 result = try await adapter.hostOnly(hostOnly.operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
                                                     taskID: task.id, unlessStoppedSince: generation, authorized: { fence.isOpen })
                 if operation == "browser.list_tabs" { task.hasListed = true }
+                if operation == "browser.print" { task.prints = true }
             } else if operation == "browser.add_script" {
                 result = try await adapter.addScript(args, cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                      unlessStoppedSince: generation, authorized: { fence.isOpen })
@@ -213,7 +241,8 @@ public final class BrowserTurnTools {
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             }
-            if !["browser.keep", "browser.close", "browser.save_text"].contains(operation) {
+            // These answer without any words of a page.
+            if !["browser.keep", "browser.close", "browser.save_text", "browser.print", "browser.aloud", "browser.load_more"].contains(operation) {
                 task.hasRead = true
                 if !tidies { task.hasReadPage = true }
             }

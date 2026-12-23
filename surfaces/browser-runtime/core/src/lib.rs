@@ -9,6 +9,10 @@
 //! treat everything a browser runtime reports as a claim.
 #[cfg(target_arch = "wasm32")]
 pub mod engine;
+#[cfg(target_arch = "wasm32")]
+mod graph;
+#[cfg(target_arch = "wasm32")]
+mod memcmp;
 pub mod meter;
 
 use coglet_runtime::{Engine, RuntimeService, TrustedExtensionCatalog, digest};
@@ -178,9 +182,12 @@ mod exports {
     }
 
     fn dispatch(request: &Value) -> Result<Value> {
+        let op = text(request, "op")?;
+        if op.starts_with("graph.") {
+            return crate::graph::dispatch(op, request);
+        }
         let id = text(request, "coglet")?;
         COGLETS.with_borrow_mut(|coglets| {
-            let op = text(request, "op")?;
             if op == "open" {
                 if coglets.contains_key(id) {
                     return Err("conflict: coglet is already running here".into());

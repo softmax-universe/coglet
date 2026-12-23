@@ -71,6 +71,14 @@ struct BrowserSettingsView: View {
                     }
                 }
             }
+            Toggle(isOn: Binding(get: { service.wholeTasks }, set: { service.wholeTasks = $0 })) {
+                Text("Let Softmax finish tasks in Chrome").modifier(SettingsBodyText())
+            }
+            .nativeBrowserSetting(id: "settings.connectedapps.whole_tasks", registry: registry,
+                role: "toggle", label: "Let Softmax finish tasks in Chrome", verbs: ["toggle"], failure: failure)
+            Text(service.wholeTasks ? "Softmax can send, buy or delete, and asks you each time."
+                    : "Softmax gets the page ready, and you press the last button.")
+                .modifier(SettingsBodyText())
             sites
             // Only offered while a browser is actually connected.
             if service.connectedBrowser != nil {

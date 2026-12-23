@@ -567,6 +567,10 @@ fn put_skill_is_optimistic_and_summary_counts_unique_active_paths() {
 
 #[test]
 fn import_pack_is_atomic_and_validated() {
+    for bad in ["..", "a/../b", "/x", "a//b"] {
+        let refused = SkillsEngine::new().import_pack(&mut MemStore::new(), bad, vec![]);
+        assert!(matches!(refused, Err(EngineError::Invalid(_))), "{bad}");
+    }
     let e = SkillsEngine::new();
     let mut s = MemStore::new();
     let n = e
