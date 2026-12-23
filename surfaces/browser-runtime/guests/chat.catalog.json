@@ -1,0 +1,4 @@
+{
+  "namespace": "chat",
+  "actions": {"chat.complete": {"request": "payload_json"}}
+}
