@@ -501,6 +501,61 @@ def main():
                     assert shown, node
                 page.evaluate("() => window.__obsUI.clearSelection()")
 
+                # 12. Panels are resized by dragging an edge, or with the keys, and keep their size.
+                def drag(edge, dx, dy):
+                    box = edge.bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x + dx / 2, y + dy / 2)
+                    page.evaluate("s => window.__obsUI.update(s)", snap)  # an update meanwhile does not end it
+                    page.mouse.move(x + dx, y + dy)
+                    page.mouse.up()
+                snap = page.evaluate("async () => (await import('./demo-fixture.mjs')).createDemoSnapshot()")
+                size = lambda sel, side: round(page.locator(sel).bounding_box()[side])
+                page.evaluate("s => { window.__obsUI.update(s); window.__obsUI.select('alpha.rcv'); }", snap)
+                page.wait_for_timeout(400)
+                side = page.get_by_role('separator', name='Width of the details')
+                mini, camera = page.locator('.obs-minimap .obs-edge'), page.locator('.obs-minimap rect').last.get_attribute('x')
+                assert size('.obs-panel', 'width') == 408
+                drag(side, -150, 0)
+                assert size('.obs-panel', 'width') == 558
+                drag(mini, 92, 0)
+                assert (size('.obs-minimap', 'width'), size('.obs-minimap', 'height')) == (276, 156)
+                assert page.locator('.obs-minimap rect').last.get_attribute('x') == camera, 'the map stays where it is'
+                logs = page.get_by_role('separator', name='Height of the logs')
+                logs.scroll_into_view_if_needed()
+                before = size('.log-list', 'height')
+                drag(logs, 0, 60)
+                assert size('.log-list', 'height') == before + 60
+                # A smaller window leaves the map its room; the size is back in the larger one.
+                wide = page.viewport_size
+                drag(side, -3000, 0)
+                page.set_viewport_size({'width': 1000, 'height': 600})
+                assert size('.obs-panel', 'width') == 668
+                page.set_viewport_size(wide)
+                assert size('.obs-panel', 'width') == wide['width'] - 332
+                side.dblclick()
+                drag(side, -150, 0)
+                # The table has the same panel, next to it.
+                page.locator('.obs-view-toggle').click()
+                table = lambda: size('.obs-table', 'width')
+                assert (size('.obs-panel', 'width'), table() + 570) == (570, page.viewport_size['width'])
+                drag(side, -3000, 0)
+                assert table() == 320
+                side.focus()
+                page.keyboard.press('ArrowRight')
+                assert table() == 340
+                page.reload(wait_until='networkidle')
+                page.evaluate("window.__obsUI.select('alpha.rcv')")
+                page.wait_for_timeout(400)
+                if not page.locator('.obs-table').is_visible():
+                    page.locator('.obs-view-toggle').click()
+                assert table() == 340
+                side.dblclick()
+                assert size('.obs-panel', 'width') == 420
+                assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
+
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
             finally:
