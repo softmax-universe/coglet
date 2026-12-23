@@ -194,12 +194,10 @@ public struct BearFaceView: View {
         player.antics = Self.anticsEnabled(visible: visible, reduceMotion: reduceMotion)
         return Group {
             if visible {
-                TimelineView(FaceSchedule(policy: policy)) { tl in
-                    face(kind, now: tl.date.timeIntervalSinceReferenceDate)
-                }
+                FaceTimeline(policy: policy) { face(kind, now: $0) }
             } else {
-                // Paused when not visible: one still frame, no ticking.
-                face(kind, now: Date().timeIntervalSinceReferenceDate)
+                // Paused when not visible: one still frame of the settled expression, no ticking.
+                face(kind, now: Date().timeIntervalSinceReferenceDate, settled: true)
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -224,8 +222,8 @@ public struct BearFaceView: View {
         play(beat, now: Date().timeIntervalSinceReferenceDate)
     }
 
-    @ViewBuilder func face(_ kind: BearRenderer, now: Double) -> some View {
-        let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel), intensity: intensity,
+    @ViewBuilder func face(_ kind: BearRenderer, now: Double, settled: Bool = false) -> some View {
+        let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel, settled: settled), intensity: intensity,
                                                    library: .shared, time: now, mouthLevel: mouthLevel)
         let p: BearPose = {
             var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
