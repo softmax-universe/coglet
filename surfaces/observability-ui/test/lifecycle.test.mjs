@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createDemoSnapshot } from '../demo-fixture.mjs';
 
 // ---------------------------------------------------------------------------
-// Minimal DOM stub: just enough surface for index/canvas/panel/tree.mjs to
+// Minimal DOM stub: just enough surface for index/canvas/panel/table.mjs to
 // construct, update, and tear down under `node --test` (no browser, no jsdom).
 // ---------------------------------------------------------------------------
 
@@ -93,6 +93,7 @@ class StubElement extends StubNode {
     else if (k === 'id') this.id = s;
     else if (k === 'hidden') this.hidden = true;
   }
+  removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
   hasPointerCapture() { return false; }
   setPointerCapture() {}
@@ -310,32 +311,52 @@ test('an error in the host callback does not count as an invalid snapshot', (t) 
   }
 });
 
-test('Tree View toggle flips aria-pressed, label, tree visibility and root class', () => {
+test('the Table button swaps map and table; a hidden map draws nothing and catches up', () => {
   const env = mount();
   try {
     const { ui, rootEl } = env;
     ui.update(createDemoSnapshot());
-    const btn = rootEl.querySelector('.obs-tree-toggle');
-    const tree = rootEl.querySelector('.obs-tree');
-    assert.ok(btn && tree);
-
-    assert.equal(btn.textContent, 'Tree View');
-    assert.equal(btn.getAttribute('aria-pressed'), 'false');
-    assert.equal(tree.hidden, true);
-    assert.equal(rootEl.classList.contains('tree-view'), false);
+    const btn = rootEl.querySelector('.obs-view-toggle'), table = rootEl.querySelector('.obs-table');
+    const cards = () => rootEl.querySelectorAll('.node-box');
+    assert.equal(btn.textContent, 'Table');
+    assert.equal(table.hidden, true);
+    assert.equal(table.querySelectorAll('.tp-name').length, 0, 'a hidden table has no rows');
 
     btn.click();
-    assert.equal(btn.textContent, 'Canvas View');
-    assert.equal(btn.getAttribute('aria-pressed'), 'true');
-    assert.equal(tree.hidden, false);
-    assert.equal(rootEl.classList.contains('tree-view'), true);
-    assert.ok(tree.querySelectorAll('.obs-tree-row').length > 0, 'tree rows are rendered');
+    assert.equal(btn.textContent, 'Map');
+    assert.equal(table.hidden, false);
+    assert.equal(rootEl.classList.contains('table-view'), true);
+    assert.ok(table.querySelectorAll('.tp-name').length > 0);
+    const before = cards()[0];
+    ui.update(createDemoSnapshot());
+    assert.equal(cards()[0], before, 'the map is not drawn again behind the table');
+    assert.equal(ui.select('alpha.rcv'), true);
 
     btn.click();
-    assert.equal(btn.textContent, 'Tree View');
-    assert.equal(btn.getAttribute('aria-pressed'), 'false');
-    assert.equal(tree.hidden, true);
-    assert.equal(rootEl.classList.contains('tree-view'), false);
+    assert.equal(btn.textContent, 'Table');
+    assert.notEqual(cards()[0], before);
+    assert.equal(cards().find(c => c.dataset.nodeId === 'alpha.rcv').classList.contains('is-selected'), true,
+      'what was chosen in the table is chosen on the map');
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('with `overview` the console opens as a table, and a new scope drops the choice', () => {
+  const chosen = [];
+  const env = mount({ overview: true, onSelectionChange: ids => chosen.push(ids) });
+  try {
+    const { ui, rootEl } = env;
+    ui.update(createDemoSnapshot('one'));
+    assert.equal(rootEl.querySelector('.obs-table').hidden, false);
+    assert.equal(rootEl.querySelectorAll('.node-box').length, 0);
+    ui.select('alpha.rcv');
+    ui.update(createDemoSnapshot('one'));
+    ui.update(createDemoSnapshot('two'));
+    assert.deepEqual(chosen, [['alpha.rcv'], []]);
+    ui.update({});
+    assert.equal(rootEl.querySelectorAll('.tp-name').length, 0);
   } finally {
     env.ui.destroy();
     env.restore();

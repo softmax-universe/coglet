@@ -71,7 +71,9 @@ final class ConsoleCohortReader {
         var next = cohort
         next.cloud = outcome.state
         switch outcome.state {
-        case .loaded: next.cloudCoglets = outcome.coglets
+        case .loaded:
+            next.cloudCoglets = outcome.coglets
+            next.cloudReadAt = Date().timeIntervalSince1970 * 1000
         case .failed: break
         default: next.cloudCoglets = []
         }
@@ -126,8 +128,24 @@ final class ConsoleCohortReader {
             found[pid] = (pid_t(info.pbi_ppid), path)
         }
         return found.filter { found[$0.value.parent] == nil }
-            .map { ConsoleCohort.Program(pid: $0.key, path: $0.value.path) }
+            .map { ConsoleCohort.Program(pid: $0.key, path: $0.value.path, use: use(of: $0.key)) }
             .sorted { $0.pid < $1.pid }
+    }
+
+    /// Processor time comes in ticks of the Mac's clock, which are not nanoseconds on Apple silicon.
+    private nonisolated static let secondsPerTick: Double = {
+        var base = mach_timebase_info_data_t()
+        guard mach_timebase_info(&base) == KERN_SUCCESS, base.denom > 0 else { return 1e-9 }
+        return Double(base.numer) / Double(base.denom) / 1e9
+    }()
+
+    nonisolated static func use(of pid: pid_t) -> ConsoleCohort.Use? {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return nil }
+        return .init(at: Date().timeIntervalSince1970 * 1000,
+                     cpuSeconds: Double(info.pti_total_user + info.pti_total_system) * secondsPerTick,
+                     residentBytes: Double(info.pti_resident_size))
     }
 
     // MARK: Cogora

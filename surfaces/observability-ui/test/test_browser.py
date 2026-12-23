@@ -81,43 +81,69 @@ def main():
                 page.mouse.click(40, 120)
                 expect(page.locator('.obs-panel')).to_be_hidden()
 
-                # Tree occupies the pane from its left edge, not a centered wrapper.
-                page.locator('.obs-tree-toggle').click()
-                expect(page.locator('.obs-tree')).to_be_visible()
-                tree_geometry = page.evaluate("""() => {
-                    const tree = document.querySelector('.obs-tree').getBoundingClientRect();
-                    const row = document.querySelector('.obs-tree-row').getBoundingClientRect();
-                    return { left: row.left - tree.left, right: tree.right - row.right };
+                # The table: one row per coglet, sorted, filtered, folded and walked with the keyboard.
+                page.locator('.obs-view-toggle').click()
+                grid = page.locator('.tp-grid')
+                expect(grid).to_be_visible()
+                expect(page.locator('.obs-viewport')).to_be_hidden()
+                expect(grid).to_have_attribute('role', 'grid')
+                page.evaluate("""() => {
+                    const kid = i => ({ id: `k${i}`, label: `w${i}`, kind: 'coglet', status: i ? 'running' : 'faulted',
+                        stats: { at: 1000, steps: i, failed: i % 2, busySeconds: i / 10, waiting: 0 } });
+                    const lane = l => ({ id: `lane${l}`, label: `lane${l}`, kind: 'group', status: 'idle',
+                        children: Array.from({ length: 250 }, (_, i) => kid(l * 250 + i)) });
+                    window.__many = () => __obsUI.update({ scope: 'many', edges: [], root: { id: 'r', label: 'r', kind: 'cogent',
+                        status: 'healthy', children: [0, 1, 2, 3].map(lane) } });
+                    __many();
                 }""")
-                assert tree_geometry == {'left': 12, 'right': 12}, tree_geometry
-
-                # Tree arrow-key navigation (roving tabindex, WAI-ARIA tree pattern) + visible focus ring.
-                expect(page.locator('.obs-tree')).to_have_attribute('role', 'tree')
-                first_row = page.locator('.obs-tree-row').first
-                first_row.focus()
-                page.keyboard.press('ArrowDown')
-                focused = page.evaluate("() => document.activeElement.dataset.nodeId")
-                assert focused and focused != first_row.get_attribute('data-node-id'), focused
-                page.keyboard.press('ArrowUp')
-                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
-                page.keyboard.press('ArrowLeft')  # collapse root
-                expect(first_row).to_have_attribute('aria-expanded', 'false')
-                page.keyboard.press('ArrowDown')
-                assert page.evaluate("() => !document.activeElement.closest('.obs-tree-children')")
-                page.keyboard.press('Home')
-                page.keyboard.press('ArrowRight')  # expand again
-                expect(first_row).to_have_attribute('aria-expanded', 'true')
-                page.keyboard.press('ArrowRight')  # into first child
-                assert page.evaluate("() => !!document.activeElement.closest('.obs-tree-children')")
-                page.keyboard.press('ArrowLeft')  # child is expanded: collapses itself first
-                expect(page.locator('.obs-tree-row:focus')).to_have_attribute('aria-expanded', 'false')
-                page.keyboard.press('ArrowLeft')  # now collapsed: moves focus to parent
-                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
+                expect(grid).to_have_attribute('aria-rowcount', '1001')
+                assert page.locator('.tp-body .tp-row').count() < 80, 'only the rows on screen exist'
+                # In the order they are seen: rows are placed by a transform, not by their order in the page.
+                names = lambda: page.evaluate("""() => [...document.querySelectorAll('.tp-body .tp-row')]
+                    .sort((a, b) => a.ariaRowIndex - b.ariaRowIndex).slice(0, 3).map(r => r.querySelector('.tp-name').textContent)""")
+                page.locator('[data-sort="steps"]').click()
+                assert names() == ['w999', 'w998', 'w997'], names()
+                page.locator('[data-sort="steps"]').click()
+                assert names() == ['w0', 'w1', 'w2'], names()
+                grid.focus()
                 page.keyboard.press('End')
-                assert page.evaluate("() => document.activeElement.classList.contains('obs-tree-row')")
+                active = lambda: page.evaluate("() => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.dataset.nodeId")
+                assert active() == 'k999', active()
+                box, last = grid.bounding_box(), page.locator('.tp-row[data-node-id="k999"]').bounding_box()
+                assert last['y'] >= box['y'] and last['y'] + last['height'] <= box['y'] + box['height'] + 1, (box, last)
+                page.keyboard.press('Enter')
+                expect(page.locator('.sp-address')).to_have_text('r.lane3.w999')
+                page.evaluate('__many()')
+                expect(page.locator('.tp-row.selected')).to_have_attribute('data-node-id', 'k999')
+                page.keyboard.press('Escape')
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                page.keyboard.press('Home')
                 ring = page.evaluate("() => { const cs = getComputedStyle(document.activeElement); return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; }")
-                assert ring['style'] == 'solid' and ring['width'] >= 2, ring
-                page.locator('.obs-tree-toggle').click()
+                assert ring['style'] == 'solid' and ring['width'] >= 1, ring
+                page.keyboard.press('t')
+                expect(grid).to_have_attribute('role', 'treegrid')
+                page.keyboard.press('Home')
+                page.keyboard.press('ArrowDown')
+                page.keyboard.press('ArrowLeft')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'false')
+                expect(page.locator('.tp-row.cursor')).to_contain_text('+250')
+                page.keyboard.press('ArrowRight')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'true')
+                page.keyboard.press('t')
+                page.keyboard.press('/')
+                page.keyboard.type('lane2 w51')
+                expect(grid).to_have_attribute('aria-rowcount', '11')
+                page.keyboard.press('Escape')
+                expect(grid).to_have_attribute('aria-rowcount', '1001')
+                page.locator('.tp-chips button[data-group="failing"]').click()
+                expect(page.locator('.tp-body .tp-row')).to_have_count(1)
+                page.locator('.tp-chips button[data-group="failing"]').click()
+                if args.screenshots:
+                    page.screenshot(path=str(args.screenshots / 'table.png'))
+                page.locator('.obs-view-toggle').click()
+                page.reload(wait_until='networkidle')
+                page.locator('.obs-view-toggle').click()
+                page.locator('.obs-view-toggle').click()
 
                 # Keyboard focus ring on toolbar controls; none on plain mouse focus.
                 # (The mouse click above leaves focus on the toggle without a ring.)

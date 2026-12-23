@@ -11,7 +11,8 @@ const RUNTIME_FILES = [
   'canvas.mjs',
   'panel.mjs',
   'routing.mjs',
-  'tree.mjs',
+  'rows.mjs',
+  'table.mjs',
   'styles.css',
 ];
 const REQUIRED_TOKENS = [
