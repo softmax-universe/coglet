@@ -1,6 +1,6 @@
 //! Reminders that come with a result, at the moment they matter. The same rules in the
 //! prompt were read and forgotten in live runs.
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 
 pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may load more when you scroll down with chrome_act, and other pages of it, such as Next, were not searched. Parts in another site's frame can't be seen.";
@@ -14,19 +14,39 @@ pub struct Hints {
     pages: HashSet<String>,
     /// Tabs that a tool call opened and none has kept.
     closing: BTreeSet<u64>,
+    /// What the running call is about.
+    tab: Option<u64>,
+    /// Addresses that were asked for, to tell a second look from a guess.
+    asked: HashSet<String>,
+    again: bool,
 }
 
 impl Hints {
+    pub fn asked(&mut self, capability: &str, args: &Map<String, Value>) {
+        self.tab = args.get("tab_id").and_then(Value::as_u64);
+        if capability == "browser.open" {
+            let url = args
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            self.again = !self.asked.insert(url);
+        }
+    }
+
     pub fn opened(&mut self, out: &mut Value) {
-        self.closing.extend(out["tab_id"].as_u64());
+        // Another address in a tab that was kept leaves it kept.
+        if self.tab.is_none() {
+            self.closing.extend(out["tab_id"].as_u64());
+        }
         let page = out["untrusted_page"].as_str().unwrap_or("");
-        if !page.is_empty() && !self.pages.insert(page.to_owned()) {
+        if !page.is_empty() && !self.pages.insert(page.to_owned()) && !self.again {
             out["note"] = json!(SAME_PAGE);
         }
     }
 
-    pub fn kept(&mut self, tab: &Value) {
-        if let Some(tab) = tab.as_u64() {
+    pub fn kept(&mut self) {
+        if let Some(tab) = self.tab {
             self.closing.remove(&tab);
         }
     }
@@ -41,7 +61,12 @@ impl Hints {
     }
 }
 
-/// `text` is an extract: only tables have cells between tabs.
+/// `text` is an extract: tables have cells between tabs, and lists of links an address.
 pub fn rows(text: &str) -> Option<&'static str> {
-    (text.lines().filter(|line| line.contains('\t')).count() > 5).then_some(COUNT)
+    (text
+        .lines()
+        .filter(|line| line.contains('\t') && !line.contains("\thttp"))
+        .count()
+        > 5)
+    .then_some(COUNT)
 }

@@ -10,9 +10,16 @@ fn page(tab: u64, text: &str) -> Value {
 #[test]
 fn a_page_that_was_read_before_says_so() {
     let mut chrome = Session::new(UNIX_EPOCH);
-    let first = chrome.result("browser.open", &page(1, "Page 1 of 5"));
+    let open = |chrome: &mut Session, tab, url| {
+        chrome.request("browser.open", json!({"url":url})).unwrap();
+        chrome.result("browser.open", &page(tab, "Page 1 of 5"))
+    };
+    let first = open(&mut chrome, 1, "https://s.example/parts");
     assert!(first.get("note").is_none());
-    let guessed = chrome.result("browser.open", &page(2, "Page 1 of 5"));
+    let guessed = open(&mut chrome, 2, "https://s.example/parts?page=2");
+    // The same address again is a second look.
+    let again = open(&mut chrome, 3, "https://s.example/parts");
+    assert!(again.get("note").is_none());
     assert!(guessed["note"].as_str().unwrap().contains("own link"));
 }
 
@@ -26,7 +33,12 @@ fn an_edited_tab_that_will_close_says_so_until_it_is_kept() {
     let out = chrome.result("browser.edit", &edited);
     assert!(out["note"].as_str().unwrap().contains("chrome_keep"));
     let keep = json!({"tab_id":1,"why":"result"});
+    chrome.request("browser.keep", keep.clone()).unwrap();
+    chrome.result("browser.keep", &json!({"error":"cancelled"}));
+    let out = chrome.result("browser.edit", &edited);
+    assert!(out["note"].as_str().unwrap().contains("chrome_keep"));
     chrome.request("browser.keep", keep).unwrap();
+    chrome.result("browser.keep", &json!({}));
     assert!(chrome.result("browser.edit", &edited)["note"].is_null());
 }
 

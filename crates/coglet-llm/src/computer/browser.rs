@@ -296,9 +296,7 @@ impl Session {
         if OWN_FIELDS.iter().any(|field| args.contains_key(*field)) {
             return Err("only the arguments in the tool's schema are allowed");
         }
-        if capability == "browser.keep" {
-            self.hints.kept(&args["tab_id"]);
-        }
+        self.hints.asked(capability, &args);
         let tabless = matches!(
             capability,
             "browser.open"
@@ -568,6 +566,10 @@ impl Session {
             }
             "browser.delete_cookies" => {
                 json!({"ok": true, "note": "Chrome does not say whether each name existed."})
+            }
+            "browser.keep" => {
+                self.hints.kept();
+                json!({"ok": true})
             }
             _ => json!({"ok": true}),
         }
