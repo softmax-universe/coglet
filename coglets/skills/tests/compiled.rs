@@ -113,6 +113,52 @@ fn wamr_and_wasmtime_match_the_native_entry_byte_for_byte() {
     }
 }
 
+#[test]
+fn guest_reads_match_the_snapshot_view_without_touching_the_inbox() {
+    let code = wasm();
+    let mut files = initial_files();
+    let commands = [
+        envelope(&factory_put()),
+        json!({"version":1,"command":"Summary"}),
+        json!({"version":1,"command":{"Search":{"query":"pr"}}}),
+        json!({"version":1,"command":{"Read":{"path":"git/pr"}}}),
+    ];
+    let wakes: Vec<Value> = commands
+        .into_iter()
+        .enumerate()
+        .map(|(n, c)| inbox_row(&mut files, n as u64, c))
+        .collect();
+    let inbox = files["/data/inbox.jsonl"].clone();
+    for mut engine in [
+        Box::new(compiled(Wamr::interpreter(), &code))
+            as Box<dyn FnMut(Files, &[Value], u64, u64) -> Outcome1>,
+        Box::new(compiled(Wasmtime::default(), &code)),
+    ] {
+        let out = engine(files.clone(), &wakes, 0, 1_000_000);
+        assert!(out.ok);
+        assert_eq!(out.files["/data/inbox.jsonl"], inbox);
+        let replies: Value =
+            serde_json::from_slice(&out.files["/data/skills-replies.json"]).unwrap();
+        let reply = |n: usize, kind: &str| replies["replies"][n]["outputs"][0][kind].clone();
+        let snapshot = coglet_runtime::Snapshot::new(
+            out.files
+                .iter()
+                .map(|(p, b)| (p.clone(), hex::encode(b)))
+                .collect(),
+        )
+        .unwrap();
+        let mut view =
+            coglet_skills_host::SnapshotSkillsView::from_runtime_snapshot(&snapshot);
+        let search = coglet_skills::SearchRequest {
+            query: "pr".into(),
+            ..Default::default()
+        };
+        assert_eq!(json!(view.summary().unwrap().0), reply(1, "Summary"));
+        assert_eq!(json!(view.search(&search).unwrap().0), reply(2, "SearchResult"));
+        assert_eq!(json!(view.read("git/pr").unwrap().0), reply(3, "Read"));
+    }
+}
+
 fn setup(wasm: &[u8]) -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
