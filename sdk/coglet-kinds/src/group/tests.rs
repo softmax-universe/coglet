@@ -157,12 +157,67 @@ fn beats_are_rare_while_there_is_nothing_to_do() {
     assert!(state.requests.is_empty());
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
 
+    // So does a message that leaves no open request, such as a stream item.
+    feed(&mut state, pong("/a"));
+    feed(&mut state, pong("/b"));
+    let other = message("/a", "x.y", json!({"id": "n"}));
+    assert_eq!(next_beat(&feed(&mut state, other)), Some(busy));
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
+
     // Whoever did not answer is asked again soon.
     feed(&mut state, pong("/a"));
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
     feed(&mut state, pong("/a"));
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
     assert_eq!(state.members["b"].status, Status::Starting);
+}
+
+#[test]
+fn new_code_of_the_guarded_coglet_proves_itself_at_the_normal_pace() {
+    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let mut group = group();
+    group.config.members.clear();
+    group.config.guards = Some("/lane".into());
+    let mut state = State::default();
+    let pong = || {
+        Input::Message(Message {
+            from: "/lane".into(),
+            from_id: "lane".into(),
+            kind: PONG.into(),
+            body: json!({"id": BEAT}),
+        })
+    };
+    group.handle(&mut state, pong(), &mut Cx::at(1)).unwrap();
+    for revision in ["o1", "o2"] {
+        let info = json!({"coglet": "lane", "path": "/lane", "revision": revision,
+            "state": "running"});
+        let mut seen = None;
+        while state.members[GUARDED].good.as_deref() != Some(revision) {
+            let now = state.next_beat;
+            let read = done(&format!("read:{GUARDED}"), info.clone());
+            for input in [Input::Timer(BEAT.into()), read, pong()] {
+                group.handle(&mut state, input, &mut Cx::at(now)).unwrap();
+            }
+            seen.get_or_insert(now);
+            assert!(now <= seen.unwrap() + 2 * busy);
+        }
+        // Proved, so nothing is left to watch closely.
+        let now = state.next_beat;
+        let beat = Input::Timer(BEAT.into());
+        group.handle(&mut state, beat, &mut Cx::at(now)).unwrap();
+        assert_eq!(state.next_beat, now + idle);
+        group.handle(&mut state, pong(), &mut Cx::at(now)).unwrap();
+    }
+}
+
+#[test]
+fn an_overdue_beat_comes_at_the_normal_pace() {
+    let mut state = up();
+    feed(&mut state, Input::Timer(BEAT.into()));
+    let mut cx = Cx::at(state.next_beat + 60 * SECOND);
+    let other = Input::Timer("other".into());
+    group().handle(&mut state, other, &mut cx).unwrap();
+    assert_eq!(state.next_beat, cx.now + 60 * SECOND);
 }
 
 #[test]
