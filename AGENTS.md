@@ -146,11 +146,11 @@ weaken security, required tests, independent review, or merge-queue gates.
   pending push. Check the full diff since the last successful main run so
   replacing a pending push cannot drop a native change. Run all four Mac jobs
   for relevant or uncertain changes. A skipped build produces no native evidence.
-  Swift and WAMR platforms may cancel an active run for a newer matching main
-  push. Preserve exact-head and queue checks. Cancelled runs provide no
-  qualification or reusable evidence. Dispatches remain
-  SHA-scoped. This does not authorize manual run cancellation, queue-setting
-  changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
+  WAMR platforms also finishes its active run and keeps only the latest pending
+  matching push. Swift may cancel an active run for a newer one. Preserve
+  exact-head and queue checks. Cancelled runs provide no qualification or
+  reusable evidence. Dispatches remain SHA-scoped. This does not authorize
+  manual run cancellation, queue-setting changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
   Red main holds non-fix merges, not builders.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the
