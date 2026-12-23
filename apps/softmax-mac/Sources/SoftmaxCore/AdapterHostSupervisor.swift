@@ -115,7 +115,11 @@ import Glibc
             child.currentDirectoryURL = root.appendingPathComponent(id)
             child.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, additions: manifest.environment,
                 home: FileManager.default.homeDirectoryForCurrentUser)
+            // A process spawned elsewhere in the app must not inherit the write end:
+            // any surviving copy would stop EOF from reaching this adapter.
+            _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC)
             child.standardInput = pipe
+            reapStale(manifest)
             child.standardOutput = FileHandle.nullDevice
             child.standardError = FileHandle.nullDevice
             child.terminationHandler = { [weak self] process in
