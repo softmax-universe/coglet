@@ -209,6 +209,8 @@ impl Runtime {
                                 };
                                 log.set("route", json!(target));
                                 log.set("app_in_front", json!(foreground_name));
+                                let mut looking = tokio::task::JoinSet::new();
+                                if target == "computer" { looking.spawn(screen_context(bridge.clone())); }
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -256,11 +258,17 @@ impl Runtime {
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
+                                let context = match tokio::time::timeout(coglet_llm::computer::context::WAIT, looking.join_next()).await {
+                                    Ok(Some(Ok(context))) => context,
+                                    _ => Value::Null,
+                                };
+                                drop(looking);
+                                let asked_from = coglet_llm::computer::context::asked_from(&context);
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone(), context }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -283,7 +291,9 @@ impl Runtime {
                                     let mut history = history.lock().unwrap();
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
-                                        history.1.push_back((coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply)));
+                                        let mut said = coglet_llm::computer::bounded_history_text(&text);
+                                        if let Some(place) = asked_from { said = format!("{said}\n{place}"); }
+                                        history.1.push_back((said, coglet_llm::computer::bounded_history_text(&reply)));
                                     }
                                 }
                                 drop(_turn_guard);
@@ -422,13 +432,17 @@ struct TurnRequest<'a> {
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
     log: TurnLog,
+    /// The app's answer to `context.now`, or null.
+    context: Value,
 }
 
-/// What the person is looking at, asked of the app before planning. Any failure
-/// only means a turn without it.
-async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
-    use coglet_llm::computer::context::{CAPABILITY, WAIT};
-    if !catalog.iter().any(|entry| entry["name"] == CAPABILITY) {
+/// What the person is looking at. Asked of the app as the request arrives, because
+/// it may then wait for an earlier one while the person moves on. Any failure only
+/// means a turn without it.
+async fn screen_context(bridge: Arc<Bridge>) -> Value {
+    use coglet_llm::computer::context::CAPABILITY;
+    let offered = |entry: &Value| entry["name"] == CAPABILITY;
+    if !bridge.catalog().is_ok_and(|c| c.iter().any(offered)) {
         return Value::Null;
     }
     let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
@@ -436,11 +450,12 @@ async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
         bridge
             .request("computer", call)
             .await?
-            .next_within(WAIT)
+            .next_within(COMPUTER_TURN)
             .await
     };
-    match tokio::time::timeout(WAIT, asked).await {
-        Ok(Ok(value)) if value["kind"] == "tool_result" => value["result"].clone(),
+    // The app answers one call at a time, so this may wait for an earlier turn's step.
+    match asked.await {
+        Ok(value) if value["kind"] == "tool_result" => value["result"].clone(),
         _ => Value::Null,
     }
 }
@@ -462,6 +477,7 @@ async fn run_turn(
         history,
         stopped,
         log,
+        context,
     } = request;
     let mut completed = None;
     if target == "computer" {
@@ -470,7 +486,6 @@ async fn run_turn(
             .recent_and_held_domain_updates()
             .await
             .map_err(|_| "domain updates unavailable")?;
-        let context = screen_context(bridge, &catalog).await;
         let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),

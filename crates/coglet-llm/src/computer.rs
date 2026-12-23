@@ -304,6 +304,11 @@ impl Planner {
                 "The user typed this turn on their Mac. They can also speak aloud to Babybear via microphone speech transcription. Your reply is spoken/shown on their Mac. Do not describe this typed turn as microphone speech."
             }
         };
+        let opens = names
+            .iter()
+            .find(|(_, cap)| *cap == "browser.use_open_tab")
+            .map(|(name, _)| name.clone());
+        let mut looked_first = false;
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
         let edits = names.values().any(|cap| cap == "browser.edit");
         let offers_skills = !skills.is_empty();
@@ -330,7 +335,7 @@ impl Planner {
                 chrome += browser::edit::INSTRUCTIONS;
             }
             if offers_skills {
-                let before = history.last().map(|(user, _)| user.as_str());
+                let before = history.last().map(|(user, _)| context::words(user));
                 chrome += &skills.index(text, before);
                 tools.extend(skills::Skills::tools());
             }
@@ -362,7 +367,7 @@ impl Planner {
             )}));
         }
         if let Some(facts) = &self.context {
-            messages.push(context::message(facts));
+            messages.push(context::message(facts, opens.as_deref()));
         }
         messages.push(json!({"role":"user","content":text}));
         self.trace("context", || {
@@ -461,6 +466,18 @@ impl Planner {
                 if !active() {
                     return Err("planner cancelled".into());
                 }
+                // Rules alone did not keep the model from asking which tab.
+                if let Some(tool) = opens.as_deref().filter(|_| {
+                    calls == 0
+                        && !looked_first
+                        && context::asks_which_page(text, self.context.as_ref())
+                }) {
+                    looked_first = true;
+                    self.trace("look_first", || json!({"instead_of":text}));
+                    messages.push(json!({"role":"assistant","content":text}));
+                    messages.push(context::look_first(tool));
+                    continue;
+                }
                 return Ok(text.into());
             }
             if wrap_up {
@@ -548,7 +565,17 @@ impl Planner {
                     json!({"error":"refused","note":"Not available in a turn that has read a web page. The person can ask for it next."})
                 } else if is_browser {
                     match session.request(cap, args) {
-                        Ok(args) => session.result(cap, &execute(cap, args)?),
+                        Ok(args) => {
+                            let raw = execute(cap, args)?;
+                            let mut result = session.result(cap, &raw);
+                            if cap == "browser.use_open_tab"
+                                && let Some(url) = raw["url"].as_str()
+                                && let Some(note) = context::moved(self.context.as_ref(), url)
+                            {
+                                result["note"] = json!(note);
+                            }
+                            result
+                        }
                         Err(reason) => json!({"error":"invalid_argument","note":reason}),
                     }
                 } else {
