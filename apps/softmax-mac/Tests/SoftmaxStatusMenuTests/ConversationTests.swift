@@ -775,6 +775,8 @@ final class ConversationTests: XCTestCase {
         let notes = RunningCompanionApp(bundleID: "com.apple.Notes", name: "Notes", pid: -1)
         let apps = CompanionAppContext(foreground: notes, running: [notes])
         bubbles.onLayoutChange = { orbOverlay.positionChat() }
+        var opened: [RunningCompanionApp] = []
+        bubbles.bringToFront = { opened.append($0) }
         defer { bubbles.shutdown(); orbOverlay.setVisible(false) }
         orbOverlay.overheadObstructionFrame = { bubbles.visibleFrame }
         orbOverlay.onGeometryChange = {
@@ -783,11 +785,14 @@ final class ConversationTests: XCTestCase {
         orbOverlay.setVisible(true)
         orbOverlay.showChat(voice: false, typing: false, activate: false)
         let chatPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
-        XCTAssertEqual(bubbles.state.icons.map(\.id), ["com.apple.Notes", "minecraft"])
+        XCTAssertEqual(bubbles.state.icons.map(\.id), [CompanionApps.computerID, "minecraft"])
         XCTAssertEqual(bubbles.state.icons.map(\.unread), [0, 1])
         XCTAssertTrue(bubbles.state.bubbles.isEmpty, "unread updates start as a dot, not as bubbles")
         let collapsedFrame = try XCTUnwrap(bubbles.visibleFrame)
-        bubbles.selectIcon("com.apple.Notes")
+        XCTAssertEqual(bubbles.isFloating, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                       "the idle bob must run as a layer animation, not as SwiftUI redraws")
+        bubbles.selectIcon(CompanionApps.computerID)
+        XCTAssertEqual(opened, [notes], "clicking an icon brings its app forward")
         XCTAssertTrue(bubbles.state.bubbles.isEmpty, "an icon without updates has nothing to expand")
         bubbles.selectIcon("minecraft")
         XCTAssertEqual(bubbles.state.bubbles.map(\.domain), ["minecraft"])
@@ -814,6 +819,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(bubbles.handleReadoutEscape())
         XCTAssertNil(model.faceHost.hubConversation.turn)
+
+        bubbles.sync(apps: apps, updates: [], anchor: nil)
+        XCTAssertFalse(bubbles.isVisible)
+        XCTAssertFalse(bubbles.isFloating, "a hidden panel must not keep animating")
     }
 }
 

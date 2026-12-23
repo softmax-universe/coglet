@@ -162,8 +162,12 @@ import SoftmaxCore
         let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "java", pid: -1)
         let update = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 3)
         let state = DomainUpdateBubblesState()
-        state.icons = CompanionApps.icons(context: .init(foreground: browser, running: [browser, game]),
-                                          pending: [update], browserBundleIDs: [])
+        // Collapsed also covers an app in front that is reachable only through computer use.
+        let notes = RunningCompanionApp(bundleID: "com.example.notes", name: "Notes", pid: -1)
+        state.icons = CompanionApps.icons(
+            context: .init(foreground: expanded ? browser : notes, running: [browser, game, notes],
+                           domains: ["minecraft"], browserBundleID: browser.bundleID),
+            pending: [update])
         if expanded {
             state.expandedID = "minecraft"
             state.bubbles = DomainUpdateBubblesLayout.expand([update])
