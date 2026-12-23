@@ -148,6 +148,10 @@ fn trouble(error: &Value) -> &'static str {
             "I have used up all my words for now. They grow back, so please come again a little later."
         }
         "permission_denied" => "My model did not accept the key that the chat adapter has.",
+        // The adapter waits 26 s for the model.
+        "unavailable" => {
+            "That took me too long, or my model is busy. Please ask again, and if it was a lot, for a smaller part."
+        }
         _ => "I could not get an answer. Please try again.",
     }
 }

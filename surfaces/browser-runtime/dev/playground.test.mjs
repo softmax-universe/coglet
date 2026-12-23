@@ -371,6 +371,26 @@ await check("it remarks by itself without what they pasted, and never over a que
   await until(async () => await note.count() > 1, "the note is there");
   await dan.say("Still there?", "Yes, with half a bee.");
   assert.match(last(), /蜜蜂/);
+  // Without empty lines a long text still comes in parts that fit into one action each.
+  const sentence = "This is a sentence of forty characters!! ";
+  await dan.page.locator("#own").fill(sentence.repeat(50));
+  await dan.say("Rewrite the start.", "Done.\n> write 1 Short.");
+  await until(async () => (await dan.page.locator("#text").innerText()).startsWith("Short."), "the first part is rewritten");
+  const now = (await dan.page.locator("#text").innerText()).split(/\n\n/);
+  assert.equal(now.length, 3);
+  assert.equal(now[1], sentence.repeat(19).trim());
+  assert.equal(now[2], sentence.repeat(12).trim());
+  // Of a longer one it sees what is left, and knows that there is more.
+  await dan.page.locator("#own").fill(Array.from({ length: 10 }, (_, i) => `№${i + 1} ${"ж".repeat(590)}`).join("\n\n"));
+  await dan.say("Translate it.", "The first three.\n> write 1 One.\n> write 2 Two.\n> write 3 Three.");
+  assert.match(last(), /\(1\) №1 ж[^]*\(5\) №5 ж[^]*to \(10\): not shown to you now/);
+  await until(async () => (await dan.page.locator("#text").innerText()).includes("Three."), "they are there");
+  await dan.say("Go on.", "Here it goes on.");
+  assert.match(last(), /\(1\) to \(3\): rewritten already[^]*\(4\) №4 ж[^]*\(8\) №8 ж/);
+  await dan.say("And on.", `The rest.\n${[4, 5, 6, 7, 8, 9, 10].map((n) => `> write ${n} ${n} ${"я".repeat(700)}`).join("\n")}`);
+  await until(async () => (await dan.page.locator("#text").innerText()).includes("10 я"), "all is rewritten");
+  await dan.say("What does it say?", "This.");
+  assert.match(last(), /\(1\) One\.[^]*\(4\) 4 я[^]*to \(10\): rewritten already/, "it reads as much as it can of what it wrote");
   takes = 6500;
   answer = "The real answer.";
   await dan.field.fill("And now?");
@@ -378,7 +398,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   for (let i = 0; i < 9; i++) await titles.nth(i % 3).click();
   await dan.reads("The real answer.");
   takes = 0;
-  assert.equal(asked.length, before + 5);
+  assert.equal(asked.length, before + 10);
   await dan.context.close();
 });
 await check("who has the app's or the extension's bear sees no other, and that one can play", async () => {
