@@ -201,7 +201,7 @@ mod graph {
             }
             let result = (self.browser)(operation, args);
             if operation == PRESS || CARD_EACH_TIME.contains(&operation) {
-                *self.may_have_acted |= unsure(&result);
+                *self.may_have_acted |= unsure(operation, &result);
             }
             match result {
                 Ok(result) => reply.send(match result["error"].as_str() {
@@ -217,24 +217,25 @@ mod graph {
     }
 
     /// Whether a step may have happened: it did, or the app can't tell.
-    fn unsure(result: &Result<Value, String>) -> bool {
-        const NOT_DONE: [&str; 9] = [
+    fn unsure(operation: &str, result: &Result<Value, String>) -> bool {
+        const NOT_DONE: [&str; 6] = [
             "declined",
             "not_sent",
             "turned_off",
             "unsupported",
             "invalid_argument",
+            "extension_outdated",
+        ];
+        // After a press, the extension also says these about the page that it led to.
+        const SITE: [&str; 3] = [
             "site_not_allowed",
             "site_blocked",
-            "extension_outdated",
             "not_permitted_in_chrome",
         ];
-        match result {
-            Ok(result) => !result["error"]
-                .as_str()
-                .is_some_and(|code| NOT_DONE.contains(&code)),
-            Err(_) => true,
-        }
+        let Ok(result) = result else { return true };
+        !result["error"].as_str().is_some_and(|code| {
+            NOT_DONE.contains(&code) || (operation != PRESS && SITE.contains(&code))
+        })
     }
 
     /// The app's own code goes in the message, because an outcome's code is one
@@ -413,6 +414,8 @@ mod graph {
                 (Ok(json!({"nav_seq": 5})), true),
                 (Ok(json!({"error": "deadline_exceeded"})), true),
                 (Ok(json!({"error": "tab_lost"})), true),
+                // The press worked and led to a payment page that Softmax may not use.
+                (Ok(json!({"error": "site_blocked"})), true),
                 (Err("Computer tool failed".to_owned()), true),
                 (Ok(json!({"error": "declined"})), false),
                 (Ok(json!({"error": "not_sent"})), false),
