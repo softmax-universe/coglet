@@ -878,6 +878,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-observability-ui"
+version = "0.1.0"
+
+[[package]]
 name = "coglet-optimizer"
 version = "0.1.0"
 dependencies = [
