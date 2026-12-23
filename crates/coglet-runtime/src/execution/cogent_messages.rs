@@ -44,9 +44,10 @@ fn lock(service: &Mutex<RuntimeService>) -> Result<std::sync::MutexGuard<'_, Run
 }
 
 impl RuntimeService {
-    /// A listed message is the router's to end, never an adapter's.
+    /// A listed message is the router's to end, never an adapter's, also on a
+    /// host that runs no router: an adapter could only get stuck on it.
     pub(super) fn is_message(&self, action: &Value) -> bool {
-        self.message_grants.is_some() && Self::listed_in(&self.state.message_names, action)
+        Self::listed_in(&self.state.message_names, action)
     }
     pub(super) fn listed_in(names: &BTreeSet<String>, action: &Value) -> bool {
         action["capability"]

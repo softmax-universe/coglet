@@ -453,6 +453,17 @@ fn a_listed_message_passes_admission_at_both_ends() {
         [ended(7, "succeeded"), ended(8, "succeeded")]
     );
 
+    // No loops, and a name that does not resolve is not found.
+    let looped = send(9, "task.submit", "/speaker", 9);
+    let unknown = send(10, "task.submit", "/nobody", 10);
+    world.emit(1, vec![looped, unknown]);
+    world.deliver(NOW);
+    assert_eq!(
+        world.ended(1)[2..],
+        [ended(9, "permission_denied"), ended(10, "not_found")]
+    );
+    assert!(world.received(1).is_empty());
+
     // A receiver that does not subscribe refuses the message.
     let deaf = World::with(&[], 16);
     deaf.emit(1, vec![submit(7)]);
