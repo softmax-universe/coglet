@@ -1,4 +1,5 @@
 import SwiftUI
+import SoftmaxAppSurface
 import SoftmaxCore
 
 /// Built-in capabilities registered as plugins. Registration only: behavior arrives with
@@ -58,7 +59,7 @@ struct PluginsSettings: View {
 
     private func row(_ descriptor: PluginDescriptor, subtitle: String) -> some View {
         SettingsRow(title: descriptor.name, subtitle: subtitle) {
-            Toggle(descriptor.name, isOn: Binding(
+            LocalSettingsSwitch(descriptor.name, isOn: Binding(
                 get: { model.plugins.isEnabled(descriptor.id) },
                 set: { model.plugins.setEnabled($0, id: descriptor.id) }))
                 .labelsHidden().toggleStyle(.switch)

@@ -14,7 +14,7 @@ struct CogentSharingRow: View {
 
     var body: some View {
         SettingsRow(title: "Share conversations with my cogent", subtitle: Self.subtitle(availability)) {
-            Toggle("Share conversations with my cogent", isOn: Binding(
+            LocalSettingsSwitch("Share conversations with my cogent", isOn: Binding(
                 get: { shares }, set: { shares = $0; changed() }))
                 .labelsHidden().toggleStyle(.switch)
                 // Turning it off always works.
