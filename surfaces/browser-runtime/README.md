@@ -28,6 +28,33 @@ The scope is the connection. Journals are in memory, and when the tab closes or
 the connection drops, the runtime and its coglets are gone. A tab that connects
 again registers as a new, empty runtime.
 
+## In a Chrome extension
+
+A page of the Softmax extension can be a runtime too. Cogora admits extensions by id
+(`--runtime-extensions`, by default only the Softmax extension). The extension needs:
+
+- the files of `build/web` in its package, and in its page:
+
+  ```html
+  <meta name="cogora" content="https://cogora.nexus.softmax.com">
+  <script type="module" src="runtime/js/coglet-runtime.js"></script>
+  ```
+
+- the host permission `https://cogora.nexus.softmax.com/*`. Without it Chrome leaves
+  the person's sign-in out of the requests.
+- `'wasm-unsafe-eval'` in `script-src` of its `content_security_policy`.
+
+The person has to be signed in to Cogora in that browser; otherwise the page gets the
+event `signed-out`. It connects over a stream instead of a WebSocket (`web/js/link.js`),
+because Chrome leaves the sign-in out of an extension's WebSockets. Two things differ:
+the connection ends when the sign-in expires, and Babybear cannot tell there whether
+the app runs or another page shows it.
+
+The Chrome Web Store
+[does not let](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
+an extension run code that it loads from a server, and a launched coglet is such code.
+So this is not for an extension in the store as it stands.
+
 ## What runs where
 
 | Part | Role |
@@ -38,6 +65,7 @@ again registers as a new, empty runtime.
 | `core/src/page.catalog.json` | What a coglet may do with the page |
 | `web/js/wasi.js` | The core's files, in memory |
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
+| `web/js/link.js` | The two ways to connect to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
 | `web/test.html` | Babybear in front of a cogent, to try it |
@@ -84,9 +112,11 @@ Everywhere else the element is hidden and its coglet is stopped.
   aloud with a system voice, not the app's. Submitting, talking and Escape
   interrupt an answer. The app's own key, the right Option, reaches the page too, so
   while the app runs use the left one.
+- **What it heard** shows above the bear while you talk. If nothing came of it, the
+  bear says why.
 - **Where the sound goes**: speech is recognized on this computer if the browser can
-  do that. Otherwise the browser sends the sound to its maker's service, Chrome to
-  Google's. With the attribute `on-device` that never happens, and there is no
+  do that. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
+  service, Chrome to Google's. With the attribute `on-device` that never happens, and there is no
   microphone where the browser cannot do without.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
   its flat bear in a browser without a graphics processor. `build.sh` copies the
@@ -103,11 +133,11 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
-- **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
-  because its element has the attribute `always`. It talks to `cogent` below the
-  user's path, or to another with `?cogent=PATH`.
+- **To try it**: `web/test.html` shows Babybear while the app does not run. It talks to
+  `cogent` below the user's path, or to another with `?cogent=PATH`.
 - **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
-  serves the live page on this computer with the bear in its corner. Whoever can open
+  serves the live page on this computer with the bear in its corner, while the app does
+  not run. Whoever can open
   it acts as the token's user, so it binds to loopback and refuses other web pages.
 
 ## Softmax Connect
@@ -174,6 +204,9 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
+
+`node dev/extension.test.mjs PATH/TO/cogorad` tests a page of an extension, behind a
+stand-in for Cloudflare Access.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 

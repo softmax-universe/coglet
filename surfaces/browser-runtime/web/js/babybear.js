@@ -29,7 +29,7 @@ import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
 import { canListen, canSpeak, hush, listen, speak } from "./babybear/voice.js";
-import { emit, watch } from "./coglet-runtime.js";
+import { cogora, emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
@@ -51,6 +51,7 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
+  #lost; // what to say once there is a connection again
 
   connectedCallback() {
     if (this.#button) return;
@@ -137,16 +138,20 @@ class Babybear extends HTMLElement {
 
   #listen(held) {
     this.#quiet();
-    const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, (text, trouble) => {
-      if (trouble) this.#bubble.textContent = trouble;
+    const before = this.#bubble.textContent;
+    const hears = (text) => {
+      this.#bubble.textContent = text;
+      if (!text) this.#show("listening");
+    };
+    const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
+      if (!text) this.#bubble.textContent = trouble ?? before;
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : "idle");
       this.#ask(text, true);
     });
     this.#mic.setAttribute("aria-pressed", "true");
-    this.#show("listening");
     return mine;
   }
 
@@ -154,19 +159,25 @@ class Babybear extends HTMLElement {
    *  only once the key was held for a moment, so that no slip reaches the microphone. */
   #holdToTalk() {
     let hold; // {timer, listening} from when Option goes down until it is let go
-    const drop = () => {
+    const drop = (why) => {
       if (!hold) return;
-      clearTimeout(hold.timer);
-      hold.listening?.cancel();
+      const { timer, listening } = hold;
       hold = undefined;
+      clearTimeout(timer);
+      if (!listening || this.#listening !== listening) return;
+      if (listening.cancel()) this.#bubble.textContent = `I stopped listening, because ${why}.`;
     };
     addEventListener("keydown", (event) => {
-      if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) return drop();
+      if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return drop(`the key ${event.key} was pressed`);
+      }
       if (event.repeat || hold) return;
       const mine = hold = {};
       mine.timer = setTimeout(async () => {
-        const can = await canListen(this.hasAttribute("on-device"));
-        if (can && hold === mine && this.isConnected && !this.hidden) mine.listening = this.#listen(true);
+        const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
+        if (hold !== mine || !this.isConnected || this.hidden) return;
+        if (can) mine.listening = this.#listen(true);
+        else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
       }, HOLD);
     }, true);
     addEventListener("keyup", (event) => {
@@ -179,8 +190,8 @@ class Babybear extends HTMLElement {
       this.#show("thinking");
       listening.finish();
     }, true);
-    addEventListener("pointerdown", drop, true);
-    addEventListener("blur", drop);
+    addEventListener("pointerdown", () => drop("of a click"), true);
+    addEventListener("blur", () => drop("something else took the keyboard"));
   }
 
   #ask(text, voice) {
@@ -214,7 +225,11 @@ class Babybear extends HTMLElement {
 
   #runtime({ event, runtime, path, coglet }) {
     if (event === "connected") this.#tab = { runtime, path };
-    else if (event === "disconnected" || event === "terminated") this.#tab = this.#coglet = undefined;
+    else if (event === "disconnected" || event === "terminated") {
+      this.#tab = this.#coglet = undefined;
+      if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
+      this.#quiet();
+    }
     else if (event === "fault" && coglet === this.#coglet?.id) this.#coglet = { failed: true };
     else return;
     this.#settle();
@@ -245,16 +260,18 @@ class Babybear extends HTMLElement {
 
   async #launch({ runtime }) {
     const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear"), cogent = this.#cogent;
-    const coglets = `/v1/runtimes/${runtime}/coglets`;
+    const coglets = new URL(`/v1/runtimes/${runtime}/coglets`, cogora);
     try {
       const response = await fetch(coglets, {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ source, name: "babybear", route_targets: cogent ? [cogent] : [] }),
       });
       const made = await response.json();
       this.#show("idle");
-      this.#bubble.textContent = this.getAttribute("greeting") ?? "";
+      this.#bubble.textContent = this.#lost ?? this.getAttribute("greeting") ?? "";
+      this.#lost = undefined;
       if (response.ok) return { id: made.coglet_id, url: `${coglets}/babybear` };
       console.warn(`Babybear cannot run ${source}: ${made.error}`);
     } catch (error) { console.warn(`Babybear cannot run ${source}: ${error}`); }
@@ -264,7 +281,7 @@ class Babybear extends HTMLElement {
   async #stop() {
     this.#quiet();
     const { url } = this.#coglet;
-    if (url) await fetch(url, { method: "DELETE" }).catch(() => {});
+    if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
 
   #mayShow() {

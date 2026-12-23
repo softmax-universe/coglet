@@ -36,6 +36,12 @@
           "$ref": "#/$defs/browser-edit-result"
         },
         {
+          "$ref": "#/$defs/browser-kept-args"
+        },
+        {
+          "$ref": "#/$defs/browser-kept-result"
+        },
+        {
           "$ref": "#/$defs/browser-batch"
         },
         {
@@ -714,6 +720,42 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "for": {
+              "anyOf": [
+                {
+                  "const": "page"
+                },
+                {
+                  "const": "site"
+                }
+              ]
+            },
+            "kind": {
+              "const": "keep"
+            },
+            "name": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "for",
+            "name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -976,6 +1018,120 @@
       "required": [
         "tab_id",
         "why"
+      ],
+      "type": "object"
+    },
+    "browser-kept-args": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "const": "list"
+            },
+            {
+              "const": "on"
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": "forget"
+            }
+          ]
+        },
+        "id": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "browser-kept-edit": {
+      "additionalProperties": false,
+      "properties": {
+        "edits": {
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "id": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "name": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "path": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "site": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "id",
+        "site",
+        "name",
+        "edits",
+        "on"
+      ],
+      "type": "object"
+    },
+    "browser-kept-result": {
+      "additionalProperties": false,
+      "properties": {
+        "kept": {
+          "items": {
+            "$ref": "#/$defs/browser-kept-edit"
+          },
+          "maxItems": 200,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "kept"
       ],
       "type": "object"
     },

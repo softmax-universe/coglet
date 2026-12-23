@@ -575,6 +575,13 @@ jobs:
           xcodebuild build -project Softmax.xcodeproj -scheme SoftmaxShipping -configuration Release
           -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
           COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_LIMIT_SIZE=2147483648
+      - name: Verify the Release app links AVKit
+        if: needs.changes.outputs.ui_app == 'true'
+        working-directory: apps/softmax-mac
+        run: |
+          set -euo pipefail
+          libraries="$(otool -L build/Build/Products/Release/Softmax.app/Contents/MacOS/Softmax)"
+          grep -F /System/Library/Frameworks/AVKit.framework/ <<<"$libraries"
       - name: Verify bundled helpers and inside-out signing
         if: ${{ !cancelled() && needs.changes.outputs.ui_app == 'true' }}
         working-directory: apps/softmax-mac

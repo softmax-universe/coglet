@@ -10,13 +10,23 @@
 //   <form data-coglet-submit="say">     sends page.submit {target: "say", text},
 //                                       with the value of its first field
 //   <p data-coglet-output="chat">       accepts page.render {target: "chat", text}
+//
+// A page of the Softmax extension has a copy of these files and names Cogora:
+//
+//   <meta name="cogora" content="https://cogora.nexus.softmax.com">
+const named = document.querySelector("meta[name=cogora]")?.content;
+/** Where Cogora is. */
+export const cogora = new URL(named ?? "/", import.meta.url);
+
 const listeners = new Set();
 const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 
 function run() {
-  worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module", name: "coglet-runtime" });
+  const url = new URL("./worker.js", import.meta.url);
+  if (named) url.searchParams.set("cogora", named);
+  worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   worker.onmessage = ({ data }) => handlers[data.type]?.(data);
 }
 
