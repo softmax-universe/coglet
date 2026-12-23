@@ -359,6 +359,15 @@ final class ShellModel: ObservableObject {
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }
+    /// A restart now would lose a request. The router's turn outlives `sendingText` and voice.
+    var turnIsActive: Bool {
+        [.listening, .thinking, .speaking].contains(state) || sendingText || faceHost.hubConversation.turn != nil
+    }
+    /// A restart now would interrupt the person. `NSApp.isActive` is not enough: a menu bar app can
+    /// stay active with no window after its last panel closes, which would hold an update for good.
+    var isInUse: Bool {
+        updateAudioIsActive || turnIsActive || menuBarOpen || NSApp.keyWindow?.isVisible == true
+    }
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
     var onProactiveFaceActivity: (() -> Void)?
@@ -597,7 +606,9 @@ final class ShellModel: ObservableObject {
                 } else { self.receiveHubTurnEvent(event) }
             }
         }
-        updates.start { [weak self] in self?.updateAudioIsActive == true }
+        updates.start(audioIsActive: { [weak self] in self?.updateAudioIsActive == true },
+                      turnIsActive: { [weak self] in self?.turnIsActive == true },
+                      inUse: { [weak self] in self?.isInUse == true })
     }
 
     func refreshPermissions() {

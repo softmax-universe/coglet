@@ -18,11 +18,12 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
         let update = SUAppcastItem.empty()
         delegate.installation.audioIsActive = { audio.active }
 
+        delegate.automaticInstallation.audioIsActive = { audio.active }
         XCTAssertEqual(sparkleDelegate.updater?(updater, willInstallUpdateOnQuit: update,
             immediateInstallationBlock: { audio.resumed += 1 }), true)
         XCTAssertEqual(audio.resumed, 0)
         audio.active = false
-        XCTAssertTrue(delegate.installation.resumeIfIdle())
+        XCTAssertTrue(delegate.automaticInstallation.resumeIfIdle())
 
         audio.active = true
         XCTAssertEqual(sparkleDelegate.updater?(updater, shouldPostponeRelaunchForUpdate: update,
@@ -93,5 +94,86 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(audio.resumed)
+    }
+
+    @MainActor
+    func testAutomaticUpdateRelaunchesOnlyAfterAnUninterruptedQuietPeriod() async throws {
+        final class Use { var active = false; var resumed = false }
+        let use = Use()
+        let gate = UpdateAudioDeferral()
+        gate.audioIsActive = { use.active }
+        let quiet = Duration.seconds(1)
+        gate.postponeUntilQuiet(for: quiet, poll: .milliseconds(10)) { use.resumed = true }
+        // Part of the quiet period passes, then new activity must restart all of it.
+        try await Task.sleep(for: .milliseconds(300))
+        use.active = true
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(use.resumed)
+        use.active = false
+        let stopped = ContinuousClock.now
+        while !use.resumed && ContinuousClock.now < stopped + .seconds(10) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(use.resumed)
+        XCTAssertGreaterThan(ContinuousClock.now - stopped, quiet - .milliseconds(50))
+        XCTAssertFalse(gate.resumeIfIdle(), "the handoff runs once")
+    }
+
+    @MainActor
+    func testFinishedCycleDropsAWaitingAutomaticInstallation() {
+        let delegate = UpdateAvailability()
+        let sparkleDelegate: any SPUUpdaterDelegate = delegate
+        let updater = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: sparkleDelegate, userDriverDelegate: nil).updater
+        XCTAssertEqual(sparkleDelegate.updater?(updater, willInstallUpdateOnQuit: SUAppcastItem.empty(),
+            immediateInstallationBlock: { XCTFail("dropped installation resumed") }), true)
+        sparkleDelegate.updater?(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertFalse(delegate.automaticInstallation.resumeIfIdle())
+    }
+
+    @MainActor
+    func testTurnStartedAfterQuietHoldsOnlyAnAutomaticInstall() {
+        final class Use { var turn = false; var installs = 0 }
+        let use = Use()
+        let delegate = UpdateAvailability()
+        let sparkleDelegate: any SPUUpdaterDelegate = delegate
+        let updater = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: sparkleDelegate, userDriverDelegate: nil).updater
+        let update = SUAppcastItem.empty()
+        delegate.holdInstallation(audio: { false }, turn: { use.turn })
+        let handOff = { sparkleDelegate.updater?(updater, willInstallUpdateOnQuit: update,
+            immediateInstallationBlock: {}) }
+        let postpone = { sparkleDelegate.updater?(updater, shouldPostponeRelaunchForUpdate: update,
+            untilInvokingBlock: { use.installs += 1 }) }
+
+        XCTAssertEqual(handOff(), true)
+        XCTAssertTrue(delegate.automaticInstallation.resumeIfIdle())
+        use.turn = true
+        XCTAssertEqual(postpone(), true)
+        XCTAssertFalse(delegate.installation.resumeIfIdle())
+        use.turn = false
+        XCTAssertTrue(delegate.installation.resumeIfIdle())
+        XCTAssertEqual(use.installs, 1)
+
+        sparkleDelegate.updater?(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        XCTAssertFalse(delegate.installsAutomatically)
+        XCTAssertEqual(handOff(), true)
+        use.turn = true
+        XCTAssertTrue(delegate.installWaitingUpdate())
+        XCTAssertEqual(postpone(), false, "the person asked for this install")
+    }
+
+    @MainActor
+    func testExplicitRequestInstallsAWaitingUpdateWhileInUse() {
+        var installs = 0
+        let gate = UpdateAudioDeferral()
+        gate.audioIsActive = { true }
+        XCTAssertFalse(gate.resumeNow())
+        gate.postponeUntilQuiet(for: .seconds(60)) { installs += 1 }
+        XCTAssertTrue(gate.isWaiting)
+        XCTAssertFalse(gate.resumeIfIdle())
+        XCTAssertTrue(gate.resumeNow())
+        XCTAssertFalse(gate.resumeNow())
+        XCTAssertEqual(installs, 1)
     }
 }
