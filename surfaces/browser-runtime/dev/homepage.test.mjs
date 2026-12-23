@@ -31,7 +31,8 @@ const site = createServer(({ url }, response) => {
   </script></body></html>`);
 });
 const token = async () => "test"; // Here everyone on this computer is one user.
-const server = homepage({ cogora: cogora.url, token, site: `http://127.0.0.1:${await listen(site)}` });
+let running = true;
+const server = homepage({ cogora: cogora.url, token, appRuns: async () => running, site: `http://127.0.0.1:${await listen(site)}` });
 const port = await listen(server), url = `http://localhost:${port}`;
 const browser = await chromium.launch();
 try {
@@ -39,7 +40,10 @@ try {
   await page.goto(url);
   const bear = page.locator("coglet-babybear");
   await page.getByText("Drawn").waitFor();
-  await bear.waitFor();
+  await bear.waitFor({ state: "attached" });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(await bear.isVisible(), false, "the app's bear is there");
+  running = false; await bear.waitFor();
   const { x, y, width, height } = await bear.locator("#bear").boundingBox(), view = page.viewportSize();
   assert.ok(x + width > view.width - 20 && y + height > view.height - 20, "it is in the corner");
   assert.equal(counted, 0, "the page reached somebody else");
@@ -61,7 +65,8 @@ try {
   assert.equal(await status("/v1/runtimes", { host: `example.com:${port}` }), 403, "another name for this computer");
   assert.equal(await status("/v1/runtimes", { host, origin: elsewhere }), 403);
   assert.equal(await status("/v1/runtimes", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 403);
-  assert.equal(await status("/", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 200, "a link to it works");
+  assert.equal(await status("/", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 302, "a link to it works");
+  assert.equal(await status("/home", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 200);
   assert.equal(await status("/", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe" }), 403);
   const evil = new URL(counting).host, link = { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
   for (const path of [
