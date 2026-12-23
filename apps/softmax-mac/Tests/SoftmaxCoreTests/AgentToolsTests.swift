@@ -46,11 +46,12 @@ import XCTest
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor, RemindersCore.descriptor] {
+                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music,
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
+                                        calendar: CalendarCore(reader: FakeCalendar()),
                                         computers: store, isEnabled: { registry.isEnabled($0) })
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -62,7 +63,10 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events"]), "the calendar is off until the person turns it on")
+        rig.registry.setEnabled(true, id: CalendarCore.pluginID)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
+        rig.registry.setEnabled(false, id: CalendarCore.pluginID)
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
         XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control",
                                          "reminders.set", "reminders.list", "reminders.cancel"])
@@ -213,6 +217,17 @@ import XCTest
         let denied = await rig.tools.perform("screen_share.connect", ["computer": "Studio", "host": "x"])
         XCTAssertEqual(denied["error"] as? String, "Denied")
         XCTAssertEqual(rig.opener.opened.count, 1)
+    }
+
+    func testCalendarIsUnavailableWhileOff() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let off = await rig.tools.perform("calendar.events", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: CalendarCore.pluginID)
+        let on = await rig.tools.perform("calendar.events", [:])
+        XCTAssertNotNil(on["events"])
+        let denied = await rig.tools.perform("calendar.events", ["calendar": "Work"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
     }
 
     // MARK: music

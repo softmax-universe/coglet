@@ -287,7 +287,8 @@ fn kept_bytes(value: &Value) -> usize {
 }
 
 fn reads_private(step: &Value) -> bool {
-    const PRIVATE: [&str; 3] = [
+    const PRIVATE: [&str; 4] = [
+        coglet_llm::computer::calendar::EVENTS,
         "browser.history",
         "browser.cookies",
         "browser.delete_cookies",
@@ -295,7 +296,7 @@ fn reads_private(step: &Value) -> bool {
     step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t))
 }
 
-/// Visits and cookies are asked for one task, and do not outlive it here. Once
+/// Visits, cookies and calendar events are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
 fn hide_private(step: &mut Value, already: bool) -> bool {
@@ -645,6 +646,20 @@ mod tests {
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
         assert_eq!(lines[0]["text"], "where was I yesterday?");
+    }
+
+    #[test]
+    fn calendar_events_stay_out_of_everything_after_them() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step(
+                "tool",
+                json!({"tool":"calendar.events","args":{},
+                "result":{"events":[{"untrusted_title":"clinic"}]}}),
+            );
+            log.set("reply", json!("Next is the clinic"));
+        });
+        assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
     }
 
     #[test]

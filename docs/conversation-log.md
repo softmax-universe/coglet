@@ -42,7 +42,7 @@ rest.
 - Values of fields named like a password, token, cookie or key, and anything
   shaped like one in text. This is pattern matching, not a guarantee: a secret
   said or shown in an unusual form can still be logged.
-- Visited pages and cookies. From the first time a request reads them, their
+- Visited pages, cookies and calendar events. From the first time a request reads them, their
   arguments and results, and what the model says after, are kept as sizes only.
   A later request that repeats them is logged as usual.
 - `attention` and `clicks`, which say what the person was looking at. Only field

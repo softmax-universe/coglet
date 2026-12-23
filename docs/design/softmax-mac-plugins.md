@@ -269,12 +269,14 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `reminders.set` | `text` (<= 200 B), and one of `in_seconds` (1 second to 366 days) or `at` (local `YYYY-MM-DDTHH:MM:SS`) | `{id, text, due}`; `{error: "InThePast"}`, `"InvalidTime"` or `"TextTooLong"`; at 50 waiting: `{error: "TooMany"}` |
 | `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
 | `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
+| `calendar.events` | optional `from` and `to` (local `YYYY-MM-DDTHH:MM:SS`, at most 31 days, default the next 7 days) | `{now, from, to, events: [{untrusted_title, start, end}]}`, an all-day event with `all_day`, `first_day` and `last_day` instead; past 25 events, `left_out`; `{error: "NotAllowedYet"}`, `"NotAllowed"`, `"InvalidTime"` or `"InvalidRange"` |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
-  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`. The bridge re-reads the catalog at
+  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`,
+  `calendar.events` with `calendar`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -326,7 +328,8 @@ A built-in plugin, enabled by default, for timers and one-time reminders. It nee
 - **Shown by Babybear.** A due reminder appears in the reply bubble with one sound, whatever the
   voice and text choices are, and stays until its close button is clicked. It waits while the person
   is talking, or a reply is arriving or on screen. If a reply or a failure message takes its place, it
-  comes back afterwards. All that are due share the bubble, and closing it closes them all.
+  comes back afterwards. All that are due share the bubble, and closing it closes them all. A turn
+  that works in Chrome can hold a reminder back for up to 5 minutes.
 - **Hiding Babybear hides it.** A reminder that comes due brings Babybear up once. If the person hides
   Babybear, it stays hidden until Babybear is shown again or another reminder comes due.
 - **Times.** `at` is this Mac's local time when the reminder is set, and is kept as one moment: after
@@ -335,6 +338,25 @@ A built-in plugin, enabled by default, for timers and one-time reminders. It nee
   within 30 seconds of waking, or at the next launch.
 - Switching the plugin off keeps what is waiting and shows nothing until it is on again.
 - Not yet: repeating reminders, snooze, and speaking the reminder aloud.
+
+## Calendar (`calendar`, kind `adapter`)
+
+A built-in plugin, **off by default**, that answers questions about the calendars in this Mac's
+Calendar app. It only reads.
+
+- **What leaves the Mac.** Titles and times of the events in the range go to the model that answers.
+  Places, notes, guests and calendar names do not. Events that were cancelled or that the person
+  declined are left out.
+- **Consent.** Switching the plugin on shows macOS's own question. After a No, the tool returns
+  `NotAllowed` and macOS is not asked again. The app needs
+  `com.apple.security.personal-information.calendars` in its signature, because it uses the hardened runtime.
+- **Strangers can write a title** by sending an invitation. The key starts with `untrusted_`, the text is
+  cut to 200 characters on one line, and once a turn has read events the hub refuses everything except
+  the calendar, setting and listing reminders, and text cards (`calendar::allowed_after`). So a title
+  cannot make that turn open an address that carries other titles.
+- **The conversation log** keeps only the size of the events and of the replies after them, like visited pages.
+- The spoken or written answer stays in the short conversation history, as any other reply does.
+- Not yet: adding events, places and guests, and a warning before a meeting starts.
 
 ## Non-goals
 
