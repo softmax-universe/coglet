@@ -48,7 +48,7 @@ final class StaleAdapterTests: XCTestCase {
         return (root, dir, executable)
     }
 
-    private func readPID(_ url: URL) async throws -> pid_t {
+    @MainActor private func readPID(_ url: URL) async throws -> pid_t {
         for _ in 0..<500 {
             if let text = try? String(contentsOf: url, encoding: .utf8), let pid = pid_t(text) { return pid }
             try await Task.sleep(for: .milliseconds(20))
