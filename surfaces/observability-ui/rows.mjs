@@ -168,8 +168,8 @@ export const isNarrowed = view => view.query.trim() !== '' || !!view.group || vi
 
 /**
  * Folds branches that were not in `known` before, so that the tree has about `most` rows. The way down
- * to the first choice is open, however much is there. Below it a level is opened if all of it fits, or
- * all but its branches that would take more than half of the rows alone; the rest stays folded.
+ * to the first choice is open, however much is there. Below it, level by level, the largest branches
+ * stay folded until the others fit. Those of one size are treated alike.
  */
 export function foldToFit(rows, collapsed, known, most) {
   let level = [...rows.values()].filter(r => r.parent === null), count = level.length;
@@ -180,9 +180,9 @@ export function foldToFit(rows, collapsed, known, most) {
     let fresh = level.filter(r => r.kids.length && !known.has(r.id));
     const fits = () => count + old.length + inside(fresh).length <= most;
     top &&= level[0].parent === null || level.length === 1;
-    if (!top && !fits()) {
-      fresh = fresh.filter(r => r.kids.length <= most / 2);
-      if (!fits()) fresh = [];
+    while (!top && fresh.length && !fits()) {
+      const largest = Math.max(...fresh.map(r => r.kids.length));
+      fresh = fresh.filter(r => r.kids.length < largest);
     }
     for (const r of fresh) open.add(r.id);
     level = [...old, ...inside(fresh)];

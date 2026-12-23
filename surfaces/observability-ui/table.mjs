@@ -396,7 +396,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       if (paused && next && !isNewScope) { waiting = next; return; }
       waiting = null;
       model = next;
-      if (model) refresh();
+      if (model) keepPlace(refresh);
       else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); body.style.height = ''; empty.hidden = true; chips.replaceChildren(); sums.replaceChildren(); }
     },
     show(on) {

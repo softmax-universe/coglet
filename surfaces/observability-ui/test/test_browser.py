@@ -117,6 +117,17 @@ def main():
                 box.press('Escape')
                 expect(page.locator('.tp-row[data-node-id="k997"]')).to_be_visible()
                 expect(grid).to_have_attribute('aria-rowcount', '506')
+                # An update that puts the row in a new folder does not take it out of view.
+                page.evaluate("""() => { const kids = Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, label: `m${i}`, kind: 'coglet', status: 'running' }));
+                    window.__moved = inside => __obsUI.update({ scope: 'moved', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy',
+                        children: inside ? [{ id: 'team', label: 'team', kind: 'group', status: 'idle', children: kids }, { id: 'x', label: 'x', kind: 'coglet', status: 'idle' }] : kids } });
+                    __moved(false); }""")
+                grid.focus()
+                page.keyboard.press('End')
+                at = page.locator('.tp-row.cursor').get_attribute('data-node-id')
+                page.evaluate('__moved(true)')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('data-node-id', at)
+                page.evaluate('__many()')
                 page.get_by_role('button', name='List', exact=True).click()
                 expect(grid).to_have_attribute('role', 'grid')
                 expect(grid).to_have_attribute('aria-rowcount', '1001')

@@ -173,6 +173,9 @@ test('a tree opens level by level as far as it fits, and later only new branches
   collapsed.clear(); known.clear();
   fold([folder('big', lanes(1, 60)[0].children), folder('small', [coglet('s', null)])], 40);
   assert.deepEqual([...collapsed], ['big'], 'a large branch does not keep the small ones folded');
+  collapsed.clear(); known.clear();
+  fold([folder('mid', lanes(1, 18)[0].children), ...lanes(4, 6).slice(1)], 40);
+  assert.deepEqual([...collapsed], ['mid'], 'nor does one of medium size');
 });
 
 test('filters by words, state and activity', () => {
