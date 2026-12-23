@@ -686,6 +686,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-graph"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-runtime",
+ "hex",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "coglet-graph-relay"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-group"
 version = "0.1.0"
 dependencies = [
