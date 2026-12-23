@@ -115,9 +115,10 @@ async fn transcription_route_intents_mint_both_providers() {
             cfg.model = "gemini-transcribe-live-1".into();
         }
         let minter = tokio::task::spawn_blocking(move || {
-            LlmRealtimeMinter::new_with_intents(vec![(cfg, RouteIntent::Transcription)], || {
-                Ok(|_: &str| Ok("fixture-key".to_owned()))
-            })
+            LlmRealtimeMinter::new_with_intents(
+                vec![(cfg, RouteIntent::Transcription, Some("en-US".into()))],
+                || Ok(|_: &str| Ok("fixture-key".to_owned())),
+            )
             .unwrap()
         })
         .await
@@ -135,6 +136,10 @@ async fn transcription_route_intents_mint_both_providers() {
                 "wss://api.openai.com/v1/realtime?intent=transcription"
             );
             assert_eq!(body["session"]["type"], "transcription");
+            assert_eq!(
+                body["session"]["audio"]["input"]["transcription"]["language"],
+                "en"
+            );
             assert!(body["session"]["audio"]["input"]["turn_detection"].is_null());
         } else {
             assert!(token["url"].as_str().unwrap().contains(".v1beta."));
@@ -147,7 +152,10 @@ async fn transcription_route_intents_mint_both_providers() {
                 setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
                 true
             );
-            assert_eq!(setup["inputAudioTranscription"], json!({"mode":"VERBATIM"}));
+            assert_eq!(
+                setup["inputAudioTranscription"],
+                json!({"mode":"VERBATIM", "languageCodes":["en-US"]})
+            );
             assert!(body.get("fieldMask").is_none());
         }
         assert!(!token.to_string().contains("fixture-key"));

@@ -19,6 +19,20 @@ use std::{fmt, io::Read, time::Duration};
 pub const MAX_TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_RECEIPT: usize = 65_536;
 
+/// A two-letter ISO-639-1 code with an optional BCP-47 region: `en`, `en-US`, `es-419`.
+pub fn valid_language(tag: &str) -> bool {
+    let (code, region) = match tag.split_once('-') {
+        Some((code, region)) => (code, Some(region)),
+        None => (tag, None),
+    };
+    code.len() == 2
+        && code.bytes().all(|b| b.is_ascii_lowercase())
+        && region.is_none_or(|r| {
+            r.len() == 2 && r.bytes().all(|b| b.is_ascii_uppercase())
+                || r.len() == 3 && r.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
 /// Pure OpenAI GA Realtime transcription session update. Send after connecting
 /// an authorized transcription session; this does not mint a token or send audio.
 /// Rebuild between turns when context changes. Language is a two-letter ISO-639-1
@@ -180,6 +194,8 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
     /// OpenAI or Gemini transcription-only minter. Policy/model/context must be authorized
     /// by the embedding host, never taken directly from an untrusted app request.
     /// `manual_turns` disables VAD so the host commits each utterance explicitly.
+    /// Without `language` ([`valid_language`]) the provider guesses it per utterance,
+    /// and short or noisy audio can come back in a language nobody spoke.
     /// Reuses the same secret resolution, HTTP limits and receipt validation.
     pub fn new_transcription(
         config: RealtimeTokenConfig,
@@ -188,13 +204,14 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
         language: Option<&str>,
         manual_turns: bool,
     ) -> Result<Self> {
-        if language.is_some_and(|s| s.len() != 2 || !s.bytes().all(|b| b.is_ascii_lowercase())) {
+        if !language.is_none_or(valid_language) {
             return Err("invalid transcription language".into());
         }
         let session = match config.provider {
             RealtimeProvider::OpenAiRealtime => {
-                let mut session =
-                    transcription_session_update(context, language)?["session"].take();
+                // OpenAI takes the bare language; Gemini documents the regional tag.
+                let code = language.and_then(|tag| tag.get(..2));
+                let mut session = transcription_session_update(context, code)?["session"].take();
                 session["audio"]["input"]["transcription"]["model"] = json!(config.model);
                 if manual_turns {
                     session["audio"]["input"]["turn_detection"] = Value::Null;

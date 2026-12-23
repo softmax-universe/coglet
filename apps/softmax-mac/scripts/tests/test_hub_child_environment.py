@@ -62,9 +62,12 @@ show(make([:], ["/usr/local/bin/token-broker", "/usr/bin/python3"], ["/Library/D
 show(make(["TOKEN_BROKER_BIN": "/custom/token-broker"],
           ["/custom/token-broker", "/opt/homebrew/bin/token-broker", "/opt/homebrew/bin/python3", "/usr/bin/python3"],
           ["/Applications/Xcode.app"]))
+// 5: the Mac's language reaches both transcription routes and the replies.
+show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
+                                 language: "en-US", isExecutable: { _ in true }, pathExists: { _ in true }))
 '''
         configs = self._run_configuration(body)
-        self.assertEqual(len(configs), 5)
+        self.assertEqual(len(configs), 6)
         for config in configs[:3]:
             self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': []}])
             self.assertNotIn('realtime', config)
@@ -85,6 +88,9 @@ show(make(["TOKEN_BROKER_BIN": "/custom/token-broker"],
             self.assertEqual(routes['gemini_live']['endpoint'], 'https://generativelanguage.googleapis.com/v1beta/auth_tokens')
             self.assertEqual(routes['gemini_live']['ttl_secs'], 300)
             self.assertNotIn('conversation', config)
+        for config, language in [(configs[4], None), (configs[5], 'en-US')]:
+            self.assertEqual(config['app_presence'].get('language'), language)
+            self.assertEqual([route.get('language') for route in config['realtime']['routes']], [language] * 2)
         self.assertEqual(configs[3]['realtime']['broker']['executable'], '/usr/local/bin/token-broker')
         self.assertEqual(configs[3]['realtime']['broker']['python_executable'], '/usr/bin/python3')
         self.assertEqual(configs[4]['realtime']['broker']['executable'], '/custom/token-broker')
