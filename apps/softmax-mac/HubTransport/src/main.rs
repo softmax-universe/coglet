@@ -105,7 +105,7 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V5).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V6).await {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -227,6 +227,11 @@ async fn run() -> Result<()> {
                                     write(&mut c.send, &message).await?;
                                 } else {
                                     emit(serde_json::to_value(Message::ConversationError { turn_id: turn_id.clone() })?).await?;
+                                }
+                            },
+                            Ok(message @ Message::DismissDomainUpdates { .. }) if message.valid() => {
+                                if let Some(c) = &mut conversation && c.version >= 6 {
+                                    write(&mut c.send, &message).await?;
                                 }
                             },
                             Ok(message @ Message::ConversationCancel { .. }) if message.valid() => {

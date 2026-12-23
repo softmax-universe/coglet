@@ -18,9 +18,11 @@ const DEMO = `/user/${USER}/demo`;
 
 const upstream = (from) => request(`${cogora.url}${from.url}`, { method: from.method, headers: from.headers });
 const signedIn = (from) => /\bCF_Authorization=ok\b/.test(from.headers.cookie);
+let busy = 0; // How many lists of frames to turn away.
 const access = createServer((from, to) => {
   if (from.url === "/sign-in") return to.writeHead(200, { "set-cookie": "CF_Authorization=ok; HttpOnly; Path=/" }).end();
   if (!signedIn(from)) return to.writeHead(302, { location: "https://access.invalid/" }).end();
+  if (busy && from.url.endsWith("/frames")) return busy--, to.writeHead(503).end();
   const on = upstream(from);
   on.on("response", (answer) => { to.writeHead(answer.statusCode, answer.headers); answer.pipe(to); });
   on.on("error", () => to.destroy());
@@ -124,6 +126,13 @@ await check("coglets run in it, and reach one that Cogora runs", async () => {
   await page.locator("form[data-coglet-submit=say] input").fill(`${DEMO}/echo anyone there?`);
   await page.locator("form[data-coglet-submit=say] button").click();
   await shows(page, "chat", `${DEMO}/echo: echo: anyone there?`);
+});
+await check("nothing is lost while Cogora is busy", async () => {
+  busy = 2;
+  await page.locator("form[data-coglet-submit=say] input").fill(`${DEMO}/echo and now?`);
+  await page.locator("form[data-coglet-submit=say] button").click();
+  await shows(page, "chat", `${DEMO}/echo: echo: and now?`);
+  assert.equal(busy, 0);
 });
 await check("it stays connected past the time that silence is allowed", async () => {
   await new Promise((resolve) => setTimeout(resolve, 50_000));

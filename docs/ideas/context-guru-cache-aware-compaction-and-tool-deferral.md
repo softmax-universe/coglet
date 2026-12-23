@@ -54,3 +54,18 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 - [ ] **Warm-cache preservation test:** A staged compaction summary is **not** injected while the prompt cache clock is warm (below the hard window ceiling), preserving 100% cached-prefix hits; once the cache expires (or window hits ceiling), the staged summary swaps in cleanly on the next `llm.complete`.
 - [ ] **Deterministic trimming & replay test:** Enabling the deterministic (`conservative`) trim pipeline reduces input tokens on a multi-step trace with repeated/superseded tool outputs while reproducing the exact same state hash under `coglet replay`.
 - [ ] **History-driven tool deferral & attribution test:** Tools with zero invocations over a configurable window are emitted as deferred stubs (loaded on demand when requested), and the trace ledger reports per-tool token overhead saved.
+
+### What the tests prove (2026-12-23)
+
+No criterion is ticked, because each asks for more than the library tests show. Status stays `in-progress`.
+
+- **Warm-cache preservation:** [`pre_expiry.rs`](../../sdk/memory/tests/pre_expiry.rs) shows that
+  `PrefixController` keeps the warm prefix byte-identical and swaps the staged summary in at expiry
+  or the hard ceiling. Open: a test through the next `llm.complete`. Provider cache hits are not measured.
+- **Deterministic trimming and replay:** [`trim.rs`](../../sdk/memory/tests/trim.rs) shows smaller
+  output and an equal state hash across re-runs. Open: input-token reduction and the same hash under
+  `coglet replay`.
+- **Tool deferral and attribution:** [`tool_deferral.rs`](../../sdk/guest-rust/tests/tool_deferral.rs)
+  shows that unused tools become stubs, and [`tool_overhead.rs`](../../sdk/guest-rust/tests/tool_overhead.rs)
+  accounts for schema tokens that the caller supplies. Open: loading a stub on demand, and per-tool
+  savings reported by the trace ledger.

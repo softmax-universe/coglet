@@ -21,7 +21,7 @@ export const cogora = new URL(named ?? "/", import.meta.url);
 const listeners = new Set();
 const replies = new Map();
 let nextReply = 0;
-let worker, overrun;
+let worker, overrun, connected; // the event, while it is true
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -42,7 +42,9 @@ function restart(detail) {
 }
 
 function notify(event) {
-  for (const listener of listeners) listener(event);
+  if (event.event === "connected") connected = event;
+  else if (event.event === "disconnected" || event.event === "terminated") connected = undefined;
+  for (const listener of [...listeners]) listener(event);
 }
 
 function render({ target, text }) {
@@ -95,9 +97,11 @@ document.addEventListener("submit", (event) => {
 export function emit(kind, payload) {
   worker.postMessage({ type: "event", kind, payload });
 }
-/** Watch runtime status. Returns a function that stops watching. */
+/** Watch runtime status, from "connected" if it is. Returns a function that stops watching. */
 export function watch(listener) {
   listeners.add(listener);
+  const already = connected;
+  if (already) queueMicrotask(() => listeners.has(listener) && listener(already));
   return () => listeners.delete(listener);
 }
 /** Drive or inspect a hosted coglet without Cogora. For development. */

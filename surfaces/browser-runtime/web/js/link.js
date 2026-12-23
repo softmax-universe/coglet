@@ -45,8 +45,13 @@ export function openStream(cogora, register, { frame, closed }) {
       for (let size = list[0]?.length; waiting.length && (size += waiting[0].length) < LARGEST_LIST;) {
         list.push(waiting.shift());
       }
-      const { ok } = await post(`/v1/runtimes/${id}/frames`, new Blob(["[", list.join(), "]"]));
-      if (!ok) throw new Error("not taken");
+      const body = new Blob(["[", list.join(), "]"]);
+      let taken;
+      // Cogora answers 503 when it is busy, before it looks at the list.
+      while ((taken = await post(`/v1/runtimes/${id}/frames`, body)).status === 503) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (!taken.ok) throw new Error("not taken");
     } while (waiting.length);
     sending = false;
   }

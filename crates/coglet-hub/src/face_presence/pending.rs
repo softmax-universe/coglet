@@ -1,0 +1,67 @@
+//! Active-app presence and the unread updates shown with it.
+use super::{FaceHandle, FacePresenceError, Result, send};
+use coglet_proto::conversation::{
+    Message, PendingDomainUpdate, PresenceBadge, VERSION_V3, VERSION_V4, VERSION_V6,
+};
+
+impl FaceHandle {
+    /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
+    pub async fn send_presence_update(
+        &self,
+        revision: u64,
+        active_app: &str,
+        badge: Option<PresenceBadge>,
+    ) -> Result<bool> {
+        self.send_presence_update_with_pending(revision, active_app, badge, vec![])
+            .await
+    }
+    pub async fn send_presence_update_with_pending(
+        &self,
+        revision: u64,
+        active_app: &str,
+        badge: Option<PresenceBadge>,
+        pending_updates: Vec<PendingDomainUpdate>,
+    ) -> Result<bool> {
+        let update = Message::PresenceUpdate {
+            revision,
+            active_app: active_app.to_owned(),
+            badge,
+            pending_updates,
+        };
+        if !update.valid() {
+            return Err(FacePresenceError::Speech("invalid presence update".into()));
+        }
+        if let Ok(mut latest) = self.shared.presence.lock() {
+            if matches!(&*latest, Some(Message::PresenceUpdate { revision: old, .. }) if *old > revision)
+            {
+                return Ok(false);
+            }
+            *latest = Some(update.clone());
+        }
+        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
+            return Ok(false);
+        };
+        if version < VERSION_V3 {
+            return Ok(false);
+        }
+        send(&writer, presence_for_version(update, version)).await?;
+        Ok(true)
+    }
+}
+/// Leave out what an older device would refuse to decode.
+pub(super) fn presence_for_version(mut update: Message, version: u32) -> Message {
+    if let Message::PresenceUpdate {
+        pending_updates, ..
+    } = &mut update
+    {
+        if version < VERSION_V4 {
+            pending_updates.clear();
+        }
+        if version < VERSION_V6 {
+            for entry in pending_updates {
+                entry.items.clear();
+            }
+        }
+    }
+    update
+}
