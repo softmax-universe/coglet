@@ -897,15 +897,18 @@ recorded in the owner's WAL. It does not mean processed or delivered. Retrying
 the same operation ID returns that receipt without a second admission. A send
 the owner refuses for about one second, for example an invalid payload or an
 unresolved step, ends `failed` with `permission_denied`; that receipt is final,
-so send again under a new operation ID. A queued
-event that no step has attempted is discarded when the host stops or restarts,
-the source session disconnects, a newer grant epoch is installed for the source,
-or the grant expires. The runtime drops an expired event when a step is next
-offered. The grant lasts 365 days; restart the host before then. The host's
-heartbeat runs a queued event only if the owner is started and its pin has a
-`native_schedule`; otherwise the event stays queued until it is discarded. A
-restart does not re-send a discarded event: send it again under a new operation
-ID.
+so send again under a new operation ID.
+
+**What keeps a queued send.** The host records its grant for the source in the
+owner's WAL. A queued event that no step has attempted survives a host stop,
+restart and a replaced source session: the next session resumes the same grant
+epoch and expiry. It is still discarded when a newer grant epoch is installed
+for the source, the grant is killed, the owner binding changes, or the grant
+expires. Resuming never extends the grant. It lasts 365 days, and the host
+starts a new epoch only when none is current, so restart it after expiry. A
+discarded event is not re-sent: send it again under a new operation ID. The
+host's heartbeat runs a queued event only if the owner is started and its pin
+has a `native_schedule`; otherwise the event stays queued.
 
 Admission records the service UID as person `service-uid:UID` and peer
 `unix-peer-uid:UID`, and this host as node `device:ID`. None of these names a
@@ -914,12 +917,30 @@ human or a paired device.
 Send receipts are never evicted. The owner admits at most 4096 sends over its
 lifetime, and `operator_operations` holds at most 4096 records.
 
-`conversation.reply.get` takes `request_id` and returns at most 16
-`messaging.chat_receipt` payloads recorded from the mapped source, newest first.
-It returns no reply text. This host emits no `chat_receipt` and no production
-producer exists. The host also holds the only session for the mapped source and
-grants it no `chat_receipt`, so the list stays empty until an approved producer
-and its admission path are added.
+`conversation.reply.get` takes the `request_id` of a `messaging.chat_send` and
+returns `receipts` and `messages`, each with at most one entry. Both are empty
+while the request is unknown or still queued. The host produces them from the
+owner's WAL when asked; it admits no event and stores nothing.
+
+- The receipt is a `messaging.chat_receipt`. `delivered: true` means a committed
+  step of the owner coglet consumed the send. `false` means the event left the
+  queue without one. Neither says that a person or a chat network received
+  anything.
+- To answer, the owner coglet writes one `messaging.chat_message` as JSON to
+  `/data/conversation/replies/<request_id>.json`. The host returns it only if it
+  has exactly the catalog fields, the same `network` and `conversation_id` as the
+  send, ids of 1 to 256 characters and at most 16384 bytes of text. The receipt
+  then carries its `message_id`.
+- A reply file passes the private read gate: if its step also depended on input
+  of unknown origin (an external boundary change or an unclassified file), the
+  whole read is refused.
+
+Tool updates are not returned. A `messaging.chat_message` sent by the client has
+no `request_id`, so it gets no receipt.
+
+If the configured Work peer ends and `conversation` is set, the host closes its
+Work listener, logs the reason and keeps serving conversation until it is
+stopped. It then exits with that reason. Restart it to resume Work.
 
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,

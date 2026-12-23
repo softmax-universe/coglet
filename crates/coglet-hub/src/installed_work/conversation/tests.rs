@@ -97,6 +97,13 @@ fn handler(root: &Path) -> DeviceHandler {
         .unwrap()
         .commit(installed.state().unwrap(), None)
         .unwrap();
+    open_handler(root)
+}
+
+/// The device handler over an already installed root, as a new process has it.
+fn open_handler(root: &Path) -> DeviceHandler {
+    let (hub, device) = (key(60), key(63));
+    let owner = owner_id();
     let pin = TargetPin {
         contract_profile: Default::default(),
         gateway_origin: None,
@@ -474,4 +481,36 @@ async fn other_uid_is_denied_and_queued_sends_last_only_as_long_as_their_grant()
     })
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_send_survives_a_runtime_reopen() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let first = handler(dir.path());
+    let database = dir.path().join("kernel.db");
+    let store = Arc::new(Mutex::new(Store::open(&database).unwrap()));
+    let config = config(dir.path());
+    let peers = BTreeSet::new();
+    let server = Server::start(config.clone(), first.clone(), store.clone(), &peers)
+        .await
+        .unwrap();
+    let send = message(1, "conversation.send", chat_send("hi"));
+    let reply = call(&config, send).await.unwrap();
+    assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
+    server.shutdown().await;
+    drop(first);
+
+    let second = open_handler(dir.path());
+    let server = Server::start(config.clone(), second.clone(), store, &peers)
+        .await
+        .unwrap();
+    assert_eq!(queued(&second), 1);
+    let read = message(2, "conversation.reply.get", json!({"request_id":id(9)}));
+    let found = call(&config, read).await.unwrap();
+    assert_eq!(
+        found["result"],
+        json!({"receipts":[],"messages":[]}),
+        "{found}"
+    );
+    server.shutdown().await;
 }

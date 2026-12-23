@@ -289,6 +289,7 @@ impl RuntimeService {
     #[cfg(feature = "private-ownership-foundation")]
     pub(super) fn purge_source_private_state(next: &mut ServiceState, source: &str) -> Result<()> {
         Self::fence_browser_origins(next, source, |_| true);
+        next.retained_grants.remove(source);
         next.heard_pending.retain(|_, p| p.surface != source);
         // Heard file changes can aggregate several sources. Retire ALL unentered
         // heard changes conservatively, not a guessed per-source JSON subset.
