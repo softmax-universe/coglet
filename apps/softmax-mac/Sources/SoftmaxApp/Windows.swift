@@ -53,7 +53,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
-        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues voice text replies reply mute"
+        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
         case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media web enable disable"
@@ -355,7 +355,6 @@ struct SettingsView: View {
         } footer: {
             SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
         }
-        ReplySettings(model: model, replies: model.replies)
     }
 
     private func voiceRouteDescription(_ value: String) -> String {
@@ -416,27 +415,6 @@ struct SettingsView: View {
         guard let owner = model.realtimeVoice?.browserWork else { return ("Off", .neutral) }
         if owner.busy { return ("Running", .good) }
         return owner.selected ? ("Selected", .neutral) : ("Off", .neutral)
-    }
-}
-
-/// The same two switches as the bubble above Babybear, with the default first.
-private struct ReplySettings: View {
-    let model: ShellModel
-    @ObservedObject var replies: ReplyController
-    var body: some View {
-        Section("Replies") {
-            SettingsRow(title: "Text replies", subtitle: "Replies show in a bubble above Babybear.") {
-                CogletToggle("Text replies", id: "settings.audio.text_replies", registry: model.appControls,
-                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.text,
-                    failure: model.appControlFailure)
-            }
-            SettingsRow(title: "Voice replies", subtitle: replies.modes.voice && replies.modes.outputMuted
-                ? "This Mac is muted, so replies show as text." : "Babybear says its replies out loud.") {
-                CogletToggle("Voice replies", id: "settings.audio.voice_replies", registry: model.appControls,
-                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.voice,
-                    failure: model.appControlFailure)
-            }
-        }
     }
 }
 

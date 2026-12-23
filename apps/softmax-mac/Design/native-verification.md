@@ -160,10 +160,15 @@ existing owners; do not claim them from this visual suite.
 
 ## Contrast findings on readable text
 
-Run `51348471277` at `324cc0fb` failed the dark Settings audit on "Voice replies",
-a 14 pt medium row title. The failure text now includes the pixels on screen:
-`#F3F4FB` ink on `#20232F`, 14.26:1, with nothing drawn over the label. Making the
-window taller did not clear it, and the same label passed after scrolling. So the
-finding depends on the string and where it is rasterized, like the 13 pt findings
-above. The audit stays unexempted. Read `pixels:` in the failure before changing a
-colour, and if the ink is sound, change the row's place or text instead.
+A Replies section at the end of the Voice page was tried and taken out, because the
+dark audit failed its first row title at screen y 757 on every run. The failure text
+now includes a screenshot measurement taken just after the finding.
+
+- `51348471277` (`324cc0fb`), "Voice replies": `#F3F4FB` ink on `#20232F`, 14.26:1.
+- `51361306920` (`bd7d45e2`), rows swapped, "Text replies" at the same spot: the same
+  colours and ratio. The other label passed in its new place.
+- `51337273311` (`41dd30ae`), window 92 pt taller: "Voice replies" again, plus two
+  other texts after scrolling, one of them on the light Permissions page.
+
+So the finding most likely follows the place on screen, not the ink or the words. The
+cause inside the audit is unknown, and no exemption was added.
