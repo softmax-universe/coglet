@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 SCRIPTS=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SCRIPTS))
 from release_policy import (
+    appcast_build,
     JIT, PUBLIC_KEY, SPARKLE, UPDATE_POLICY, configure_bundle, require_mode,
     signing_targets, validate_appcast, version_for_tag,
 )
@@ -106,8 +107,11 @@ class ReleasePolicyTests(unittest.TestCase):
             save()
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'1.0.0',5,prefix)
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'2.0.0',4,prefix)
+            self.assertEqual(appcast_build(xml),4)
             ET.SubElement(channel,'item'); save()
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'1.0.0',4,prefix)
+            enc.set(SPARKLE+'version','5'); save()
+            with self.assertRaises(ValueError): appcast_build(xml)
 
     def test_bundle_configuration_rejects_each_disabled_verification_control(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -323,6 +327,7 @@ class ReleasePolicyTests(unittest.TestCase):
         stable, preview = (workflow.index(f'gh release upload {feed} ') for feed in ('softmax-mac-updates', 'softmax-mac-updates-preview'))
         # A preview failure must never keep a stable release from its feed.
         self.assertLess(stable, preview)
+        self.assertLess(workflow.index('appcast_build'), preview)
         doc = (app.parents[1] / 'docs/releasing-softmax-mac.md').read_text()
         self.assertIn('defaults write com.softmax.app SUFeedURL -string', doc)
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)

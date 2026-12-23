@@ -281,7 +281,8 @@ defaults write com.softmax.app SUScheduledCheckInterval -int 3600
 Softmax then checks hourly, downloads a newer build, verifies the same feed, archive
 and Developer ID signatures as a stable update, and relaunches itself. With automatic
 installs on (either feed), the relaunch waits until Softmax has been out of use for 60
-seconds: no turn, audio, pending send or focused window. Quitting, or choosing
+seconds: no turn, audio, pending send, open menu or focused window. The build being replaced
+decides this, so the first update away from RC30 or earlier still waits for a quit. Quitting, or choosing
 **Update Available…** in the menu, installs it sooner. To leave the preview feed, delete those four keys.
 
 ### Isolated installed-update acceptance (RC2 or later)

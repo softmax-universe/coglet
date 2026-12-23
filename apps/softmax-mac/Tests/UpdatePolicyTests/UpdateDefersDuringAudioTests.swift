@@ -132,6 +132,38 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
     }
 
     @MainActor
+    func testTurnStartedAfterQuietHoldsOnlyAnAutomaticInstall() {
+        final class Use { var turn = false; var installs = 0 }
+        let use = Use()
+        let delegate = UpdateAvailability()
+        let sparkleDelegate: any SPUUpdaterDelegate = delegate
+        let updater = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: sparkleDelegate, userDriverDelegate: nil).updater
+        let update = SUAppcastItem.empty()
+        delegate.holdInstallation(audio: { false }, turn: { use.turn })
+        let handOff = { sparkleDelegate.updater?(updater, willInstallUpdateOnQuit: update,
+            immediateInstallationBlock: {}) }
+        let postpone = { sparkleDelegate.updater?(updater, shouldPostponeRelaunchForUpdate: update,
+            untilInvokingBlock: { use.installs += 1 }) }
+
+        XCTAssertEqual(handOff(), true)
+        XCTAssertTrue(delegate.automaticInstallation.resumeIfIdle())
+        use.turn = true
+        XCTAssertEqual(postpone(), true)
+        XCTAssertFalse(delegate.installation.resumeIfIdle())
+        use.turn = false
+        XCTAssertTrue(delegate.installation.resumeIfIdle())
+        XCTAssertEqual(use.installs, 1)
+
+        sparkleDelegate.updater?(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        XCTAssertFalse(delegate.installsAutomatically)
+        XCTAssertEqual(handOff(), true)
+        use.turn = true
+        XCTAssertTrue(delegate.installWaitingUpdate())
+        XCTAssertEqual(postpone(), false, "the person asked for this install")
+    }
+
+    @MainActor
     func testExplicitRequestInstallsAWaitingUpdateWhileInUse() {
         var installs = 0
         let gate = UpdateAudioDeferral()

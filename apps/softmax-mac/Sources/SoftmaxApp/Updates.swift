@@ -36,7 +36,8 @@ final class UpdateAudioDeferral {
         if continuation != nil { return }
         continuation = resume
         waiter = Task { [weak self] in
-            let clock = ContinuousClock()
+            // Time asleep is not quiet time: a wake must not relaunch at once.
+            let clock = SuspendingClock()
             var quietSince = clock.now
             while !Task.isCancelled {
                 do { try await Task.sleep(for: poll) } catch { return }
@@ -81,6 +82,8 @@ enum SignedUpdatePolicy {
     /// Holds an automatically downloaded update until the person is not using Softmax.
     let automaticInstallation = UpdateAudioDeferral()
     var quietBeforeAutomaticInstall = Duration.seconds(60)
+    /// Set from the automatic handoff until the cycle ends or the person asks for the install.
+    private(set) var installsAutomatically = false
     private var verifiedUpdate = false
     private(set) var installationToken: UUID?
 
@@ -89,12 +92,29 @@ enum SignedUpdatePolicy {
         try SignedUpdatePolicy.requireVerifiedFeed(item.signingValidationStatus)
     }
 
+    /// Audio holds every install. A turn that starts after the quiet period also
+    /// holds an automatic one, including through the later relaunch and quit gates.
+    func holdInstallation(audio: @escaping () -> Bool, turn: @escaping () -> Bool) {
+        installation.audioIsActive = { [weak self] in
+            audio() || (self?.installsAutomatically == true && turn())
+        }
+    }
+
+    /// The person asked for the waiting update, so only audio may still hold it.
+    @discardableResult
+    func installWaitingUpdate() -> Bool {
+        guard automaticInstallation.isWaiting else { return false }
+        installsAutomatically = false
+        return automaticInstallation.resumeNow()
+    }
+
     // Sparkle calls this after preparing an automatic update, only for people who
     // chose automatic installs. A menu bar app rarely quits, so waiting for a quit
     // would strand the update. Take the handoff and relaunch once Softmax is quiet;
     // quitting first still installs it. The audio gates below apply as well.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock install: @escaping () -> Void) -> Bool {
+        installsAutomatically = true
         automaticInstallation.postponeUntilQuiet(for: quietBeforeAutomaticInstall, install)
         return true
     }
@@ -135,6 +155,7 @@ enum SignedUpdatePolicy {
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         installation.reset()
         automaticInstallation.reset()
+        installsAutomatically = false
         verifiedUpdate = false
         installationToken = nil
         changed?(false)
@@ -143,6 +164,7 @@ enum SignedUpdatePolicy {
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         installation.reset()
         automaticInstallation.reset()
+        installsAutomatically = false
         verifiedUpdate = false
         installationToken = nil
         command.finishedCycle()
@@ -170,8 +192,12 @@ final class UpdateController: ObservableObject {
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
     }
 
-    func start(audioIsActive: @escaping () -> Bool, inUse: @escaping () -> Bool) {
-        availability.installation.audioIsActive = audioIsActive
+    /// Read again when AppKit receives the installer's quit request.
+    var installationIsHeld: Bool { availability.installation.audioIsActive() }
+
+    func start(audioIsActive: @escaping () -> Bool, turnIsActive: @escaping () -> Bool,
+               inUse: @escaping () -> Bool) {
+        availability.holdInstallation(audio: audioIsActive, turn: turnIsActive)
         availability.automaticInstallation.audioIsActive = inUse
         if enabled { controller.startUpdater() }
     }
@@ -180,7 +206,7 @@ final class UpdateController: ObservableObject {
     /// Unlike adapter commands this does not claim completion of a fresh cycle.
     func showAvailableUpdate() {
         // Sparkle has no window for an update that is waiting for a quiet moment.
-        if availability.automaticInstallation.resumeNow() { return }
+        if availability.installWaitingUpdate() { return }
         Self.presentAvailableUpdate(enabled: enabled, available: updateAvailable) {
             controller.checkForUpdates(nil)
         }
@@ -195,8 +221,16 @@ final class UpdateController: ObservableObject {
         // Sparkle may transfer control to an OS-owned updater and terminate us.
         // Do not report adapter success without native completion/recovery proof.
         guard context == nil else { throw ControlRegistryFailure.unsupported }
-        // Already found and downloaded; the menu offers it as Update Available.
-        if availability.automaticInstallation.isWaiting { return }
+        if availability.automaticInstallation.isWaiting {
+            // Already downloaded, and Sparkle has no window for it.
+            let alert = NSAlert()
+            alert.messageText = "An update is ready"
+            alert.informativeText = "Softmax will restart to finish installing it. Otherwise it installs by itself once you stop using Softmax."
+            alert.addButton(withTitle: "Install and Restart")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn { availability.installWaitingUpdate() }
+            return
+        }
         try await availability.command.run(context: context, available: {
             // canCheckForUpdates alone permits existing sessions. Never attach
             // this command's completion to a pre-existing/background cycle.
