@@ -62,7 +62,7 @@ struct PluginsSettings: View {
                 set: { model.plugins.setEnabled($0, id: descriptor.id) }))
                 .labelsHidden().toggleStyle(.switch)
                 .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                    route: "plugins", role: "switch", label: descriptor.name,
+                    route: "plugins", role: "toggle", label: descriptor.name,
                     verbs: ["toggle"], failure: model.appControlFailure)
         }
     }

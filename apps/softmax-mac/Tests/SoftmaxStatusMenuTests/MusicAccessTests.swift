@@ -54,15 +54,13 @@ final class MusicAccessTests: XCTestCase {
                        "macOS refused to let Softmax control Spotify or Apple Music")
     }
 
-    /// Watches the row's height, not its registration: the app surface contract has no
-    /// "plugins" route yet, so no control on the Plugins page can register.
     func testTheRowAppearsAndGoesAwayWithTheRefusal() async {
         let answer = ScriptAnswer(Self.refusal)
         let music = AppleScriptMusicController(running: { _ in true }, execute: { _, _ in answer.result })
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "plugins" }
         let hosted = NSHostingView(rootView: VStack {
             Text("Music")
-            MusicAccessRow(music: music, registry: registry, failure: { _ in }, openAutomation: {})
+            MusicAccessRow(music: music, registry: registry, failure: { XCTFail("Registration failed: \($0)") }, openAutomation: {})
         }.frame(width: 700))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -80,6 +78,9 @@ final class MusicAccessTests: XCTestCase {
         _ = await music.run(.play, on: .spotify, within: .seconds(1))
         let shown = await waitFor { hosted.fittingSize.height > empty }
         XCTAssertTrue(shown, "A refusal shows the row")
+        let registered = await waitFor { !registry.registrationInventory().isEmpty }
+        XCTAssertTrue(registered, "The row's button registers")
+        XCTAssertEqual(registry.registrationInventory().map(\.id), ["settings.plugins.music-control.automation"])
 
         answer.result = Self.playing
         _ = await music.run(.nowPlaying, on: .spotify, within: .seconds(1))

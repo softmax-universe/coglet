@@ -19,6 +19,9 @@ final class SettingsPolicyTests: XCTestCase {
         XCTAssertEqual(SettingsTab.plugins.symbol, "puzzlepiece.extension")
         for (tab, routes) in aliases {
             XCTAssertEqual(SettingsTab(route: tab.route), tab)
+            XCTAssertNoThrow(try AppCBORCodec.validate("app-location", .map([
+                .init("window", .text("settings")), .init("route", .text(tab.route))])),
+                "Controls on a page can only register if the contract has its route")
             for route in routes { XCTAssertEqual(SettingsTab(route: route), tab) }
         }
         XCTAssertNil(SettingsTab(route: "unknown"))

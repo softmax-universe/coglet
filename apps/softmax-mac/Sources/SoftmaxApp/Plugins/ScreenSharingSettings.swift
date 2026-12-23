@@ -1,5 +1,11 @@
+import CryptoKit
 import SoftmaxCore
 import SwiftUI
+
+/// Hashed, so a host name never becomes a control ID that an app surface reader can list.
+func discoveredComputerControlID(_ id: String) -> String {
+    "settings.plugins.screen-sharing.add." + SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+}
 
 /// Settings -> Plugins -> Screen Sharing: saved computers (voice-addressable) and discovered
 /// suggestions. Every control is `.localOnlySetting`, so none is guest-invokable.
@@ -22,7 +28,11 @@ struct ScreenSharingSettings: View {
             addRow
             if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
         }
-        .onAppear { computers = store.load(); discoverer.startBrowsing() }
+        .onAppear {
+            computers = store.load()
+            // Tests and design captures must not search the local network.
+            if !model.testing { discoverer.startBrowsing() }
+        }
         .onDisappear { discoverer.stopBrowsing() }
         Section("Discovered") {
             let suggestions = discoverer.discovered.filter { found in
@@ -32,8 +42,8 @@ struct ScreenSharingSettings: View {
             ForEach(suggestions) { found in
                 SettingsRow(title: found.name, subtitle: found.host) {
                     Button("Add") { add(name: found.name, aliases: [], host: found.host) }
-                        .localOnlySetting(id: "settings.plugins.screen-sharing.add.\(found.id)", registry: model.appControls,
-                            route: "plugins", label: "Add \(found.name)", failure: model.appControlFailure)
+                        .localOnlySetting(id: discoveredComputerControlID(found.id), registry: model.appControls,
+                            route: "plugins", label: "Add discovered computer", failure: model.appControlFailure)
                 }
             }
             if discoverer.tailscaleAvailable {
@@ -50,16 +60,16 @@ struct ScreenSharingSettings: View {
             HStack(spacing: 8) {
                 TextField("Name", text: computer.name).frame(width: 120)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).name", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "Computer name", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "Computer name", failure: model.appControlFailure)
                 TextField("Aliases (comma separated)", text: Binding(
                     get: { computer.wrappedValue.aliases.joined(separator: ", ") },
                     set: { computer.wrappedValue.aliases = Self.splitAliases($0) }))
                     .frame(width: 150)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).aliases", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "Computer aliases", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "Computer aliases", failure: model.appControlFailure)
                 TextField("Host", text: computer.host).frame(width: 150)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).host", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "Computer host", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "Computer host", failure: model.appControlFailure)
                 Button("Save") { persist() }
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).save", registry: model.appControls,
                         route: "plugins", label: "Save computer", failure: model.appControlFailure)
@@ -77,13 +87,13 @@ struct ScreenSharingSettings: View {
             HStack(spacing: 8) {
                 TextField("Name", text: $newName).frame(width: 120)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.name", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "New computer name", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "New computer name", failure: model.appControlFailure)
                 TextField("Aliases", text: $newAliases).frame(width: 120)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.aliases", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "New computer aliases", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "New computer aliases", failure: model.appControlFailure)
                 TextField("Host", text: $newHost).frame(width: 150)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.host", registry: model.appControls,
-                        route: "plugins", role: "textfield", label: "New computer host", failure: model.appControlFailure)
+                        route: "plugins", role: "text_field", label: "New computer host", failure: model.appControlFailure)
                 Button("Add") {
                     if add(name: newName, aliases: Self.splitAliases(newAliases), host: newHost) {
                         newName = ""; newAliases = ""; newHost = ""

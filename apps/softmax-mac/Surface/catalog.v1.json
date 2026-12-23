@@ -1733,6 +1733,10 @@
         {
           "op": "literal",
           "value": "connectedapps"
+        },
+        {
+          "op": "literal",
+          "value": "plugins"
         }
       ],
       "op": "union"
