@@ -3,8 +3,9 @@
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 
-pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may load more when you scroll down with chrome_act, and other pages of it, such as Next, were not searched. Parts in another site's frame can't be seen.";
-const SAME_PAGE: &str = "This shows the same as a page you have already read. If you made up this address, it does not work here: press the page's own link instead, such as Next, with chrome_act.";
+pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may be longer than what has loaded, so call chrome_load_more and look again. Other pages of it, such as Next, were not searched either. Parts in another site's frame can't be seen.";
+const SAME_PAGE: &str = "This is the same page that you have already read, not a new one. The address was a guess that this site ignores, so nothing past the first page has been read yet. Go back to chrome_act and click the page's own link, such as Next.";
+pub const CUT: &str = "that address is not complete: the part after ? is left out of lists of links. Press the link itself with chrome_act";
 const NOT_KEPT: &str = "This tab closes when you finish, and the edits with it. If the person should see it, call chrome_keep with why \"result\".";
 const COUNT: &str =
     "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head.";
@@ -34,6 +35,12 @@ impl Hints {
         }
     }
 
+    /// Links whose address goes on after a question mark are listed without that part.
+    pub fn cut_address(&self, args: &Map<String, Value>) -> bool {
+        let url = args.get("url").and_then(Value::as_str);
+        url.is_some_and(|url| url.contains('\u{2026}'))
+    }
+
     pub fn opened(&mut self, out: &mut Value) {
         // Another address in a tab that was kept leaves it kept.
         if self.tab.is_none() {
@@ -59,6 +66,36 @@ impl Hints {
             out["note"] = json!(NOT_KEPT);
         }
     }
+}
+
+pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Value)> {
+    (capability == "browser.load_more").then(|| {
+        (
+            "chrome_load_more",
+            "Scroll a page to its end again and again until its list has stopped growing. Use it before you say that something is not in a list or feed, or how many there are.",
+            json!({"tab_id": {"type": "integer"}}),
+            json!(["tab_id"]),
+        )
+    })
+}
+
+pub(super) fn loaded(raw: &Value) -> Value {
+    let grew = raw["grew"].as_u64().unwrap_or(0) > 0;
+    let note = match (grew, raw["more"] == true, raw["background"] == true) {
+        (_, true, _) => {
+            "It was still growing after 12 seconds. Look in what there is, and call this again for more."
+        }
+        (true, ..) => {
+            "More has loaded, and that was all of it. Now look again with chrome_query or chrome_snapshot."
+        }
+        (false, _, true) => {
+            "Nothing more loaded. The tab is in the background, where some lists do not grow. Say so if the person expects more."
+        }
+        (false, ..) => {
+            "Nothing more to load by scrolling. The page may still have a link such as Next or a button such as Show more."
+        }
+    };
+    json!({"tab_id": raw["tab_id"].as_u64(), "grew": grew, "note": note})
 }
 
 /// `text` is an extract: tables have cells between tabs, and lists of links an address.

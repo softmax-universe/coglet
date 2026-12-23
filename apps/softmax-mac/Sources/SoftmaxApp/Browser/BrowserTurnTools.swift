@@ -27,6 +27,7 @@ public final class BrowserTurnTools {
         "browser.watch": "Look at a part of a page again later and notify the person",
         "browser.watches": "List or stop what is being watched",
         "browser.print": "Open Chrome's print window for a task tab after the task",
+        "browser.load_more": "Scroll a task tab until its list has stopped growing",
         "browser.aloud": "Read a page or a text aloud",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
@@ -58,6 +59,7 @@ public final class BrowserTurnTools {
         "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
         "browser.watches": ("task.watches", ["action", "id"]),
         "browser.print": ("task.print", ["tab_id"]),
+        "browser.load_more": ("task.load_more", ["tab_id"]),
         "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"])
     ]
     /// The argument that names a site the person may still have to allow.

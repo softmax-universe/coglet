@@ -577,7 +577,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.aloud", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
-            "browser.media", "browser.open", "browser.picture", "browser.print", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.load_more", "browser.media", "browser.open", "browser.picture", "browser.print", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
             "browser.watch", "browser.watches"
         ])
     }

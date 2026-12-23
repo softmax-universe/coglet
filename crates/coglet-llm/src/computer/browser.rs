@@ -20,7 +20,7 @@ pub mod watch;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 26] = [
+pub const OPERATIONS: [&str; 27] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -32,6 +32,7 @@ pub const OPERATIONS: [&str; 26] = [
     "browser.watch",
     "browser.watches",
     "browser.print",
+    "browser.load_more",
     "browser.aloud",
     "browser.snapshot",
     "browser.extract",
@@ -236,7 +237,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         _ => tabs::tool(capability)
             .or_else(|| media::tool(capability))
             .or_else(|| watch::tool(capability))
-            .or_else(|| output::tool(capability))?,
+            .or_else(|| output::tool(capability))
+            .or_else(|| hints::tool(capability))?,
     };
     Some((
         name,
@@ -301,6 +303,9 @@ impl Session {
             return Err("only the arguments in the tool's schema are allowed");
         }
         self.hints.asked(capability, &args);
+        if self.hints.cut_address(&args) {
+            return Err(hints::CUT);
+        }
         let tabless = matches!(
             capability,
             "browser.open"
@@ -512,15 +517,16 @@ impl Session {
                 }
                 out
             }
-            "browser.list_tabs" | "browser.arrange_tabs" => {
-                self.read_page = true;
-                tabs::result(capability, raw)
-            }
-            "browser.media" | "browser.watch" | "browser.watches" => {
+            "browser.list_tabs"
+            | "browser.arrange_tabs"
+            | "browser.media"
+            | "browser.watch"
+            | "browser.watches" => {
                 self.read_page = true;
                 match capability {
                     "browser.media" => media::result(raw),
-                    _ => watch::result(capability, raw),
+                    "browser.watch" | "browser.watches" => watch::result(capability, raw),
+                    _ => tabs::result(capability, raw),
                 }
             }
             "browser.picture" => {
@@ -530,6 +536,7 @@ impl Session {
                 about
             }
             "browser.save_text" => media::saved(raw),
+            "browser.load_more" => hints::loaded(raw),
             "browser.print" | "browser.aloud" => output::result(capability, raw),
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]

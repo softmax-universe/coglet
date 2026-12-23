@@ -52,3 +52,21 @@ fn many_rows_are_for_a_script() {
     let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":"a\t1\n"}));
     assert!(out.get("note").is_none());
 }
+
+#[test]
+fn a_list_that_grows_says_whether_it_is_complete() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    let mut note = |raw: Value| chrome.result("browser.load_more", &raw)["note"].to_string();
+    assert!(note(json!({"tab_id":1,"grew":4,"more":false})).contains("that was all"));
+    assert!(note(json!({"tab_id":1,"grew":9,"more":true})).contains("still growing"));
+    assert!(
+        note(json!({"tab_id":1,"grew":0,"more":false,"background":true})).contains("background")
+    );
+    let cut = json!({"url":"https://s.example/parts?\u{2026}"});
+    assert!(
+        chrome
+            .request("browser.open", cut)
+            .unwrap_err()
+            .contains("Press the link")
+    );
+}
