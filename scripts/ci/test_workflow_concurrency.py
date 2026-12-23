@@ -10,9 +10,11 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-MAIN_WORKFLOWS = ("softmax-mac-deep.yml", "swift.yml", "wamr-platforms.yml")
+MAIN_WORKFLOWS = ("softmax-mac-deep.yml", "swift.yml", "wamr-platforms.yml",
+                  "hub-work-host.yml")
 PR_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml", "softmax-mac-deep.yml",
-                "rust-deep.yml", "conformance-deep.yml", "go-deep.yml", "docs-browser.yml")
+                "rust-deep.yml", "conformance-deep.yml", "go-deep.yml", "docs-browser.yml",
+                "hub-work-host.yml")
 
 
 def expression(source, context):
@@ -77,7 +79,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
 
     def test_unrelated_label_cannot_cancel_explicit_qualification(self):
         for name in ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml",
-                     "go-deep.yml", "docs-browser.yml"):
+                     "go-deep.yml", "docs-browser.yml", "hub-work-host.yml"):
             with self.subTest(workflow=name):
                 requested = concurrency(name, "pull_request", pr=7, label="full-ci")
                 unrelated = concurrency(name, "pull_request", pr=7, label="docs")

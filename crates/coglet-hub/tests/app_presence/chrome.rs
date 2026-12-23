@@ -275,7 +275,8 @@ async fn naming_chrome_beats_the_game_in_front() {
 }
 
 /// The app offers `browser.task`, so the coglets do the task: from the request to a
-/// press with the app's card, and an answer that says it was sent.
+/// press with the app's card, and an answer that says it was sent. The person speaks, and
+/// then turns the setting off.
 #[cfg(feature = "chrome-coglets")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn coglets_do_a_whole_task_with_the_apps_catalog() {
@@ -315,18 +316,23 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
     .await
     .unwrap();
     // Every operation the app can have, with the two that ask for coglets.
-    let mut catalog: Vec<Value> = coglet_llm::computer::CAPABILITIES
+    let catalog: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .filter(|name| **name != "context.now")
         .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
         .collect();
-    catalog.push(json!({"name":"browser.press","parameters":{"type":"object"}}));
-    let mut app = register(
-        root,
-        json!({"kind":"register","domain":"computer","device":hub.id().to_string(),
-            "match_rules":[],"catalog":catalog}),
-    )
-    .await;
+    // The app takes these two out when the person turns the setting off, and registers again.
+    let id = hub.id().to_string();
+    let registration = |tasks: bool| {
+        let mut offered = catalog.clone();
+        if tasks {
+            offered.push(json!({"name":"browser.press","parameters":{"type":"object"}}));
+        } else {
+            offered.retain(|tool| tool["name"] != "browser.task");
+        }
+        json!({"kind":"register","domain":"computer","device":id,"match_rules":[],"catalog":offered})
+    };
+    let mut app = register(root, registration(true)).await;
 
     let pairing = runtime.face.handle().pairing().clone();
     let service = runtime.face.clone();
@@ -357,7 +363,13 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
     };
     let says = |text: &str| json!({"role":"assistant","content":text});
     let words = "Send the form on a.example in Chrome";
-    say(&mut c, "web", words).await;
+    let spoken = Message::ConversationTurn {
+        text: words.into(),
+        turn_id: "web".into(),
+        source: Source::Voice,
+        focus_seq: Some(1),
+    };
+    conversation::write(&mut c.send, &spoken).await.unwrap();
     let script = [
         uses("chrome_task", json!({"task": words})),
         uses("open", json!({"url":"https://a.example/"})),
@@ -379,7 +391,7 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
             let reply = json!({"choices":[{"message":message}]}).to_string();
             response(stream, "application/json", reply.as_bytes()).await;
         }
-        seen
+        (seen, llm)
     });
     let page = json!({"tab_id":1,"nav_seq":4,"url":"https://a.example/","title":"A","truncated":false,
         "nodes":[{"ref":"e2","role":"button","name":"Send","interactive":true,"disabled":false}]});
@@ -418,7 +430,7 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
     assert_eq!(spoken, "I sent the form.");
     let press = json!({"tab_id":1,"nav_seq":4,"ref":"e2","summary":"Send it"});
     assert_eq!(pressed, [press]);
-    let seen = model.await.unwrap();
+    let (seen, llm) = model.await.unwrap();
     // The planner has one Chrome tool, and the coglets know the day and the language.
     let tools = seen[0]["tools"].to_string();
     assert!(tools.contains("chrome_task") && !tools.contains("chrome_open"));
@@ -427,6 +439,30 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
     assert!(asked.contains("Local time as they asked") && asked.contains("en-US"));
     let last = seen.last().unwrap()["messages"].to_string();
     assert!(last.contains("one_task"), "{last}");
+    assert!(seen[0]["messages"].to_string().contains("spoke aloud"));
+
+    // The same hub gives the next request the planner's own tools, and none that sends.
+    drop(app);
+    let _app = loop {
+        let mut again = UnixStream::connect(root.join("domains.sock"))
+            .await
+            .unwrap();
+        socket::write(&mut again, &registration(false))
+            .await
+            .unwrap();
+        // The hub may still be retiring the first registration.
+        if frame(&mut again).await["kind"] == "registered" {
+            break again;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    say(&mut c, "off", words).await;
+    let (stream, body) = request(&llm, "/v1/chat/completions").await;
+    let tools = body["tools"].to_string();
+    assert!(tools.contains("chrome_open") && !tools.contains("chrome_task"));
+    assert!(!tools.contains("press\""), "{tools}");
+    let reply = json!({"choices":[{"message":says("The form is ready.")}]}).to_string();
+    response(stream, "application/json", reply.as_bytes()).await;
 
     c.connection.close(0u32.into(), b"done");
     accept.await.unwrap();

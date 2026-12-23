@@ -355,16 +355,14 @@ impl Actor for EconomicsLedger {
                             && e.usage.micro_usd.is_some();
                         (ok, e.usage.clone(), e.stratum.clone(), e.predicted_p90_usd)
                     };
-                    if proven_complete {
-                        if let Some(stratum) = stratum_opt {
-                            self.calibrate_proven_delivery(
-                                stratum,
-                                pred_p90,
-                                &usage_clone,
-                                ctx,
-                                &mut fx,
-                            );
-                        }
+                    if proven_complete && let Some(stratum) = stratum_opt {
+                        self.calibrate_proven_delivery(
+                            stratum,
+                            pred_p90,
+                            &usage_clone,
+                            ctx,
+                            &mut fx,
+                        );
                     }
                     let proven_group_tokens = (proven_complete && usage_clone.total_tokens() > 0)
                         .then(|| usage_clone.total_tokens());

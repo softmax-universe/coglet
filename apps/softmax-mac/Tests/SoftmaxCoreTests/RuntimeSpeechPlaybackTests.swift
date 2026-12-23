@@ -18,7 +18,9 @@ import FaceMac
     func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws {
         scheduled += 1; callbacks.append(completion)
     }
+    var flushed = 0
     func stop() { stopped += 1; renderedFrames = 0 }
+    func flush() { flushed += 1; renderedFrames = 0 }
 }
 @MainActor private final class BridgeKeys: PushToTalkKeySource {
     var onEvent: ((PushToTalkKeyEvent) -> Void)?
@@ -51,6 +53,27 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(synth.completions.count, 1, "old stream must not synthesize after a new press")
         XCTAssertEqual(delayedResult, "conflict")
         player.stop(); ptt.shutdown()
+    }
+    @MainActor func testOutputStaysReadyBetweenChunksAndStopsBeforeTheMicrophoneOpens() {
+        let keys = BridgeKeys(); let ptt = PushToTalk(keys: keys, audio: BridgeCapture())
+        ptt.permissions = .init(microphone: .granted, inputMonitoring: .granted); ptt.start()
+        let synth = BridgeTestSynthesis(); let device = BridgeTestDevice()
+        // The app's own wrapper must pass both kinds of stop through.
+        let sink = FaceSpeechSink(device: ObservedFacePlayback(device: device))
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: sink), synthesis: synth)
+        ptt.stopPlayback = { player.stop() }
+        let frame = PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+        for chunk in 0..<2 {
+            player.enqueue(text: "sentence", stream: "s", chunk: UInt64(chunk), final: chunk == 1) { _ in }
+            synth.completions[chunk](.success([frame])); device.callbacks[chunk]()
+        }
+        XCTAssertEqual(device.scheduled, 2)
+        XCTAssertGreaterThan(device.flushed, 0)
+        XCTAssertEqual(device.stopped, 0)
+        ptt.willStartCapture = { XCTAssertEqual(device.stopped, 1) }
+        keys.onEvent?(.press)
+        XCTAssertEqual(ptt.state, .listening); XCTAssertEqual(device.stopped, 1)
+        ptt.shutdown()
     }
     @MainActor func testExpiredSynthesisCannotStartNativePlayback() throws {
         let ptt = PushToTalk(keys: BridgeKeys(), audio: BridgeCapture())
