@@ -466,20 +466,23 @@ fn receipt_waits_for_drain(accepted: bool, over_socket: bool) {
     if over_socket {
         // Header and body reads each pump once. Only the refused frame's retry
         // pumps again before the send succeeds.
-        use std::io::Write;
-        let mut pumps = 0;
-        session.test_set_pump_hook(Box::new(move |_, _| {
-            pumps += 1;
-            if pumps > 2 {
-                drain();
-            }
-        }));
-        let (mut server, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
-        peer.write_all(&u32::try_from(raw.len()).unwrap().to_be_bytes())
-            .unwrap();
-        peer.write_all(&raw).unwrap();
-        peer.shutdown(std::net::Shutdown::Write).unwrap();
-        crate::socket::serve_prepared_test_session(&mut server, &mut session).unwrap();
+        #[cfg(all(unix, feature = "native-engine"))]
+        {
+            use std::io::Write;
+            let mut pumps = 0;
+            session.test_set_pump_hook(Box::new(move |_, _| {
+                pumps += 1;
+                if pumps > 2 {
+                    drain();
+                }
+            }));
+            let (mut server, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            peer.write_all(&u32::try_from(raw.len()).unwrap().to_be_bytes())
+                .unwrap();
+            peer.write_all(&raw).unwrap();
+            peer.shutdown(std::net::Shutdown::Write).unwrap();
+            crate::socket::serve_prepared_test_session(&mut server, &mut session).unwrap();
+        }
     } else {
         drain();
         assert_eq!(session.send(&raw, 1000), 0);
