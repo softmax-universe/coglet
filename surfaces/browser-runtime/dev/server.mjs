@@ -1,18 +1,18 @@
 // Runs a real cogorad for development: `node dev/server.mjs COGORAD`. It treats
 // everyone on this machine as one user, so it binds to loopback, and it stores
 // the demo coglets. Everything is gone when it ends.
+//
+// Babybear answers if it gets a model: `node dev/server.mjs COGORAD COGORA_ADAPTER
+// KEY_FILE`, with the path of a file that holds an OpenAI API key.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { caller, demos, store as storeAt } from "./store.mjs";
 
 const root = new URL("../", import.meta.url);
 export const USER = "dev";
-const BUDGETS = {
-  compute: 50_000_000, compute_mode: "wamr-2.4.3-fast-cumulative-v1", memory_pages: 256,
-  wall_time_us: 1_000_000, max_events: 64, host_bytes: 1_048_576,
-};
 
 const freePort = () => new Promise((resolve) => {
   const server = createServer().listen(0, "127.0.0.1", () => {
@@ -21,7 +21,9 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
-export async function serve({ cogorad, port, log = "warn" }) {
+/** `chat` starts the chat adapter: `{ adapter, key, url }`, its program, the file with
+ *  the key, and the address of the model if it is not OpenAI's. */
+export async function serve({ cogorad, chat, port, log = "warn" }) {
   port ??= await freePort();
   const url = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(`${tmpdir()}/coglet-cogora-`);
@@ -43,28 +45,29 @@ export async function serve({ cogorad, port, log = "warn" }) {
     daemon.once("exit", resolve);
     daemon.kill();
   });
-  const close = () => stop().then(() => rmSync(dir, { recursive: true, force: true }));
+  let model;
+  const close = () => (model?.kill(), stop()).then(() => rmSync(dir, { recursive: true, force: true }));
 
-  async function call(method, path, body) {
-    const headers = body && { "content-type": "application/json" };
-    const response = await fetch(url + path, { method, headers, body: body && JSON.stringify(body) });
-    const text = await response.text();
-    return { status: response.status, body: text && JSON.parse(text) };
-  }
+  const call = caller(url);
   /** Store a coglet that may send to everything of the user when Cogora runs it. */
-  async function store(name, wasm, manifest, budgets = {}) {
+  async function store(name, wasm, manifest, budgets) {
     const path = `/user/${USER}/demo/${name}`;
-    const { status, body } = await call("POST", "/v1/coglets", {
-      path, wasm_b64: readFileSync(new URL(`build/${wasm}`, root)).toString("base64"),
-      manifest: { version: "1.0", exclusive_outputs: [], ...manifest, budgets: { ...BUDGETS, ...budgets } },
-      route_targets: [`/user/${USER}`],
-    });
-    if (status !== 201) throw new Error(`storing ${path}: ${status} ${JSON.stringify(body)}`);
+    await storeAt(call, path, { wasm, ...manifest }, { budgets, route_targets: [`/user/${USER}`] });
     return path;
   }
 
   await start();
-  const demos = JSON.parse(readFileSync(new URL("guests/manifests.json", root)));
+  process.once("exit", () => { model?.kill(); daemon.kill(); }); // Also after an error.
+  if (chat) {
+    const catalog = JSON.parse(readFileSync(new URL("guests/chat.catalog.json", root)));
+    const made = await call("POST", "/v1/adapters", { name: "Chat model", catalog: { adapter_id: "chat-model", ...catalog } });
+    if (made.status !== 201) throw new Error(`registering the chat adapter: ${JSON.stringify(made)}`);
+    writeFileSync(`${dir}/chat.token`, made.body.token, { mode: 0o600 });
+    model = spawn(chat.adapter, [
+      "chat", "--cogora-url", url.replace("http", "ws"), "--adapter-token-file", `${dir}/chat.token`,
+      "--api-key-file", chat.key, ...(chat.url ? ["--model-url", chat.url] : []),
+    ], { stdio: "inherit", env: { ...process.env, RUST_LOG: log } });
+  }
   for (const [name, { wasm, ...manifest }] of Object.entries(demos)) await store(name, wasm, manifest);
   // The one that Cogora runs itself.
   const started = await call("POST", `/v1/coglets/user/${USER}/demo/echo:start`);
@@ -73,8 +76,10 @@ export async function serve({ cogorad, port, log = "warn" }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { url, close } = await serve({ cogorad: process.argv[2], port: 8787 });
+  const [cogorad, adapter, key] = process.argv.slice(2);
+  const { url, close } = await serve({ cogorad, chat: adapter && { adapter, key }, port: 8787 });
   process.on("SIGINT", () => close().then(() => process.exit()));
   console.log(`Open ${url}/runtime/ in two tabs. Launch /user/${USER}/demo/page-counter or page-chat there.`);
+  if (!adapter) console.log("Babybear has no model, so it only makes faces.");
   console.log(`Cogora itself runs /user/${USER}/demo/echo.`);
 }

@@ -83,6 +83,7 @@ name = "coglet-page-guests"
 version = "0.1.0"
 dependencies = [
  "coglet-guest-rust",
+ "serde",
  "serde_json",
 ]
 

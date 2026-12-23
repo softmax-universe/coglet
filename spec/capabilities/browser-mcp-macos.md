@@ -56,6 +56,11 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
+- **App presence for one web origin:** The extension MAY tell pages of
+  `https://cogora.nexus.softmax.com` whether the Softmax app is connected to it, as
+  `{running: true | false | null}`, where `null` means unknown. A page uses this to
+  leave Babybear to the app. `externally_connectable` MUST name only that origin.
+  The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
