@@ -10,7 +10,7 @@ pub const CUT: &str = "that address is not complete: the part after ? is left ou
 const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not kept go with it. If the person should see it, call chrome_keep with why \"result\".";
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
-const MOVED: &str = "Compare the page below with the request before you say that it is done. A heading moves without what stands under it, so move those parts too. If something is there twice now, or a new part should have replaced an old one, take the old one out.";
+const MOVED: &str = "Compare the page below with the request before you say that it is done. A heading moves without what stands under it, so move those parts too. If something is there twice now and they did not ask for that, or a new part should have replaced an old one, take the old one out.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
 const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
 const ONE_PAGE: &str = "If what was asked for is in this text, or they asked only about this page, answer. Otherwise do not say yet that it is missing, because this is only one page as far as it has loaded. If it is a list or feed, call chrome_load_more now and read again. If not, open the two or three links of the page that may lead there, and the likely ones on the pages behind them.";
@@ -177,7 +177,7 @@ impl Hints {
         .join(" ");
         if !note.trim().is_empty() {
             out["note"] = json!(note.trim());
-        } else if self.began && out["note"].is_null() {
+        } else if self.began && (out["note"].is_null() || out["note"] == COUNT) {
             out["note"] = json!(BEGAN);
         }
     }
@@ -217,7 +217,7 @@ impl Hints {
             && out["opened_tabs"].is_null()
         {
             out["note"] = json!(UNCHANGED);
-        } else if self.began && out["note"].is_null() {
+        } else if self.began && (out["note"].is_null() || out["note"] == COUNT) {
             out["note"] = json!(BEGAN);
         }
     }
@@ -244,7 +244,7 @@ impl Hints {
                 NOT_KEPT
             });
         }
-        if self.moves && out["completed_edits"].as_u64() > Some(0) {
+        if self.moves && out["stopped_because"] == "done" {
             let note = out["note"].as_str().unwrap_or("");
             out["note"] = json!(format!("{MOVED} {note}").trim_end());
         }

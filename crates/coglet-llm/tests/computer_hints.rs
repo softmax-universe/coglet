@@ -206,7 +206,11 @@ fn a_question_about_a_beginning_asks_for_older_entries() {
     ] {
         let mut chrome = Session::new(UNIX_EPOCH);
         chrome.about(asked);
-        let out = chrome.result("browser.open", &page(1, "Notes"));
+        chrome.queries = true;
+        let mut table = page(1, "Notes");
+        let row = json!({"ref":"e1","role":"row","name":"4.1 | Dark mode follows the system"});
+        table["nodes"] = json!([row, row, row, row]);
+        let out = chrome.result("browser.open", &table);
         assert_eq!(out["note"].to_string().contains("older entries"), noted);
         chrome.begin_reply();
         let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
