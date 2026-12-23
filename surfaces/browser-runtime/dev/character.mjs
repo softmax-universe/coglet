@@ -20,6 +20,7 @@ const [cogorad, adapter, out, given, pictures] = process.argv.slice(2);
 const answers = given ? JSON.parse(readFileSync(given)) : {};
 
 const drag = (id, x, y) => async ({ page }) => {
+  await page.locator("#world").evaluate((world) => world.scrollIntoView({ block: "center" })); // An answer may have opened a text.
   const box = await page.locator(`[data-thing=${id}]`).boundingBox(), world = await page.locator("#world").boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
