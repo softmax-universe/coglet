@@ -276,11 +276,12 @@ final class ShellModel: ObservableObject {
     }
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
+        music: AppleScriptMusicController(),
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()

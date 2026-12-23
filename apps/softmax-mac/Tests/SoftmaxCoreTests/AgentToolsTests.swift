@@ -30,6 +30,7 @@ import XCTest
         let manager: DisplaySurfaceManager
         let launcher: FakeLauncher
         let opener: FakeOpener
+        let music: FakeMusicPlayers
         let registry: PluginRegistry
         let cleanup: () -> Void
     }
@@ -42,14 +43,15 @@ import XCTest
                     RemoteComputer(id: "m2", name: "Studio", host: "studio.local")])
         let host = FakeHost()
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
-        let launcher = FakeLauncher(apps), opener = FakeOpener()
+        let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
-        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor] {
+        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
+                           MusicControlCore.descriptor] {
             registry.register(descriptor)
         }
-        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener },
+        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music,
                                         computers: store, isEnabled: { registry.isEnabled($0) })
-        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener,
+        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
 
@@ -61,8 +63,10 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
-        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect"])
+        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control"])
         rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
+        XCTAssertEqual(names(rig), ["screen_share.connect", "music.now_playing", "music.control"])
+        rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
         XCTAssertTrue(names(rig).isEmpty)
@@ -206,6 +210,21 @@ import XCTest
         let denied = await rig.tools.perform("screen_share.connect", ["computer": "Studio", "host": "x"])
         XCTAssertEqual(denied["error"] as? String, "Denied")
         XCTAssertEqual(rig.opener.opened.count, 1)
+    }
+
+    // MARK: music
+
+    func testMusicToolsReachThePlayerOnlyWhileEnabledAndWellFormed() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        rig.music.open = [.spotify: .playing]
+        let playing = await rig.tools.perform("music.now_playing", [:])
+        XCTAssertEqual(playing["title"] as? String, "Song on Spotify")
+        let denied = await rig.tools.perform("music.control", ["action": "play", "uri": "spotify:track:1"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
+        let off = await rig.tools.perform("music.control", ["action": "pause"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        XCTAssertEqual(rig.music.ran, ["now_playing on spotify"])
     }
 
     func testUnknownToolIsUnsupported() async throws {

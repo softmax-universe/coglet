@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 36] = [
+pub const CAPABILITIES: [&str; 38] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -17,6 +17,8 @@ pub const CAPABILITIES: [&str; 36] = [
     "display.list",
     "apps.launch",
     "screen_share.connect",
+    "music.now_playing",
+    "music.control",
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
