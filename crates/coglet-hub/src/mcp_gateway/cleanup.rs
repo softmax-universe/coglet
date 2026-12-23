@@ -98,7 +98,13 @@ impl SessionJournal {
         if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(GatewayError::Unavailable);
         }
-        let path = directory.join("sessions.sqlite3");
+        // SQLITE_OPEN_NOFOLLOW refuses a symlink anywhere in the path, including
+        // trusted ancestors such as macOS /var. The directory itself was opened
+        // O_NOFOLLOW above, so resolving here only rewrites its ancestors.
+        let path = directory
+            .canonicalize()
+            .map_err(|_| GatewayError::Unavailable)?
+            .join("sessions.sqlite3");
         let db_file = private_file(&path)?;
         db_file.sync_all().map_err(|_| GatewayError::Unavailable)?;
         dir.sync_all().map_err(|_| GatewayError::Unavailable)?;
