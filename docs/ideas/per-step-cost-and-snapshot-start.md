@@ -82,7 +82,7 @@ capacity measurement and does not isolate instantiation cost.
 | Class | Numerical budget | Evidence verdict |
 | --- | --- | --- |
 | Voice / Face | Not defined by the frozen phase-1 spec | Unqualified: no Face guest or voice trace executed |
-| Fast loop | 100 ms at 10 Hz; 16.667 ms at 60 Hz; 8.333 ms at 120 Hz are input-slot envelopes, not approved class p99 budgets | Synthetic 10 Hz run misses its slot envelope (98/100); actual fast-loop guest and 60/120 Hz are unqualified |
+| Fast loop | 100 ms at 10 Hz; 16.667 ms at 60 Hz; 8.333 ms at 120 Hz are input-slot envelopes, not approved class p99 budgets | Synthetic 10 Hz release runs missed 0/100 slots (2026-12-23; the 2026-12-14 dev-profile run missed 98/100); actual fast-loop guest and 60/120 Hz are unqualified |
 | Interpreted guest | Not defined by the frozen phase-1 spec | Unqualified: no interpreter/JS guest executed |
 
 The producer rejects 60/120 Hz (exit 1), and the frozen v1 validator rejects
