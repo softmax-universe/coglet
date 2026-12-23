@@ -86,7 +86,7 @@ final class StaleAdapterTests: XCTestCase {
         XCTAssertTrue(next.adapters.first?.running == true)
     }
 
-    func testAdapterWithLiveParentIsNotReaped() async throws {
+    @MainActor func testAdapterWithLiveParentIsNotReaped() async throws {
         let (root, dir, executable) = try install()
         defer { try? FileManager.default.removeItem(at: root) }
         let child = Process()
