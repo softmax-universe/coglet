@@ -14,13 +14,6 @@ pub trait MessageStore: Send + Sync {
     fn record(&self, sender: &str, action: &str, to: &str, receiver: &str) -> Result<()>;
 }
 
-/// The listed names, and those this coglet's own grants cover.
-#[derive(Clone)]
-pub(super) struct Binding {
-    pub(super) listed: Arc<BTreeSet<String>>,
-    pub(super) granted: BTreeSet<String>,
-}
-
 /// The hosted coordinators by coglet ID.
 pub type MessageServices = BTreeMap<String, Arc<Mutex<RuntimeService>>>;
 /// The current time on the clock of the given coglet.
@@ -29,7 +22,6 @@ pub type MessageClock<'a> = dyn Fn(&mut RuntimeService) -> Result<u64> + 'a;
 /// The message router of one runtime.
 pub struct CogentMessages {
     names: CogentNamespace,
-    listed: Arc<BTreeSet<String>>,
     store: Arc<dyn MessageStore>,
 }
 
@@ -42,14 +34,12 @@ fn lock(service: &Mutex<RuntimeService>) -> Result<std::sync::MutexGuard<'_, Run
 impl RuntimeService {
     /// A listed message is the router's to end, never an adapter's.
     pub(super) fn is_message(&self, action: &Value) -> bool {
-        Self::listed_in(self.messages.as_ref(), action)
+        self.message_grants.is_some() && Self::listed_in(&self.state.message_names, action)
     }
-    pub(super) fn listed_in(binding: Option<&Binding>, action: &Value) -> bool {
-        binding.is_some_and(|b| {
-            action["capability"]
-                .as_str()
-                .is_some_and(|name| b.listed.contains(name))
-        })
+    pub(super) fn listed_in(names: &BTreeSet<String>, action: &Value) -> bool {
+        action["capability"]
+            .as_str()
+            .is_some_and(|name| names.contains(name))
     }
 
     /// A healthy coordinator's inbox holds the row with this ID.
@@ -73,22 +63,19 @@ impl RuntimeService {
 
 impl CogentMessages {
     pub fn new(names: CogentNamespace, store: Arc<dyn MessageStore>) -> Self {
-        let listed = Arc::new(names.messages().clone());
-        Self {
-            names,
-            listed,
-            store,
-        }
+        Self { names, store }
     }
 
     /// The admission catalog entry that makes every listed name known as both
     /// an action and an event. It is never part of an adapter catalog.
     pub fn catalog_entry(&self) -> Value {
-        json!({"events": *self.listed, "reads": [], "actions": *self.listed, "exclusive": []})
+        let listed = self.names.messages();
+        json!({"events": listed, "reads": [], "actions": listed, "exclusive": []})
     }
 
     /// Tell an opened coordinator the listed names and which its grants cover.
-    pub fn bind(&self, service: &mut RuntimeService, grants: &Value) {
+    pub fn bind(&self, service: &mut RuntimeService, grants: &Value) -> Result<()> {
+        let listed = self.names.messages();
         let owned = grants["coglet"] == service.state.runtime.manifest["id"];
         let granted = grants["operations"]
             .as_array()
@@ -96,13 +83,16 @@ impl CogentMessages {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-            .filter(|name| self.listed.contains(*name))
+            .filter(|name| listed.contains(*name))
             .map(str::to_owned)
             .collect();
-        service.messages = Some(Binding {
-            listed: self.listed.clone(),
-            granted,
-        });
+        service.message_grants = Some(granted);
+        if service.state.message_names != *listed {
+            let mut next = service.state.clone();
+            next.message_names = listed.clone();
+            service.commit_dispatch(next)?;
+        }
+        Ok(())
     }
 
     /// One pass over every hosted coglet's pending messages, in emit order.
@@ -174,7 +164,7 @@ impl CogentMessages {
                         && row["event"]["correlation_id"] == action["correlation_id"]
                         && row["event"]["kind"]
                             .as_str()
-                            .is_some_and(|kind| self.listed.contains(kind))
+                            .is_some_and(|kind| self.names.messages().contains(kind))
                 });
                 if !heard {
                     return Ok(Err(AddressError::PermissionDenied.code()));
@@ -274,10 +264,10 @@ impl CogentMessages {
                     .as_array()
                     .is_some_and(|all| all.contains(kind));
                 let granted = target
-                    .messages
+                    .message_grants
                     .as_ref()
                     .zip(kind.as_str())
-                    .is_some_and(|(b, name)| b.granted.contains(name));
+                    .is_some_and(|(granted, name)| granted.contains(name));
                 if !subscribed || !granted {
                     drop(target);
                     refuse("permission_denied")?;

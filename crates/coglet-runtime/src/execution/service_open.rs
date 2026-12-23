@@ -476,7 +476,7 @@ impl RuntimeService {
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
             active_work_request: None,
-            messages: None,
+            message_grants: None,
             #[cfg(feature = "native-engine")]
             calibrated_native_prepare: false,
             #[cfg(feature = "device")]
@@ -613,6 +613,7 @@ impl RuntimeService {
             checkpoint: None,
             clock_anchor: None,
             dispatch_order: Vec::new(),
+            message_names: Default::default(),
             dispatches: BTreeMap::new(),
             surface_epochs: BTreeMap::new(),
             staged_boundary: None,

@@ -11,7 +11,7 @@ impl DeviceHandler {
         if let Some(messages) = self.inner.messages.get() {
             // A target without grants of its own holds none for messages.
             let grants = self.effective_grants(coglet).unwrap_or_default();
-            messages.bind(service, &grants);
+            messages.bind(service, &grants)?;
         }
         if let Some(provider) = self.inner.entry_authorities.get(coglet) {
             #[cfg(feature = "native-engine")]
