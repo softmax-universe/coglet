@@ -18,13 +18,15 @@
 //!
 //! After [`Graph::next`] has failed once the graph has stopped for good: an answer
 //! to an old question could otherwise pass for the answer to a new one.
+#[cfg(feature = "native-engine")]
+use coglet_runtime::NativeEngine;
 use coglet_runtime::{
-    CheckpointChange, NativeEngine, RuntimeService, TrustedExtensionCatalog, cbor, digest,
+    CheckpointChange, Engine, RuntimeService, TrustedExtensionCatalog, cbor, digest,
 };
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -35,7 +37,9 @@ const SEND: &str = "router.send";
 const MESSAGE: &str = "router.message";
 /// Also holds a wake for each malformed call of one step, up to about 150.
 const QUEUE: usize = 1024;
+#[cfg(feature = "native-engine")]
 const RUNTIME_BYTES: u32 = 8 * 1024 * 1024;
+#[cfg(feature = "native-engine")]
 const STACK_BYTES: u32 = 64 * 1024;
 /// How often a waiting graph looks whether it was cancelled.
 const LOOK: Duration = Duration::from_millis(50);
@@ -130,14 +134,14 @@ enum Work {
     Outcome(String, std::result::Result<Value, Failure>),
 }
 
-struct Slot {
+struct Slot<E> {
     path: String,
     id: String,
     may: Vec<String>,
     knows: Vec<String>,
     budgets: Value,
     service: RuntimeService,
-    engine: NativeEngine,
+    engine: E,
     queue: VecDeque<Work>,
     /// Correlation ids of actions that wait for an outcome.
     open: BTreeMap<String, Value>,
@@ -157,7 +161,7 @@ struct Journal {
     bytes: usize,
 }
 
-impl Slot {
+impl<E> Slot<E> {
     /// Goes on in a new journal if this one has grown long.
     fn renew(&mut self) -> Result<()> {
         if self.journal.steps < JOURNAL_STEPS && self.journal.bytes < JOURNAL_BYTES {
@@ -182,8 +186,16 @@ impl Slot {
     }
 }
 
-pub struct Graph {
-    slots: Vec<Slot>,
+/// How a graph stands when no member has anything left to do right now.
+pub enum Turn {
+    /// A member sent this to [`OUTSIDE`].
+    Message(Message),
+    /// Calls are not answered yet, or a timer is due after this time.
+    Waiting(Option<Duration>),
+}
+
+pub struct Graph<E> {
+    slots: Vec<Slot<E>>,
     answers: (Sender<Answer>, Receiver<Answer>),
     /// Messages for the embedding program that it has not taken yet.
     out: VecDeque<Message>,
@@ -196,7 +208,8 @@ pub struct Graph {
     began: (u64, Instant),
     now: u64,
     stopped: bool,
-    _dir: tempfile::TempDir,
+    #[cfg(feature = "native-engine")]
+    _dir: Option<tempfile::TempDir>,
 }
 
 fn outcome_code(code: &str) -> &str {
@@ -282,12 +295,31 @@ fn text<'a>(value: &'a Value, name: &str) -> &'a str {
     value[name].as_str().unwrap_or_default()
 }
 
-impl Graph {
+#[cfg(feature = "native-engine")]
+impl Graph<NativeEngine> {
     pub fn open(members: Vec<Member>) -> Result<Self> {
         let dir = tempfile::Builder::new()
             .prefix("coglet-graph-")
             .tempdir()
             .map_err(|_| "no folder for the journals")?;
+        let mode = "wamr-2.4.3-fast-cumulative-v1";
+        let mut graph = Self::open_with(dir.path(), mode, members, |wasm, budgets| {
+            NativeEngine::new(wasm, budgets, RUNTIME_BYTES, STACK_BYTES)
+        })?;
+        graph._dir = Some(dir);
+        Ok(graph)
+    }
+}
+
+impl<E: Engine> Graph<E> {
+    /// Opens the members on any engine. `dir` is an empty folder for the journals,
+    /// which are of no use later. `compute_mode` names how the engine counts work.
+    pub fn open_with(
+        dir: &Path,
+        compute_mode: &str,
+        members: Vec<Member>,
+        mut engine: impl FnMut(Vec<u8>, &Value) -> Result<E>,
+    ) -> Result<Self> {
         let paths: BTreeSet<String> = members.iter().map(|m| m.path.clone()).collect();
         if paths.len() != members.len() || paths.contains(OUTSIDE) {
             return Err("every member needs its own path".into());
@@ -307,8 +339,13 @@ impl Graph {
             .enumerate()
             .map(|(n, member)| {
                 let path = member.path.clone();
-                open_member(member, &dir.path().join(format!("{n}.wal")))
-                    .map_err(|error| format!("{path} can't start: {error}"))
+                open_member(
+                    member,
+                    &dir.join(format!("{n}.wal")),
+                    compute_mode,
+                    &mut engine,
+                )
+                .map_err(|error| format!("{path} can't start: {error}"))
             })
             .collect::<Result<_>>()?;
         let now = wall_clock();
@@ -321,7 +358,8 @@ impl Graph {
             began: (now, Instant::now()),
             now,
             stopped: false,
-            _dir: dir,
+            #[cfg(feature = "native-engine")]
+            _dir: None,
         })
     }
 
@@ -347,6 +385,28 @@ impl Graph {
     /// when `active` turns false, when a member's step fails, or when nothing is left
     /// that could lead to a message.
     pub fn next(&mut self, host: &mut dyn Host, active: &dyn Fn() -> bool) -> Result<Message> {
+        loop {
+            if !active() {
+                self.stopped = true;
+                return Err("cancelled".into());
+            }
+            if let Turn::Message(message) = self.turn(host, Some(active))? {
+                return Ok(message);
+            }
+            // It never fails: the graph holds a sender too.
+            if let Ok(answer) = self.answers.1.recv_timeout(LOOK) {
+                self.answered(answer);
+            }
+        }
+    }
+
+    /// Runs what can run now, without waiting. For a program that must not block. It calls
+    /// this again after each answer, and when the time in [`Turn::Waiting`] is over.
+    pub fn poll(&mut self, host: &mut dyn Host) -> Result<Turn> {
+        self.turn(host, None)
+    }
+
+    fn turn(&mut self, host: &mut dyn Host, active: Option<&dyn Fn() -> bool>) -> Result<Turn> {
         if self.stopped {
             return Err("the graph has stopped".into());
         }
@@ -355,13 +415,13 @@ impl Graph {
         result
     }
 
-    fn run(&mut self, host: &mut dyn Host, active: &dyn Fn() -> bool) -> Result<Message> {
+    fn run(&mut self, host: &mut dyn Host, active: Option<&dyn Fn() -> bool>) -> Result<Turn> {
         loop {
-            if !active() {
+            if active.is_some_and(|active| !active()) {
                 return Err("cancelled".into());
             }
             if let Some(message) = self.out.pop_front() {
-                return Ok(message);
+                return Ok(Turn::Message(message));
             }
             while let Ok(answer) = self.answers.1.try_recv() {
                 self.answered(answer);
@@ -387,14 +447,17 @@ impl Graph {
                 self.step(n, host)?;
                 continue;
             }
-            let mut slots = self.slots.iter();
-            if !slots.any(|s| !s.open.is_empty() || s.timer.is_some()) {
+            let timer = self.slots.iter().filter_map(|s| s.timer).min();
+            if timer.is_none() && self.slots.iter().all(|s| s.open.is_empty()) {
                 return Err("nothing left to do".into());
             }
-            match self.answers.1.recv_timeout(LOOK) {
+            // An answer that came at once is taken first.
+            match self.answers.1.try_recv() {
                 Ok(answer) => self.answered(answer),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err("no answers".into()),
+                Err(_) => {
+                    let left = timer.map(|at| Duration::from_micros(at.saturating_sub(now)));
+                    return Ok(Turn::Waiting(left));
+                }
             }
         }
     }
@@ -572,9 +635,14 @@ fn address(path: &str) -> String {
     format!("coglet:{}", digest(path.as_bytes()))
 }
 
-fn open_member(member: Member, wal: &std::path::Path) -> Result<Slot> {
+fn open_member<E: Engine>(
+    member: Member,
+    wal: &Path,
+    compute_mode: &str,
+    engine: &mut dyn FnMut(Vec<u8>, &Value) -> Result<E>,
+) -> Result<Slot<E>> {
     let id = address(&member.path);
-    let budgets = json!({"compute": 500_000_000, "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+    let budgets = json!({"compute": 500_000_000, "compute_mode": compute_mode,
         "memory_pages": 256, "wall_time_us": 5_000_000, "max_events": 16, "host_bytes": 16_000_000});
     let capabilities: BTreeSet<&str> = member.may.iter().map(String::as_str).collect();
     let mut required = member.may.clone();
@@ -605,7 +673,7 @@ fn open_member(member: Member, wal: &std::path::Path) -> Result<Slot> {
         "initial_inbox_wakes": [], "initial_timers": [], "initial_llm_requests": []});
     let catalog = catalog(&capabilities)?;
     let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog.clone())?;
-    let engine = NativeEngine::new(member.wasm, &budgets, RUNTIME_BYTES, STACK_BYTES)?;
+    let engine = engine(member.wasm, &budgets)?;
     Ok(Slot {
         path: member.path,
         id,

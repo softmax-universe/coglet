@@ -403,6 +403,9 @@ jobs:
         run: cargo build --locked -p coglet-transform --bins
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --locked
+      # The Mac app's router is built with this feature.
+      - name: Chrome tasks done by coglets
+        run: scripts/ci/cargo-test -p coglet-hub --features chrome-coglets --lib --test app_presence --locked
 
   rust-runtime:
     needs: [source]

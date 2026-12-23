@@ -1,6 +1,7 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod backend;
 mod bridge;
+mod chrome;
 mod cleaner;
 pub mod clock;
 mod dispatcher;
