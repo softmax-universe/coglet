@@ -12,6 +12,7 @@
 use super::*;
 
 const KEY: &str = "checkpoint";
+const INBOX: &str = "/data/inbox.jsonl";
 
 /// Coordinator state that a plain setup cannot express.
 #[derive(Clone, Serialize, Deserialize)]
@@ -41,6 +42,15 @@ pub struct CheckpointChange<'a> {
     pub code: Option<&'a Value>,
     /// Queued events, by `source` and `seq`, that the guest will never see.
     pub without: &'a [(&'a str, u64)],
+    /// Leaves out what is finished: inbox rows before the first one whose wake
+    /// is still queued, and the ids of effects that are no longer open. Without
+    /// this, both grow for as long as the coglet lives.
+    ///
+    /// Rows are numbered from zero again, and so are the queued wakes. Only for
+    /// guests that notice this: a wake for a row they have already read means
+    /// that the file starts anew. An id can be used again afterwards, so the
+    /// caller must not repeat a step's `seed` either.
+    pub forget: bool,
 }
 
 impl RuntimeService {
@@ -97,6 +107,33 @@ impl RuntimeService {
             router.retain_ordinals(|n| n != ordinal);
         }
         let mut files = runtime.files.files().clone();
+        let mut ledger = runtime.ledger.clone();
+        if change.forget {
+            let rows = crate::boundary::inbox_shared(&runtime.files, runtime.contract_profile)?;
+            let first = inbox_wakes
+                .front()
+                .map_or(rows.len() as u64, |index| *index);
+            let mut inbox = Vec::new();
+            for (index, row) in rows.iter().skip(first as usize).enumerate() {
+                let mut row = row.clone();
+                row["index"] = json!(index);
+                serde_json::to_writer(&mut inbox, &row).map_err(|e| e.to_string())?;
+                inbox.push(b'\n');
+            }
+            if let Some(file) = files.get_mut(INBOX) {
+                *file = hex::encode(inbox);
+            }
+            inbox_wakes.iter_mut().for_each(|index| *index -= first);
+            router.renumber_inbox_wakes(first);
+            let open = |kind: &str, id: &str| match kind {
+                "timers" => runtime.pending_timers.contains_key(id),
+                "llm_requests" => runtime.pending_llm.contains_key(id),
+                _ => runtime.pending_actions.contains_key(id),
+            };
+            for (kind, ids) in ledger.iter_mut() {
+                ids.retain(|id| open(kind, id));
+            }
+        }
         let mut manifest = runtime.manifest.clone();
         if let Some(code) = change.code {
             files.retain(|path, _| !path.starts_with("/code/"));
@@ -155,7 +192,7 @@ impl RuntimeService {
             "manifest": manifest,
             "contract_profile": runtime.contract_profile,
             "initial_files": files,
-            "initial_effect_ids": runtime.ledger,
+            "initial_effect_ids": ledger,
             "initial_actions": actions,
             "initial_inbox_wakes": inbox_wakes,
             "initial_timers": timers.values().collect::<Vec<_>>(),

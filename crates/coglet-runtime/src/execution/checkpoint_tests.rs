@@ -195,6 +195,63 @@ fn used_effect_ids_and_the_clock_do_not_restart() {
 }
 
 #[test]
+fn a_checkpoint_can_forget_what_is_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let forget = CheckpointChange {
+        forget: true,
+        ..Default::default()
+    };
+    let rows = |s: &RuntimeService| {
+        let files = &s.state.runtime.files;
+        crate::boundary::inbox_shared(files, s.state.contract_profile).unwrap()
+    };
+    let old = busy(&dir.path().join("old"));
+    let whole = old.checkpoint(Default::default()).unwrap();
+    let before = rows(&open(&dir.path().join("whole"), &whole).unwrap());
+    assert_eq!(before.len(), 2);
+    let setup = old.checkpoint(forget).unwrap();
+    let path = dir.path().join("new");
+    drop(open(&path, &setup).unwrap());
+    let mut new = open(&path, &setup).unwrap();
+
+    // The row that was read is gone; the other is first now, and so is its wake.
+    let after = rows(&new);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["index"], 0);
+    assert_eq!(after[0]["event"], before[1]["event"]);
+    let wakes = new.state.router.events();
+    let wakes: Vec<_> = wakes.filter(|e| e["kind"] == "runtime.inbox").collect();
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0]["payload"]["index"], 0);
+    let ids = &new.state.runtime.ledger;
+    assert_eq!(ids["actions"].iter().collect::<Vec<_>>(), [OPEN]);
+    assert_eq!(ids["timers"].len(), 2);
+
+    // Nothing that was open is lost, and what is closed stays closed.
+    assert!(new.deliver_outcome(&outcome(CONSUMED), 3000).is_err());
+    let events: Vec<_> = finish(&mut new, "2")
+        .iter()
+        .flat_map(|r| r[0].as_array().unwrap().clone())
+        .collect();
+    assert_eq!(events.len(), 5, "{events:?}");
+    assert_eq!(rows(&new).len(), 2);
+    drop(new);
+    let new = open(&path, &setup).unwrap();
+
+    // With nothing open, nothing is left.
+    let setup = new.checkpoint(forget).unwrap();
+    assert_eq!(setup["initial_files"]["/data/inbox.jsonl"], "");
+    let none = json!({"actions": [], "timers": [], "llm_requests": []});
+    assert_eq!(setup["initial_effect_ids"], none);
+    let mut new = open(&dir.path().join("newer"), &setup).unwrap();
+    observe(&mut new, 9);
+    step(&mut new, "3", 9500, json!([emit(CONSUMED)])).unwrap();
+    assert_eq!(new.take_dispatches(9500).unwrap().len(), 1);
+    assert!(new.deliver_outcome(&outcome(CONSUMED), 9600).unwrap());
+    step(&mut new, "3", 9700, json!([])).unwrap();
+}
+
+#[test]
 fn a_journal_opens_only_with_its_own_checkpoint() {
     let dir = tempfile::tempdir().unwrap();
     let mut old = busy(&dir.path().join("old"));
@@ -221,7 +278,7 @@ fn a_journal_opens_only_with_its_own_checkpoint() {
 fn with(code: &Value) -> CheckpointChange<'_> {
     CheckpointChange {
         code: Some(code),
-        without: &[],
+        ..Default::default()
     }
 }
 

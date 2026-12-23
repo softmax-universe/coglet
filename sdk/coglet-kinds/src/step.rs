@@ -291,13 +291,18 @@ fn identity(saved: &str, source: &str) -> Option<String> {
     (source.strip_prefix("surface:") == Some(&digest)).then(|| saved.into())
 }
 
-/// Rows up to and including `upto` that no earlier wake has read.
+/// Rows up to and including `upto` that no earlier wake has read. A wake for a
+/// row that was read before means that the host removed the rows it no longer
+/// needs and numbers the rest from zero.
 fn read_inbox<H: Host>(
     ctx: &mut Context<'_, H>,
     index: &mut u64,
     offset: &mut u64,
     upto: u64,
 ) -> Result<Vec<Value>, HostError> {
+    if upto < *index {
+        (*index, *offset) = (0, 0);
+    }
     let mut rows = Vec::new();
     let mut line = Vec::new();
     while *index <= upto {
@@ -679,6 +684,27 @@ mod tests {
         let (actions, bodies) = host.sent();
         assert_eq!(bodies, ["1", &payload.to_string()]);
         assert_eq!(actions[1]["args"]["kind"], "session.settled");
+    }
+
+    #[test]
+    fn answers_are_read_when_the_host_has_removed_the_ones_before() {
+        let mut host = Fake::default();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        for (n, removed) in [false, true, false, true, true].into_iter().enumerate() {
+            host.message("x.y", &n.to_string()).unwrap();
+            let (sent, bodies) = host.sent();
+            assert_eq!(bodies, [n.to_string()]);
+            if removed {
+                host.files.insert(INBOX_PATH.into(), Vec::new());
+                host.inbox = 0;
+            }
+            host.answer(&sent[0], no.clone());
+            let timer = host.timers.pop().expect("the refusal was read");
+            host.wake("runtime.timer", timer).unwrap();
+            let (again, _) = host.sent();
+            host.answer(&again[0], json!({"status": "succeeded", "result": {}}));
+        }
     }
 
     #[test]
