@@ -142,6 +142,7 @@ dependencies = [
  "coglet-engine-wasmtime",
  "coglet-graph",
  "coglet-runtime",
+ "regex",
  "serde_json",
  "tempfile",
  "wasm-encoder 0.245.1",
