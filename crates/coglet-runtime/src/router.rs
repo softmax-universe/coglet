@@ -141,6 +141,15 @@ impl Router {
     pub(crate) fn retain_ordinals(&mut self, mut keep: impl FnMut(u64) -> bool) {
         self.queue.retain(|(ordinal, _)| keep(*ordinal));
     }
+    /// The inbox lost its first `gone` rows, none of which has a queued wake.
+    pub(crate) fn renumber_inbox_wakes(&mut self, gone: u64) {
+        let wakes = self.queue.iter_mut().map(|(_, event)| event);
+        for wake in wakes.filter(|e| e["kind"] == "runtime.inbox") {
+            if let Some(index) = wake["payload"]["index"].as_u64() {
+                wake["payload"]["index"] = index.saturating_sub(gone).into();
+            }
+        }
+    }
     pub fn len(&self) -> usize {
         self.queue.len()
     }

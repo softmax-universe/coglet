@@ -15,7 +15,7 @@ cp "$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_browser_core.wasm" build/web/
 
 cargo build --locked --example r3 --manifest-path core/Cargo.toml
 r3="$CARGO_TARGET_DIR/debug/examples/r3"
-for guest in babybear counter chat; do
+for guest in babybear counter chat cogent; do
   cargo rustc --locked --release --lib --target wasm32-wasip1 --features "$guest" \
     --manifest-path guests/Cargo.toml -- -C link-arg=--max-memory=16777216
   "$r3" "$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_page_guests.wasm" "build/$guest.wasm"

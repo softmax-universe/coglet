@@ -32,6 +32,7 @@ struct PermissionsSettings: View {
         Section("Screen awareness") {
             ScreenAwarenessSettings(adapter: model.screenAdapter, permitsPermissionRequests: !model.testing,
                 registry: model.appControls, failure: model.appControlFailure, refreshPermissions: model.refreshPermissions)
+            ScreenContextSettings(model: model)
         }
     }
 

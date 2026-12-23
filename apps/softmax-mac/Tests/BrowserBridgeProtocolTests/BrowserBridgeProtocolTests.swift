@@ -192,6 +192,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         defer { first.0.close() }
         let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
         XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        XCTAssertEqual(probe["context"]?["attention"], .bool(true))
         XCTAssertEqual(service.setupState(.chrome), .connected)
 
         service.disable(.chrome)
@@ -279,10 +280,30 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         }
         let click = obj(["kind": .string("click"), "ref": .string("e1")])
         XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([click])))
+        let hide: [String: BrowserJSON] = ["kind": .string("hide")]
+        let hideOne = hide.merging(["ref": .string("e1")]) { $1 }
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([.object(hide), .object(hideOne)])))
+        let hideBySelector = hide.merging(["selector": .string(".ad")]) { $1 }
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([.object(hideBySelector)])))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateStep(.object(hide), sensitive: true))
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch(Array(repeating: click, count: 21))))
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([])))
         let outOfRange = obj(["kind": .string("click_at"), "x_milli": .int(10_001), "y_milli": .int(0)])
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([outOfRange])))
+    }
+
+    func testQueryTakesAnExpressionAndNoScript() {
+        func valid(_ extra: [String: BrowserJSON]) -> Bool {
+            let args: [String: BrowserJSON] = ["tab_id": .int(7), "xpath": .string("//li"), "max_nodes": .int(50)]
+            return (try? BrowserOperationPolicy.validateGuest(operation: "browser.query", args: .object(args.merging(extra) { $1 }))) != nil
+        }
+        XCTAssertTrue(valid([:]))
+        XCTAssertTrue(valid(["ref": .string("e1"), "depth": .int(8), "columns": .array([.string("a/@href")])]))
+        for extra: [String: BrowserJSON] in [
+            ["script": .string("1")], ["selector": .string("li")], ["xpath": .string("")], ["max_nodes": .int(513)], ["depth": .int(9)],
+            ["xpath": .string(String(repeating: "a", count: 1_025))], ["columns": .array([])], ["columns": .array([.int(1)])],
+            ["columns": .array(Array(repeating: .string("a"), count: 13))]
+        ] { XCTAssertFalse(valid(extra), "\(extra)") }
     }
 
     func testOpenRejectsNonHTTPAndCredentialedURLs() {

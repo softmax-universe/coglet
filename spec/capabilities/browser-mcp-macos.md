@@ -84,7 +84,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   DOM, invoking `fetch()` / `XMLHttpRequest`, submitting forms, or bypassing
   `browser.sensitive`. Bulk text, table, and link extraction uses host-owned,
   fixed-code extractors (`browser.extract`) running inside the extension's
-  isolated world with zero guest code execution.
+  isolated world with zero guest code execution. `browser.query` takes an XPath
+  expression, which is data for the browser's own evaluator. It has no effects and
+  reads only the redacted copy that fixed code made of the page.
 - **Host-enforced `browser.batch` sensitive-effect barrier:** Every step in
   `browser.batch` MUST be checked by the extension's isolated-world executor
   before dispatch — enforcement NEVER relies on coglet honesty:
@@ -99,7 +101,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
-     `button[type="submit"]`, `input[type="submit"]`, `<form>` submission
+     `button[type="submit"]`, a `button` without a known type (unless it has no
+     form, sits in a banner that is not about a step that is hard to undo, and says
+     only that it closes something),
+     `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
      controls whose accessible name or host-classified origin rule matches
@@ -263,6 +268,19 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      been read in the turn, the app refuses, so that a page cannot steer the router to it.
      The person's own tab from an earlier turn is refused then too.
   3. The same barriers apply as in any other task tab.
+- **Where the person is looking:** The Mac app MAY ask what the person has in front of them
+  ([ADR-0063](../../docs/adr/0063-screen-facts-with-each-request.md)). It sends
+  `attention: true` in the private context of a `browser.tabs` request, and the answer then
+  has an `attention` field. This is a host decision and never part of a guest's result:
+  1. Without that field the extension MUST NOT note anything. `attention: false`, a lost
+     connection or a restart MUST make it forget, and open pages MUST stop noting.
+  2. The answer MUST NOT hold words that a page wrote. Those come only with a tab that a task
+     has joined, and pass the same redaction as a snapshot.
+  3. It MUST leave out private windows, blocked and unpermitted sites, password, payment
+     and code fields, and what a form field holds. Text selected in a rich editor MAY come
+     with a joined tab, since a snapshot has it too.
+  4. It keeps at most 20 clicks for at most 10 minutes, in memory only. Events that a page
+     made up MUST NOT count.
 - **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
   own last 8 browser tasks kept open or had joined. It names those tasks itself. The
   extension MUST refuse a tab that has since been closed, moved to another window or
@@ -309,9 +327,10 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 |---|---|---|---|---|
 | `browser.tabs` | `browser.control` | read | `{}` → `{connected: bool, browser: str(0..64), tabs: [0*128 {tab_id: TabId, url: BrowserUrl, title: str(0..256), active: bool, group_id?: u64, owned: bool}]}` | Lists up to 128 tabs. By default returns ONLY owned/task-group tabs (plus the user's active tab when explicitly joined), omitting non-owned background user tabs unless the user explicitly enables broader tab visibility in Settings; always strips URL userinfo and configured query secrets. |
 | `browser.open` | `browser.control` | action | `{url: BrowserUrl, tab_id?: TabId, task_label?: str(1..64)}` | Opens `url` in the task tab group (or navigates an owned `tab_id`) and returns an initial bounded snapshot. Rejects disallowed schemes/origins with `permission_denied`. |
-| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
+| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). What floats over the page comes first, up to half of the nodes. The rest keeps document order. If not everything fits, what is in view is kept first. Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
-| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. |
+| `browser.query` | `browser.control` | action | `{tab_id: TabId, xpath: str(1..1024), ref?: BrowserRef, columns?: [1*12 str(1..1024)], depth?: 0..8, max_nodes: 1..512}` | Evaluates one XPath 1.0 expression with the browser's own evaluator over a redacted, inert copy of the page, so neither the expression nor a condition in it can reach a credential field, a hidden form value or the query string of an address. It starts at `ref`, or at `<html>`. Returns `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), value?: str(0..4096), matched: 0..65536, nodes: [0*512 {ref?: BrowserRef, tag: str(1..64), depth: 0..8, text: str(0..1024), attrs: [0*24 {name: str(1..64), value: str(0..1024)}], cells?: [1*12 str(0..1024)], more?: 1..65536}], truncated: bool}`. `columns` are evaluated from each match and answered as `cells` in the same order. `depth` adds an outline of the levels below each match, where `more` counts like siblings that were left out. `value` answers an expression that gives a string, number or boolean. The copy is limited to 20,000 elements. An expression that could freeze the tab fails with `resource_exhausted`. |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the page's marked ad slots. It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |

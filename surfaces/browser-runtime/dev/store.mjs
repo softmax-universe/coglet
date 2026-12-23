@@ -2,6 +2,9 @@
 // last. Run build.sh first.
 //
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs babybear /user/ME/demo/babybear
+//   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs cogent /user/ME/cogent
+//
+// The second one also starts: Cogora runs it, and it may send to ME's tabs.
 //
 // COGORA_TOKEN needs the scope `manage`. CF_ACCESS_CLIENT_ID and
 // CF_ACCESS_CLIENT_SECRET are sent too if they are set.
@@ -72,7 +75,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     headers["cf-access-client-id"] = CF_ACCESS_CLIENT_ID;
     headers["cf-access-client-secret"] = CF_ACCESS_CLIENT_SECRET;
   }
-  const missing = await store(caller(COGORA_URL.replace(/\/$/, ""), headers), path, demos[name]);
+  const call = caller(COGORA_URL.replace(/\/$/, ""), headers), runs = name === "cogent";
+  const tabs = `${path.split("/").slice(0, 3).join("/")}/runtimes`;
+  const missing = await store(call, path, demos[name], runs ? { route_targets: [tabs] } : {});
   console.log(`Stored ${name} at ${path}.`);
+  if (runs) {
+    const { status, body } = await call("POST", `/v1/coglets${path}:start`);
+    console.log(status < 300 ? "It runs." : `It does not run: ${status} ${JSON.stringify(body)}`);
+    if (status >= 300) process.exitCode = 1;
+  }
   for (const id of missing) console.log(`You have no adapter '${id}', so it is not bound to one. Register it and run this again.`);
 }

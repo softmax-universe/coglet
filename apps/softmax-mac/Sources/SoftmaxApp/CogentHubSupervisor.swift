@@ -45,7 +45,7 @@ import SoftmaxCore
                   info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
             let config = Self.hubConfiguration(device: device, face: face,
                 environment: Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser),
-                home: fm.homeDirectoryForCurrentUser)
+                home: fm.homeDirectoryForCurrentUser, language: VoiceLanguage.preferred()?.tag)
             let url = root.appendingPathComponent("config.json")
             try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
@@ -156,6 +156,7 @@ import SoftmaxCore
     /// Hub configuration. Realtime transcription is provisioned only when the host-only
     /// `token-broker` and a safe `python3` exist; provider keys never enter this file.
     static func hubConfiguration(device: String, face: String, environment: [String: String], home: URL,
+                                 language: String? = nil,
                                  isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:),
                                  pathExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String: Any] {
         var brokerCandidates: [String] = []
@@ -170,9 +171,12 @@ import SoftmaxCore
         if pathExists("/Library/Developer/CommandLineTools") || pathExists("/Applications/Xcode.app") {
             pythonCandidates.append("/usr/bin/python3")
         }
+        // The language to transcribe and reply in; without one both are guessed.
+        let spoken: [String: Any] = language.map { ["language": $0] } ?? [:]
+        let presence: [String: Any] = ["paired_device": device, "face_coglet": face,
+            "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]
         var config: [String: Any] = ["bind_loopback": true,
-            "app_presence": ["paired_device": device, "face_coglet": face,
-                "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
+            "app_presence": presence.merging(spoken) { current, _ in current }]
         guard let broker = brokerCandidates.first(where: isExecutable),
               let python = pythonCandidates.first(where: isExecutable) else {
             config["peers"] = [["device": device, "grants": [] as [Any]]]
@@ -183,13 +187,14 @@ import SoftmaxCore
         config["realtime"] = [
             "broker": ["executable": broker, "python_executable": python, "timeout_secs": 5,
                        "secrets": ["openai": "openai_bb_phone", "gemini": "gemini_live"]],
-            "routes": [
+            "routes": ([
                 ["route": "openai_realtime", "intent": "transcription",
                  "endpoint": "https://api.openai.com/v1/realtime/client_secrets",
                  "model": "gpt-4o-transcribe", "secret_name": "openai", "ttl_secs": 300, "timeout_secs": 5],
                 ["route": "gemini_live", "intent": "transcription",
                  "endpoint": "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
-                 "model": "gemini-transcribe-live-1", "secret_name": "gemini", "ttl_secs": 300, "timeout_secs": 5]]]
+                 "model": "gemini-transcribe-live-1", "secret_name": "gemini", "ttl_secs": 300, "timeout_secs": 5]] as [[String: Any]])
+                .map { $0.merging(spoken) { current, _ in current } }]
         return config
     }
 }

@@ -15,7 +15,7 @@ use crate::{
 };
 use coglet_llm::computer::TurnModality;
 use coglet_proto::conversation::{OFFER_V4, Source, valid_companion_domain};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::VecDeque,
@@ -201,7 +201,7 @@ impl Runtime {
                             let history = history.clone();
                             let epoch = backend.computer_session();
                             let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
-                            let (backend,bridge,handle,resolver,model,llm_endpoint)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone());
+                            let (backend,bridge,handle,resolver,model,llm_endpoint,language)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone(),settings.language.clone());
                             turns.spawn(async move {
                                 let (target, foreground_name)=match target {
                                     Ok(target)=>target,
@@ -260,7 +260,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -418,11 +418,32 @@ struct TurnRequest<'a> {
     turn: &'a str,
     text: &'a str,
     modality: TurnModality,
+    language: Option<String>,
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
     log: TurnLog,
 }
 
+/// What the person is looking at, asked of the app before planning. Any failure
+/// only means a turn without it.
+async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
+    use coglet_llm::computer::context::{CAPABILITY, WAIT};
+    if !catalog.iter().any(|entry| entry["name"] == CAPABILITY) {
+        return Value::Null;
+    }
+    let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
+    let asked = async {
+        bridge
+            .request("computer", call)
+            .await?
+            .next_within(WAIT)
+            .await
+    };
+    match tokio::time::timeout(WAIT, asked).await {
+        Ok(Ok(value)) if value["kind"] == "tool_result" => value["result"].clone(),
+        _ => Value::Null,
+    }
+}
 async fn run_turn(
     backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
@@ -437,6 +458,7 @@ async fn run_turn(
         turn,
         text,
         modality,
+        language,
         history,
         stopped,
         log,
@@ -448,6 +470,7 @@ async fn run_turn(
             .recent_and_held_domain_updates()
             .await
             .map_err(|_| "domain updates unavailable")?;
+        let context = screen_context(bridge, &catalog).await;
         let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),
@@ -465,6 +488,8 @@ async fn run_turn(
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
+                .with_context(&context)
+                .with_language(language)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value));
             planner

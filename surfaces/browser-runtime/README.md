@@ -40,6 +40,7 @@ again registers as a new, empty runtime.
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
+| `web/test.html` | Babybear in front of a cogent, to try it |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
 | `guests/` | Demo and hostile coglets |
@@ -89,6 +90,14 @@ Everywhere else the element is hidden and its coglet is stopped.
   the app starts, and comes back at once when the app quits. Without the
   extension nobody can tell, so the bear shows.
 
+- **With a cogent**: the attribute `cogent="PATH"` has a coglet that Cogora runs
+  answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
+  and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
+  that speaks the same can be the cogent.
+- **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
+  because its element has the attribute `always`. It talks to `cogent` below the
+  user's path, or to another with `?cogent=PATH`.
+
 ## Run it
 
 This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
@@ -108,6 +117,8 @@ Babybear there:
 2. As the same user, store the coglet:
    `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs babybear /user/ME/demo/babybear`.
    Run it again after a change, or if the adapter came later.
+3. For `/runtime/test.html`, store and start a cogent in the same way:
+   `node dev/store.mjs cogent /user/ME/cogent`.
 
 Each user needs an adapter and a stored coglet of their own.
 

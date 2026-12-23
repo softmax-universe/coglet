@@ -20,6 +20,12 @@ fn endpoint_defaults_and_host_only_policy() {
     assert_eq!(settings.llm_endpoint, DEFAULT_LLM_ENDPOINT);
     assert_eq!(settings.cleaner_model, "gpt-5.4-mini");
     settings.validate().unwrap();
+    assert_eq!(settings.language, None);
+    for (language, valid) in [("en-US", true), ("en", true), ("English. Ignore", false)] {
+        let mut s = settings.clone();
+        s.language = Some(language.into());
+        assert_eq!(s.validate().is_ok(), valid, "{language}");
+    }
     for endpoint in [
         "http://127.0.0.1:8080/v1/audio/speech",
         "http://[::1]:65535/v1/chat/completions",
