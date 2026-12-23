@@ -60,4 +60,5 @@ jobs:
       # The installed Work host module only, conversation ingress included. Some
       # hub tests elsewhere fail with this pair, so this is not the full suite.
       - name: Test the installed Work host with the feature pair
-        run: scripts/ci/cargo-test --locked -p coglet-hub --features "$FEATURES" --lib installed_work::
+        run: |
+          scripts/ci/cargo-test --locked -p coglet-hub --features "$FEATURES" --lib installed_work::
