@@ -47,10 +47,11 @@ person could connect Chrome and still have nothing that could use it.
   plugins.
 - A turn that says "Chrome" or "browser" goes to the Computer domain even when
   another app, such as Minecraft, is in front.
-- The planner lists the browser skills in its prompt and answers `read_skill`
-  itself, from a copy of the pack built in softmax-universe/chromelet
-  (`skills/browser/`). Chromelet is the only source. Skills are text and grant
-  nothing, so they stay readable after a page has been read. A turn may read six
+- The planner loads the browser skills into the skill library (`coglet-skills`),
+  lists about 12 that fit the request in its prompt, and answers `read_skill` and
+  `find_skill` itself. The pack is a copy of the one built in
+  softmax-universe/chromelet (`skills/browser/`), which is the only source. Skills are text and grant
+  nothing, so they stay readable after a page has been read. A turn may read or search six times
   without using up its other limits.
 
 ## Consequences

@@ -463,10 +463,15 @@ fn skills_are_listed_and_read_without_reaching_the_app() {
     });
     let mut seen = Vec::new();
     planner
-        .run("k", "go", &catalog(), |cap, _| {
-            seen.push(cap.to_owned());
-            Ok(page(1, 1, "Go"))
-        })
+        .run(
+            "k",
+            "enter my address in this form",
+            &catalog(),
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(page(1, 1, "Go"))
+            },
+        )
         .unwrap();
     server.join().unwrap();
     assert_eq!(seen, ["browser.open"]);
@@ -477,14 +482,15 @@ fn skills_are_listed_and_read_without_reaching_the_app() {
         let record = records.iter().find(|r| r["path"] == path).unwrap();
         record["inline_payload"].clone()
     };
-    for record in records() {
-        let line = format!(
-            "{}: {}",
-            record["path"].as_str().unwrap(),
-            record["description"].as_str().unwrap()
-        );
-        assert!(system.contains(&line), "{line}");
-    }
+    let listed = records()
+        .iter()
+        .filter(|record| {
+            let text = |key: &str| record[key].as_str().unwrap().to_owned();
+            system.contains(&format!("\n  {}: {}", text("path"), text("description")))
+        })
+        .count();
+    assert!((6..=skills::LISTED).contains(&listed), "{listed} listed");
+    assert!(system.contains("\n  browser/fill-form: "));
     let results = results(&requests[3]);
     assert_eq!(results[0]["skill"], body("browser/fill-form"));
     assert_eq!(
@@ -493,6 +499,54 @@ fn skills_are_listed_and_read_without_reaching_the_app() {
         "readable after a page"
     );
     assert_eq!(results[3]["error"], "not_found");
+}
+
+#[test]
+fn a_skill_that_is_not_listed_can_be_found() {
+    let find = |query: &str| call("find_skill", json!({"query":query}));
+    let (planner, requests, server) = provider(2, move |turn, _| match turn {
+        0 => calls(vec![find("cancelling a subscription"), find("zzzqqq")]),
+        _ => say("Done."),
+    });
+    planner
+        .run("k", "go", &catalog(), |_, _| panic!("nothing for the app"))
+        .unwrap();
+    server.join().unwrap();
+    let results = results(&requests.lock().unwrap()[1]);
+    assert_eq!(
+        results[0]["skills"][0]["path"],
+        "browser/cancel-subscription"
+    );
+    assert_eq!(results[1]["error"], "not_found");
+}
+
+/// Requests as people say them. The whole set is in chromelet (`skills/stories.json`).
+#[test]
+fn the_right_skill_is_listed_for_a_request() {
+    let operations: Vec<String> = records()
+        .iter()
+        .flat_map(|r| {
+            r["scope"]["required_capabilities"]
+                .as_array()
+                .unwrap()
+                .clone()
+        })
+        .map(|need| need.as_str().unwrap().to_owned())
+        .collect();
+    let mut library = skills::Skills::offered(operations.iter().map(String::as_str));
+    for (path, request) in [
+        ("track-order", "Has my package shipped yet?"),
+        ("unsubscribe", "get me off these mailing lists"),
+        ("plan-trip", "Cheap train from Lyon to Turin next Friday"),
+        ("review-code", "is this PR safe to merge"),
+        ("read-page", "tldr"),
+        ("recover-step", "do it"),
+    ] {
+        let list = library.list(request);
+        let path = format!("browser/{path}");
+        assert!(list.len() <= skills::LISTED);
+        assert!(list.iter().any(|(listed, _)| *listed == path), "{request}");
+    }
 }
 
 #[test]

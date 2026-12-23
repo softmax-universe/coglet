@@ -814,6 +814,7 @@ dependencies = [
  "coglet-engine-wamr",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-skills",
  "coglet-transform",
  "coglet-types",
  "ed25519-dalek 2.2.0",
