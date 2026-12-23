@@ -36,7 +36,8 @@ WAMR instructions.
 Compute does not bound time well. Loads that miss every cache take a hundred times
 as long as additions that cost as much, so 12 million units can be 1 ms or over
 100 ms. `Seat::time_used` is the processor time of the latest step. A game that must
-keep pace should give each seat an allowance of it over many steps.
+keep pace should give each seat an allowance of it over many steps. It varies between
+runs, so a game that replays matches must record what it decided from it.
 
 Compiling cannot be interrupted, so `Package::load` refuses code that would take
 long: more than about 150 million units, counted from the size and locals of its

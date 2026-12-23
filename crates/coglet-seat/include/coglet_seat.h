@@ -65,7 +65,7 @@ uint64_t coglet_seat_compute(const CogletSeat *seat);
 
 /* Processor time of the latest step in microseconds, also when it was stopped. Fuel
  * does not bound time well: 12 million units can take 1 ms or over 100 ms. A game that
- * must keep pace should limit this over many steps. */
+ * must keep pace should limit this over many steps. It varies between runs. */
 uint64_t coglet_seat_time_us(const CogletSeat *seat);
 
 void coglet_seat_close(CogletSeat *seat);

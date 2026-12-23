@@ -263,6 +263,7 @@ impl Seat {
             seed: self.seed,
         };
         self.step += 1;
+        self.time_used = Duration::ZERO; // in case the host panics
         let start = thread_time();
         let result = self.attempt(input);
         self.time_used = thread_time().saturating_sub(start);
