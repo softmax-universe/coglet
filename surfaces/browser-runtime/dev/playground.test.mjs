@@ -469,7 +469,7 @@ await check("the extension's bear can speak for this page's Cogent", async () =>
   // Of whose Cogent it is it says nothing, so there is nothing to adopt.
   const guest = (await send({ wants: "page", id: 1 })).page;
   assert.match(guest, /This page is about another Cogent/);
-  assert.doesNotMatch(guest, /adoption papers|- name NAME|- wear/);
+  assert.doesNotMatch(guest, /papers|- name NAME|- wear/);
   assert.ok(!await page.locator("#papers").isVisible());
   await page.evaluate(() => tellApp(true, { yours: true }));
   await page.locator("#papers").waitFor();
@@ -491,6 +491,15 @@ await check("the extension's bear can speak for this page's Cogent", async () =>
   assert.deepEqual(await send({ do: ["weather snow", "name Pip", "open https://example.com", 5], id: 8 }),
     { did: 2, missed: ["open https://example.com"], id: 8 });
   assert.equal(await page.locator("#world").getAttribute("data-weather"), "snow");
+  assert.equal(await page.locator("#name").inputValue(), "Pip");
+  // What it does right after a reload is not undone when the world comes.
+  await page.addInitScript(() => { window.appRuns = true; });
+  await page.route("**/v1/connect", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1000)); await route.continue(); });
+  await page.reload();
+  await page.locator("body[data-bear=theirs]").waitFor();
+  assert.ok(!await page.locator("body.ready").count());
+  assert.equal((await send({ do: ["weather rain"], id: 9 })).did, 1);
+  assert.equal(await page.locator("#world").getAttribute("data-weather"), "rain");
   assert.equal(await page.locator("#name").inputValue(), "Pip");
   await page.locator("#titles [value=own]").click();
   await page.locator("#own").fill("蜜蜂".repeat(3000));

@@ -50,7 +50,7 @@
 //   known. `yours` is whether that one speaks for the Cogent of this page's session, and
 //   `cogent-turn` says that one of the two changed. Such a face gets what `page` returns, and
 //   what its Cogent wants to do goes to `act`, a function that resolves to the actions that
-//   made no sense.
+//   made no sense. Both wait for `prepared`, a promise, if the page sets one.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
@@ -189,7 +189,9 @@ class Babybear extends HTMLElement {
    *  somebody asked it, and then sends what its Cogent wants to do here. The page does not
    *  hear what they said. */
   async #lend({ wants, from, to, do: actions }) {
-    if (!this.theirs || window.top !== window) return undefined;
+    if (window.top !== window) return undefined;
+    await this.prepared;
+    if (!this.theirs) return undefined;
     if (wants === "page" && this.page) {
       const voice = Number.isFinite(from) && Number.isFinite(to) && { from, to };
       const page = new TextEncoder().encode(this.page(false, voice).toWellFormed()).slice(0, MOST_LENT);

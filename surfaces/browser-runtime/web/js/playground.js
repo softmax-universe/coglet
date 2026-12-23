@@ -283,6 +283,7 @@ function party() {
 const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 let knows;
 const begun = new Promise((resolve) => { knows = resolve; });
+bear.prepared = begun;
 let came;
 async function begin() {
   came = location.hash.slice(1);
@@ -330,6 +331,11 @@ async function hello() {
   bear.say("Look, I can reach anything on this page. Catch!");
   await world.act(["move ball 52 90", "hop ball"]);
 }
+/** That bear speaks for the Cogent of this session, which may be newer than this page. */
+async function current() {
+  const now = await connect("GET").then((r) => r.json()).catch(() => who);
+  if (now.state !== who.state || now.cogent !== who.cogent) meet();
+}
 const known = new Promise((resolve) => {
   const turn = () => {
     if (bear.theirs === undefined) return;
@@ -338,7 +344,7 @@ const known = new Promise((resolve) => {
     document.body.toggleAttribute("data-yours", bear.yours);
     world.guest(away, bear.yours);
     resolve();
-    if (away) { clearTimeout(soon); $("how").textContent = world.guide(); return; }
+    if (away) { clearTimeout(soon); $("how").textContent = world.guide(); if (bear.yours && ready) current(); return; }
     if (behind) leave();
     if (bear.waits && bear.lost) meet();
     if (ready) hello();

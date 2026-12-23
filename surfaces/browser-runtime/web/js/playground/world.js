@@ -479,7 +479,7 @@ export class World extends EventTarget {
     feel: { how: `feel ${FEELINGS.join("|")} (your face)`, step: ([to]) => FEELINGS.includes(to) && { what: "feel", to } },
   };
   #offered(word) { return word !== (this.home ? "name" : "go") && !(this.#alone && ["wear", "feel"].includes(word)) && !(!this.#yours && word === "name"); }
-  get #actions() { return Object.entries(this.#offers).filter(([word]) => this.#offered(word)).map(([, { how }]) => `- ${how}`).join("\n"); }
+  get #actions() { return Object.entries(this.#offers).filter(([word]) => this.#offered(word)).map(([, { how }]) => `- ${this.#yours ? how : how.replace(" | look papers | look homes", "")}`).join("\n"); }
   get #thingsNow() {
     return Object.entries(THINGS).map(([id, { about }]) =>
       `- ${id}: ${about}, ${this.state.hat === id ? "on your head" : `at ${this.state.things[id].map(Math.round).join(" ")}`}`).join("\n");
@@ -606,7 +606,7 @@ export class World extends EventTarget {
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
       `Signs on the page: ${[...this.#shown].map(([name, sign]) => `${name} “${words[sign.dataset.words] ?? this.#signs.get(sign)}”`).join(", ")}.${Object.keys(state.words).length ? " Some words on the page are rewritten." : ""}`,
       marks.length && !hidden ? `Marked in it: ${marks.map((m) => `“${m}”`).join(", ")}` : "",
-      notes.length ? `Your notes: ${notes.map((n) => `“${n}”`).join(", ")}` : "",
+      notes.length ? `${this.#yours ? "Your notes" : "Notes on the page"}: ${notes.map((n) => `“${n}”`).join(", ")}` : "",
       !this.#yours ? "" : this.home ? `The person adopted you${state.name ? ` and calls you ${state.name}` : ""}.`
         : `The adoption papers below say: name ${state.name || "still empty"}. Only the person can sign them.`,
       state.deeds.length && this.#yours ? `You did together: ${state.deeds.join(", ")}.` : "",

@@ -242,7 +242,8 @@ texts to read, and the Cogent can use all of them.
 
   The page does not hear what they said, and checks each action as it does those of its own
   Cogent. It answers only in a tab of its own, and only while another bear is there. A bear
-  without `yours` gets the page too, without the papers.
+  without `yours` gets the page too, without the papers. The Cogent's copy of the world is
+  not renewed meanwhile: the page leaves it only through its own bear.
 - **In a frame of another site** there is only what `connect.js` shows.
 
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
