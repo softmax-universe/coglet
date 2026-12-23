@@ -695,13 +695,7 @@ impl SurfaceSession {
             && let Ok(mut service) = service.lock()
             && (!self.is_native_mcp() || service.surface_epoch(self.surface()) == self.epoch)
         {
-            #[cfg(feature = "private-ownership-foundation")]
-            let retained = service.retains_surface_grant(self.surface(), self.epoch);
-            #[cfg(not(feature = "private-ownership-foundation"))]
-            let retained = false;
-            if !retained {
-                let _ = service.purge_surface_events(self.surface(), self.epoch);
-            }
+            service.disconnect_surface_events(self.surface(), self.epoch);
         }
         #[cfg(unix)]
         {
