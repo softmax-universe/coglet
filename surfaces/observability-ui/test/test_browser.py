@@ -231,16 +231,21 @@ def main():
                 page.keyboard.press('f')
                 page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
-                # A late `resize` event from set_viewport_size re-reads the viewport rect; wait for
-                # resize activity to go quiet so it cannot land inside the measured window.
-                page.wait_for_function('() => innerWidth === 1440 && innerHeight === 900')
+                # Late `pointerenter` (layout moving under a stationary mouse) and `resize` events
+                # re-read the viewport rect. Park the pointer inside the viewport, then wait for
+                # both to go quiet so neither can land inside the measured window.
+                page.mouse.move(720, 450)
                 page.evaluate("""() => new Promise(done => {
+                    const vp = document.querySelector('.obs-viewport');
                     let timer;
                     const arm = () => { clearTimeout(timer); timer = setTimeout(finish, 250); };
                     const ro = new ResizeObserver(arm);
-                    const finish = () => { ro.disconnect(); removeEventListener('resize', arm); done(); };
+                    const finish = () => {
+                        ro.disconnect(); removeEventListener('resize', arm); vp.removeEventListener('pointerenter', arm); done();
+                    };
                     addEventListener('resize', arm);
-                    ro.observe(document.querySelector('.obs-viewport'));
+                    vp.addEventListener('pointerenter', arm);
+                    ro.observe(vp);
                     arm();
                 })""")
 
