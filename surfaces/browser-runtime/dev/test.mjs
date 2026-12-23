@@ -46,38 +46,39 @@ async function until(test, what) {
 }
 const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.runtimes;
 
-/** A page whose Softmax extension says that the app is running, so that no
+/** What a page has whose Softmax extension says that the app is running, so that no
  *  Babybear starts unless a check calls `softmaxApp(false)`. */
-async function newPage() {
-  const page = await browser.newPage();
-  await page.addInitScript(() => {
-    const ports = [];
-    let running = true;
-    // Headless Chromium has neither a voice nor on-device recognition.
-    window.spoken = [];
-    Object.defineProperty(window, "speechSynthesis", { value: {
-      speak(utterance) { window.spoken.push(utterance); utterance.onstart(); },
-      cancel() { window.spoken.splice(0).forEach((u) => u.onend()); },
-    } });
-    window.SpeechRecognition = class {
-      static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
-      start() { window.heard = this; }
-      stop() { this.onend(); }
-    };
-    window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
-    (window.chrome ??= {}).runtime = {
-      connect: () => ({
-        onMessage: { addListener(tell) { ports.push(tell); setTimeout(() => tell({ running })); } },
-        onDisconnect: { addListener() {} },
-      }),
-    };
-  });
+function extension() {
+  const ports = [];
+  let running = true;
+  // Headless Chromium has neither a voice nor on-device recognition.
+  window.spoken = [];
+  Object.defineProperty(window, "speechSynthesis", { value: {
+    speak(utterance) { window.spoken.push(utterance); utterance.onstart(); },
+    cancel() { window.spoken.splice(0).forEach((u) => u.onend()); },
+  } });
+  window.SpeechRecognition = class {
+    static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
+    start() { window.heard = this; }
+    stop() { this.onend(); }
+  };
+  window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
+  (window.chrome ??= {}).runtime = {
+    connect: () => ({
+      onMessage: { addListener(tell) { ports.push(tell); setTimeout(() => tell({ running })); } },
+      onDisconnect: { addListener() {} },
+    }),
+  };
+}
+async function newPage(from = browser) {
+  const page = await from.newPage();
+  await page.addInitScript(extension);
   return page;
 }
 /** A page with the include, once Cogora lists its runtime. */
-async function open(prepare = () => {}) {
+async function open(prepare = () => {}, from = browser) {
   const known = new Set((await runtimes()).map((r) => r.runtime_id));
-  const page = await newPage();
+  const page = await newPage(from);
   await prepare(page);
   page.on("pageerror", (e) => console.error("page error:", e.message));
   page.on("console", (m) => m.type() === "error" && console.error("console:", m.text()));
@@ -239,11 +240,19 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   assert.match(second[0].content, /The user spoke aloud/);
   assert.deepEqual(second.slice(1).map((m) => m.content), ["Hello, my name is Kim", "Hi, I am Babybear.", "Who am I?"]);
 
+  // Escape drops what was half said.
+  const before = model.asked.length;
+  await mic.click(); await looks("listening");
+  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "never mind" }]] }));
+  await field.press("Escape"); await looks("idle");
+  assert.equal(await mic.getAttribute("aria-pressed"), "false");
+
   // An answer that comes after the next question is not shown.
   const late = {};
   model.answer = (text) => new Promise((resolve) => { late[text] = resolve; });
   await ask("one"); await until(() => late.one, "one is asked");
   await ask("two"); await until(() => late.two, "two is asked");
+  assert.equal(model.asked.length, before + 2, "what was dropped was not asked");
   late.one("first"); late.two("second");
   await says("second");
   assert.equal(await page.evaluate(() => window.spoken.map((u) => u.text).join()), "second");
@@ -254,6 +263,24 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   assert.equal(await page.evaluate(() => window.spoken.length), 0, "it was told to be silent");
   await page.close();
   await until(async () => (await runtimes()).length === 1, "the page is gone");
+});
+await check("the extension's window goes before the tabs, and the app before both", async () => {
+  const context = await browser.newContext(); // The two share what one browser shares.
+  const page = await open(undefined, context), other = await newPage(context);
+  const app = (running) => Promise.all([page, other].map((p) => p.evaluate((now) => window.softmaxApp(now), running)));
+  const shown = async () => [await page.locator("coglet-babybear").isVisible(), await other.locator("coglet-babybear").isVisible()].join();
+  const become = (what) => until(async () => await shown() === what, what);
+  await page.evaluate(() => window.softmaxApp(false));
+  await until(() => page.locator("coglet-babybear").isVisible(), "the tab shows it");
+  await other.goto(`${cogora.url}/runtime/babybear.html`);
+  await app(false); await become("false,true");
+  await until(async () => (await runtimes()).filter((r) => r.coglets.some((c) => c.path.endsWith("/babybear"))).length === 1, "one coglet runs");
+  await app(true); await become("false,false");
+  await app(false); await become("false,true");
+  await other.close();
+  await until(() => page.locator("coglet-babybear").isVisible(), "the tab shows it again");
+  await context.close();
+  await until(async () => (await runtimes()).length === 1, "the pages are gone");
 });
 for (const guest of ["spin", "fill"]) {
   await check(`a coglet that never returns (${guest}) runs out of fuel, others keep running`, async () => {

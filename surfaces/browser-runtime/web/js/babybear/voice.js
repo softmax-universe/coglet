@@ -33,9 +33,9 @@ export async function canListen() {
 }
 
 /** Listen to one utterance. `done` gets its text, or "" if there was none.
- *  Returns a function that ends it, with the text so far. */
+ *  `finish` ends it with the text so far, and `cancel` without any. */
 export function listen(done) {
-  let recognition, text = "", ended = false;
+  let recognition, text = "", ended = false, wanted = true;
   (async () => {
     try {
       // The first time, the browser may have to download the language.
@@ -45,9 +45,10 @@ export function listen(done) {
       recognition.lang = navigator.language;
       recognition.processLocally = true;
       recognition.onresult = ({ results }) => { text = [...results].map(([best]) => best.transcript).join(""); };
-      recognition.onend = () => done(text.trim());
+      recognition.onend = () => done(wanted ? text.trim() : "");
       recognition.start();
     } catch { done(""); }
   })();
-  return () => { ended = true; recognition?.stop(); };
+  const finish = () => { ended = true; recognition?.stop(); };
+  return { finish, cancel() { wanted = false; finish(); } };
 }

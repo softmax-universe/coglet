@@ -4,12 +4,16 @@
 //   <coglet-babybear coglet="demo/babybear"></coglet-babybear>
 //
 // The coglet runs in this tab, holds the conversation and picks the expression.
-// This draws it, and a click opens a field to talk to it. `coglet` is the path of the stored coglet, below the user's own path unless it starts
-// with a slash. While the Softmax app runs on this computer it shows Babybear
-// itself, so the coglet is stopped and nothing is drawn.
+// This draws it, and a click opens a field to talk to it. `coglet` is the path of
+// the stored coglet, below the user's own path unless it starts with a slash.
+//
+// Babybear shows in one place: in the Softmax app while that runs on this computer,
+// else in the window that the Softmax extension opens, whose element has the
+// attribute `window`, else here. Anywhere else the coglet is stopped and nothing drawn.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
+import { takeTurn, watchTurn } from "./babybear/turn.js";
 import { canListen, canSpeak, hush, listen, speak } from "./babybear/voice.js";
 import { emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
@@ -21,11 +25,13 @@ class Babybear extends HTMLElement {
   #player = new Player(expressions);
   #button; #canvas; #next;
   #appRuns; // undefined until known
+  #inWindow; // whether the extension's window shows it; undefined until known
+  #leave; // gives up this window's turn
   #tab; // {runtime, path} while connected
   #coglet; // {id, url} while it runs here
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
-  #listening; // ends the listening
+  #listening; // {finish, cancel}
 
   connectedCallback() {
     if (this.#button) return;
@@ -60,6 +66,8 @@ class Babybear extends HTMLElement {
     new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
+    if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
+    else watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
     watchSoftmaxApp((runs) => { this.#appRuns = runs; this.#settle(); });
   }
 
@@ -79,7 +87,7 @@ class Babybear extends HTMLElement {
     });
     this.shadowRoot.addEventListener("keydown", (event) => { if (event.key === "Escape") this.#quiet(); });
     this.#mic.addEventListener("click", () => {
-      if (this.#listening) return this.#listening();
+      if (this.#listening) return this.#listening.finish();
       this.#quiet();
       this.#listening = listen((text) => {
         this.#listening = undefined;
@@ -111,7 +119,7 @@ class Babybear extends HTMLElement {
   /** Stop talking and listening. */
   #quiet() {
     hush();
-    this.#listening?.();
+    this.#listening?.cancel();
   }
 
   /** What the coglet rendered. */
@@ -145,7 +153,7 @@ class Babybear extends HTMLElement {
     this.#busy = true;
     try {
       for (;;) {
-        const tab = this.#tab, wanted = tab && (this.#appRuns === false || this.#appRuns === null);
+        const tab = this.#tab, wanted = tab && this.#mayShow();
         if (Boolean(wanted) === Boolean(this.#coglet)) break;
         const change = wanted ? await this.#launch(tab) : await this.#stop();
         if (tab === this.#tab) this.#coglet = change;
@@ -179,8 +187,13 @@ class Babybear extends HTMLElement {
     if (url) await fetch(url, { method: "DELETE" }).catch(() => {});
   }
 
+  #mayShow() { return this.#appRuns !== undefined && !this.#appRuns && this.#inWindow === false; }
+
   #reveal() {
-    this.hidden = !this.#coglet?.id || this.#appRuns === true;
+    this.hidden = !this.#coglet?.id || !this.#mayShow();
+    if (this.hasAttribute("window") && this.hidden === Boolean(this.#leave)) {
+      this.#leave = this.hidden ? this.#leave() : takeTurn();
+    }
     if (!this.hidden) this.#draw();
   }
 

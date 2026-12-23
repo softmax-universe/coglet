@@ -59,9 +59,13 @@ coglet of the signed-in user:
 <script type="module" src="/runtime/js/babybear.js"></script>
 ```
 
-The Softmax app for Mac draws Babybear itself, so the page shows it only while
-that app does not run on this computer. While it runs, the element is hidden and
-its coglet is stopped.
+Babybear shows in one place at a time, the first of these that there is:
+
+1. the Softmax app for Mac, while it runs on this computer
+2. the small window that the Softmax extension opens, with `web/babybear.html`
+3. the tabs with the element
+
+Everywhere else the element is hidden and its coglet is stopped.
 
 - **The coglet** is `guests/babybear.rs`. A click on the bear opens a field. The
   coglet keeps the conversation, has a model answer through Cogora's `chat`
