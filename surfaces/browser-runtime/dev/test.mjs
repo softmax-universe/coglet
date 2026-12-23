@@ -59,8 +59,8 @@ function extension() {
   } });
   window.SpeechRecognition = class {
     static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
-    start() { window.heard = this; }
-    stop() { this.onend(); }
+    start() { window.heard = this; setTimeout(() => this.onaudiostart()); }
+    stop() { if (!window.stuck) this.onend(); }
     abort() { this.onend(); }
   };
   window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
@@ -276,6 +276,29 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await says("Still Kim."); await looks("speaking");
   assert.match(model.asked.at(-1).messages[0].content, /The user spoke aloud/);
   const held = model.asked.length;
+
+  // It shows the words as they come, and says what went wrong.
+  const event = (name, value) => page.evaluate(([name, value]) => window.heard[name](value), [name, value]);
+  const press = async () => { await option[0](); await looks("listening"); };
+  await press(); await heard("so f"); await says("so f"); await page.keyboard.press("a");
+  await says("I stopped listening, because the key a was pressed."); await looks("idle"); await option[1]();
+  await press(); await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await says("I stopped listening, because something else took the keyboard."); await option[1]();
+  await press(); await option[1](); await says("I heard no sound. Is the right microphone chosen, and is it on?");
+  await page.evaluate(() => { window.stuck = true; }); await press();
+  assert.equal(await page.evaluate(() => window.heard.processLocally), true, "one slip does not send the sound away");
+  await option[1]();
+  await says("The speech recognition on this computer does not answer."); await looks("idle");
+  await page.evaluate(() => { window.stuck = false; });
+  await press(); await event("onerror", { error: "odd" }); await option[1](); await says("The browser stopped listening (odd).");
+  await press(); await event("onspeechstart"); await option[1]();
+  await says("I heard you, but could not make out any words.");
+  await press(); await event("onerror", { error: "language-not-supported" }); await option[1]();
+  await says("This browser does not understand speech in the language en-US.");
+  await press(); assert.equal(await page.evaluate(() => window.heard.processLocally), undefined, "next by the browser's service");
+  await event("onerror", { error: "network" }); await option[1]();
+  await says("I cannot reach the service that turns speech into text."); await looks("idle");
+  assert.equal(model.asked.length, held, "nothing was asked");
   await page.evaluate(() => { window.heard = undefined; });
   await option[0](); await new Promise((resolve) => setTimeout(resolve, 50)); await option[1]();
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -318,9 +341,10 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
 await check("Babybear on the test page talks to a cogent, which remembers across tabs", async () => {
   const visit = async (cogent) => {
     const page = await newPage();
-    await page.goto(`${cogora.url}/runtime/test.html?cogent=${cogent}`); // The app runs.
+    await page.goto(`${cogora.url}/runtime/test.html?cogent=${cogent}`);
+    await page.evaluate(() => window.softmaxApp(false));
     const bear = page.locator("coglet-babybear");
-    await until(() => bear.isVisible(), "it shows while the app runs");
+    await until(() => bear.isVisible(), "it shows");
     await bear.locator("#bear").click();
     return Object.assign(page, {
       ask: async (text) => { await bear.locator("input").fill(text); await bear.locator("input").press("Enter"); },
