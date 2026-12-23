@@ -424,7 +424,8 @@ fn summarize(code: &[u8], status: u16, broker_fails: bool) -> Outcome {
         DEFAULT_DECLINE_DEBOUNCE,
     );
     let trace_id = world.trace_id();
-    // As in the gateway worker: sender actor, pinned coglet, origin trace, this hub.
+    // The gateway worker's four slots (sender actor, pinned coglet, origin trace, hub)
+    // filled with fixture values; the worker's derivation of them is not under test.
     let attribution = Attribution::new(&router, &coglet, &trace_id, "fixture-world").unwrap();
     let mut transport = Transport {
         status,
