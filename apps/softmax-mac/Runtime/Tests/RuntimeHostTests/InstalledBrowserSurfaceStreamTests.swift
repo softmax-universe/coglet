@@ -74,7 +74,7 @@ private final class InstalledStreamFixture {
         let originalFences = self.originalFences
         mailbox = BrowserSurfaceMailbox(originalOwnerFence: { originalFences.wake() }, clock: { clock.now() })
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         catalog = try TrustedExtensionCatalog(json: Array(Data(contentsOf: directory.appendingPathComponent("browser.catalog.v1.json"))),
             sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
     }

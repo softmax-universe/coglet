@@ -1,5 +1,5 @@
 ; ADR-0049 product extension (browser); provisioned only through an ADR-0022 trusted
-; catalog (apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json). Self-contained
+; catalog (spec/catalogs/browser.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
 browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-query-args / browser-query-result / browser-edit-args / browser-edit-result / browser-kept-args / browser-kept-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-history-args / browser-history-result / browser-cookies-args / browser-cookies-result / browser-navigated / browser-stopped

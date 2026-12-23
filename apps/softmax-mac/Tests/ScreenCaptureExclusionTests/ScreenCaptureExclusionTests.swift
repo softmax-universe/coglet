@@ -619,7 +619,7 @@ final class ScreenCaptureExclusionTests: XCTestCase {
             .deletingLastPathComponent() // ScreenCaptureExclusionTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // apps/softmax-mac
-        let catalogURL = softmaxMacRoot.appendingPathComponent("Resources/Catalogs/screen.catalog.v1.json")
+        let catalogURL = softmaxMacRoot.appendingPathComponent("../../spec/catalogs/screen.catalog.v1.json")
         let catalog = try ScreenPerceptionCatalog.load(from: catalogURL)
         XCTAssertEqual(
             Set(catalog.operations.map(\.name)),

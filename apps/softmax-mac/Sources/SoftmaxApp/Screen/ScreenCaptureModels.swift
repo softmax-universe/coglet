@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 import CogletTypes
 import CogletSurface
 
-/// Digest-pinned loader for `apps/softmax-mac/Resources/Catalogs/screen.catalog.v1.json`.
+/// Digest-pinned loader for `spec/catalogs/screen.catalog.v1.json`.
 public enum ScreenPerceptionCatalog {
     public static let sha256Pin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
 

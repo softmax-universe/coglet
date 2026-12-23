@@ -284,7 +284,7 @@ by `macos.catalog.v1.json`):
 | Input Monitoring | Global hold-to-talk key & global `Escape` | Onboarding Hotkey step (only for the qualified key API) |
 | Screen Recording (`NSScreenCaptureUsageDescription`) | `screen.capture` | When user enables **Screen awareness** in Settings or accepts a one-time prompt (separate opt-in still required for cloud egress) |
 | Desktop / Documents / Downloads folder access | `screen.document` | Only on explicit user opt-in for whole-document reading, per folder |
-| Automation (per-app AppleEvents) | `macos.script` | macOS prompts per target app on first allowlisted script template |
+| Automation (per-app AppleEvents) | `macos.script`, `music.*` | macOS prompts per target app on the first allowlisted script template, or the first music request to that player |
 | Accessibility | `macos.step` and `OverlayScrollFollower` | Only when user enables **Supervised Drive** or scroll-following annotations |
 
 ### Entitlements & signing (`apps/softmax-mac/release.entitlements`)
@@ -327,7 +327,7 @@ as five independently shippable vertical slices. Prior to native slice
 qualification, the companion schemas, golden fixtures, and single-namespace
 ADR-0022 catalogs (`spec/messages/{screen,overlay,browser,mcp,macos}.{cddl,schema.json}`,
 `spec/fixtures/{screen,overlay,browser,mcp,macos}/cases.json`,
-`apps/softmax-mac/Resources/Catalogs/*.catalog.v1.{json,sha256}`) MUST pass
+`spec/catalogs/*.catalog.v1.{json,sha256}`) MUST pass
 `python3 spec/tests/build_companion.py --check`, `codegen/run --check`,
 `python3 -m unittest spec/tests/test_companion.py`, and
 `cargo test --test integration -p coglet-runtime ` (including the security -- companion_catalogs::

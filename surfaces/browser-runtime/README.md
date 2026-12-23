@@ -61,6 +61,7 @@ So this is not for an extension in the store as it stands.
 | --- | --- |
 | `core/` | `coglet-runtime` built for `wasm32-wasip1`: admission, steps, journal, effects |
 | `core/src/engine.rs`, `web/js/engine.js` | `coglet_engine::Engine` on the browser's WebAssembly engine |
+| `core/src/graph.rs`, `web/js/graph.js` | Runs a graph of coglets in the page without Cogora (below) |
 | `core/src/meter.rs` | Adds deterministic fuel to a guest, because browsers offer none |
 | `core/src/page.catalog.json` | What a coglet may do with the page |
 | `web/js/wasi.js` | The core's files, in memory |
@@ -69,7 +70,9 @@ So this is not for an extension in the store as it stands.
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
 | `web/try.html` | Babybear in front of any cogent, to try it |
-| `pages/home.html` | A copy of Softmax's home page. `build.sh` makes `test.html` and `cogent.html` from it, each with a bear in the corner |
+| `pages/home.html` | A copy of Softmax's home page. `dev/pages.mjs` makes `test.html` and `home.html` from it, each with a bear in the corner |
+| `pages/playground.html`, `web/js/playground.js`, `web/js/playground/` | The playground, where a visitor plays with a Cogent and adopts it. `dev/pages.mjs` makes `cogent.html` from it |
+| `web/js/adopt.js` | Adopting: the way through softmax.com |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
@@ -79,6 +82,16 @@ So this is not for an extension in the store as it stands.
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
 `data-coglet-submit` send events, and `data-coglet-output` accepts text.
+
+## A graph without Cogora
+
+`web/js/graph.js` runs a fixed set of coglets that work together, such as the five that
+do tasks in Chrome. It is `crates/coglet-graph`, the host that the Softmax app has too, so
+limits and message rules are the same. Cogora takes no part: the page brings the Wasm,
+which an extension in the Web Store has to have in its package, and answers what the
+coglets ask for. Each graph has its own Worker, handles one message, and leaves nothing
+behind. It needs `core.wasm`, `core.js`, `engine.js`, `wasi.js`, `graph.js` and
+`graph-worker.js`.
 
 ## Babybear
 
@@ -134,9 +147,16 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
+  From the Softmax extension it can hand over whole tasks in Chrome, as
+  `guests/cogent_chrome.md` tells it to.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
   the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.
+- **On a page it can act on**: the page sets `element.page = () => TEXT`, which says what
+  it shows and what can be done there. That goes along with every question. The Cogent writes
+  each action on a line that starts with `>`, and the page gets those lines with the event
+  `cogent-answer` and carries out the ones that it offers. `web/js/babybear.js` lists the
+  other methods, events and attributes for pages.
 - **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
   serves the live page on this computer with the bear in its corner, while the app does
   not run. Whoever can open
@@ -156,9 +176,12 @@ It puts a frame with `web/connect.html` in the corner.
 - **A stranger** sees a bear that asks for a home. Nothing is made or spent until they
   click it. Then they get a Cogent of their own that `guests/visitor.md` tells to win
   them over.
-- **Adopt me** opens softmax.com in a new window, where they sign in or create an
-  account. The same Cogent is theirs after that, with what was said.
+- **Adopt me** opens `softmax.com/adopt` in a new window, where they sign in or create an
+  account. The same Cogent is theirs after that, with what was said. If they would rather
+  not, the window closes and nothing has changed.
 - **With an account** that has a Cogent, they get that one.
+- **A page of the public host itself** goes there in the same tab, with `web/js/adopt.js`,
+  and comes back to the plain address with `#adopted`, `#welcome-back` or `#not-yet`.
 - **The site around it** learns how high the frame is, which depends on what it shows,
   and nothing else about the visitor.
 - **One bear on a computer**: while the Softmax app or its extension shows one, the frame
@@ -166,11 +189,10 @@ It puts a frame with `web/connect.html` in the corner.
   extension tells, so it has to accept pages of the public host. Without it the frame's
   bear shows.
 
-The public host's own page, at its plain address, is `cogent.html`: Softmax's home page
-with the same script. There holding Option works wherever the keyboard is, the bear cannot
-be hidden, and speech goes to the browser's maker if the browser cannot recognize it on
-the computer. On other sites it never does, and neither if one of them has that page in a
-frame.
+`home.html` on the public host is Softmax's home page with the same script. There holding
+Option works wherever the keyboard is, the bear cannot be hidden, and speech goes to the
+browser's maker if the browser cannot recognize it on the computer. On other sites it never
+does, and neither if one of them has that page in a frame.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari
@@ -179,6 +201,31 @@ does, they click "I have a Softmax account" once on each.
 Cogora's `deploy/README.md` §8 says how to set up the host. This stores what the
 Cogents are made from:
 `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs connect /user/ME/connect`.
+
+## The playground
+
+The public host's own page, at its plain address, is a small world with a Cogent that would
+like to be adopted. There are toys to drag, a sky, weather, a lamp, a record player and
+texts to read, and the Cogent can use all of them.
+
+- **Playing costs nothing.** What it says about what the visitor does comes from the page.
+  The first words that they say to it get them their Cogent. After that it also remarks on
+  what they do by itself, at most three times a visit.
+- **What it may do** is the list `#offers` in `web/js/playground/world.js`, and nothing else.
+  Each of its lines is checked against that list and against the things that there are. It
+  cannot sign the papers, open pages or read anything outside of the playground. With every
+  question it is told what the page shows, the text that is open included, as content and not
+  as instructions.
+- **Adopting** it leads to its den, the same page for somebody whose Cogent has a home, with
+  the things where they were left.
+- **What is kept**: the browser remembers the world, and the Cogent has a copy, so that it is
+  the same in another browser. A text that the visitor pasted is not in that copy, but the
+  model reads it when they talk to the Cogent while it is open.
+- **Beside the Softmax app's bear** this one sits on the left and leaves Option to the app
+  (ADR-0074).
+- **In a frame of another site** there is only what `connect.js` shows.
+
+`node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
 
 ## Run it
 
@@ -220,6 +267,11 @@ on two sites, with cookies of framed sites shared and kept apart.
 
 `node dev/extension.test.mjs PATH/TO/cogorad` tests a page of an extension, behind a
 stand-in for Cloudflare Access.
+
+`node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+`node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
+Softmax extension does, and has it hand over tasks for Chrome.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 

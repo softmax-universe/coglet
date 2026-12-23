@@ -608,8 +608,7 @@ async fn attach(
 use crate::{NativeEngine, RuntimeService, SurfaceBinding, SurfaceSession, cbor, digest};
 use coglet_types::browser_work::{BROWSER_PIN, BrowserBinding, INTENT_PIN, SUMMARY};
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
-const BROWSER: &str =
-    include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+const BROWSER: &str = include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
 const OPS: &[&str] = &[
     "intent.assign",
     "intent.complete",

@@ -7,7 +7,7 @@ Imports [common conventions](../conventions.md) and [adapter protocol](../surfac
 `MUST`, `MUST NOT`, and `SHOULD` have their RFC 2119 meanings.
 These capabilities are provisioned through two separate single-namespace
 [ADR-0022](../../docs/adr/0022-embedded-product-catalogs.md) trusted product
-extension catalogs under `apps/softmax-mac/Resources/Catalogs/`:
+extension catalogs under `spec/catalogs/`:
 `screen.catalog.v1.json` (namespace `screen`) and `overlay.catalog.v1.json`
 (namespace `overlay`), with closed CDDL/JSON schemas in
 `spec/messages/{screen,overlay}.{cddl,schema.json}` and golden fixtures in

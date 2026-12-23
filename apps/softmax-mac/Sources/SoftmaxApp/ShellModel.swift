@@ -88,7 +88,8 @@ final class ShellModel: ObservableObject {
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
-        currentTurn: { [unowned self] in faceHost.hubConversation.turn }
+        currentTurn: { [unowned self] in faceHost.hubConversation.turn },
+        wholeTasks: { [unowned self] in browserService.wholeTasks }
     )
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
@@ -117,8 +118,6 @@ final class ShellModel: ObservableObject {
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?
-    /// Redacted per-turn latency milestones (names and ms offsets only).
-    @Published var voiceTimingDiagnostics: String?
     @Published var preferredVoiceRoute: VoiceRoute = .localMac {
         didSet {
             guard !testing else { return }
@@ -192,7 +191,8 @@ final class ShellModel: ObservableObject {
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
-                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -268,11 +268,12 @@ final class ShellModel: ObservableObject {
     }
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
+        music: AppleScriptMusicController(),
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
@@ -547,6 +548,7 @@ final class ShellModel: ObservableObject {
             })
         }
         browserServiceStorage = service
+        service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.updateCompanionBrowser(bundleID: $0)
         }

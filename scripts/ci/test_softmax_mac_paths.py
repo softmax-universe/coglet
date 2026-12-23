@@ -52,6 +52,17 @@ class MacPathsTests(unittest.TestCase):
                 self.assertTrue(needs_ui_app([path]))
                 self.assertFalse(needs_xcframework([path]))
 
+    def test_bundled_catalogs_select_native_app_without_xcframework(self):
+        project = (ROOT / "apps/softmax-mac/project.yml").read_text()
+        bundled = set(re.findall(r"spec/catalogs/[\w.]+", project))
+        self.assertEqual(len(bundled), 10)
+        for path in sorted(bundled):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+                self.assertFalse(needs_xcframework([path]))
+
     def test_hub_non_build_inputs_skip_both_native_jobs(self):
         paths = [
             'crates/coglet-hub/tests/promotion/build_compiled.rs',

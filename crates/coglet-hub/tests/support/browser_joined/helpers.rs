@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) const INTENT: &str = include_str!("../../../../../spec/catalogs/intent.catalog.v2.json");
 pub(super) const BROWSER: &str =
-    include_str!("../../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+    include_str!("../../../../../spec/catalogs/browser.catalog.v1.json");
 pub(super) const OPS: &[&str] = &[
     "intent.assign",
     "intent.complete",

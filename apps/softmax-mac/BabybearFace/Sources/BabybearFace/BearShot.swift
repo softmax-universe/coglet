@@ -56,6 +56,26 @@ public struct BearShot: Equatable {
         return h.finalize()
     }
 
+    /// Whether two pictures differ enough to see. Continuous values are weighted to roughly how far
+    /// they move the drawing, in units of its 360-point space; a change of shape, colour, effect or badge always counts.
+    static func visiblyDiffer(_ pose: BearPose, _ last: BearPose, by threshold: Double = 0.35) -> Bool {
+        let next = BearShot(pose), drawn = BearShot(last)
+        if next.eyeL != drawn.eyeL || next.eyeR != drawn.eyeR || next.mouth != drawn.mouth || next.fx != drawn.fx
+            || next.badge != drawn.badge || pose.ringHex != last.ringHex { return true }
+        if next.timeDriven || abs(pose.ringOp - last.ringOp) >= 0.02 { return true }
+        func moved(_ value: KeyPath<BearShot, Double>, _ weight: Double) -> Bool {
+            !(abs(next[keyPath: value] - drawn[keyPath: value]) * weight < threshold)
+        }
+        return moved(\.hx, 1) || moved(\.hy, 1) || moved(\.mx, 1) || moved(\.pawX, 1) || moved(\.pawY, 1)
+            || moved(\.rot, 120) || moved(\.yaw, 90) || moved(\.scaleX, 120) || moved(\.scaleY, 120)
+            || moved(\.earL, 38) || moved(\.earR, 38) || moved(\.earDrop, 38)
+            || moved(\.openL, 15) || moved(\.openR, 15) || moved(\.eyeSize, 15) || moved(\.lid, 15) || moved(\.lidAng, 15)
+            || moved(\.gx, 8) || moved(\.gy, 8) || moved(\.sparkle, 8)
+            || moved(\.browOp, 30) || moved(\.browRot, 30) || moved(\.browL, 1) || moved(\.browR, 1)
+            || moved(\.mOpen, 30) || moved(\.mSmile, 30) || moved(\.mWide, 30) || moved(\.tongue, 30)
+            || moved(\.blush, 30) || moved(\.glow, 30) || moved(\.paw, 30)
+    }
+
     /// The Clay backdrop (ring + contact shadow).
     public func backdropKey(_ p: BearPose) -> Int {
         var h = Hasher()
