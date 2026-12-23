@@ -22,10 +22,14 @@ them at all. The causes were in several places:
   choosing, ticking, sorting, filtering, opening, closing and searching the site.
 - The extension gives such controls a ref and says which one is chosen. A click sends the
   pointer and mouse events of a real one. The barrier is checked again after them.
-- A button without a type and without a form is judged by its name, and refused if the name
-  doesn't say that it is harmless. A link that opens a page is judged by its whole name.
-- A `GET` search form of the page's own origin may be sent by Enter or its button.
-- A dialog is closed to the planner only if it is about a password, code or payment.
+- A button without a type and without a form is judged by its name, like a button with a
+  type. Without a form it submits nothing by itself, and sites leave out the type on most
+  buttons, such as sizes and dates, so a list of allowed names would refuse those. A link that opens a page is judged by its whole name.
+- A `GET` search form of the page's own origin may be sent by Enter or its button, with one
+  search field that holds what the task typed and nothing else that names a step.
+- A dialog is closed to the planner if it is about a password, key, code or payment, or if
+  its text looks like one. Pages that are not in English keep all dialogs closed, because
+  the words can't be judged there.
 - After each batch of steps the planner is told to do what is still open, not to offer it.
 
 Everything else in the barrier stays: sending, buying, deleting, signing in, uploads and
@@ -39,6 +43,9 @@ every other submit still need a commit with its own card, or the person's own cl
 
 ## Consequences
 
+- A page's own code can send requests whenever it wants, also without a click from Softmax.
+  The checks protect against pressing the wrong thing on an honest page. They can't keep a
+  hostile page from doing what it could do anyway.
 - A page can give a harmful button a harmless name. Names were the only sign before as well,
   and the network rules for tabs in a task still stop what such a button would send.
 - A search puts the words in an address on that site, as opening the address would.

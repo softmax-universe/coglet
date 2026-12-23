@@ -104,8 +104,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
      `button[type="submit"]`, a `button` without a type that belongs to a form, a `button` without a
-     type and without a form whose name does not say that it only chooses, opens,
-     filters, moves on or closes,
+     type and without a form whose name says that it settles, sends or changes
+     something (it is judged by its name, like a `button` with a type),
      `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
@@ -121,10 +121,13 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      filtering, opening and closing. A link that opens a page is judged by its
      whole name, so a headline with such a verb in it can be opened. One submit is
      allowed: the search of the site itself, which is a `GET` form to the page's own
-     origin with a single search field that the same task filled, and no field that
-     holds a secret. It does no more than opening the address it leads to.
-     A `role="dialog"` is redacted and refused only if it asks for or shows a
-     password, code or payment.
+     origin with a single search field that holds what the same task typed. No other
+     part of it may be ticked, name a step such as delete, or hold a secret, and the
+     form is checked again after the page's own handlers. It does no more than opening
+     the address it leads to.
+     A `role="dialog"` is redacted and refused if it asks for or shows a password,
+     key, code or payment, if its text looks like one, or if the page is not in
+     English. In a dialog with something at stake, only cancelling and choosing work.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
      with `permission_denied` on origins that are not allowed or that the host
      marked sensitive. On allowed origins, before dispatching pointer events, the
