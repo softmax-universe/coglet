@@ -152,6 +152,13 @@ pub unsafe extern "C" fn coglet_seat_compute(seat: *const CogletSeat) -> u64 {
 /// # Safety
 /// See the header.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_seat_time_us(seat: *const CogletSeat) -> u64 {
+    unsafe { &*seat }.seat.time_used().as_micros() as u64
+}
+
+/// # Safety
+/// See the header.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_seat_close(seat: *mut CogletSeat) {
     if !seat.is_null() {
         drop(unsafe { Box::from_raw(seat) });
