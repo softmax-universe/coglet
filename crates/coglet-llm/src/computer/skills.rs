@@ -20,6 +20,8 @@ pub const LISTED: usize = MATCHED as usize + GENERAL.len();
 /// Found by the words of the request; the rest of the list is `GENERAL`.
 const MATCHED: u8 = 9;
 const FOUND: u8 = 8;
+/// Words in a request that may only make sense after the one before.
+const SHORT: usize = 5;
 /// Useful in most tasks, whatever the words of the request.
 const GENERAL: [&str; 6] = [
     "browser/read-page",
@@ -31,7 +33,7 @@ const GENERAL: [&str; 6] = [
 ];
 
 const INTRO: &str = r#"
-- Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. The list below holds the ones most likely to fit this request. If none does, look for one with find_skill before you say that something can't be done. Skills name the tools without chrome_, so act means chrome_act. There is no commit tool here: leave that step to the person, as above.
+- Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. The list below holds the ones most likely to fit this request. If none does, look for one with find_skill, in English whatever language the person uses, before you say that something can't be done. Skills name the tools without chrome_, so act means chrome_act. There is no commit tool here: leave that step to the person, as above.
 - If a skill and a tool result's note disagree, follow the note. cancelled means all browsing is over for this turn; tab_lost means only that tab is.
 - This turn ends with your answer, so if a detail is missing, ask before you open anything. After you hand over, say what the person should ask you once they are done. That request can go on in the tab you kept, with chrome_continue_tab. Take nothing for done until you have looked.
 - In a turn that uses Chrome or a skill, keep the final answer under 3000 characters.
@@ -60,6 +62,14 @@ impl Skills {
             offered,
             reads: 0,
         }
+    }
+    /// Skills that share words with the query, best first.
+    fn matching(&mut self, query: &str, limit: u8) -> Vec<(String, String)> {
+        // The library answers an empty query with everything it has.
+        if !query.contains(char::is_alphanumeric) {
+            return Vec::new();
+        }
+        self.search(query, limit)
     }
     fn search(&mut self, query: &str, limit: u8) -> Vec<(String, String)> {
         let request = SearchRequest {
@@ -109,14 +119,14 @@ impl Skills {
             ),
             tool(
                 FIND,
-                "Search the skill library for other skills, with a few words for what you want to do. Gives paths and descriptions.",
+                "Search the skill library for other skills, with a few English words for what you want to do. Gives paths and descriptions.",
                 "query",
             ),
         ]
     }
     /// The skills that fit the request best, then those that help with most tasks.
     pub fn list(&mut self, request: &str) -> Vec<(String, String)> {
-        let mut list = self.search(request, MATCHED);
+        let mut list = self.matching(request, MATCHED);
         for path in GENERAL {
             if list.iter().all(|(listed, _)| listed != path)
                 && let Some(record) = self.record(path)
@@ -126,8 +136,15 @@ impl Skills {
         }
         list
     }
-    pub fn index(&mut self, request: &str) -> String {
-        self.list(request)
+    /// The part of the prompt about skills. A request of a few words, such as "yes, do
+    /// it", is looked up together with what the person said before it.
+    pub fn index(&mut self, request: &str, before: Option<&str>) -> String {
+        let short = request.split_whitespace().nth(SHORT).is_none();
+        let request = match before.filter(|_| short) {
+            Some(before) => format!("{before} {request}"),
+            None => request.to_owned(),
+        };
+        self.list(&request)
             .iter()
             .fold(INTRO.to_owned(), |index, (path, description)| {
                 index + format!("\n  {path}: {description}").as_str()
@@ -146,14 +163,16 @@ impl Skills {
         }
         self.reads += 1;
         if tool == FIND {
-            let found = self.search(args["query"].as_str().unwrap_or(""), FOUND);
+            let found = self.matching(args["query"].as_str().unwrap_or(""), FOUND);
             if found.is_empty() {
-                return json!({"error":"not_found","note":"No skill has these words. Try others, or go on without one."});
+                return json!({"error":"not_found","note":"No skill has these words. Try others, in English, or go on without one."});
             }
             let found = found.iter();
             return json!({"skills": found.map(|(path, about)| json!({"path":path,"description":about})).collect::<Vec<_>>()});
         }
-        match args["path"].as_str().and_then(|path| self.record(path)) {
+        let path = args["path"].as_str().unwrap_or("");
+        let found = self.record(path);
+        match found.or_else(|| self.record(&format!("browser/{path}"))) {
             Some(record) => json!({"path": record.path, "skill": record.inline_payload}),
             None => {
                 json!({"error":"not_found","note":"Use a path from the list of skills or from find_skill."})

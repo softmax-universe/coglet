@@ -505,7 +505,12 @@ fn skills_are_listed_and_read_without_reaching_the_app() {
 fn a_skill_that_is_not_listed_can_be_found() {
     let find = |query: &str| call("find_skill", json!({"query":query}));
     let (planner, requests, server) = provider(2, move |turn, _| match turn {
-        0 => calls(vec![find("cancelling a subscription"), find("zzzqqq")]),
+        0 => calls(vec![
+            find("cancelling a subscription"),
+            find("zzzqqq"),
+            find(" ?"),
+            call("read_skill", json!({"path":"read-page"})),
+        ]),
         _ => say("Done."),
     });
     planner
@@ -518,22 +523,36 @@ fn a_skill_that_is_not_listed_can_be_found() {
         "browser/cancel-subscription"
     );
     assert_eq!(results[1]["error"], "not_found");
+    assert_eq!(results[2]["error"], "not_found", "no words, no matches");
+    assert_eq!(results[3]["path"], "browser/read-page", "a bare name");
+}
+
+#[test]
+fn a_short_reply_keeps_the_skills_of_the_request_before() {
+    let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
+    let cancel = "\n  browser/cancel-subscription: ";
+    let before = Some("cancel my gym subscription");
+    assert!(library.index("yes", before).contains(cancel));
+    assert!(!library.index("yes", None).contains(cancel));
+    let long = "plan a cheap train trip from Lyon to Turin";
+    assert_eq!(library.index(long, before), library.index(long, None));
+    assert_eq!(library.list("???").len(), 6, "only the general ones");
+}
+
+fn browser_operations() -> Vec<String> {
+    let records = records();
+    let needs = records
+        .iter()
+        .flat_map(|r| r["scope"]["required_capabilities"].as_array().unwrap());
+    needs
+        .map(|need| need.as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// Requests as people say them. The whole set is in chromelet (`skills/stories.json`).
 #[test]
 fn the_right_skill_is_listed_for_a_request() {
-    let operations: Vec<String> = records()
-        .iter()
-        .flat_map(|r| {
-            r["scope"]["required_capabilities"]
-                .as_array()
-                .unwrap()
-                .clone()
-        })
-        .map(|need| need.as_str().unwrap().to_owned())
-        .collect();
-    let mut library = skills::Skills::offered(operations.iter().map(String::as_str));
+    let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
     for (path, request) in [
         ("track-order", "Has my package shipped yet?"),
         ("unsubscribe", "get me off these mailing lists"),

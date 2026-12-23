@@ -316,7 +316,8 @@ impl Planner {
                 tools.push(browser::code::tool());
             }
             if offers_skills {
-                chrome += &skills.index(text);
+                let before = history.last().map(|(user, _)| user.as_str());
+                chrome += &skills.index(text, before);
                 tools.extend(skills::Skills::tools());
             }
         }
