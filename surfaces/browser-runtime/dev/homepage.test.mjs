@@ -17,9 +17,14 @@ const counter = createServer((_, response) => { counted++; response.end(); });
 const counting = `http://127.0.0.1:${await listen(counter)}/count.js`;
 // Its script draws the page anew, as a framework may.
 const site = createServer(({ url }, response) => {
+  if (url === "/away") return response.writeHead(302, { location: counting }).end();
+  if (url === "/check.js") {
+    response.writeHead(200, { "content-type": "text/javascript" });
+    return response.end("window.scripts = document.scripts.length;");
+  }
   const html = url === "/home";
   response.writeHead(html ? 200 : 404, { "content-type": html ? "text/html" : "text/plain", "x-frame-options": "SAMEORIGIN" });
-  response.end(html && `<!doctype html><html><body><h1>Sent</h1><script src="${counting}"></script><script>
+  response.end(html && `<!doctype html><html><body><h1>Sent</h1><script defer src="/check.js"></script><script src="${counting}"></script><script>
     fetch("${counting}", { mode: "no-cors" }).catch(() => {});
     addEventListener("load", () => setTimeout(() => { document.body.innerHTML = "<h1>Drawn</h1>"; }, 300));
   </script></body></html>`);
@@ -37,6 +42,7 @@ try {
   const { x, y, width, height } = await bear.locator("#bear").boundingBox(), view = page.viewportSize();
   assert.ok(x + width > view.width - 20 && y + height > view.height - 20, "it is in the corner");
   assert.equal(counted, 0, "the page reached somebody else");
+  assert.equal(await page.evaluate(() => window.scripts), 3, "the page's scripts find it as it was sent");
   console.log("ok   the bear runs in the corner of the page");
 
   const status = (path, headers, method = "GET") => new Promise((resolve, reject) => {
@@ -56,6 +62,13 @@ try {
   assert.equal(await status("/v1/runtimes", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 403);
   assert.equal(await status("/", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" }), 200, "a link to it works");
   assert.equal(await status("/", { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe" }), 403);
+  const evil = new URL(counting).host, link = { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
+  for (const path of [
+    `//${evil}/v1/x`, `/x//${evil}/page`, `/.//${evil}/page`, `/x/..//${evil}/page`, `/\\${evil}/v1/x`, `/%2e//${evil}/v1/x`,
+    `http://${evil}/v1/x`, "/x/../v1/runtimes", "/%2e/v1/runtimes",
+  ]) assert.equal(await status(path, link), 403, path);
+  assert.equal(await status("/away", link), 502, "a redirect to another host");
+  assert.equal(counted, 0, "a link reached another host");
   assert.equal(await status(socket, { ...upgrade, origin: `http://${host}` }), 101);
   assert.equal(await status(socket, { ...upgrade, origin: elsewhere }), 403);
   assert.equal(await status(socket, upgrade), 403, "a browser always names the page");

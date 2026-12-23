@@ -78,7 +78,8 @@ Everywhere else the element is hidden and its coglet is stopped.
   as context. The app's own assistant is part of the app and not a coglet, so
   this one is written for the tab. It has none of the app's tools: it cannot see
   the screen, open apps or control Chrome.
-- **Voice**: hold Option (Alt) anywhere on the page, talk, and let go. The
+- **Voice**: hold Option (Alt) anywhere on the page, talk once the
+  bear listens, and let go. The
   microphone button does the same until a pause. The browser reads the answers
   aloud with a system voice, not the app's. Submitting, talking and Escape
   interrupt an answer. The app's own key, the right Option, reaches the page too, so

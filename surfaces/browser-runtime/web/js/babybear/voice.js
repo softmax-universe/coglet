@@ -61,7 +61,7 @@ export function listen({ held, deviceOnly }, done) {
     try {
       // The question takes the keyboard, so nobody can go on holding a key.
       if (await asked() && held) return done("", "I can hear you now. Hold Option again and talk.");
-    } catch { return done("", DENIED); }
+    } catch ({ name }) { return done("", name === "NotFoundError" ? TROUBLES["audio-capture"] : DENIED); }
     try {
       let local = await onDevice();
       if (local !== "available" && local !== "unavailable") {

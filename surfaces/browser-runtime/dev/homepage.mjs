@@ -17,32 +17,39 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const TYPES = { ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".wasm": "application/wasm" };
-/** The page reaches nothing but this server, so visits here are not counted as visits. */
+/** The page's scripts reach nothing but this server, so they count no visits. */
 const POLICY = "default-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' data: blob:; img-src * data: blob:; media-src * blob:; font-src * data:; frame-ancestors 'none'";
-/** Outside the body, which the page's own scripts take for theirs. */
-const BEAR = `<script type="module">
-  import "/runtime/js/babybear.js";
+/** Leaves the page as its own scripts expect it, and puts the bear outside the body. */
+const BEAR = `<script>document.currentScript.remove(); (async () => {
   const bear = document.createElement("coglet-babybear");
   for (const [name, value] of [["always", ""], ["floating", ""], ["hidden", ""], ["cogent", "cogent"]]) bear.setAttribute(name, value);
   const show = () => { if (!bear.isConnected) document.documentElement.append(bear); };
   if (document.readyState !== "complete") await new Promise((done) => addEventListener("load", done, { once: true }));
+  await import("/runtime/js/babybear.js");
   show();
   new MutationObserver(show).observe(document, { childList: true, subtree: true });
-</script>`;
+})();</script>`;
 
 /** `token` returns a token for `cogora`. */
 export function homepage({ cogora, token, site = "https://softmax.com", web = new URL("../build/web/", import.meta.url) }) {
   const server = createServer();
+  /** A path here is one path there. One with `//` in front would name another host. */
+  const target = (path, base) => {
+    const url = new URL(path, base);
+    if (url.origin !== new URL(base).origin) throw new Error("this is another host's");
+    return url;
+  };
   const ours = ({ headers, url }) => {
+    if (!/^\/(?!\/)/.test(url) || /[\\]|\/\//.test(url.split("?")[0])) return false;
     const { port } = server.address();
     const host = [`127.0.0.1:${port}`, `localhost:${port}`].find((name) => name === headers.host);
     // A link elsewhere may open the page, in a tab of its own.
-    const opened = headers["sec-fetch-dest"] === "document" && !url.startsWith("/v1/");
+    const opened = headers["sec-fetch-dest"] === "document" && !new URL(url, "http://localhost").pathname.startsWith("/v1/");
     return host && (headers.origin ?? `http://${host}`) === `http://${host}`
       && (opened || !["cross-site", "same-site"].includes(headers["sec-fetch-site"]));
   };
   async function forward(incoming) {
-    const url = new URL(incoming.url, cogora);
+    const url = target(incoming.url, cogora);
     const headers = { ...incoming.headers, host: url.host, authorization: `Bearer ${await token()}` };
     delete headers.cookie;
     if (headers.origin) headers.origin = url.origin;
@@ -57,6 +64,10 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
       outgoing.on("error", () => response.destroy());
       return void incoming.pipe(outgoing);
     }
+    // What the site says to a visitor without an account.
+    if (pathname === "/api/auth/session") {
+      return response.writeHead(401, { "content-type": "application/json" }).end('{"error":"unauthorized"}');
+    }
     if (!["GET", "HEAD"].includes(incoming.method)) return response.writeHead(405).end();
     if (pathname.startsWith("/runtime/")) {
       const file = new URL(`.${pathname.slice("/runtime".length)}`, web), type = TYPES[extname(file.pathname)];
@@ -64,9 +75,15 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
       if (!body) return response.writeHead(404).end();
       return response.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(body);
     }
-    const back = await fetch(new URL((pathname === "/" ? "/home" : pathname) + search, site), {
+    const back = await fetch(target((pathname === "/" ? "/home" : pathname) + search, site), {
+      redirect: "manual", // It could lead to another host, whose page would act as ours.
       headers: { accept: incoming.headers.accept ?? "*/*" },
     });
+    if (back.status >= 300 && back.status < 400) {
+      const to = new URL(back.headers.get("location") ?? "/", new URL(pathname, site));
+      if (to.origin !== new URL(site).origin) return response.writeHead(502).end();
+      return response.writeHead(back.status, { location: to.pathname + to.search }).end();
+    }
     const type = back.headers.get("content-type") ?? "application/octet-stream";
     let body = Buffer.from(await back.arrayBuffer());
     if (type.startsWith("text/html")) body = body.toString().replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${BEAR}</body>`);

@@ -33,8 +33,8 @@ import { emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
-/** Seconds that Option is held at least. Shorter is a slip. */
-const HOLD = 0.25;
+/** Milliseconds that Option is held at least. Shorter is a slip. */
+const HOLD = 250;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Around the floating bear, in the colors that the app has for the same. */
@@ -51,7 +51,7 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
-  #held; // since when Option is held down to talk
+  #held; // the timer of Option, from when it goes down until it is let go
 
   connectedCallback() {
     if (this.#button) return;
@@ -150,25 +150,27 @@ class Babybear extends HTMLElement {
     this.#show("listening");
   }
 
-  /** Any other key or a click means that Option was not meant for Babybear. */
+  /** Any other key or a click means that Option was not meant for Babybear. It listens
+   *  only once the key was held for a moment, so that no slip reaches the microphone. */
   #holdToTalk() {
     const drop = () => {
       if (this.#held === undefined) return;
+      clearTimeout(this.#held);
       this.#held = undefined;
       this.#listening?.cancel();
     };
-    addEventListener("keydown", async (event) => {
+    addEventListener("keydown", (event) => {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) return drop();
-      if (event.repeat || this.#held !== undefined || this.hidden) return;
-      const held = this.#held = seconds();
-      if (await canListen(this.hasAttribute("on-device")) && this.#held === held) this.#listen(true);
+      if (event.repeat || this.#held !== undefined || this.hidden || !this.isConnected) return;
+      const held = this.#held = setTimeout(async () => {
+        if (await canListen(this.hasAttribute("on-device")) && this.#held === held) this.#listen(true);
+      }, HOLD);
     }, true);
     addEventListener("keyup", (event) => {
       if (event.key !== "Alt" || this.#held === undefined) return;
+      if (!this.#listening) return drop();
       event.preventDefault(); // Elsewhere than on a Mac it would open the browser's menu.
-      if (seconds() - this.#held < HOLD) return drop();
       this.#held = undefined;
-      if (!this.#listening) return;
       this.#show("thinking");
       this.#listening.finish();
     }, true);

@@ -123,6 +123,9 @@ await check("a page with the include registers as a runtime of its user", async 
   a = await open();
   const [runtime] = await runtimes();
   assert.ok(runtime.path.startsWith(`/user/${USER}/runtimes/`));
+  const late = await a.evaluate(() => import("/runtime/js/coglet-runtime.js")
+    .then((m) => new Promise((resolve) => { m.watch(resolve); })));
+  assert.equal(late.path, runtime.path, "who watches later is told as well");
   assert.equal(runtime.compute_mode, "browser-block-fuel-v1");
   assert.match(await a.locator("#where").textContent(), new RegExp(runtime.path));
   return runtime.path;
@@ -264,7 +267,10 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await says("Still Kim."); await looks("speaking");
   assert.match(model.asked.at(-1).messages[0].content, /The user spoke aloud/);
   const held = model.asked.length;
-  await option[0](); await looks("listening"); await heard("a slip"); await option[1](); await looks("idle");
+  await page.evaluate(() => { window.heard = undefined; });
+  await option[0](); await new Promise((resolve) => setTimeout(resolve, 50)); await option[1]();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(await page.evaluate(() => window.heard), undefined, "a slip does not reach the microphone");
   await option[0](); await looks("listening"); await heard("a shortcut");
   await page.keyboard.press("a"); await looks("idle");
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -278,7 +284,7 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await bear.evaluate((element) => element.setAttribute("on-device", ""));
   await page.evaluate(() => { window.heard = undefined; });
   await option[0]();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await new Promise((resolve) => setTimeout(resolve, 500));
   await option[1]();
   assert.equal(await page.evaluate(() => window.heard), undefined, "the sound stays on this computer");
   assert.equal(model.asked.length, held, "nothing else was asked");
