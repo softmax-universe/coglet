@@ -107,8 +107,9 @@ export function listen({ held, deviceOnly }, hears, done) {
       recognition.interimResults = true;
       if (local === "available") recognition.processLocally = true;
       recognition.onaudiostart = () => {
+        if (over || finished) return;
         began = true;
-        if (!over && !finished) hears("");
+        hears("");
       };
       recognition.onsoundstart = recognition.onspeechstart = () => { sound = true; };
       recognition.onresult = ({ results }) => {
@@ -119,7 +120,7 @@ export function listen({ held, deviceOnly }, hears, done) {
         console.warn(`Babybear cannot listen${local === "available" ? " on this computer" : ""}: ${error}`);
         if (error === "no-speech") return;
         trouble = TROUBLES[error] ?? `The browser stopped listening (${error}).`;
-        if (!["aborted", "audio-capture", "not-allowed"].includes(error)) failures = 2;
+        if (local === "available" && !["aborted", "audio-capture", "not-allowed"].includes(error)) failures = 2;
       };
       recognition.onend = () => {
         if (!over && local === "available" && !trouble && began) failures = text ? 0 : sound ? 2 : failures + 1;
