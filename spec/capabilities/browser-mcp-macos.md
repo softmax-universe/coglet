@@ -130,8 +130,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      A `role="dialog"` is redacted and refused if it asks for or shows a password,
      key, code or payment, if its text looks like one, or if the page names another
      language than English or names none and shows no sign of English. In a dialog
-     that asks a yes-or-no question (in its heading, any that doesn't start with where,
-     which, what, when, who or how), or whose text has a word from the extension's list
+     that asks a question in its heading or text (other than one that starts with where,
+     which, what, when, who or how, or that offers help), or whose text has a word from the extension's list
      about money, signing in or steps that are hard to undo, only the names on a fixed
      list work: those that leave it, those that choose a day, size, color or filter,
      and those that show details.
@@ -139,8 +139,11 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      Options, tabs, ticks, toggles and menu openers work there too, unless their name
      is on the lists of verbs and actions that apply outside dialogs. In any other
      dialog, a button without a name, or whose name is on those lists or on a longer
-     one for dialogs, is refused. A bare answer such as OK, Yes, Save, Accept or
-     Continue works only in such a dialog, and only if something can be picked in it.
+     one for dialogs, is refused. The bare answers OK, Okay, Yes, Save, Accept, Apply,
+     Continue and Proceed work only in such a dialog, and only if something can
+     be picked in it or its heading says to choose, filter or sort, and the heading has no
+     listed word. Except for Apply, they are also refused next to a text field that isn't
+     a search, because they would hand in what is written there.
      `dismiss_banner` follows its own rules for closing.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.
