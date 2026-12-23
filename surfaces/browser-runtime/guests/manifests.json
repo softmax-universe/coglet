@@ -1,0 +1,17 @@
+{
+  "page-counter": {
+    "wasm": "counter.wasm",
+    "subscriptions": ["page.click"],
+    "required_capabilities": ["page.click", "page.render"]
+  },
+  "page-chat": {
+    "wasm": "chat.wasm",
+    "subscriptions": ["page.submit", "router.message"],
+    "required_capabilities": ["page.submit", "page.render", "router.message", "router.send"]
+  },
+  "echo": {
+    "wasm": "chat.wasm",
+    "subscriptions": ["router.message"],
+    "required_capabilities": ["router.message", "router.send"]
+  }
+}

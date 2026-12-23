@@ -41,6 +41,7 @@ members = [
     "sim/native",
     "conformance/iroh-driver",
     "tools/visualizer/native",
+    "surfaces/observability-ui",
 ]
 
 # Wasmtime serves coglet-seat and is a dev cross-engine oracle; select either with

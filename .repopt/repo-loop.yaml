@@ -185,6 +185,11 @@ scanners:
     lens: ".repopt/lenses/architecture-reflect.md"
     source: repo
     cadence_minutes: 2880
+  - id: lexical-rent
+    lens: ".repopt/lenses/lexical-rent.md"
+    source: repo
+    cadence_minutes: 10080
+    max_proposals_per_run: 2
 
 approvals:
   mode: selective

@@ -168,6 +168,8 @@ mod native_authority;
 #[cfg(feature = "native-engine")]
 pub mod native_engine;
 mod playback;
+#[cfg(feature = "portable-engine")]
+pub mod portable_engine;
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) mod private_ingress;
 #[cfg(feature = "device")]
@@ -176,6 +178,8 @@ mod recovery;
 mod speech_temporal;
 mod surface_events;
 mod trace;
+#[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+mod transaction_host;
 
 /// Engine implementations must start a fresh instance for every attempt. This
 /// fixture seam also adapts the shared Engine API through opt-in NativeEngine.
