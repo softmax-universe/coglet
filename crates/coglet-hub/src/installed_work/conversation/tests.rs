@@ -497,6 +497,11 @@ async fn a_queued_send_survives_a_runtime_reopen() {
     let send = message(1, "conversation.send", chat_send("hi"));
     let reply = call(&config, send).await.unwrap();
     assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
+    // A request_id names one send: its reply file cannot answer another.
+    let again = message(3, "conversation.send", chat_send("again"));
+    let refused = call(&config, again).await.unwrap();
+    assert_eq!(refused["error"]["code"], "permission_denied", "{refused}");
+    assert_eq!(queued(&first), 1);
     server.shutdown().await;
     drop(first);
 
@@ -513,6 +518,12 @@ async fn a_queued_send_survives_a_runtime_reopen() {
         "{found}"
     );
     server.shutdown().await;
+
+    // The same mapping keeps the queue; a host without it discards the send.
+    revoke_unmapped(Some(&config), &second).await.unwrap();
+    assert_eq!(queued(&second), 1);
+    revoke_unmapped(None, &second).await.unwrap();
+    assert_eq!(queued(&second), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

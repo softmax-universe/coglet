@@ -36,13 +36,38 @@ impl RuntimeService {
             .is_some_and(|r| r.epoch == epoch)
     }
 
-    /// A session ended: discard what it queued unless its grant is retained.
+    /// A session ended: its authority is torn down as always. Only the queue
+    /// of a retained grant, and the grant row, outlive it.
     pub(crate) fn disconnect_surface_events(&mut self, surface: &str, epoch: u64) {
-        #[cfg(feature = "private-ownership-foundation")]
-        if Self::retains(&self.state, surface, epoch) {
-            return;
+        let keep = cfg!(feature = "private-ownership-foundation");
+        let _ = self.teardown_surface_events(surface, epoch, keep);
+    }
+
+    /// A kill is acknowledged only once no restart can resume the grant.
+    pub(crate) fn kill_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
+        let retained = Self::retains(&self.state, surface, epoch);
+        self.purge_surface_events(surface, epoch)?;
+        // Recovery only holds the purge in memory: the peer retries the kill.
+        if retained && Self::retains(&self.state, surface, epoch) {
+            return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
         }
-        let _ = self.purge_surface_events(surface, epoch);
+        Ok(())
+    }
+
+    /// Discard every retained grant, and what it kept, except `keep`'s.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn revoke_retained_grants(&mut self, keep: Option<&str>) -> Result<()> {
+        let stale: Vec<_> = self
+            .state
+            .retained_grants
+            .iter()
+            .filter(|(source, _)| keep != Some(source.as_str()))
+            .map(|(source, r)| (source.clone(), r.epoch))
+            .collect();
+        for (source, epoch) in stale {
+            self.kill_surface_events(&source, epoch)?;
+        }
+        Ok(())
     }
 
     #[cfg(feature = "private-ownership-foundation")]
@@ -115,10 +140,14 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    /// One guest-derived file, only if every private source it can depend on is
-    /// currently exportable to `actor`. `None` if the file does not exist. The
-    /// caller also holds the export permit of what it discloses.
+    /// One conversation reply file, only if every private source it can depend
+    /// on is currently exportable to `actor`. `None` if the file does not
+    /// exist: existence is visible before the gate, so no other path is read.
+    /// The caller also holds the export permit of what it discloses.
     pub fn private_derived_read(&self, actor: &str, path: &str) -> Result<Option<Vec<u8>>> {
+        if !path.starts_with("/data/conversation/replies/") {
+            return Err("permission_denied".into());
+        }
         let Some(file) = self.receiver_snapshot().files.files().get(path) else {
             return Ok(None);
         };

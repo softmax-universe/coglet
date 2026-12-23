@@ -906,7 +906,13 @@ epoch and expiry. It is still discarded when a newer grant epoch is installed
 for the source, the grant is killed, the owner binding changes, or the grant
 expires. Resuming never extends the grant. It lasts 365 days, and the host
 starts a new epoch only when none is current, so restart it after expiry. A
-discarded event is not re-sent: send it again under a new operation ID. The
+discarded event is not re-sent: send it again under a new operation ID and a
+new `request_id`. A `chat_send` that reuses an admitted `request_id` fails with
+`permission_denied`. Disconnect still revokes everything else the session held;
+only the queue and its grant outlive it. A host started without `conversation`,
+or with another `owner` or `source`, discards the old grant and its queue. That
+is also how an operator clears a full queue: until then a full queue refuses new
+sends. The
 host's heartbeat runs a queued event only if the owner is started and its pin
 has a `native_schedule`; otherwise the event stays queued.
 
@@ -934,7 +940,8 @@ owner's WAL when asked; it admits no event and stores nothing.
 - A reply file passes the private read gate: if its step also depended on input
   of unknown origin (an external boundary change or an unclassified file), the
   whole read is refused. It is also refused while the owner has an unfinished
-  step or staged change, so a client retries `permission_denied`.
+  step or staged change, so a client retries `permission_denied`. Bound those
+  retries: a refusal for unknown origin is permanent and hides the receipt too.
 
 Tool updates are not returned. A `messaging.chat_message` sent by the client has
 no `request_id`, so it gets no receipt.

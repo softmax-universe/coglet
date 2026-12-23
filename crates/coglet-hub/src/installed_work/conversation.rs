@@ -78,6 +78,17 @@ impl Config {
     }
 }
 
+/// Before serving: a queued send of a removed or changed mapping is discarded.
+pub(super) async fn revoke_unmapped(
+    config: Option<&Config>,
+    handler: &DeviceHandler,
+) -> Result<(), String> {
+    handler
+        .revoke_retained_ingress(config.map(|c| (c.owner.clone(), c.source.clone())))
+        .await
+        .map_err(|_| "conversation revocation refused".into())
+}
+
 fn pins_messaging(pin: &TargetPin) -> bool {
     let wanted = CATALOG_SHA256.trim();
     pin.trusted_extension_catalog
@@ -255,6 +266,17 @@ impl Owner {
         // A crash after the WAL commit and before the operator receipt.
         if self.admitted(&event_id)? {
             return Ok(());
+        }
+        // The reply file and the receipt are keyed by request_id alone.
+        if let Some(request) = value["params"]["payload"]["request_id"].as_str()
+            && self
+                .runtime
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .private_ingress_outcome(&self.config.source, SEND, request)
+                .is_some()
+        {
+            return Err(Error::Denied);
         }
         self.beat()?;
         let now = self.now()?;

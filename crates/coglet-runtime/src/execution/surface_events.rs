@@ -29,7 +29,9 @@ pub(super) struct EventLease {
 }
 impl EventLease {
     pub(super) fn retained(&self, state: &ServiceState) -> bool {
-        self.provenance.is_some() && RuntimeService::retains(state, &self.surface, self.epoch)
+        cfg!(feature = "private-ownership-foundation")
+            && self.provenance.is_some()
+            && RuntimeService::retains(state, &self.surface, self.epoch)
     }
 }
 impl RuntimeService {
@@ -312,6 +314,17 @@ impl RuntimeService {
         Ok(())
     }
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
+        self.teardown_surface_events(surface, epoch, false)
+    }
+
+    /// `keep_queue` spares a retained grant and its queued events, nothing else.
+    pub(super) fn teardown_surface_events(
+        &mut self,
+        surface: &str,
+        epoch: u64,
+        keep_queue: bool,
+    ) -> Result<()> {
+        let keep_queue = keep_queue && Self::retains(&self.state, surface, epoch);
         #[cfg(feature = "device")]
         crate::transcript_export::retire_source(self, surface);
         #[cfg(feature = "native-engine")]
@@ -329,10 +342,11 @@ impl RuntimeService {
         if self.recovery_in_progress() {
             // Live permission has already been retired. The original worker
             // carries this teardown into recovered state before publication.
-            self.pending_surface_purges.insert((surface.into(), epoch));
+            self.pending_surface_purges
+                .insert((surface.into(), epoch, keep_queue));
             return Ok(());
         }
-        match Self::purged_surface_state(&self.state, surface, epoch)? {
+        match Self::purged_surface_state(&self.state, surface, epoch, keep_queue)? {
             Some(next) => self.commit_surface_state(next),
             None => Ok(()),
         }
@@ -342,6 +356,7 @@ impl RuntimeService {
         state: &ServiceState,
         surface: &str,
         epoch: u64,
+        keep_queue: bool,
     ) -> Result<Option<ServiceState>> {
         let mut next = state.clone();
         let mut work_fenced = false;
@@ -384,11 +399,14 @@ impl RuntimeService {
             .private_events
             .iter()
             .filter_map(|(id, lease)| {
-                (lease.surface == surface && lease.epoch == epoch).then_some(*id)
+                (lease.surface == surface
+                    && lease.epoch == epoch
+                    && !(keep_queue && lease.retained(state)))
+                .then_some(*id)
             })
             .collect();
         // Kill and a newer epoch purge here; a killed grant is never resumed.
-        let dropped = Self::retains(state, surface, epoch);
+        let dropped = !keep_queue && Self::retains(state, surface, epoch);
         if dropped {
             next.retained_grants.remove(surface);
         }

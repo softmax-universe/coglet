@@ -833,6 +833,8 @@ impl coglet_runtime::router_service::Composition for Host {
                 })
                 .collect::<Result<_, _>>()?;
             #[cfg(feature = "private-ownership-foundation")]
+            conversation::revoke_unmapped(settings.conversation.as_ref(), &handler).await?;
+            #[cfg(feature = "private-ownership-foundation")]
             let conversation = match settings.conversation {
                 Some(config) => Some(
                     conversation::Server::start(config, handler.clone(), store.clone(), &remotes)

@@ -156,6 +156,25 @@ impl DeviceHandler {
         .await
     }
 
+    /// A retained ingress grant outlives its process only while the host still
+    /// maps it: discard all of them except `keep`'s `(target, source)`.
+    pub async fn revoke_retained_ingress(&self, keep: Option<(String, String)>) -> Result<()> {
+        self.private_blocking(move |h| {
+            for target in h.inner.config.targets.keys() {
+                let Some(setup) = h.original_setup(target)? else {
+                    continue;
+                };
+                let keep = keep.as_ref().filter(|(t, _)| t == target);
+                h.open_service(target, &setup)?
+                    .lock()
+                    .map_err(|_| "unavailable")?
+                    .revoke_retained_grants(keep.map(|(_, source)| source.as_str()))?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Explicitly pin that `target` is NOT the owner of `source` at the known
     /// `epoch`. A transfer's new owner must hold such a pin (or a revoked
     /// tombstone) before it can prepare.

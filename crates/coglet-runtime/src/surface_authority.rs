@@ -385,26 +385,19 @@ impl SurfaceSession {
         let Some(remaining) = expires.checked_sub(now).filter(|left| *left > 0) else {
             return Ok(false);
         };
-        let coglet = grant["coglet"].as_str().ok_or("missing coglet")?.to_owned();
-        if self.killed
-            || self.revision == 0
-            || !self.binding.permitted_coglets.contains(&coglet)
-            || !grant["operations"]
-                .as_array()
-                .ok_or("missing operations")?
-                .iter()
-                .all(|op| {
-                    op.as_str()
-                        .is_some_and(|op| self.operations.contains_key(op))
-                })
-        {
-            return Ok(false);
-        }
         grant["expires"] = clock
             .checked_add(remaining)
             .ok_or("grant expiry overflow")?
             .into();
-        self.grants = BTreeMap::from([(coglet, grant)]);
+        self.check_transport_authority()?;
+        if self.killed || self.revision == 0 {
+            return Ok(false);
+        }
+        // A session that no longer advertises the grant starts a new epoch.
+        let Ok(grants) = self.checked_grants(&[grant], clock) else {
+            return Ok(false);
+        };
+        self.grants = grants;
         self.stopped = false;
         Ok(true)
     }
@@ -535,15 +528,11 @@ impl SurfaceSession {
         self.peer_clock = Some(clock);
         Ok(())
     }
-    pub(super) fn install_grants(&mut self, body: &Value, now: u64) -> Result<()> {
-        let epoch = body["epoch"].as_u64().ok_or("missing epoch")?;
-        let clock = self.surface_now(now)?;
-        if self.revision == 0 || epoch <= self.epoch {
-            return Err("grant epoch rollback or missing capabilities".into());
-        }
+    /// Every check a grant passes before this session may hold it.
+    fn checked_grants(&self, entries: &[Value], clock: u64) -> Result<BTreeMap<String, Value>> {
         let mut grants = BTreeMap::new();
         let mut owners = BTreeSet::new();
-        for grant in body["entries"].as_array().ok_or("missing entries")? {
+        for grant in entries {
             let coglet = grant["coglet"].as_str().ok_or("missing coglet")?;
             if !self.binding.permitted_coglets.iter().any(|c| c == coglet)
                 || grant["expires"].as_u64().ok_or("missing expiry")? <= clock
@@ -568,6 +557,16 @@ impl SurfaceSession {
                 }
             }
         }
+        Ok(grants)
+    }
+    pub(super) fn install_grants(&mut self, body: &Value, now: u64) -> Result<()> {
+        let epoch = body["epoch"].as_u64().ok_or("missing epoch")?;
+        let clock = self.surface_now(now)?;
+        if self.revision == 0 || epoch <= self.epoch {
+            return Err("grant epoch rollback or missing capabilities".into());
+        }
+        let entries = body["entries"].as_array().ok_or("missing entries")?;
+        let grants = self.checked_grants(entries, clock)?;
         if let Some(service) = &self.service {
             let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
             self.check_transport_authority()?;

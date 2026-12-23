@@ -934,7 +934,7 @@ impl SurfaceSession {
                         service
                             .lock()
                             .map_err(|_| "runtime service poisoned")?
-                            .purge_surface_events(self.surface(), self.epoch)?;
+                            .kill_surface_events(self.surface(), self.epoch)?;
                     }
                     self.killed = true;
                     self.grants.clear();

@@ -436,7 +436,7 @@ pub struct RuntimeService {
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,
-    pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
+    pending_surface_purges: std::collections::BTreeSet<(String, u64, bool)>,
     // Explicit process-local selection; historical admission rows are not permits.
     active_work_request: Option<String>,
     #[cfg(feature = "native-engine")]
