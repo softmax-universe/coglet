@@ -127,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() },
-            openConsole: { [weak self] in self?.showConsole() })
+            openConsole: { [weak self] in self?.showConsole() }, hideFace: { [weak self] in self?.face.hide() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.model.menuBarOpen else { return event }
             #if SOFTMAX_TEST_HOST
@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
             if !model.testing { prewarmFace() }
+            showFaceAtLaunch()
         }
         #if SOFTMAX_TEST_HOST
         startWireProof()
@@ -377,6 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 finish: { [weak self] in
                     self?.model.finishOnboarding()
                     self?.onboardingWindow?.close()
+                    self?.showFaceAtLaunch()
                 }))
         onboardingWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.onboarding")
         onboardingWindow?.makeKeyAndOrderFront(nil)
@@ -391,7 +393,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = ClayRenderer.shared
     }
 
+    private func showFaceAtLaunch() {
+        if FacePanelController.showsAtLaunch(testing: model.testing, headless: model.headlessRoomHost,
+                                             state: model.state, orbEnabled: model.orbEnabled) { showFace() }
+    }
+
     func showFace() {
+        face.onOpenSettings = { [weak self] in self?.showSettings() }
         face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
         face.onOpenConversation = { [weak self] in self?.orbOverlay.toggleHalo() }
@@ -411,11 +419,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showCommands() {
+        let hideFace: () -> Void = { [weak self] in self?.face.hide() }
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
             summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() },
-            openConsole: { [weak self] in self?.showConsole() }), model: model)
+            openConsole: { [weak self] in self?.showConsole() },
+            hideFace: model.faceHost.visible ? hideFace : nil), model: model)
         invalidateAppControlSnapshots()
     }
 

@@ -151,7 +151,8 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
   Dragging snaps to the nearest left/right visible-screen edge with a 16-point inset.
   Monitor removal rehomes it on the main display. Toggle off also hides the conversation.
-  Summon Cogent remains accessible from the menu bar when the orb is off. It opens one conversation with visual presence, a text draft, and voice controls together.
+  Babybear shows at every launch. The menu bar's **Show Babybear** / **Hide Babybear**, and a right-click on
+  Babybear, are the ways to put it away and bring it back.
   The conversation's small menu clears the draft or hides the orb. Chat sending
   remains unavailable; runtime speech delivery uses the local ADAPTER above.
   Check for Updates opens the honest Updates placeholder; it does not claim that
@@ -249,13 +250,13 @@ the production Face route does not call both seams.
 
 ## Face host and speech output
 
-Use Summon Cogent for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
+Click Babybear for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
 panel joins all Spaces, remembers its dragged position, and clamps restored bounds
 to a visible screen. Compact Face reduces it to an orb; Expand Face restores the
-280-point panel. Escape cancels unsent capture and speech, stops the simulated demo,
-and hides the panel. While another app has focus, global Escape observation requires
+280-point panel. Escape cancels unsent capture and speech, and stops the simulated demo.
+It never hides the panel. While another app has focus, global Escape observation requires
 an existing keyboard-observation grant; no new permission is requested by Face.
-The visible Hide Face and Stop buttons remain available without that grant.
+**Hide Babybear** in the menu bar and in the right-click menu works without that grant.
 
 **Start simulated demo** loops idle/listening/thinking/speaking without capturing or
 playing audio. It is explicitly labelled simulated and stops on real capture.
