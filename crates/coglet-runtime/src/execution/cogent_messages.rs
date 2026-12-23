@@ -67,6 +67,17 @@ impl RuntimeService {
             .is_some_and(|name| names.contains(name))
     }
 
+    /// A host without a router gives `hub.routing` back: unlike a listed name,
+    /// it also has a way out that needs no namespace file.
+    pub fn release_routes(&mut self) -> Result<()> {
+        if !self.state.message_names.contains(HUB_ROUTING_CAPABILITY) {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
+        next.message_names.remove(HUB_ROUTING_CAPABILITY);
+        self.commit_dispatch(next)
+    }
+
     /// A refused change of routes tells its owner where the table stands.
     fn reject_conflict(&mut self, action: &Value, now: u64, details: Value) -> Result<()> {
         let now = now.max(self.state.runtime.time);
