@@ -94,8 +94,8 @@ The 2026-12-14 bounded-work ruling on evidence card `t_911b069d73f14e74`
 retains the frozen 10 Hz contract and defers 60/120 Hz and undefined budget
 qualification; the acceptance criteria below are unchanged.
 
-ADR-needed note: the synthetic 10 Hz slot miss warrants further measurement,
-not snapshot implementation. If actual class qualification misses its approved
+ADR-needed note: the 2026-12-14 synthetic 10 Hz slot miss did not recur in the
+release-profile runs, and nothing here justifies snapshot implementation. If actual class qualification misses its approved
 budget, specify snapshot start in an ADR before ABI/package changes. No snapshot
 start or warm-instance reuse is implemented here.
 
