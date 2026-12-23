@@ -75,6 +75,7 @@ and the other ADR status decisions remain separate.
 | 0067 | [Videos, pictures, saved text and watched pages in Chrome tasks](0067-videos-pictures-and-saved-text-in-chrome.md) | Accepted; amends ADR-0057 with video controls, one picture of a page, new text files in Downloads and pages that Chrome looks at again |
 | 0068 | [Harmless steps in Chrome need no approval](0068-harmless-steps-need-no-approval.md) | Accepted; amends ADR-0049 and ADR-0057 so choosing, opening, filtering and searching need no card, and dialogs without secrets can be used |
 | 0072 | [One active face in each place](0072-one-active-face-per-place.md) | Accepted; builds on ADR-0036 so the app's bear goes before the Chrome extension's, and that before a web page's own |
+| 0073 | [The adoption page keeps its own bear](0073-the-adoption-page-keeps-its-bear.md) | Proposed; amends ADR-0072 so the Cogent on cogent.softmax.com shows beside the app's bear and instead of the extension's |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

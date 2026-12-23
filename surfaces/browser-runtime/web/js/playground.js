@@ -7,6 +7,11 @@ import { reconnect, watch } from "./coglet-runtime.js";
 import { World } from "./playground/world.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
+// In a frame of another site there is only the small bear, and that site's rules hold.
+if (top !== self) {
+  location.replace("/runtime/connect.html");
+  await new Promise(() => {});
+}
 const $ = (id) => document.getElementById(id);
 const bear = document.querySelector("coglet-babybear");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -211,12 +216,12 @@ async function begin() {
   if (world.home) await connect("POST"); // Their Cogent gets new code if there is some.
   document.body.classList.add("ready");
   photos();
-  const { name } = world.state;
+  const { name, deeds } = world.state;
   await wait(0.6);
   if (came === "adopted") {
     party();
     bear.feel("love");
-    return bear.say(`You signed it! I am yours now${name ? `, and I am ${name}` : ""}. Come in, this is my den. I remember everything we did out there.`);
+    return bear.say(`You signed it! I am yours now${name ? `, and I am ${name}` : ""}. Come in, this is my den. I brought everything along, ${deeds.length ? `and I still know that we ${deeds.at(-1)[0].toLowerCase()}${deeds.at(-1).slice(1)}` : "even the honey"}.`);
   }
   if (came === "not-yet") return bear.say("No hurry. The papers keep, and the honey does too.");
   bear.feel("hello");

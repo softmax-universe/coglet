@@ -4,7 +4,7 @@
 // The Cogent's actions are lines of text from a model that has read whatever is on the
 // page. `act` carries out only what is listed in `offers`, and nothing here can leave the
 // page, open anything, or adopt on somebody's behalf.
-import { BOX, DEFS, DEN, FIELD, LAMP, PICTURES, PLAYER, TOYS, TREE } from "./art.js";
+import { BOX, DEFS, DEN, FIELD, FLOOR_LAMP, LAMP, PICTURES, PLAYER, TOYS, TREE } from "./art.js";
 import { play, tunes } from "./music.js";
 import { Paw } from "./paw.js";
 import { backdrop, dayPart, paint, Weather, WEATHERS } from "./sky.js";
@@ -58,7 +58,6 @@ export class World extends EventTarget {
     this.#bear = bear;
     document.body.insertAdjacentHTML("afterbegin", DEFS);
     $("sky").innerHTML = backdrop();
-    $("lamp").innerHTML = LAMP;
     $("tree").innerHTML = TREE;
     $("player").innerHTML = PLAYER;
     $("box").insertAdjacentHTML("afterbegin", BOX);
@@ -175,6 +174,7 @@ export class World extends EventTarget {
     world.dataset.place = state.place;
     document.body.classList.toggle("home", this.home);
     $("land").innerHTML = state.place === "den" ? DEN : FIELD;
+    $("lamp").innerHTML = state.place === "den" ? FLOOR_LAMP : LAMP;
     for (const id of Object.keys(THINGS)) this.#lay(id);
     this.#wear(state.hat);
     this.#sky(); this.#air(); this.#light(); this.#tune(false);
@@ -402,16 +402,24 @@ export class World extends EventTarget {
     return this.#offers[word].step(rest.toLowerCase().split(/\s+/).filter(Boolean), rest.trim()) || undefined;
   }
 
-  /** Carries out what the Cogent wrote, one step after the other, with its paw. Resolves
-   *  to how many lines made sense. */
+  /** Carries out what the Cogent wrote, one step after the other, with its paw. Each line
+   *  is read when its turn comes, as it may be about what the one before it changed.
+   *  Resolves to how many lines made sense. */
   act(lines) {
-    const steps = lines.map((line) => this.#parse(line)).filter(Boolean);
-    const pace = steps.length > 5 ? 0.5 : steps.length > 2 ? 0.75 : 1;
-    this.#turn = this.#turn.then(async () => {
-      for (const step of steps) await this.#perform(step, pace).catch((error) => console.warn("the Cogent's step failed:", error));
+    const pace = lines.length > 5 ? 0.5 : lines.length > 2 ? 0.75 : 1;
+    const all = this.#turn.then(async () => {
+      let made = 0;
+      for (const line of lines) {
+        const step = this.#parse(line);
+        if (!step) continue;
+        made += 1;
+        await this.#perform(step, pace).catch((error) => console.warn("the Cogent's step failed:", error));
+      }
       await this.#paw.rest();
+      return made;
     });
-    return this.#turn.then(() => steps.length);
+    this.#turn = all.catch(() => {});
+    return all;
   }
   async #perform(step, pace) {
     const { what, thing, to } = step;

@@ -59,7 +59,8 @@
   #player { all: unset; box-sizing: border-box; cursor: pointer; position: absolute; left: 6%; top: 70%; width: 9%; min-width: 80px; transform: translate(-30%, -100%); filter: brightness(var(--bright)); }
   .music #player svg { animation: sway .7s ease-in-out infinite alternate; transform-origin: 50% 100%; }
   @keyframes sway { from { transform: rotate(-2.5deg) scaleY(.98); } to { transform: rotate(2.5deg) scaleY(1.02); } }
-  [data-place=den] :is(#tree, #line, .orb-only) { display: none; }
+  [data-place=den] #tree { display: none; }
+  [data-place=den] #line { left: 43%; width: 35%; }
 
   .thing { all: unset; position: absolute; width: calc(var(--size) * 1vw * var(--depth, 1)); min-width: calc(var(--size) * 8.5px * var(--depth, 1)); transform: translate(-50%, -50%); cursor: grab; touch-action: none; pointer-events: auto;
     filter: brightness(var(--bright)) drop-shadow(0 .5vw .35vw #0005); }
@@ -144,17 +145,17 @@
   #sign:hover span { background: #1d1d1d; }
   .small { margin-top: 1rem; font-size: .875rem; color: #2b1a12bf; }
   #certificate { display: none; }
-  .home #certificate { position: absolute; left: 73%; top: 8%; display: block; width: clamp(150px, 15vw, 230px); padding: 1.1vw; border: .6vw solid #7a4d28; border-radius: 4px; text-align: center; font-size: clamp(.68rem, .82vw, .85rem); line-height: 1.4; z-index: 3; filter: brightness(calc(.3 + var(--bright) * .7)); }
+  .home #certificate { position: absolute; left: 81%; top: 7%; display: block; width: clamp(150px, 15vw, 230px); padding: 1.1vw; border: .6vw solid #7a4d28; border-radius: 4px; text-align: center; font-size: clamp(.68rem, .82vw, .85rem); line-height: 1.4; z-index: 3; filter: brightness(calc(.3 + var(--bright) * .7)); }
   #certificate b { display: block; margin: .3em 0; font: 600 1.7em/1.15 var(--mono); letter-spacing: -.04em; overflow-wrap: anywhere; }
   [data-place=field] #certificate { display: none; }
 
   /* The den */
   [data-place=den] { --floor: #6e4429; }
   [data-place=den]#world { background: #49323a; }
-  [data-place=den] #sky { inset: 7% auto auto 36%; width: 27%; height: 42%; overflow: hidden; border: .8vw solid #7a4d28; border-radius: 6px; background: linear-gradient(var(--top), var(--foot)); }
+  [data-place=den] #sky { inset: 6% auto auto 26%; width: 19%; height: 44%; overflow: hidden; border: .8vw solid #7a4d28; border-radius: 6px; background: linear-gradient(var(--top), var(--foot)); }
   [data-place=den] #sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#7a4d28, #7a4d28) 50% / .6vw 100% no-repeat, linear-gradient(#7a4d28, #7a4d28) 50% / 100% .6vw no-repeat; }
   [data-place=den] .orb { scale: .6; }
-  [data-place=den] #weather-over { clip-path: inset(8% 38% 52% 37%); z-index: 1; }
+  [data-place=den] #weather-over { clip-path: inset(7.5% 56% 51.5% 27%); z-index: 1; }
 
   #homes { display: none; }
   .home #homes { display: block; } .home :is(#papers, .stranger) { display: none !important; } body:not(.home) .owner { display: none !important; }
@@ -282,8 +283,8 @@
     <p class="lead">For now it lives on this page. It would like to come along.</p>
     <ol>
       <li><b>This page</b><p>Its den and its field, in any browser where you sign in.</p><span class="here">Here now</span></li>
-      <li><b>Chrome</b><p>With the Softmax extension it sits in the corner of the websites you visit. It can read along there and help with the page.</p><span>Coming soon</span></li>
-      <li><b>Your computer</b><p>With the Softmax app for Mac it gets a face on your desktop and can work in your other apps.</p><span>Coming soon</span></li>
+      <li><b>Chrome</b><p>With the Softmax extension it will sit in the corner of the websites you visit, so that you can talk to it there.</p><span>Coming soon</span></li>
+      <li><b>Your computer</b><p>With the Softmax app for Mac it will get a face on your desktop.</p><span>Coming soon</span></li>
     </ol>
   </section>
 </main>

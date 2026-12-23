@@ -127,6 +127,8 @@ export const DEN = `<svg class="land" viewBox="0 0 1440 620" preserveAspectRatio
 /** The lamp's post, whose top the line of pictures is tied to, and the tree at its other end. */
 export const LAMP = svg("60 300", `<path d="M30 40v252" stroke="#2c2f3a" stroke-width="9" stroke-linecap="round"/><path d="M14 294h32" stroke="#2c2f3a" stroke-width="12" stroke-linecap="round"/>
   <path d="M10 14h40l-6 34H16Z" class="bulb"/><path d="M4 14 30 0l26 14Z" fill="#2c2f3a"/>`);
+export const FLOOR_LAMP = svg("60 300", `<path d="M30 60v230" stroke="url(#wood)" stroke-width="6"/><path d="M30 60v230" stroke="#8a5930" stroke-width="5"/><ellipse cx="30" cy="292" rx="20" ry="6" fill="#5f391c"/>
+  <path d="M12 8h36l12 52H0Z" class="bulb"/><path d="M0 60h60" stroke="#00000040" stroke-width="3"/>`);
 export const TREE = svg("260 360", `<path d="M118 350c10-60 4-110 2-170l24 0c-2 60 0 110 14 170Z" fill="url(#wood)"/>
   <circle cx="84" cy="150" r="62" fill="url(#leaf)"/><circle cx="182" cy="146" r="60" fill="url(#leaf)"/><circle cx="130" cy="84" r="76" fill="url(#leaf)"/>
   <circle cx="98" cy="112" r="7" fill="url(#red)"/><circle cx="172" cy="96" r="7" fill="url(#red)"/><circle cx="146" cy="156" r="7" fill="url(#red)"/>`);

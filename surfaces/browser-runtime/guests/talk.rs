@@ -24,6 +24,7 @@ pub type Past = Vec<(String, String)>;
 /// What the person says. Only the page knows the local time.
 #[derive(Default, Deserialize, Serialize)]
 pub struct Turn {
+    #[serde(default)]
     pub text: String,
     #[serde(default)]
     pub voice: bool,
@@ -143,7 +144,7 @@ fn trouble(error: &Value) -> &'static str {
             "I have no model to think with yet. My coglet is not bound to a chat adapter."
         }
         "resource_exhausted" => {
-            "I have talked as much as I may for now. Please come back a little later."
+            "I have used up all my words for now. They grow back, so please come again a little later."
         }
         "permission_denied" => "My model did not accept the key that the chat adapter has.",
         _ => "I could not get an answer. Please try again.",
