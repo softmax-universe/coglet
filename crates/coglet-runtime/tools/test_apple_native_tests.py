@@ -55,10 +55,13 @@ def validate_workflow(workflow):
     assert "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1" in cross
     assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
     assert "bash crates/coglet-runtime/tools/apple-link-probe.sh" in cross
-    # A cold run must save its finished builds even if a later step fails or times out.
+    # A cold run must save its built dependencies even if a later step fails or times out.
     built = cross.find("-p coglet-runtime --no-run")
     keep = cross.find('"CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"')
     assert -1 < built < keep < cross.find("-p coglet-runtime -- --test-threads=1")
+    stop = jobs["apple-build"]["steps"][-1]
+    assert stop.get("if") == "cancelled()"
+    assert "pkill -x cargo" in stop.get("run", "") and "pkill -x rustc" in stop.get("run", "")
     assert "--target x86_64-apple-darwin" not in commands
     assert "apple-link-probe.sh" not in commands
     factory = "\n".join(step.get("run", "") for step in jobs["apple-factory"]["steps"])
@@ -202,6 +205,7 @@ class Partitions(unittest.TestCase):
                      lambda w: w["jobs"]["apple"]["needs"].remove("apple-build"),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(-2),
+                     lambda w: w["jobs"]["apple-build"]["steps"].pop(-3),
                      lambda w: w["jobs"]["apple-build"].update({"timeout-minutes": 35}),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(4),
                      lambda w: w["jobs"]["apple"].update({"if": "success()"}),
