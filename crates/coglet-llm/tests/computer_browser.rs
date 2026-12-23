@@ -1045,6 +1045,25 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
     assert!(told[7]["note"].as_str().unwrap().contains("setup page"));
 }
 
+/// A person asked for a form to be filled in, the tab could not be read, and the planner
+/// gave up because nothing told it why.
+#[test]
+fn an_open_tab_that_cannot_be_read_says_what_to_do() {
+    for (code, advice) in [
+        ("internal", "Try once more"),
+        ("unavailable", "reload it"),
+        ("unsupported", "without tabs"),
+    ] {
+        let (_, told) = one_reply(
+            vec![call("chrome_use_open_tab", json!({}))],
+            move |_| json!({ "error": code }),
+        );
+        assert_eq!(told[0]["error"], code);
+        let note = told[0]["note"].as_str().unwrap();
+        assert!(note.contains(advice), "{code}: {note}");
+    }
+}
+
 #[test]
 fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
