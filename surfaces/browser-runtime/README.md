@@ -142,6 +142,8 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
+  From the Softmax extension it can hand over whole tasks in Chrome, as
+  `guests/cogent_chrome.md` tells it to.
 - **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
   because its element has the attribute `always`. It talks to `cogent` below the
   user's path, or to another with `?cogent=PATH`.
@@ -218,6 +220,9 @@ on two sites, with cookies of framed sites shared and kept apart.
 stand-in for Cloudflare Access.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+`node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
+Softmax extension does, and has it hand over tasks for Chrome.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 
