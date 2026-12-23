@@ -167,7 +167,10 @@ fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_confli
     }
     for (key, value) in [
         ("purpose", json!("world_job")),
-        ("target", json!("coglet:".to_owned() + &"a".repeat(64))),
+        (
+            "target",
+            json!("coglet:".to_owned() + "a".repeat(64).as_str()),
+        ),
         ("base", json!("a".repeat(64))),
         ("ticket", json!("ABC")),
         ("tools", json!(["mc.place"])),

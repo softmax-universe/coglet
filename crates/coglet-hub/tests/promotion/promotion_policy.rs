@@ -57,7 +57,7 @@ fn policy_rejects_closed_shape_timing_and_lexical_violations() {
         ("/revision", json!("1".repeat(32) + "\n")),
         (
             "/coglet",
-            json!("coglet:".to_owned() + &"b".repeat(64) + "\n"),
+            json!("coglet:".to_owned() + "b".repeat(64).as_str() + "\n"),
         ),
         ("/probation/health_timeout_ms", json!(1001)),
         ("/probation/health_interval_ms", json!(101)),

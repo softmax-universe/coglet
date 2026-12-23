@@ -380,7 +380,7 @@ async fn expiry_unconfigured_route_and_missing_policy_fail_closed() {
         "invalid_argument"
     );
     let mut extra = request("openai_realtime", 3);
-    extra["context"] = json!({"actor":"hub:".to_owned() + &"b".repeat(64)});
+    extra["context"] = json!({"actor":"hub:".to_owned() + "b".repeat(64).as_str()});
     assert_eq!(code(&f.handle(extra).await), "invalid_argument");
     // Grant expiry (trusted clock) denies before any secret access.
     f.clock.store(1000, Ordering::SeqCst);

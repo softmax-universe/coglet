@@ -13,6 +13,10 @@ coglet-common = { path = "../coglet-common", features = ["sqlite", "ed25519", "h
 ed25519-dalek = "2"
 coglet-proto = { path = "../coglet-proto", optional = true }
 coglet-types = { path = "../coglet-types" }
+# The engine for `chrome_code` (ADR-0062). Pure Rust, no I/O, bounded by its host.
+# Its smartstring adds an `impl Add` for String, so `string + &other_string` no longer
+# compiles in crates that depend on this one. Write `string + other_string.as_str()`.
+rhai = { version = "=1.27.0", default-features = false, features = ["std", "no_closure", "no_custom_syntax", "no_module", "no_time"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 serde_json = "1"
 sha2 = "0.10"

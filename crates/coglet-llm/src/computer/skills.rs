@@ -4,7 +4,7 @@
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
 //! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
-//! here. Current copy: softmax-universe/chromelet pull request 22.
+//! here. Current copy: chromelet 59fbd03ee9ebd49fd8c9da74cf3134b81b8fb0da.
 use serde_json::{Value, json};
 
 pub const PACK: &str = include_str!("browser.pack.json");
@@ -59,7 +59,7 @@ impl Skills {
     pub fn index(&self) -> String {
         self.records.iter().fold(INTRO.to_owned(), |index, record| {
             let text = |key: &str| record[key].as_str().unwrap_or("").to_owned();
-            index + &format!("\n  {}: {}", text("path"), text("description"))
+            index + format!("\n  {}: {}", text("path"), text("description")).as_str()
         })
     }
     pub fn used(&self) -> bool {
