@@ -63,7 +63,7 @@ extension ConsoleCohort {
         let domains: [Domain] = rows.compactMap { row in
             guard let name = text(row["domain"]), let coglet = text(row["coglet"]), seen.insert(name).inserted else { return nil }
             return Domain(name: name, label: text(row["label"]) ?? name, coglet: coglet,
-                          inFront: row["in_front"] as? Bool ?? false, pid: row["pid"] as? Int32)
+                          inFront: row["in_front"] as? Bool ?? false, pid: (row["pid"] as? Int).flatMap(Int32.init(exactly:)))
         }
         return Hub(face: faceID, facePresent: face["present"] as? Bool ?? false, attention: attention, domains: domains)
     }
