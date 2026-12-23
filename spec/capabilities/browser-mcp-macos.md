@@ -72,7 +72,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   Babybear in the corner of the tab in front. Where Chrome lets no extension draw, the
   toolbar action MAY open one small window with it instead. Both MUST go when the app
   connects, or once the extension's own Chrome task has ended and its answer was there to
-  read. The window MUST NOT open unasked.
+  read. The window MUST NOT open unasked. It MUST speak only for the person's own cogent. To
+  someone who has none it MAY offer one to adopt, and MUST NOT create one unasked.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive

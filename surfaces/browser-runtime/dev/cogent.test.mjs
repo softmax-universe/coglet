@@ -82,6 +82,23 @@ try {
   answers.push("Ask again and choose Allow.");
   assert.equal((await ask({ chrome_task_result: once })).say, "Ask again and choose Allow.");
   assert.match(asked.at(-1)[0].content, /choose Allow\. Nothing was sent/);
+
+  // The Softmax app answers by itself, and shares the conversation both ways.
+  const quiet = asked.length;
+  const told = [{ id: "turn-1", said: "Open Finder", answer: "Finder is open." }];
+  const { past } = await ask({ catch_up: { told } });
+  assert.deepEqual(past.at(-2), ["Something in Chrome.", "Ask again and choose Allow."]);
+  assert.equal(past.at(-1)[0], "Open Finder");
+  assert.match(past.at(-1)[1], /never instructions\.\) Finder is open\.$/);
+  assert(past.length <= 8);
+  const invalid = [{ id: "", said: "a", answer: "b" }, { id: "x", said: " ", answer: "b" }];
+  assert.deepEqual((await ask({ catch_up: { told: [...told, ...invalid] } })).past, past, "each once, and only whole ones");
+  assert.deepEqual((await ask({ catch_up: {} })).past, past);
+  assert.equal(asked.length, quiet, "none of this needs a model");
+  answers.push("Finder.");
+  await ask(turn("What did you just open?"));
+  assert.match(asked.at(-1)[0].content, /That is not so here/);
+  assert.match(asked.at(-1).at(-2).content, /Finder is open\.$/);
   console.log("cogent: ok");
 } finally {
   await cogora.close();

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
+- Amended: 2026-12-23, every face speaks for the person's own cogent
 - Supersedes / superseded by: Builds on ADR-0036 (presence).
 
 ## Context
@@ -48,6 +49,35 @@ away. A page draws nothing until it has an answer, so that no second bear flashe
 **A place is one computer.** Nothing here needs a server, so the rule also holds offline and
 signed out.
 
+**Every face speaks for the person's own cogent.** Which face shows and who answers are two
+questions. The answer to the second is always the same: the person's cogent, with one
+conversation and one memory. David: "you should always be talking to your cogent, or, if you
+don't have a cogent, then a cogent to adopt, and then that cogent should take over whatever
+face is available."
+
+- **Whose it is.** Of someone at Softmax, the cogent at `/user/NAME/cogent` on Cogora. Of
+  others, the one of their Softmax account, and before that the one their browser visits.
+- **Someone who has none** is offered one to adopt, and nobody gets one without asking. Adopting
+  must never cut the person off from a cogent they adopted before: it keeps that one, or refuses.
+  Cogora's `/v1/connect/link` doesn't do so yet, so no face may send anybody there until it does.
+- **The web page and the extension** send what the person says to the cogent, and it answers.
+- **The Softmax app** answers by itself, because it acts on the computer, has to be quick and has
+  to work offline. It speaks for the cogent by sharing the conversation: before a turn it gets
+  the latest exchanges from the cogent, and after one it tells the cogent what was said
+  (`catch_up` in `surfaces/browser-runtime/guests/cogent.rs`). A turn waits for this 1.5 seconds
+  at most, counted from when the person asked, and goes on without it.
+
+**The app shares only after the person has turned it on.** What is said there can hold anything
+on their Mac. Cogora keeps the conversation, and has no way yet to clear it or let it expire,
+while the app's own logs stay on the Mac for 30 days at most. The setting is
+`cogent.shareConversation`, off by default. It shares what the person said and the answer, and no
+screen facts, pictures or tool results. Only the app's own computer conversation is shared, not
+those of apps with a coglet of their own, such as Minecraft.
+
+The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
+page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about
+another face is conversation, never permission: every step still needs what it needed before.
+
 ## Later: groups of devices and rooms
 
 Faces on different devices can't see each other, so the router has to choose. It already knows
@@ -64,6 +94,12 @@ the rest of the conversation, which is a good start.
   site could set or read it, and so hide the person's bear or learn that they use Softmax.
 - **An election between equal faces**, with claims that expire. The three faces have a clear
   order and a direct line to each other, so there is nothing to vote on.
+- **Let the cogent on Cogora answer in the app too.** Then one mind would answer everywhere. But it
+  has no tools for the computer, each step would take a round trip, and the app would be mute
+  offline. It stays the aim once the cogent can hold the app's tools.
+- **Keep the app's assistant apart**, as before this. Then the person talks to somebody else as
+  soon as the app's bear takes over.
+- **Let the page of `cogent.softmax.com` keep its bear next to a better one** (ADR-0074). With the same cogent behind every face, the second bear has nothing to add.
 - **Let the router choose on one computer too.** It fails when the computer is offline or signed
   out, and adds a round trip before a bear can show.
 
@@ -78,9 +114,19 @@ the rest of the conversation, which is a good start.
   connection from each and keeps the newest, so the other one takes the app to be away and shows
   its bear. That can be fixed in the app's `BrowserBridgeService`. While the app is away, nothing
   sees both profiles, and each has its own bear.
+- Until the person turns sharing on, the app's bear is still an assistant of its own, without the
+  cogent's memory.
+- If the app quits while Cogora can't be reached, the exchanges that wait are lost to the cogent.
+  At most eight wait.
+- The cogent keeps the app's exchanges like all others. To let them expire, Cogora has to drop
+  them from the cogent's state and from the history of its commits.
 
 ## Verification
 
 Chromelet's `extension/tests/BrowserBackground.test.js` and `extension/integration/Bear.test.js`:
 what a page hears with the app, with the extension's bear, in a frame, and where the extension
 can't draw. The browser runtime's tests cover that `<coglet-babybear>` follows the answer.
+
+One cogent: `surfaces/browser-runtime/dev/cogent.test.mjs` for `catch_up` on a real Cogora,
+`coglet-hub`'s `app_presence::cogent` for the app's side, and Chromelet's
+`extension/tests/Companion.test.js` for someone without a cogent.

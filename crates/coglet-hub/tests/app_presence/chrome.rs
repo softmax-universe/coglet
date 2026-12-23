@@ -105,6 +105,7 @@ async fn naming_chrome_beats_the_game_in_front() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            cogent: None,
             language: None,
             // Refuses at once, so replies arrive as text.
             tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
@@ -306,6 +307,7 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            cogent: None,
             language: Some("en-US".into()),
             tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
             llm_endpoint: format!("http://{}/v1/chat/completions", llm.local_addr().unwrap()),
