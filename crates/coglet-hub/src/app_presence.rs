@@ -9,6 +9,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod socket;
 mod turn_log;
+mod unread;
 pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
 pub use dispatcher::PresenceOutboxDispatcher;
 

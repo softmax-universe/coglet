@@ -49,6 +49,12 @@ private final class ConversationTestLink: ConversationHubLink {
         if failConsumes { throw HubError.unavailable }
         consumedUpdates.append((domain, turnID))
     }
+    private(set) var dismissedUpdates: [String] = []
+    var failDismissals = false
+    func dismissDomainUpdates(domain: String, ids: [String]) throws {
+        if failDismissals { throw HubError.unavailable }
+        dismissedUpdates += ids
+    }
 }
 
 @MainActor
@@ -739,35 +745,6 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testDomainUpdateBubblesOverlayRenderingExclusionClickCoexistenceAndEscape() throws {
-        let mc5 = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 5)
-        let expanded3 = DomainUpdateBubblesLayout.expand([mc5])
-        XCTAssertEqual(expanded3.count, 3)
-        XCTAssertEqual(expanded3.map(\.arcYOffset), [6, 0, 6])
-        XCTAssertEqual(expanded3.map(\.overflowCount), [nil, nil, 2])
-        let requiredHalfHeight = DomainUpdateBubblesLayout.bubbleDiameter / 2
-            + DomainUpdateBubblesLayout.arcFlankDrop
-            + DomainUpdateBubblesLayout.maxBobAmplitude
-            + DomainUpdateBubblesLayout.glowAndShadowBleed
-        XCTAssertGreaterThanOrEqual(
-            DomainUpdateBubblesLayout.panelHeight / 2,
-            requiredHalfHeight,
-            "panel height must clear flank arc drop + idle bob + outer radial glow/shadow without bottom clipping"
-        )
-        XCTAssertGreaterThanOrEqual(
-            DomainUpdateBubblesLayout.horizontalPadding,
-            DomainUpdateBubblesLayout.glowAndShadowBleed + 4,
-            "horizontal padding must clear outer glow/shadow and trailing +N overflow pill"
-        )
-        XCTAssertEqual(expanded3[0].accessibilityLabel, "Minecraft update (5 unread), click to open")
-
-        let multi = DomainUpdateBubblesLayout.expand([
-            mc5,
-            HubPendingDomainUpdate(domain: "slack", badge: .init(symbol: "S", label: "Slack"), count: 4),
-            HubPendingDomainUpdate(domain: "notes", badge: .init(symbol: "N", label: "Notes"), count: 1)
-        ])
-        XCTAssertEqual(multi.count, 5)
-        XCTAssertEqual(Set(multi.map(\.domain)), ["minecraft", "slack", "notes"])
-
         let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
         connection.setLocalManagedPairing(try HubPairing.parse("""
@@ -831,19 +808,20 @@ final class ConversationTests: XCTestCase {
         let chatPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
         XCTAssertEqual(bubbles.state.icons.map(\.id), [CompanionApps.computerID, "minecraft"])
         XCTAssertEqual(bubbles.state.icons.map(\.unread), [0, 1])
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "unread updates start as a dot, not as bubbles")
+        XCTAssertNil(bubbles.state.unread, "an app in the background has a dot, not bubbles")
         let collapsedFrame = try XCTUnwrap(bubbles.visibleFrame)
         XCTAssertEqual(bubbles.isFloating, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                        "the idle bob must run as a layer animation, not as SwiftUI redraws")
         bubbles.selectIcon(CompanionApps.computerID)
         XCTAssertEqual(opened, [notes], "clicking an icon brings its app forward")
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "an icon without updates has nothing to expand")
+        XCTAssertNil(bubbles.state.unread, "an icon without updates has nothing to show")
         bubbles.selectIcon("minecraft")
-        XCTAssertEqual(bubbles.state.bubbles.map(\.domain), ["minecraft"])
+        XCTAssertEqual(bubbles.state.unread?.domain, "minecraft")
+        XCTAssertFalse(bubbles.isFloating, "text holds still")
         XCTAssertTrue(link.consumedUpdates.isEmpty, "expanding must not start a readout")
         XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height)
         bubbles.selectIcon("minecraft")
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
+        XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(bubbles.visibleFrame, collapsedFrame)
         bubbles.selectIcon("minecraft")
         let crownFrame = try XCTUnwrap(bubbles.visibleFrame)
@@ -857,8 +835,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(chatPanel.isVisible, "orb notifications must not tear down chat")
 
         bubbles.selectDomain("minecraft")
-        XCTAssertNil(bubbles.state.expandedID)
-        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
+        XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(link.consumedUpdates.count, 1)
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(bubbles.handleReadoutEscape())
@@ -867,6 +844,90 @@ final class ConversationTests: XCTestCase {
         bubbles.sync(apps: apps, updates: [], anchor: nil)
         XCTAssertFalse(bubbles.isVisible)
         XCTAssertFalse(bubbles.isFloating, "a hidden panel must not keep animating")
+    }
+
+    @MainActor
+    func testForegroundAppShowsDismissibleBubblesAndExpandsItsStack() throws {
+        let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.finishOnboarding()
+        model.orbEnabled = true
+        let bubbles = DomainUpdateBubblesOverlay(model: model)
+        bubbles.bringToFront = { _ in }
+        defer { bubbles.shutdown() }
+        let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "java", pid: -1)
+        let notes = RunningCompanionApp(bundleID: "com.apple.Notes", name: "Notes", pid: -1)
+        var front = game
+        let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let head = CGRect(x: visible.maxX - 80, y: visible.minY, width: 80, height: 80)
+        func sync() {
+            bubbles.sync(apps: .init(foreground: front, running: [game, notes], domains: ["minecraft"]),
+                         updates: model.faceHost.pendingDomainUpdates, anchor: head)
+        }
+        func receive(_ ids: ClosedRange<Int>, revision: UInt64) {
+            link.onConversation?(.presenceUpdate(revision: revision, activeApp: "minecraft", badge: nil, pendingUpdates: [
+                .init(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: ids.count,
+                      items: ids.reversed().map { .init(id: "\($0)", text: "Update \($0)") })
+            ]))
+            sync()
+        }
+
+        receive(1...1, revision: 1)
+        XCTAssertEqual(bubbles.state.unread?.shown.map(\.text), ["Update 1"], "the app in front needs no click")
+        let one = try XCTUnwrap(bubbles.visibleFrame)
+        XCTAssertGreaterThan(one.height, CompanionIconLayout.rowHeight)
+        XCTAssertGreaterThan(bubbles.state.iconOffset, 0, "icons stay over a head at the screen edge")
+
+        receive(1...5, revision: 2)
+        XCTAssertEqual(bubbles.state.unread?.shown.map(\.id), ["5", "4", "3"])
+        XCTAssertEqual(bubbles.state.unread?.stacked, 2)
+        let collapsed = try XCTUnwrap(bubbles.visibleFrame)
+        XCTAssertGreaterThan(collapsed.height, one.height)
+        bubbles.setStackExpanded(true)
+        XCTAssertEqual(bubbles.state.unread?.shown.count, 5)
+        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsed.height)
+
+        bubbles.dismiss("4")
+        sync()
+        XCTAssertEqual(link.dismissedUpdates, ["4"])
+        XCTAssertEqual(bubbles.state.unread?.shown.map(\.id), ["5", "3", "2", "1"], "the stack stays open")
+        XCTAssertTrue(link.consumedUpdates.isEmpty, "closing a bubble must not start a reply")
+        receive(1...5, revision: 3)
+        XCTAssertEqual(bubbles.state.unread?.shown.count, 4, "a list sent before the router heard must not bring it back")
+        link.failDismissals = true
+        bubbles.dismiss("5")
+        sync()
+        XCTAssertEqual(bubbles.state.unread?.shown.first?.id, "5", "a failed dismissal stays visible")
+
+        bubbles.selectIcon("minecraft")
+        XCTAssertNil(bubbles.state.unread, "clicking the icon hides them")
+        XCTAssertGreaterThan(bubbles.state.icons[0].unread, 0)
+        bubbles.sync(apps: .init(foreground: game, running: [game, notes]), updates: [], anchor: head)
+        sync()
+        XCTAssertNil(bubbles.state.unread, "a router reconnect is not news")
+        receive(1...6, revision: 4)
+        XCTAssertEqual(bubbles.state.unread?.shown.first?.id, "6", "something new shows them again")
+        front = notes
+        sync()
+        XCTAssertNil(bubbles.state.unread, "in the background it is a dot again")
+        bubbles.selectIcon("minecraft")
+        XCTAssertNotNil(bubbles.state.unread)
+        bubbles.sync(apps: .init(foreground: notes, running: [game, notes]), updates: [], anchor: head)
+        sync()
+        XCTAssertNil(bubbles.state.unread, "a click on the icon shows only the updates of that moment")
+
+        let screen = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let middle = CGRect(x: 500, y: 340, width: 120, height: 120)
+        let height = DomainUpdateBubblesLayout.visibleHeight(anchor: middle, in: screen)
+        let size = DomainUpdateBubblesLayout.panelSize(icons: bubbles.state.icons, bubblesHeight: 900, visibleHeight: height)
+        XCTAssertFalse(OrbGeometry.overheadFrame(anchor: middle, size: size, in: screen, gap: 0).intersects(middle),
+                       "bubbles must not cover the head")
     }
 }
 
