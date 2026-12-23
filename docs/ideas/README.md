@@ -28,7 +28,7 @@ created: 2026-12-02
 | Idea | Status | Priority | Issue | Source Inspiration |
 | --- | --- | --- | --- | --- |
 | [Split growing test harnesses](split-growing-test-harnesses.md) | `shipped` | medium | Aurora t_4df9795577f34487 | Coglet test-file growth audit |
-| [Adopt `aide-sdk/rust` as a Coglet AIDE 1.0.0 relay adapter](aide-rust-relay-adapter.md) | `in-progress` | high | [#327](https://github.com/softmax-universe/coglet/issues/327) | `softmax-universe/aide-sdk` (`rust/`) |
+| [Adopt `aide-sdk/rust` as a Coglet AIDE 1.0.0 relay adapter](aide-rust-relay-adapter.md) | `shipped` | high | [#327](https://github.com/softmax-universe/coglet/issues/327) | `softmax-universe/aide-sdk` (`rust/`) |
 | [First-person narrator diary & run-aligned context compaction](narrator-diary-and-run-aligned-compaction.md) | `in-progress` | high | [#328](https://github.com/softmax-universe/coglet/issues/328) | `softmax-universe/aide-harness` (`narrator.js`, `compaction.js`) |
 | [In-memory inference lease & universal per-call spend attribution](in-memory-inference-lease-and-call-attribution.md) | `in-progress` | high | [#329](https://github.com/softmax-universe/coglet/issues/329) | `softmax-universe/aide-harness` (`inference-lease.js`, `trace.js`) |
 | [WAL-safe live hub state export & local replica](wal-safe-hub-snapshot-and-local-replica.md) | `shipped` | medium | [#330](https://github.com/softmax-universe/coglet/issues/330) | `softmax-universe/aide-harness` (`export.js`, `fetch-workspace.js`) |
