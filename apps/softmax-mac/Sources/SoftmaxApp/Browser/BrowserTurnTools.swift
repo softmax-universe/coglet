@@ -236,7 +236,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text" || operation == "browser.watches")
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text" || operation == "browser.watches", opens: operation == "browser.open")
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
@@ -261,15 +261,17 @@ public final class BrowserTurnTools {
 
     /// The adapter's code, with the failures told apart that the person can do something about.
     /// The texts are the adapter's and the extension's own. An unknown one keeps its code.
-    private static func code(_ error: Swift.Error, everySite: Bool, joins: Bool) -> String {
+    private static func code(_ error: Swift.Error, everySite: Bool, joins: Bool, opens: Bool) -> String {
         guard let error = error as? BrowserBridgeError else { return "internal" }
         if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
         if case .unsupported(BrowserBridgeAdapter.cannotJoin) = error { return "extension_outdated" }
         // The extension's answer to an operation that it does not know yet.
         if case .unsupported("unknown browser operation") = error { return "extension_outdated" }
         guard case .permissionDenied(let reason) = error else { return error.code }
+        // Chrome's own pages and its store, which no extension can read. After a step the same words
+        // can mean that it ran and led to such a page, so there the code stays.
+        if joins || opens, reason == "disallowed URL" { return "not_a_web_page" }
         if joins {
-            if reason == "disallowed URL" { return "not_a_web_page" }
             if reason == "tab is not part of this task" { return "extension_outdated" }
             if reason == "origin not allowed", !everySite { return "site_not_allowed" }
         }

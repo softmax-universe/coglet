@@ -9,7 +9,7 @@ const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 
 test('interactive controls have a visible :focus-visible ring', () => {
   assert.match(css, /\.obs-root :focus-visible\s*\{[^}]*outline:\s*2px solid/);
-  assert.match(css, /\.obs-root \.obs-tree-row:focus-visible/);
+  assert.match(css, /\.obs-root \.tp-grid:focus-visible/);
   assert.match(css, /\.node-box:focus-visible > rect\.frame/);
 });
 
@@ -32,8 +32,8 @@ test('camera fit animation honours reduced motion', () => {
   assert.match(js, /prefers-reduced-motion: reduce/);
 });
 
-test('tree.mjs implements arrow-key navigation with tree roles', () => {
-  const js = fs.readFileSync(path.join(ROOT, 'tree.mjs'), 'utf8');
-  for (const k of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) assert.ok(js.includes(`'${k}'`), k);
-  for (const r of ["'tree'", "'treeitem'", "'group'", 'aria-expanded']) assert.ok(js.includes(r), r);
+test('table.mjs implements arrow-key navigation with grid roles', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'table.mjs'), 'utf8');
+  for (const k of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) assert.ok(js.includes(`${k}: `), k);
+  for (const r of ["'treegrid'", "'grid'", "'row'", "'gridcell'", 'aria-activedescendant', 'aria-expanded']) assert.ok(js.includes(r), r);
 });

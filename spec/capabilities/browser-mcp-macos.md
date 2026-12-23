@@ -145,10 +145,12 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      something is deleted, replaced, sent or lost, or asks a question under a heading that
      doesn't say to filter or sort. All of these need something in the dialog to pick,
      or a heading that says to choose, filter or sort. The heading may have no listed
-     word otherwise. A box such as "Don't ask again" is nothing to pick. Except for Apply
-     and Clear all, they are also refused next to a text field that isn't a search,
-     because they would hand in what is written there. A number
-     field counts as one if the dialog is about an offer, amount, bid, tip or price.
+     word otherwise. A box such as "Don't ask again" is nothing to pick. They are also
+     refused next to a text field that isn't a search, because they would hand in what is
+     written there. A number field or a slider counts as one if the dialog is about an
+     offer, amount, bid, tip or price. Because price filters have such fields too, Apply
+     and Clear all are refused next to them only if the dialog mentions an offer, bid or
+     tip and its heading doesn't say to filter or sort.
      `dismiss_banner` follows its own rules for closing.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.

@@ -566,6 +566,11 @@ final class BrowserTurnToolsTests: XCTestCase {
             let refused = await tools.perform("browser.use_open_tab", [:], turn: "a")
             XCTAssertEqual(code(refused), expected)
         }
+        // Chrome's store opens, but no extension can read it.
+        let (opener, _, store) = await rig()
+        store.refused.mutate { $0 = ["browser.open": "disallowed URL"] }
+        let sealed = await opener.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(code(sealed), "not_a_web_page")
         let (tools, _, chrome) = await rig()
         chrome.oldJoin.mutate { $0 = true }
         let outdated = await tools.perform("browser.use_open_tab", [:], turn: "a")
