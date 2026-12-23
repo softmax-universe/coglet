@@ -1,4 +1,4 @@
-# ADR-0066: Videos, pictures and saved text in Chrome tasks
+# ADR-0067: Videos, pictures and saved text in Chrome tasks
 
 - Status: Accepted
 - Date: 2026-12-23
