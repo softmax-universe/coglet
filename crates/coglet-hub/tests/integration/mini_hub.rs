@@ -522,6 +522,9 @@ async fn coglet_hub_binary_emits_ticket_and_enforces_alpn_proxy_roles() -> Resul
     let parsed: iroh_tickets::endpoint::EndpointTicket = ticket_str.parse()?;
 
     let dev_ep = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(dev_key)
         .bind()
         .await?;
@@ -754,10 +757,13 @@ async fn alpn_proxy_terminates_on_live_policy_denial() -> Result<(), Error> {
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700))?;
     let _lock = StateLock::acquire(root.path())?;
     let hub_ep = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .alpns(vec![ALPN.to_vec(), b"test/browser/1".to_vec()])
         .bind()
         .await?;
-    let client_ep = Endpoint::builder(presets::Minimal).bind().await?;
+    let client_ep = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let kernel = Kernel::open(root.path(), hub_ep.id(), Arc::new(move || Some(now)))?;
     kernel

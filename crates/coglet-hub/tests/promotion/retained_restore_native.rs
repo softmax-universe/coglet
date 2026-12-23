@@ -149,6 +149,9 @@ async fn proof_control(fail_signer: bool, late_receipt: bool, replace_policy: bo
             .unwrap(),
     );
     let router = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()

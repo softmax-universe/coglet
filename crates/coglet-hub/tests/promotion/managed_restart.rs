@@ -306,6 +306,9 @@ async fn proof(miss_health: bool) {
             .unwrap(),
     );
     let router = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(hub_key)
         .alpns(vec![ALPN.to_vec()])
         .bind()

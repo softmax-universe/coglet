@@ -87,6 +87,9 @@ pub(super) async fn remote_hub(
     origin_wasm_sha256: String,
 ) -> RemoteHub {
     let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(key(seed, 2))
         .bind()
         .await
