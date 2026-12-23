@@ -35,12 +35,12 @@ A shared runtime can host many browser/editor assistants, each with a fast loop 
 
 ## Shipped so far
 
-- `crates/coglet-llm/src/think_queue.rs` and `think_dispatch.rs` (score x recency ranking, epsilon drop, slots and `batch_wait` waves, per-route/reason wait quantiles) with a 50-coglet ordering test, wave tests and `think_queue_replay`; `sdk/fast-loop/tests/prompt_prefix.rs` lints kit changes between consecutive thinks; `tools/offline/prefix-cache.md` compares recorded runs offline.
-- Still open: the measured prefix-cache hit rate before/after the layout on a recorded multi-assistant run (only the offline comparison tool exists, no recorded result).
+- `crates/coglet-llm/src/think_queue.rs` and `think_dispatch.rs` (score x recency ranking, epsilon drop, slots and `batch_wait` waves, per-route/reason wait quantiles) with a 50-coglet ordering test, wave tests (`cargo test --locked -p coglet-llm --test think_queue --test think_dispatch`) and `think_queue_replay` (`--test think_queue_replay_cli`); `sdk/fast-loop/tests/prompt_prefix.rs` lints kit changes between consecutive thinks; `tools/offline/prefix-cache.md` compares recorded runs offline.
+- Still open: the measured prefix-cache hit rate before/after the layout on a recorded multi-assistant run (only the offline comparison tool exists, no recorded result). Router ranking is opt-in (`configure_think_dispatch`), and the `compact` prompt mode is not in the fast-loop prompt builder.
 
 ## Acceptance Criteria
 
-- [ ] A router test with 50 simulated coglets: higher scores are served first, and a coglet that just thought yields to an equal-score one that didn't.
-- [ ] Wave test: with `batch_wait`, new requests start together and none starts while the route is mid-decode, unless the wait has passed.
-- [ ] Prompt-builder lint flags a kit change between two consecutive thinks of one coglet.
+- [x] A router test with 50 simulated coglets: higher scores are served first, and a coglet that just thought yields to an equal-score one that didn't.
+- [x] Wave test: with `batch_wait`, new requests start together and none starts while the route is mid-decode, unless the wait has passed.
+- [x] Prompt-builder lint flags a kit change between two consecutive thinks of one coglet.
 - [ ] Measured prefix-cache hit rate on a recorded multi-assistant run, before and after the layout.
