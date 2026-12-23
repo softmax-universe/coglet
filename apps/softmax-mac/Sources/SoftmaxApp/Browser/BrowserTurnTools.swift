@@ -93,6 +93,10 @@ public final class BrowserTurnTools {
         /// Set once that was more than the list of the person's tabs.
         var hasReadPage = false
         var hasListed = false
+        /// Set once the extension is to open the print window when the task ends.
+        var prints = false
+        /// Set when the person cut the turn short.
+        var isCancelled = false
         init(turn: String) { self.turn = turn }
     }
 
@@ -136,13 +140,17 @@ public final class BrowserTurnTools {
         return true
     }
 
+    /// Call when the person cancels a turn or starts another before it is over, ahead of
+    /// `turnChanged`. What was to happen at the end then doesn't.
+    public func turnCancelled() { active?.isCancelled = true }
+
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
     public func turnChanged() {
         guard let task = active, task.turn != currentTurn() else { return }
         active = nil
         task.fence.close()
         if task.generation != nil { earlier = Array((earlier + [task.id]).suffix(Self.maxEarlier)) }
-        let adapter = adapter(), interrupted = task.callsInFlight > 0, previous = closing
+        let adapter = adapter(), interrupted = task.callsInFlight > 0 || task.isCancelled && task.prints, previous = closing
         closing = Task {
             await previous?.value
             if interrupted { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
@@ -208,6 +216,7 @@ public final class BrowserTurnTools {
                 result = try await adapter.hostOnly(hostOnly.operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
                                                     taskID: task.id, unlessStoppedSince: generation, authorized: { fence.isOpen })
                 if operation == "browser.list_tabs" { task.hasListed = true }
+                if operation == "browser.print" { task.prints = true }
             } else {
                 let call = try Self.adapterCall(operation, args)
                 result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",

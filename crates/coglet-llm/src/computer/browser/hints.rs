@@ -38,7 +38,7 @@ impl Hints {
     /// Links whose address goes on after a question mark are listed without that part.
     pub fn cut_address(&self, args: &Map<String, Value>) -> bool {
         let url = args.get("url").and_then(Value::as_str);
-        url.is_some_and(|url| url.contains('\u{2026}'))
+        url.is_some_and(|url| url.ends_with("?\u{2026}"))
     }
 
     pub fn opened(&mut self, out: &mut Value) {
@@ -82,17 +82,20 @@ pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Valu
 pub(super) fn loaded(raw: &Value) -> Value {
     let grew = raw["grew"].as_u64().unwrap_or(0) > 0;
     let note = match (grew, raw["more"] == true, raw["background"] == true) {
+        _ if raw["swaps"] == true => {
+            "This list keeps only the rows in view, so earlier ones are gone from the page. Go through it with small scroll steps of chrome_act, reading each time, or use the page's own search."
+        }
         (_, true, _) => {
             "It was still growing after 12 seconds. Look in what there is, and call this again for more."
         }
         (true, ..) => {
-            "More has loaded, and that was all of it. Now look again with chrome_query or chrome_snapshot."
+            "More has loaded, and then nothing new for 5 seconds. Look again with chrome_query or chrome_snapshot. If the page names a larger number of items, or says that it is loading, call this again."
         }
         (false, _, true) => {
             "Nothing more loaded. The tab is in the background, where some lists do not grow. Say so if the person expects more."
         }
         (false, ..) => {
-            "Nothing more to load by scrolling. The page may still have a link such as Next or a button such as Show more."
+            "Scrolling brought nothing new in 5 seconds. The page may still have a link such as Next or a button such as Show more."
         }
     };
     json!({"tab_id": raw["tab_id"].as_u64(), "grew": grew, "note": note})

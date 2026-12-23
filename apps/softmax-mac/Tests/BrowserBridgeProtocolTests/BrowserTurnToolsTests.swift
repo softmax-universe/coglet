@@ -486,6 +486,21 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(outdated), "extension_outdated")
     }
 
+    func testACancelledTurnDoesNotPrint() async throws {
+        let (tools, _, chrome) = await rig()
+        for cancelled in [false, true] {
+            turn = "\(cancelled)"
+            _ = await tools.perform("browser.open", lamp, turn: turn)
+            _ = await tools.perform("browser.print", ["tab_id": 7], turn: turn)
+            if cancelled { tools.turnCancelled() }
+            turn = nil
+            tools.turnChanged()
+            try await wait(for: chrome) { $0.last == "task.end" }
+            XCTAssertEqual(chrome.log.value.contains("kill"), cancelled)
+            chrome.log.mutate { $0 = [] }
+        }
+    }
+
     func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {
         let (tools, _, chrome) = await rig()
         turn = "a"

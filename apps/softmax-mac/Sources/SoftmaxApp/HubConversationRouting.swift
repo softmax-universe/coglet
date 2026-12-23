@@ -72,6 +72,7 @@ extension ShellModel {
     }
 
     func cancelHubConversation() {
+        browserTurnTools.turnCancelled()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
         if !inFlightDomainConsumes.isEmpty {

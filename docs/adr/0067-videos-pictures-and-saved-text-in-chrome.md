@@ -50,8 +50,8 @@ download that the site itself offers.
   person prints there or saves a PDF. Stop, a new turn or another page in that tab cancels it.
 - `browser.aloud` reads a page's article, or a text, with the computer's voice, and can pause
   and stop. It goes on after the answer. The toolbar's Stop ends it.
-- `browser.load_more` scrolls a page until its list stops growing, for 12 seconds at most. It
-  reports only whether it grew. None of these three returns words from the page.
+- `browser.load_more` scrolls a page until its list has not grown for 5 seconds, for 12
+  seconds at most. It reports only whether it grew, and never that a list is complete. None of these three returns words from the page.
 
 ## Alternatives
 

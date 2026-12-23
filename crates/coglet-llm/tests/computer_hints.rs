@@ -57,11 +57,12 @@ fn many_rows_are_for_a_script() {
 fn a_list_that_grows_says_whether_it_is_complete() {
     let mut chrome = Session::new(UNIX_EPOCH);
     let mut note = |raw: Value| chrome.result("browser.load_more", &raw)["note"].to_string();
-    assert!(note(json!({"tab_id":1,"grew":4,"more":false})).contains("that was all"));
+    assert!(note(json!({"tab_id":1,"grew":4,"more":false})).contains("then nothing new"));
     assert!(note(json!({"tab_id":1,"grew":9,"more":true})).contains("still growing"));
     assert!(
         note(json!({"tab_id":1,"grew":0,"more":false,"background":true})).contains("background")
     );
+    assert!(note(json!({"tab_id":1,"grew":0,"swaps":true})).contains("only the rows in view"));
     let cut = json!({"url":"https://s.example/parts?\u{2026}"});
     assert!(
         chrome
@@ -69,4 +70,6 @@ fn a_list_that_grows_says_whether_it_is_complete() {
             .unwrap_err()
             .contains("Press the link")
     );
+    let asked = json!({"url":"https://s.example/find?q=wait\u{2026}"});
+    assert!(chrome.request("browser.open", asked).is_ok());
 }
