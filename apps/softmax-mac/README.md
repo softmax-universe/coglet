@@ -65,6 +65,9 @@ fixture with real Wasm compilation/provenance, not signed hub publication. No de
 coglet or arbitrary code is silently installed by app launch. The product reads
 trusted operator-owned `binding.json` and `runtime.json`; see `tools/README.md` and
 the config schema. Each start opens the existing WAL and never replays failed work.
+The first start after a reboot expires every unfinished action, fires timers due
+within the clock jump, keeps all history and continues
+([ADR-0070](../../docs/adr/0070-mac-runtime-reboot-recovery.md)).
 A new surface ledger is provisioned only by the explicit installer; app startup
 never creates one from missing history. Ledger loss or
 unclean recovery fails closed. **Restart runtime** is the explicit local operator
@@ -374,7 +377,7 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 - Fail closed: every `BrowserTrust.release` entry has `teamID: nil, extensionID: nil` until real values
   exist, so no manifest is installed and no connection is accepted. Fill them only from a real store
   listing and `codesign -dv` of the real browser; never guess.
-- No `browser.eval` for guests (the planner's `browser.add_script` asks with all of its code, ADR-0070), no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
+- No `browser.eval` for guests (the planner's `browser.add_script` asks with all of its code, ADR-0073), no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.

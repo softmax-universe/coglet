@@ -113,8 +113,20 @@ pub fn driver() -> GuardedLoop<Counter> {
 }
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
-    live_driver().wake(ctx, events)?;
+    // An opted-in router reads this wake's window, so attention runs first.
+    let opted_in = attention::routes(ctx)?;
+    let prompt = if opted_in {
+        attention::wake(ctx, events)?;
+        attention::router_prompt(ctx)?
+    } else {
+        None
+    };
+    live_driver().wake_with(ctx, events, prompt)?;
     // Advance both inbox offsets on every wake, not only guarded observations.
     driver().wake(ctx, events)?;
-    attention::wake(ctx, events)
+    if opted_in {
+        Ok(())
+    } else {
+        attention::wake(ctx, events)
+    }
 }

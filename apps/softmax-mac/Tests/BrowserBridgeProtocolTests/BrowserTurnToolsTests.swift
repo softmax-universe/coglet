@@ -37,7 +37,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         let lostTab = LockedBox(false)
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
-        /// Prepares a script like any step it does not know, as extensions did before ADR-0070.
+        /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
         let attention = LockedBox<[String: BrowserJSON]?>(nil)

@@ -389,7 +389,7 @@ public enum BrowserOperationPolicy {
         }
     }
 
-    /// Host-only (ADR-0070): a script for one page, which the person reads on the card. Characters
+    /// Host-only (ADR-0073): a script for one page, which the person reads on the card. Characters
     /// that hide or reorder text could make the card show something else than what runs.
     public static func validateScript(_ args: BrowserJSON) throws {
         guard case .object(let fields) = args else { throw BrowserBridgeError.invalidArgument("args must be an object") }

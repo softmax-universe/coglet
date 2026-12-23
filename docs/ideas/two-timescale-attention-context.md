@@ -88,16 +88,18 @@ The report's main finding: low-level control is no longer the bottleneck;
 - `sdk/surface-rust/src/attention_context.rs` with `recent_tokens`/`notes_max` budgets; `sdk/surface-rust/tests/attention_context.rs` covers bounded prompts over a 2-hour session, a note emptying the recent window, evicted notes reaching memory before drop and frozen-trace replay of exact contexts.
 - `coglets/fast-loop/src/attention.rs` runs the same state as an opt-in guest integration driven by `attention.command` inputs, and drops an evicted note only after a successful `memory.write` outcome. `coglets/fast-loop/tests/attention_context.rs` covers that and a replay of a 2-hour recorded session.
 - `local_voice_dispatch_while_note_is_in_flight` in the same file reports p99 for 1,000 local guest inbox dispatches with a note outstanding and asserts it is under 200 ms. It times native test-host code only: no compiled Wasm, provider, model or real voice.
-- Still open: a model-driven router that builds its step prompt from this state, and fast-step p99 for that router on a voice timeline while a note is being written.
+- With `"router": true` in `/code/attention.json`, the reference router's concierge request is built from this state alone. The same test file checks its sources, its size bound over a 2-hour scripted session and exact replay of every request.
+- `router_voice_timeline_p99_while_note_is_in_flight` reports p99 for 1,000 scripted utterances (window event plus router step that stages the request) with a note outstanding, and asserts it is under 200 ms. It times the native test host only: no compiled Wasm, provider, model or real voice.
+- Still open: latency through compiled Wasm, a provider and real voice; the "has the situation changed?" note trigger; and manifest `context.*` budgets.
 
 ## Acceptance Criteria
 
-- [ ] A model-driven router step's prompt is built only from system prompt,
+- [x] A model-driven router step's prompt is built only from system prompt,
       presence, notes and the recent window; a test checks its size stays bounded
       over a 2-hour scripted session.
 - [x] Writing a note empties the recent window; notes past `notes_max` are
       written to memory before they are dropped.
 - [x] Replay of a frozen trace reproduces each step's context exactly (notes are
       recorded outputs, not hidden state).
-- [ ] Fast steps keep their latency budget while a note is being written
-      (scripted voice timeline, p99 reported).
+- [x] Fast steps keep their latency budget while a note is being written
+      (scripted voice timeline, p99 reported; test host only).

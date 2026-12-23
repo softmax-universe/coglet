@@ -115,6 +115,7 @@ jobs:
           (
             python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
             python3 -m unittest discover -s scripts -p test_check_checkout.py -v
+            python3 scripts/ci/test_companion_catalogs.py -v
             python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
             python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
             python3 scripts/check-assets.py

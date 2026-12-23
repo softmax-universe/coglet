@@ -16,6 +16,19 @@ Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public
 
 `routing::skill_scope` is pure-data selection over already-installed skills. If `/code/live-skill-scope.json` exists, each reflex/step lookup must pass its scope (adapter kinds any-of, domain tags any-of, required capabilities and preconditions all-of, negative exclusions refuse) plus revision/verification checks; otherwise the router stages `slow.route {reason:"skill_scope_refused", scope}` and no body action. A malformed or oversize catalog refuses closed. No file means unchanged behavior. Opting in requires existing `/code/live-safety.json` revision bindings and an available safety snapshot: absent revision evidence refuses. Context and verified-revision atoms are installer-declared metadata, not a verifier or live capability discovery. `Router::bundle` returns a composite's ordered member set (DAG; diamonds dedupe; cycles, unknown/stale/unverified members, and node/edge/depth/work/output bounds refuse atomically) and `Snapshot::replay` re-derives any outcome from digests of its inputs. Records are metadata, never code or authorization; adapter grants still gate effects. Acceptance: `cargo test --locked -p coglet-fast-loop-reference --test skill_scope`.
 
+## Attention prompt for the router (opt-in)
+
+`"router": true` in `/code/attention.json` makes each new concierge model
+request carry only `{system, user}` from [working attention](src/attention.rs):
+the configured system prompt, then presence, notes and the recent window. The
+built-in concierge policy, skill list, request fields, history and factory
+summary are all left out, and `load_context` is refused. So the configured
+`system` must state the reply contract, and ingress must record an utterance as
+an `attention.command` event no later than the wake that carries its
+`user.request`, or the model will not see it. A prompt over the concierge bounds
+gets the fixed fallback reply. Status, reflexes and the default request are
+unchanged.
+
 ## Fast concierge
 
 Novel authenticated requests use the bounded `concierge` gateway route. Status and reflexes stay local. A first-round context request can read one local factory summary. Fast stages `face.say` and may stage a [Slow handoff](../fast-loop-work/README.md).
