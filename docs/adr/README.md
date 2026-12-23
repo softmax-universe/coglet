@@ -76,6 +76,7 @@ and the other ADR status decisions remain separate.
 | 0068 | [Harmless steps in Chrome need no approval](0068-harmless-steps-need-no-approval.md) | Accepted; amends ADR-0049 and ADR-0057 so choosing, opening, filtering and searching need no card, and dialogs without secrets can be used |
 | 0070 | [Recover the Mac app runtime after a reboot](0070-mac-runtime-reboot-recovery.md) | Accepted; amends ADR-0039 for the Mac app helper; real-Mac reboot qualification separate |
 | 0072 | [One active face in each place](0072-one-active-face-per-place.md) | Accepted; builds on ADR-0036 so the app's bear goes before the Chrome extension's, and that before a web page's own |
+| 0073 | [Scripts for working buttons and widgets, approved one by one](0073-approved-page-scripts.md) | Accepted; amends ADR-0049, ADR-0057 and ADR-0064 so that Softmax may run a script on a page after the person has seen its code and said yes |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,
