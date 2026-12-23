@@ -461,8 +461,9 @@ export class World extends EventTarget {
   }
 
   /** What the Cogent gets to know about the page with every question. Without `own` it
-   *  does not get the text that the person pasted. The text comes last, because the Cogent
-   *  reads only the beginning of a very long page. */
+   *  does not get the text that the person pasted. The texts come last, because the Cogent
+   *  reads only the beginning of a very long page. It gets them all, so that it can open
+   *  one and mark something in it in the same answer. */
   describe(more = "", own = true) {
     const { state } = this, mine = state.text === "own", hidden = mine && !own, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
     const things = Object.entries(THINGS).map(([id, { about }]) =>
@@ -473,7 +474,6 @@ export class World extends EventTarget {
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
       state.marks.length && !hidden ? `Marked in it: ${state.marks.map((m) => `“${m}”`).join(", ")}` : "",
       state.notes.length ? `Your notes: ${state.notes.map((n) => `“${n}”`).join(", ")}` : "",
-      `Other texts: ${Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id, { about }]) => `${id}, about ${about}`).join("; ")}.`,
       this.home ? `The person adopted you${state.name ? ` and calls you ${state.name}` : ""}.`
         : `The adoption papers below say: name ${state.name || "still empty"}. Only the person can sign them.`,
       state.deeds.length ? `You did together: ${state.deeds.join(", ")}.` : "",
@@ -481,6 +481,7 @@ export class World extends EventTarget {
       this.#log.length ? `Lately: ${this.#log.map(({ at, text }) => `${text} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
       `Actions you can write:\n${Object.entries(this.#offers).filter(([word]) => word !== (this.home ? "name" : "go")).map(([, { how }]) => `- ${how}`).join("\n")}`,
       `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${TEXTS[state.text].title}”`}${hidden ? "" : `\n${this.#text}`}`,
+      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id, { title, text }]) => `Text that is not open, to open it write: read ${id}. “${title}”\n${text}`),
     ];
     return parts.filter(Boolean).join("\n\n");
   }

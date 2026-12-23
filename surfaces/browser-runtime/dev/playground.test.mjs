@@ -282,6 +282,9 @@ await check("it remarks by itself without what they pasted, and never over a que
   await dan.say("What is this?", "A secret.");
   assert.match(last(), /SECRET/);
   assert.match(last(), /- wear THING/, "a long text does not push the actions out");
+  await dan.page.locator("#own").fill("“蜜蜂”\n".repeat(1200));
+  await dan.say("And this?", "Bees.");
+  assert.match(last(), /蜜蜂/);
   takes = 6500;
   answer = "The real answer.";
   await dan.field.fill("And now?");
@@ -289,7 +292,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   for (let i = 0; i < 9; i++) await titles.nth(i % 3).click();
   await dan.reads("The real answer.");
   takes = 0;
-  assert.equal(asked.length, before + 3);
+  assert.equal(asked.length, before + 4);
   await dan.context.close();
 });
 await check("two quick questions make one Cogent, without room for one the page still plays, and one that fails to start is started again", async () => {

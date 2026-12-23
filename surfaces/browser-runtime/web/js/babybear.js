@@ -58,6 +58,8 @@ import { watchSoftmaxApp } from "./softmax-app.js";
 const seconds = () => performance.now() / 1000;
 /** Milliseconds that Option is held at least. Shorter is a slip. */
 const HOLD = 250;
+/** The most a page may submit, in bytes. A runtime takes 16 KiB of text in one field. */
+const MOST_SUBMITTED = 16_000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Around the floating bear, in the colors that the app has for the same. */
@@ -281,7 +283,15 @@ class Babybear extends HTMLElement {
     this.#submit({ text, voice, time, seen, page: this.page?.(seen) });
   }
 
-  #submit(what) { emit("page.submit", { target: "babybear", text: JSON.stringify({ ...what, cogent: this.#cogent }) }); }
+  #submit(what) {
+    const made = (page) => JSON.stringify({ ...what, page, cogent: this.#cogent });
+    let { page } = what, over;
+    // What is longer never arrives, so a long page loses its end.
+    while (page && (over = new TextEncoder().encode(made(page)).length - MOST_SUBMITTED) > 0) {
+      page = page.slice(0, -Math.ceil(over / 3)).toWellFormed();
+    }
+    emit("page.submit", { target: "babybear", text: made(page) });
+  }
 
   /** Stop talking and listening. */
   #quiet() {
