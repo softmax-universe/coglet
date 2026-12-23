@@ -3,6 +3,9 @@
  * No DOM. A number that no host reported stays null and is never shown as 0.
  */
 
+/** Said of a coglet that has no role where others have one. */
+export const NO_ROLE = 'No role stated';
+
 const MINUTE = 60_000;
 const KEPT_MS = 5 * MINUTE; // how far back the trend goes
 const APART_MS = 4_000; // samples closer than this replace each other
@@ -122,7 +125,8 @@ export function rowsOf(model, rates) {
       parent: n.parentId, branch: { word, group },
       // It only holds others, so it is no process itself.
       container: kids.length > 0 && !n.stats && n.cogletType !== 'coglet' && ['cogent', 'group', 'location'].includes(n.kind),
-      type: n.cogletType || n.kind, note: n.note ?? n.subtitle, owner: n.stats?.owner || '', code: n.stats?.code || '',
+      type: n.cogletType || n.kind, note: n.note ?? (n.role === null ? n.subtitle : n.role || NO_ROLE), role: n.role ?? '',
+      unstated: n.note === null && n.role === '', owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
     };
     // What is outside, such as an adapter, is listed and is no coglet, unless it reports numbers like one.
@@ -206,7 +210,7 @@ export function shownRows(rows, view) {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+    const text = `${r.prefix}${r.name} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
     return words.every(w => text.includes(w));
   };
   const narrowed = isNarrowed(view);
@@ -298,7 +302,7 @@ export const COLUMNS = Object.freeze([
   word('type', 'TYPE', 10, 14, 'What it is', { varied: true }),
   word('owner', 'OWNER', 16, 15, 'Owner', { varied: true }),
   word('code', 'CODE', 9, 16, 'Revision of the code it runs', { show: v => v.slice(0, 8) }),
-  word('note', 'ABOUT', 18, 9, 'What it is or says about itself'),
+  word('note', 'ROLE', 18, 9, 'What it is for, or what is wrong with it'),
 ]);
 
 /** The columns that say something about these rows and fit into `space` characters. */

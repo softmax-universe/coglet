@@ -42,7 +42,9 @@ what it did in `stats`; every field is optional, and a column that no node fills
 | `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
 | `pid`, `owner`, `code` | | PID, OWNER, CODE |
 
-`node.note` is the ABOUT text; if it is left out, `subtitle` is. Rates cover the last minute of what the page has
+`node.role` says in one line what a coglet is for. It fills the ROLE column and stands below the name in the panel. If it
+is an empty string, both say that no role is stated. `node.note` takes its place in the column, for example with the
+reason of a fault. Without either the column has `subtitle`. Rates cover the last minute of what the page has
 seen, so the host calls `update()` with every reading, and the trend covers five minutes. A number that no
 host reported stays blank and is never shown as 0.
 

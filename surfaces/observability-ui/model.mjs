@@ -154,6 +154,8 @@ export function normalizeSnapshot(raw) {
       subtitle: typeof n.subtitle === 'string' ? n.subtitle : '',
       description: typeof n.description === 'string' ? n.description : '',
       note: typeof n.note === 'string' ? n.note : null,
+      // What it is for: null where the host knows no roles, empty if nobody stated it.
+      role: typeof n.role === 'string' ? n.role.trim() : null,
       load,
       stats: normalizeStats(n.stats),
       cogletType: text(n.cogletType),

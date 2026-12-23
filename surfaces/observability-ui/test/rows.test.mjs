@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSnapshot } from '../model.mjs';
-import { Rates, bytes, clock, columnsFor, foldToFit, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
+import { NO_ROLE, Rates, bytes, clock, columnsFor, foldToFit, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
 
 const coglet = (id, stats, more = {}) => ({ id, label: id, kind: 'coglet', status: 'running', stats, ...more });
 const folder = (id, children, more = {}) => ({ id, label: id, kind: 'group', status: 'idle', children, ...more });
@@ -114,6 +114,20 @@ test('the flat list has the coglets without the folders, and unknown values last
   assert.equal(rows.get('x').prefix, 'team/');
   const broken = polled([folder('cloud', [coglet('a', null)], { status: 'attention', subtitle: 'Sign in' })]).rows;
   assert.deepEqual(ids(broken, view({ sort: 'name', down: false })), ['cloud', 'a'], 'a folder with something to say has a row');
+});
+
+test('a row says what a coglet is for, unless something else matters more', () => {
+  const { rows } = polled([
+    coglet('a', null, { role: ' Fixes tests ', subtitle: 'running' }),
+    coglet('b', null, { role: 'Fixes lints', note: 'Failed: no tokens' }),
+    coglet('c', null, { role: '', subtitle: 'running' }),
+    coglet('d', null, { role: '', note: 'An old description' }),
+    coglet('e', null, { subtitle: 'pid 7' }),
+  ]);
+  const said = id => [rows.get(id).note, rows.get(id).unstated];
+  assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(said), [
+    ['Fixes tests', false], ['Failed: no tokens', false], [NO_ROLE, true], ['An old description', false], ['pid 7', false]]);
+  assert.deepEqual(ids(rows, view({ query: 'fixes', sort: 'name', down: false })), ['a', 'b'], 'found by its role also when it failed');
 });
 
 test('the tree keeps children under their parent, and a folded row counts for what it hides', () => {

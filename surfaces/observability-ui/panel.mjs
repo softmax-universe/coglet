@@ -7,6 +7,7 @@
  */
 
 import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor } from './model.mjs';
+import { NO_ROLE } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => {
@@ -208,10 +209,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
   closeBtn.addEventListener('click', () => callbacks.onClearSelection());
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
+  const roleEl = el('p', { class: 'sp-role' });
   const descEl = el('p', { class: 'sp-sub' });
   const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, descEl, statusEl, actionsEl);
+  header.append(eyebrow, titleEl, roleEl, descEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
@@ -601,7 +603,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const n = selNodes[0];
       addrEl.textContent = n.address;
       titleEl.textContent = n.label;
-      descEl.textContent = n.description || n.subtitle || n.kind;
+      const role = n.role ?? null;
+      roleEl.hidden = role === null;
+      roleEl.textContent = role || NO_ROLE;
+      roleEl.classList.toggle('unstated', !role);
+      // The role says what it is; without one something else has to.
+      descEl.textContent = n.description || (role === null ? n.subtitle || n.kind : '');
+      descEl.hidden = !descEl.textContent;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);
@@ -619,6 +627,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     } else {
       addrEl.textContent = `${selNodes.length} selected nodes`;
       titleEl.textContent = 'Multi-Select Flow Isolation';
+      roleEl.hidden = true;
+      descEl.hidden = false;
       descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
       const sec = el('section', { class: 'sp-section' });
       const pills = el('div', { class: 'multi-pill-list' });
@@ -667,7 +677,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!state.lastModel) return;
     const q = searchInput.value.trim().toLowerCase();
     const matches = [...state.lastModel.nodes.values()].filter(n => !q
-      || `${n.address} ${n.label} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
+      || `${n.address} ${n.label} ${n.role ?? ''} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
     for (const n of matches) {
       const btn = el('button', { type: 'button', class: 'obs-search-item' });
       btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
