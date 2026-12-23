@@ -669,7 +669,7 @@ async fn narrate(wasm: &[u8], status: u16) {
     .await
     .unwrap_or_else(|_| {
         panic!(
-            "gateway did not finish: {} export={exported}",
+            "gateway did not finish: {} confirmed_at={confirmed_at:?}",
             text(&stderr)
         )
     });
