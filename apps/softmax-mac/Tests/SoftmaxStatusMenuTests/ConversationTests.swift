@@ -210,7 +210,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.ptt.state, .idle)
         XCTAssertEqual(model.activeVoiceRoute, .text)
         XCTAssertEqual(model.voiceRouteReason, "local_speech_unavailable")
-        XCTAssertEqual(model.voiceTurn.failure, "Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+        XCTAssertEqual([model.voiceTurn.failure, model.replies.presenter.visibleText], [VoiceNotices.speech, VoiceNotices.speech])
         XCTAssertEqual(link.turns, 0)
         XCTAssertTrue(model.routerConnected)
         XCTAssertEqual(model.hubStatus, status)
@@ -231,7 +231,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.ptt.state, .idle)
         XCTAssertNil(model.voiceRouteReason)
         XCTAssertNil(model.voiceTurn.failure)
-        XCTAssertEqual(deliveries, 0)
+        XCTAssertEqual(deliveries, 0); XCTAssertEqual(model.replies.presenter.visibleText, VoiceNotices.silence)
     }
 
     @MainActor
@@ -820,8 +820,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(bubbles.state.unread?.domain, "minecraft")
         XCTAssertFalse(bubbles.isFloating, "text holds still")
         XCTAssertTrue(link.consumedUpdates.isEmpty, "expanding must not start a readout")
-        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height)
-        bubbles.selectIcon("minecraft")
+        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height); bubbles.selectIcon("minecraft")
         XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(bubbles.visibleFrame, collapsedFrame)
         bubbles.selectIcon("minecraft")
@@ -839,7 +838,9 @@ final class ConversationTests: XCTestCase {
         XCTAssertNil(bubbles.state.unread)
         XCTAssertEqual(link.consumedUpdates.count, 1)
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
-        XCTAssertTrue(bubbles.handleReadoutEscape())
+        faceController.place {}
+        XCTAssertTrue(faceController.watchesEscape, "the orb is Babybear too")
+        faceController.handleGlobalEscape()
         XCTAssertNil(model.faceHost.hubConversation.turn)
 
         bubbles.sync(apps: apps, updates: [], anchor: nil)

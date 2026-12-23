@@ -13,7 +13,12 @@ impl LifecyclePeer {
     /// Construct the handler after binding so its target pins use the actual
     /// endpoint identity. A fresh Session may be made after handler restart.
     pub async fn bind(key: SecretKey) -> std::io::Result<Endpoint> {
+        // Loopback only: dialing interface addresses times out in some sandboxed
+        // macOS hosts, and both peers of this mock are always local.
         Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .map_err(std::io::Error::other)?
             .secret_key(key)
             .alpns(vec![ALPN.to_vec()])
             .bind()

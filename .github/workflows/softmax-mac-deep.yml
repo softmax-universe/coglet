@@ -660,6 +660,8 @@ jobs:
             softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
       # Keep incremental products separate from CAS/package downloads. Never
       # cache xcresults or rendered PNGs: tests and comparisons must run afresh.
+      # Restore only for the same package sources: an app build on top of an older
+      # package's products can read that package's stale module and fail to compile.
       - name: Cache hosted GUI DerivedData and SwiftPM
         uses: actions/cache@v4
         with:
@@ -667,9 +669,9 @@ jobs:
             apps/softmax-mac/build/Build
             apps/softmax-mac/build/ModuleCache.noindex
             apps/softmax-mac/.build-arm64
-          key: softmax-mac-gui-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ github.sha }}
+          key: softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-${{ github.sha }}
           restore-keys: |
-            softmax-mac-gui-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+            softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1,aarch64-apple-darwin

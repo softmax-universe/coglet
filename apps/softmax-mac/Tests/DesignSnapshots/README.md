@@ -34,3 +34,10 @@ The two `app-icons-expanded` references, with text bubbles for the app in front,
 Actions run [51257303679](https://github.com/softmax-universe/coglet/actions/runs/51257303679),
 source commit `40e36b3a37c76204f6b6cffb47189e7729a57bce`. That run matched all 131 other
 references.
+
+The 24 menu and command list references with **Show Babybear** in place of "Summon Cogent"
+come from Actions run
+[51327761690](https://github.com/softmax-universe/coglet/actions/runs/51327761690),
+source commit `dce368a69a9fe41b06fcad59607da7d3c96f061f`. Each old and new pair was compared
+side by side, and only that title and the menu width it sets changed. That run matched every
+other reference.

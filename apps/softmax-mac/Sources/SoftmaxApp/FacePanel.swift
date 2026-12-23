@@ -87,7 +87,7 @@ final class FaceHost: ObservableObject {
         }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
-        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
+        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.stopped) }
     }
     func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
         switch action.capability {
@@ -214,6 +214,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     private let shell: ShellModel
     private var control: NativeButtonRegistration?
     var onOpenConversation: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
     var frame: CGRect { panel.frame }
     private var localEscape: Any?
     private var globalEscape: Any?
@@ -236,6 +237,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         button.setAccessibilityLabel("Open conversation")
         button.onClick = { [weak self] in self?.onOpenConversation?() }
         button.onVoice = button.onClick
+        button.contextMenu = { [weak self] in self?.contextMenu() }
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
         let artwork = BabybearCanvas(rootView: BabybearPresence(host: host, visible: true))
         // Drawing-only child: FacePanel, not SwiftUI's window-size negotiation,
@@ -262,39 +264,81 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             catch { shell.appControlFailure(.invalidRegistration) }
         }
         onChange?()
+        watchEscape()
+    }
+    /// Watches while Babybear is on screen, drawn here or by the orb.
+    private func watchEscape() {
+        guard host.visible || shell.orbEnabled else {
+            if let localEscape { NSEvent.removeMonitor(localEscape) }
+            if let globalEscape { NSEvent.removeMonitor(globalEscape) }
+            localEscape = nil; globalEscape = nil
+            return
+        }
         guard localEscape == nil else { return }
+        // Escape stops the current turn but never hides Babybear. Hiding is an explicit
+        // menu choice, so a stray Escape cannot make the app look closed.
         localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                if self?.onEscape?() != true { self?.hide() }
-                return nil
-            }; return event
+            guard event.keyCode == 53, let self else { return event }
+            return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
         // Requires an existing keyboard-observation grant; never requests one.
-        // Escape dismisses this transient Face while another app keeps focus, unless
-        // unread domain bubbles remain pending (in which case it only stops active audio/PTT).
         globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
         }
     }
-    func handleGlobalEscape() {
-        if !host.pendingDomainUpdates.isEmpty {
-            if host.hubConversation.turn != nil || host.speech.active || shell.ptt.state != .idle {
-                host.cancel()
-            }
-            return
-        }
-        hide()
+    func handleGlobalEscape() { stopCurrentTurn() }
+    /// Returns true when Escape was meant for Babybear. Any other key window, such as
+    /// Settings or the command palette, still receives it.
+    func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
+        if addressed, onEscape?() == true { return true }
+        // Meant for Babybear: stop everything, including a typed local turn that has not
+        // produced a reply yet and so shows no sign of being active.
+        if addressed { host.cancel() } else { stopCurrentTurn() }
+        return addressed
     }
+    private func stopCurrentTurn() {
+        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+            || shell.realtimeVoice?.session.isTurnActive == true
+            || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
+        host.cancel()
+    }
+    /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
+    static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {
+        !testing && !headless && state != .onboarding && !orbEnabled
+    }
+    /// The orb and this panel both draw Babybear, so switching one swaps the other: never two, never none.
+    /// Also runs at launch, when neither is up yet.
+    func place(show: () -> Void) {
+        if shell.orbEnabled {
+            if host.visible { hide(stoppingTurn: false) }
+        } else if Self.showsAtLaunch(testing: shell.testing, headless: shell.headlessRoomHost,
+                                     state: shell.state, orbEnabled: false) { show() }
+        watchEscape()
+    }
+    var watchesEscape: Bool { localEscape != nil }
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem), keyEquivalent: "")
+        let hide = NSMenuItem(title: "Hide Babybear", action: #selector(hideItem), keyEquivalent: "")
+        for (item, id) in [(settings, "face.menu.settings"), (hide, "face.menu.hide")] {
+            item.target = self
+            SoftmaxStatusMenu.identify(item, as: id)
+            menu.addItem(item)
+        }
+        return menu
+    }
+    @objc private func openSettingsItem() { onOpenSettings?() }
+    @objc private func hideItem() { hide() }
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
-    func hide() {
+    func hide(stoppingTurn: Bool = true) {
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()
-        host.cancel(); host.setVisible(false); panel.orderOut(nil)
-        if let localEscape { NSEvent.removeMonitor(localEscape) }
-        if let globalEscape { NSEvent.removeMonitor(globalEscape) }
-        localEscape = nil; globalEscape = nil
+        if stoppingTurn { host.cancel() }
+        host.setVisible(false); panel.orderOut(nil)
+        watchEscape()
         onChange?()
     }
     func windowDidMove(_ notification: Notification) {

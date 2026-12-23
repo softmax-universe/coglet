@@ -124,13 +124,26 @@ import FoundationNetworking
     func testFailedSubmittedTurnNeverReplaysAudioLocally() async {
         let h = SessionSocketHarness()
         let voice = session(h)
-        var fallbacks = 0
+        var fallbacks = 0, lost = 0
         voice.onFallback = { _ in fallbacks += 1 }
+        voice.onTurnLost = { lost += 1 }
         voice.begin(operation: 1); await settle(h)
         h.receive?("{\"type\":\"session.updated\"}"); voice.submit(utterance())
         h.disconnected?()
+        XCTAssertEqual(lost, 1, "the person must hear that this turn went nowhere")
         XCTAssertEqual(fallbacks, 0, "submitted cloud work may already have effects")
         XCTAssertEqual(voice.route, .localMac)
+    }
+    func testDropAfterAFinishedReplyLosesNothing() async {
+        let h = SessionSocketHarness()
+        let voice = session(h)
+        var lost = 0
+        voice.onTurnLost = { lost += 1 }
+        voice.begin(operation: 1); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}"); voice.submit(utterance())
+        h.receive?("{\"type\":\"response.done\"}")
+        h.disconnected?()
+        XCTAssertEqual(lost, 0)
     }
     func testSpokenReplyTranscriptIsReportedVerbatimForBothProviders() async {
         for (route, ready, fragments) in [

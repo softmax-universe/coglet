@@ -28,7 +28,7 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn("GuidedPermissionPlan.next(granted: granted(model), skipped: skipped)", source)
         self.assertIn("NSApp.activate(ignoringOtherApps: true)", source)
         self.assertIn(".nonactivatingPanel", source)
-        for text in ('Button("Skip")', 'Button("Stop")', 'Button("Reveal in Finder")',
+        for text in ('Button("Skip")', 'Button("Not Now")', 'Button("Reveal in Finder")',
                      'step.supportsDragToSettings', 'NSItemProvider(object: Bundle.main.bundleURL as NSURL)'):
             self.assertIn(text, source)
         for forbidden in ("setCaptureEnabled", "requestUserOptInPermission", "stepEnabled", "templateEnabled"):
@@ -43,7 +43,7 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn("testing: testing", recovery)
         self.assertIn("onboardingComplete: machine.state != .onboarding", recovery)
         self.assertLess(recovery.index("self.refreshPermissions()"), recovery.index("self.guidedPermissions.granted(self)"))
-        self.assertIn("await self.requestSettingsPermissions()", recovery)
+        self.assertIn("await self.requestSettingsPermissions(skipping: self.guidedPermissions.declined)", recovery)
         plan = (APP.parent / "SoftmaxCore/PermissionLaunchRecovery.swift").read_text()
         self.assertLess(plan.index("guard !testing, onboardingComplete"), plan.index("let granted = refresh()"))
         self.assertLess(plan.index("let granted = refresh()"), plan.index("await start()"))

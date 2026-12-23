@@ -1,17 +1,11 @@
 // The Worker of graph.js. It holds one graph and runs it whenever there is work.
 import { loadCore } from "./core.js";
+import { hex } from "./wasi.js";
 
 const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 const post = (message) => self.postMessage(message);
 const fail = (error) => post({ error: String(error?.message ?? error) });
 let core, timer;
-
-function hex(bytes) {
-  const digits = Array.from({ length: 256 }, (_, n) => n.toString(16).padStart(2, "0"));
-  const parts = new Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) parts[i] = digits[bytes[i]];
-  return parts.join("");
-}
 
 function run() {
   clearTimeout(timer);

@@ -22,6 +22,8 @@ import FoundationNetworking
     /// owner must return WarmEars to cold so the next activity/hub-connect re-warms.
     public var onWarmFailed: (() -> Void)?
     public var onTurnFinished: (() -> Void)?
+    /// The provider failed after taking a turn that cannot be retried; follows `onTurnFinished`.
+    public var onTurnLost: (() -> Void)?
     /// Transcription-only mode: the provider's final transcript for the operation.
     public var onTranscript: ((String, UInt64) -> Void)?
     /// The provider socket was retired or closed by the session itself (not an owner close).
@@ -70,6 +72,8 @@ import FoundationNetworking
     private var pending: Utterance?
     private var began = false
     private var submitted = false
+    /// The reply arrived in full, so a later drop of the idle socket loses nothing.
+    private var answered = false
     private var utteranceID: String?
     private var pendingBarge: SpeechSessionEvent?
     private var stream = NativeIDs().next()
@@ -172,7 +176,7 @@ import FoundationNetworking
         // Expired grants/tokens are not reused simply because a socket is warm.
         if ready && !manager.tokenStillUsable(margin: 15) { close() }
         commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
-        turn = operation; pending = nil; began = false; submitted = false; admittedSession = nil
+        turn = operation; pending = nil; began = false; submitted = false; answered = false; admittedSession = nil
         resetLive()
         utteranceID = NativeIDs().next()
         admissionDeadline?.cancel()
@@ -321,7 +325,7 @@ import FoundationNetworking
             do { try onAudio?(RealtimePCMEncoder.decode(audio)) }
             catch { failed(reason: "playback_unavailable"); return }
         }
-        if output.outputFinished { onAudioEnd?(); onTurnFinished?() }
+        if output.outputFinished { answered = true; onAudioEnd?(); onTurnFinished?() }
     }
     /// Absolute source-frame position from the existing native renderer.
     public func renderedFrames(_ frames: Int64) {
@@ -408,10 +412,13 @@ import FoundationNetworking
     }
     private func failed(reason: String) {
         let retained = pending, operation = turn, hadSubmitted = submitted
+        let lost = submitted && !answered
         let committedTurn = transcriptionOnly ? committed : nil
         close(); route = manager.localSpeechAvailable ? .localMac : .text
         if nativeFactory != nil {
-            route = .text; onRoute?(route, reason); onTurnFinished?(); return
+            route = .text; onRoute?(route, reason); onTurnFinished?()
+            if lost { onTurnLost?() }
+            return
         }
         liveStopped = true // the local path owns this capture; never restart live upload
         // Setup may fail WHILE the PTT key is down. Preserve that capture's
@@ -422,7 +429,10 @@ import FoundationNetworking
         // Never replay a provider turn that could already have caused work.
         onSocketClosed?()
         if let fallback = retained ?? committedTurn { onFallback?(fallback) }
-        else if hadSubmitted { onTurnFinished?() }
+        else if hadSubmitted {
+            onTurnFinished?()
+            if lost { onTurnLost?() }
+        }
     }
     private func finishPendingLocally() {
         admissionDeadline?.cancel(); admissionDeadline = nil

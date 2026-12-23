@@ -4,7 +4,8 @@ use serde_json::json;
 #[test]
 fn admission_rolls_back_entire_batch_and_preserves_audit() {
     let mut store = Store::open(":memory:").unwrap();
-    let e = json!({"source":"s","seq":2});
+    // Every wire event names its kind; private ownership refuses one that does not.
+    let e = json!({"source":"s","kind":"test.tick","seq":2});
     assert!(
         store
             .admit_events("d", "c", 0, &[e.clone(), e.clone()])

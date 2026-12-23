@@ -51,6 +51,20 @@ final class ReplyPresenterTests: XCTestCase {
         XCTAssertEqual(ReplyPresenter.readingTime(String(repeating: "word ", count: 9000)), 120)
     }
 
+    @MainActor func testNoticeShowsWithRepliesOffButNeverReplacesAReply() {
+        var time = 0.0
+        let presenter = ReplyPresenter(now: { time })
+        presenter.modes = .init(voice: false, text: false)
+        presenter.notice("Not sent."); XCTAssertEqual(presenter.visibleText, "Not sent.")
+        presenter.notice("Not heard."); XCTAssertEqual(presenter.visibleText, "Not heard.")
+        time = 7; presenter.tick(); XCTAssertNil(presenter.visibleText, "a notice goes away by itself")
+        presenter.notice("Not sent.")
+        presenter.set("Hidden.", chunk: 0, turn: "a"); XCTAssertNil(presenter.visibleText, "a new turn ends the notice")
+        presenter.modes.text = true
+        XCTAssertEqual(presenter.visibleText, "Hidden.")
+        presenter.notice("Stopped."); XCTAssertEqual(presenter.visibleText, "Hidden.")
+    }
+
     @MainActor func testDismissedReplyStaysClosedUntilTheNextTurn() {
         let presenter = ReplyPresenter()
         var changes = 0; presenter.onChange = { changes += 1 }

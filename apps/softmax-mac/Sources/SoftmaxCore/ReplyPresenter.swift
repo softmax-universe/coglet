@@ -28,6 +28,7 @@ public struct ReplyModes: Equatable, Sendable {
     public private(set) var visibleText: String?
     private var chunks: [UInt64: String] = [:]
     private var dismissed = false
+    private var isNotice = false
     private var finished = false
     private var expires: TimeInterval?
     private let now: () -> TimeInterval
@@ -45,6 +46,12 @@ public struct ReplyModes: Equatable, Sendable {
     /// Appends a streamed transcript fragment verbatim.
     public func append(_ fragment: String, turn id: String) {
         begin(id); chunks[0, default: ""] += fragment; touched()
+    }
+    /// Says that something went wrong, whatever the reply choices are. A reply on screen stays.
+    public func notice(_ text: String) {
+        guard visibleText == nil || isNotice else { return }
+        reset(); isNotice = true; turn = "notice"; chunks[0] = text
+        finish(); publish()
     }
     public func finish(_ id: String? = nil) {
         guard turn != nil, id == nil || id == turn, !finished else { return }
@@ -70,10 +77,10 @@ public struct ReplyModes: Equatable, Sendable {
         if finished { expires = now() + Self.readingTime(joined) }
         publish()
     }
-    private func reset() { turn = nil; chunks = [:]; dismissed = false; finished = false; expires = nil }
+    private func reset() { turn = nil; chunks = [:]; dismissed = false; isNotice = false; finished = false; expires = nil }
     private func publish() {
         let text = joined
-        let next = modes.showsText && !dismissed && !text.isEmpty ? text : nil
+        let next = (modes.showsText || isNotice) && !dismissed && !text.isEmpty ? text : nil
         guard next != visibleText else { return }
         visibleText = next; onChange?()
     }

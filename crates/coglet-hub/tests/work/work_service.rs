@@ -29,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, atomic::AtomicBool},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const ADAPTER0: u64 = 777_000;
@@ -200,20 +200,17 @@ fn fake_runtime_with_version(listener: UnixListener, version: &str) -> (Link, Va
     .unwrap();
     (l, json!({"hello":hello,"grants":grants}))
 }
-fn listener(_dir: &Path) -> (UnixListener, PathBuf) {
-    // macOS limits Unix-domain socket paths to SUN_LEN. The Kanban workspace
-    // can be deeply nested, so keep the endpoint directly under HOME (whose
-    // parent is private) while retaining nanosecond uniqueness across tests.
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let p = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Users"))
-        .join(format!(".coglet-{nonce:x}.sock"));
-    let _ = std::fs::remove_file(&p);
-    (UnixListener::bind(&p).unwrap(), p)
+/// Binds a runtime socket in its own private directory. Unix-domain socket
+/// paths must fit SUN_LEN (104 bytes on macOS), so this uses `/tmp` directly:
+/// HOME and TMPDIR can be arbitrarily long in sandboxes. Keep the returned
+/// directory alive while the path is in use.
+fn listener() -> (tempfile::TempDir, UnixListener, PathBuf) {
+    // Canonical because the adapter refuses symlinked ancestors (macOS /tmp).
+    let dir = tempfile::tempdir_in(std::fs::canonicalize("/tmp").unwrap()).unwrap();
+    private(dir.path());
+    let path = dir.path().join("s");
+    let listener = UnixListener::bind(&path).unwrap();
+    (dir, listener, path)
 }
 fn recv(l: &mut Link) -> Value {
     let until = Instant::now() + Duration::from_secs(10);
@@ -246,7 +243,7 @@ fn fake_runtime_act_accept_outcome_then_restart_replay_and_stale_epoch() {
     // in the RUNTIME epoch. Two clocks, distinct and nonzero.
     let a1 = act(&coglet, &id, &corr, &req, 1, ADAPTER0 + 20_000_000);
 
-    let (lst, sock) = listener(dir.path());
+    let (_sock_dir, lst, sock) = listener();
     let cfg = settings(WorkRole::Origin, &coglet, &sock);
     let (c1, r1) = (cfg.clone(), root.clone());
     let opened = std::thread::spawn(move || Adapter::open(&r1, c1).unwrap());
@@ -325,9 +322,7 @@ fn fake_runtime_act_accept_outcome_then_restart_replay_and_stale_epoch() {
     assert_eq!((epoch, seq), (1, 1));
 
     // Restart: a NEW persisted grant epoch, no reuse of the connection/epoch.
-    let dir2 = tempfile::tempdir().unwrap();
-    private(dir2.path());
-    let (lst, sock) = listener(dir2.path());
+    let (_sock_dir2, lst, sock) = listener();
     let cfg = settings(WorkRole::Origin, &coglet, &sock);
     let (r2, c2) = (root.clone(), cfg.clone());
     let opened = std::thread::spawn(move || Adapter::open(&r2, c2).unwrap());
@@ -446,7 +441,7 @@ fn lost_outcome_is_recovered_for_original_id_with_a_fresh_sequence() {
     );
     // New process, new epoch: the ORIGINAL id/correlation is re-announced with a
     // FRESH sequence (never the lost one), exactly once.
-    let (lst, sock) = listener(dir.path());
+    let (_sock_dir, lst, sock) = listener();
     let cfg = settings(WorkRole::Origin, &coglet, &sock);
     let (r2, c2) = (root.clone(), cfg);
     let opened = std::thread::spawn(move || Adapter::open(&r2, c2).unwrap());
@@ -503,7 +498,7 @@ fn startup_refuses_unpinned_private_or_unauthenticated_inputs() {
         SecretKey::generate().public(),
     );
     let coglet = s.witness.target.clone();
-    let (_lst, sock) = listener(dir.path());
+    let (_sock_dir, _lst, sock) = listener();
     let ok = settings(WorkRole::Origin, &coglet, &sock);
     // No pinned executor link for the coglet; wrong coglet; wrong peer uid.
     let mut bad = ok.clone();
@@ -559,7 +554,7 @@ fn private_link_is_never_adopted_by_the_service() {
             .work_router_pinned_witness(WorkRole::Origin, &private_link.witness.target)
             .is_err()
     );
-    let (_l, sock) = listener(dir.path());
+    let (_sock_dir, _l, sock) = listener();
     assert!(
         Adapter::open(
             &root,
@@ -585,7 +580,7 @@ fn fake_runtime_negotiates_surface_02_offer_and_selection() {
     let face = SecretKey::generate();
     let hub = SecretKey::generate().public();
     let s = seed(&root.join("kernel.db"), &face, hub);
-    let (lst, sock) = listener(dir.path());
+    let (_sock_dir, lst, sock) = listener();
     let cfg = settings(WorkRole::Origin, &s.witness.target, &sock);
     let opened = std::thread::spawn(move || Adapter::open(&root, cfg).unwrap());
     let (_rt, neg) = fake_runtime_with_version(lst, "0.2");
