@@ -442,7 +442,8 @@ impl Planner {
         messages.push(json!({"role":"user","content":text}));
         self.trace("context", || {
             json!({"model":self.model,"modality":format!("{modality:?}"),"history":history.len(),
-                "updates":self.domain_updates,"attention":self.context,"tools":names.values().collect::<Vec<_>>(),
+                "updates":self.domain_updates,"attention":self.context,
+                "front_tab":self.context.as_ref().map(context::front_tab),"tools":names.values().collect::<Vec<_>>(),
                 "instructions_bytes":messages[0].to_string().len()})
         });
         let mut calls = 0;
