@@ -13,8 +13,11 @@ final class CompanionAppsTests: XCTestCase {
     private func update(_ domain: String, _ count: Int = 1) -> HubPendingDomainUpdate {
         .init(domain: domain, badge: .init(symbol: domain == "minecraft" ? "M" : "S", label: domain.capitalized), count: count)
     }
+    /// Chrome and CraftMax connected.
     private func icons(_ context: CompanionAppContext, _ pending: [HubPendingDomainUpdate] = []) -> [CompanionAppIcon] {
-        CompanionApps.icons(context: context, pending: pending, browserBundleIDs: ["com.google.Chrome"])
+        CompanionApps.icons(context: .init(foreground: context.foreground, running: context.running,
+                                           domains: ["minecraft"], browserBundleID: "com.google.Chrome"),
+                            pending: pending)
     }
 
     func testTwoOpenAppsShowBothAndSwitchingFocusSwapsTheForegroundIcon() {
@@ -28,11 +31,48 @@ final class CompanionAppsTests: XCTestCase {
         XCTAssertEqual(gameInFront.map(\.isForeground), [true, false])
     }
 
-    func testAnyForegroundAppShowsButOtherUnrelatedAppsDoNot() {
-        XCTAssertEqual(icons(.init(foreground: notes, running: [notes, chrome])).map(\.id),
-                       ["com.apple.Notes", "com.google.Chrome"])
+    func testUnconnectedAppInFrontIsAComputerAndIsHiddenBehindOthers() {
+        let list = icons(.init(foreground: notes, running: [notes, chrome]))
+        XCTAssertEqual(list.map(\.id), [CompanionApps.computerID, "com.google.Chrome"])
+        XCTAssertEqual(list[0].app, notes, "clicking the computer still opens the app in front")
+        XCTAssertTrue(list[0].isForeground)
         XCTAssertEqual(icons(.init(foreground: chrome, running: [notes, chrome])).map(\.id), ["com.google.Chrome"])
         XCTAssertTrue(icons(.init()).isEmpty)
+    }
+
+    func testMinecraftAndChromeAreComputerUseUntilConnected() {
+        for app in [chrome, game] {
+            let context = CompanionAppContext(foreground: app, running: [chrome, game])
+            XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), [CompanionApps.computerID])
+        }
+        // An unread update can only have come from a connection.
+        let unread = CompanionApps.icons(context: .init(foreground: game, running: [game]), pending: [update("minecraft")])
+        XCTAssertEqual(unread.map(\.id), ["minecraft"])
+    }
+
+    func testRouterReportsDecideWhetherTheGameIsConnected() {
+        var context = CompanionAppContext(foreground: game, running: [game, chrome])
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(context.domains, [])
+        context.routerReported(activeApp: "minecraft")
+        XCTAssertEqual(context.domains, ["minecraft"])
+
+        context.updateApps(from: .init(foreground: chrome, running: [game, chrome]))
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(context.domains, ["minecraft"], "losing focus is not losing the connection")
+
+        context.updateApps(from: .init(foreground: game, running: [game, chrome]))
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(context.domains, [])
+
+        context.updateApps(from: .init(foreground: chrome, running: [game, chrome]))
+        context.routerReported(activeApp: "computer", pending: [update("minecraft")])
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(context.domains, ["minecraft"], "reading the updates must not drop the app's icon")
+        context.browserBundleID = "com.google.Chrome"
+        context.routerDisconnected()
+        XCTAssertEqual(context.domains, [])
+        XCTAssertEqual(context.browserBundleID, "com.google.Chrome", "the browser link does not go through the router")
     }
 
     func testUnreadUpdatesAttachToTheirAppAndSurviveItNotRunning() {

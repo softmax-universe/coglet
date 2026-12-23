@@ -108,6 +108,7 @@ final class DomainUpdateBubblesState: ObservableObject {
     @Published var isBelowHead = false
 }
 
+/// Icons for the apps the cogent is using; clicking one brings its app forward.
 /// Floating app icons above Babybear, foreground app largest and in front. A dot marks unread
 /// updates; clicking that icon expands them as bubbles, and clicking a bubble reads them aloud.
 /// The panel is excluded from `SoftmaxApp.appWindows` and screen capture.
@@ -121,6 +122,7 @@ final class DomainUpdateBubblesOverlay {
     private var imagePIDs: [String: Int32] = [:]
     /// Expanding or collapsing changes the space the chat bubble must clear.
     var onLayoutChange: (() -> Void)?
+    var bringToFront: @MainActor (RunningCompanionApp) -> Void = DomainUpdateBubblesOverlay.activate
     let state = DomainUpdateBubblesState()
     private var localReadoutEscape: Any?
     private var globalReadoutEscape: Any?
@@ -164,12 +166,9 @@ final class DomainUpdateBubblesOverlay {
         if !isFloating { floatingView?.layer?.add(Self.floatAnimation(), forKey: Self.floatKey) }
     }
 
-    private static let browserBundleIDs = Set(BrowserTrust.release.entries
-        .filter { $0.unavailableReason == nil }.map(\.bundleID))
-
     func sync(apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?) {
         lastInput = (apps, updates, anchor)
-        let icons = CompanionApps.icons(context: apps, pending: updates, browserBundleIDs: Self.browserBundleIDs)
+        let icons = CompanionApps.icons(context: apps, pending: updates)
         syncImages(icons)
         if state.icons != icons { state.icons = icons }
         syncReadoutEscapeMonitor()
@@ -203,11 +202,27 @@ final class DomainUpdateBubblesOverlay {
         syncFloatAnimation()
     }
 
-    /// Expands or collapses an app's unread updates. Icons without any only collapse.
+    /// Brings the app forward, and expands or collapses its unread updates. Icons without any
+    /// only collapse.
     func selectIcon(_ id: String) {
+        if let app = state.icons.first(where: { $0.id == id })?.app { bringToFront(app) }
         let hasUnread = state.icons.contains { $0.id == id && $0.unread > 0 }
         state.expandedID = hasUnread && state.expandedID != id ? id : nil
         resync()
+    }
+
+    /// macOS may ignore `activate` from an app that is not active itself, as here. Opening the
+    /// running app through Launch Services works and restores a minimized window. A bare Java
+    /// process has no bundle to open.
+    private static func activate(_ app: RunningCompanionApp) {
+        guard let running = NSRunningApplication(processIdentifier: app.pid), !running.isTerminated else { return }
+        guard let url = running.bundleURL, url.pathExtension.lowercased() == "app" else {
+            running.activate(options: .activateAllWindows)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     func selectDomain(_ domain: String) {
@@ -228,7 +243,7 @@ final class DomainUpdateBubblesOverlay {
         var images: [String: NSImage] = [:]
         for icon in icons {
             // A Java client's own icon is the generic Java one; draw the fallback tile instead.
-            guard let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
+            guard icon.id != CompanionApps.computerID, let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
             if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] {
                 images[icon.id] = cached
             } else {
@@ -456,8 +471,8 @@ private struct CompanionAppIconButton: View {
 
     private var accessibilityLabel: String {
         let name = icon.isForeground ? "\(icon.label), in front" : icon.label
-        guard icon.unread > 0 else { return name }
-        return "\(name), \(icon.unread) unread, click to \(isExpanded ? "hide" : "show")"
+        guard icon.unread > 0 else { return "\(name), click to open" }
+        return "\(name), \(icon.unread) unread, click to open and \(isExpanded ? "hide" : "show") them"
     }
 
     @ViewBuilder private var artwork: some View {
@@ -465,15 +480,22 @@ private struct CompanionAppIconButton: View {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
         } else if icon.id == CompanionApps.minecraftDomain {
             BlockTile()
+        } else if icon.id == CompanionApps.computerID {
+            tile.overlay(Image(systemName: "desktopcomputer")
+                .font(.system(size: diameter * 0.46, weight: .semibold))
+                .foregroundStyle(.white))
         } else {
-            RoundedRectangle(cornerRadius: diameter * 0.24, style: .continuous)
-                .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.42, blue: 0.92), Color(red: 0.31, green: 0.25, blue: 0.75)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(Text(icon.symbol)
-                    .font(.system(size: diameter * (icon.symbol.count > 1 ? 0.4 : 0.52), weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white))
-                .padding(diameter * 0.06)
+            tile.overlay(Text(icon.symbol)
+                .font(.system(size: diameter * (icon.symbol.count > 1 ? 0.4 : 0.52), weight: .heavy, design: .rounded))
+                .foregroundStyle(.white))
         }
+    }
+
+    private var tile: some View {
+        RoundedRectangle(cornerRadius: diameter * 0.24, style: .continuous)
+            .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.42, blue: 0.92), Color(red: 0.31, green: 0.25, blue: 0.75)],
+                                 startPoint: .top, endPoint: .bottom))
+            .padding(diameter * 0.06)
     }
 }
 

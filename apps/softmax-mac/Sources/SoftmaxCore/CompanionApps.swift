@@ -13,18 +13,42 @@ public struct RunningCompanionApp: Equatable, Sendable {
     }
 }
 
-/// The app in front and every ordinary running app. Softmax itself is never listed.
+/// The app in front, every ordinary running app, and which of them the cogent can use
+/// directly. Softmax itself is never listed.
 public struct CompanionAppContext: Equatable, Sendable {
     public var foreground: RunningCompanionApp?
     public var running: [RunningCompanionApp]
-    public init(foreground: RunningCompanionApp? = nil, running: [RunningCompanionApp] = []) {
+    /// Companion domains attached to the router.
+    public private(set) var domains: Set<String>
+    /// Bundle ID of the browser whose extension is connected.
+    public var browserBundleID: String?
+    public init(foreground: RunningCompanionApp? = nil, running: [RunningCompanionApp] = [],
+                domains: Set<String> = [], browserBundleID: String? = nil) {
         self.foreground = foreground; self.running = running
+        self.domains = domains; self.browserBundleID = browserBundleID
     }
+
+    public mutating func updateApps(from other: CompanionAppContext) {
+        foreground = other.foreground; running = other.running
+    }
+
+    /// The router names the attached domain that owns the app in front, or `computer` when
+    /// none does. An app behind it is known only from an unread update or from when it was
+    /// last in front, so that stands until the app comes forward again.
+    public mutating func routerReported(activeApp: String, pending: [HubPendingDomainUpdate] = []) {
+        domains.formUnion(pending.map(\.domain))
+        if activeApp != CompanionApps.computerID {
+            domains.insert(activeApp)
+        } else if let foreground, let domain = CompanionApps.domain(bundleID: foreground.bundleID) {
+            domains.remove(domain)
+        }
+    }
+    public mutating func routerDisconnected() { domains = [] }
 }
 
 /// One icon floating above Babybear.
 public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
-    /// The companion domain when there is one, otherwise the bundle ID.
+    /// The companion domain, the browser's bundle ID, or `CompanionApps.computerID`.
     public let id: String
     public let label: String
     public let symbol: String
@@ -42,6 +66,8 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
 
 public enum CompanionApps {
     public static let minecraftDomain = "minecraft"
+    /// The router's name for computer use, and the icon for an app reachable only that way.
+    public static let computerID = "computer"
     public static let maxIcons = 5
     /// Mirrors the match rules CraftMax registers with the hub.
     static let minecraftBundleIDs: Set<String> = [
@@ -52,12 +78,16 @@ public enum CompanionApps {
         minecraftBundleIDs.contains(bundleID) ? minecraftDomain : nil
     }
 
-    /// The foreground app comes first, whatever it is. Then apps with unread updates, even
-    /// if they are not running, then running apps Babybear can work in.
+    /// Only apps the cogent has its own connection to get their icon. The foreground app comes
+    /// first, as a computer when it can be reached only through computer use. Then apps with
+    /// unread updates, even if they are not running, then other running connected apps.
     /// Unread apps rank ahead of merely running ones so the cap never hides an update first.
-    public static func icons(context: CompanionAppContext, pending: [HubPendingDomainUpdate],
-                             browserBundleIDs: Set<String>) -> [CompanionAppIcon] {
+    public static func icons(context: CompanionAppContext, pending: [HubPendingDomainUpdate]) -> [CompanionAppIcon] {
         let unread = pending.filter { $0.count > 0 }
+        func isConnected(_ app: RunningCompanionApp) -> Bool {
+            guard let domain = domain(bundleID: app.bundleID) else { return app.bundleID == context.browserBundleID }
+            return context.domains.contains(domain) || unread.contains { $0.domain == domain }
+        }
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
             let domain = domain(bundleID: app.bundleID)
@@ -68,7 +98,14 @@ public enum CompanionApps {
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
                                app: app, pending: update, isForeground: isForeground))
         }
-        if let foreground = context.foreground { add(foreground, isForeground: true) }
+        if let foreground = context.foreground {
+            if isConnected(foreground) {
+                add(foreground, isForeground: true)
+            } else {
+                icons.append(.init(id: computerID, label: "Computer use: \(foreground.name)", symbol: "",
+                                   app: foreground, pending: nil, isForeground: true))
+            }
+        }
         for update in unread where !icons.contains(where: { $0.id == update.domain }) {
             if let app = context.running.first(where: { domain(bundleID: $0.bundleID) == update.domain }) {
                 add(app, isForeground: false)
@@ -77,8 +114,7 @@ public enum CompanionApps {
                                    app: nil, pending: update, isForeground: false))
             }
         }
-        for app in context.running
-        where domain(bundleID: app.bundleID) != nil || browserBundleIDs.contains(app.bundleID) {
+        for app in context.running where app != context.foreground && isConnected(app) {
             add(app, isForeground: false)
         }
         return Array(icons.prefix(maxIcons))
