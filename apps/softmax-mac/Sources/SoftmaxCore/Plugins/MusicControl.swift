@@ -226,7 +226,7 @@ public enum MusicScript {
             }
             return result
         case .notAllowed:
-            return ["error": "NotAllowed", "note": "macOS does not let Softmax control \(player.name). The person can allow it in System Settings, Privacy & Security, Automation."]
+            return ["error": "NotAllowed", "note": "macOS does not let Softmax control \(player.name). The person can allow it in System Settings, Privacy & Security, Automation. The Plugins page in Softmax Settings has a button that opens it."]
         case .noAnswer:
             return ["error": "NoAnswer", "note": "\(player.name) did not answer, so \(sent ? "it is unknown whether this worked" : "nothing was done"). macOS may be asking the person to allow Softmax to control it."]
         case .failed: return ["error": "Unavailable"]

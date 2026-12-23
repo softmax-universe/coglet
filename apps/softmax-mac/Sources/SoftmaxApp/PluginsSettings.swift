@@ -20,7 +20,12 @@ struct PluginsSettings: View {
 
     var body: some View {
         Section("Built-in") {
-            ForEach(builtIn) { descriptor in row(descriptor, subtitle: descriptor.summary) }
+            ForEach(builtIn) { descriptor in
+                row(descriptor, subtitle: descriptor.summary)
+                if descriptor.id == MusicControlCore.pluginID, model.plugins.isEnabled(descriptor.id) {
+                    MusicAccessRow(music: model.music, model: model)
+                }
+            }
         }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
