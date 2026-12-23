@@ -1,0 +1,366 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling cfg-if v1.0.5
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling memchr v2.8.3
+   Compiling find-msvc-tools v0.1.15
+   Compiling shlex v2.0.1
+   Compiling pin-project-lite v0.2.18
+   Compiling portable-atomic v1.15.0
+   Compiling bitflags v2.13.2
+   Compiling bytes v1.12.2
+   Compiling generic-array v0.14.7
+   Compiling cc v1.11.3
+   Compiling itoa v1.0.19
+   Compiling cfg_aliases v0.2.2
+   Compiling stable_deref_trait v1.2.1
+   Compiling futures-core v0.3.34
+   Compiling subtle v2.6.1
+   Compiling log v0.4.35
+   Compiling rand_core v0.10.1
+   Compiling foldhash v0.2.0
+   Compiling slab v0.4.12
+   Compiling futures-io v0.3.34
+   Compiling semver v1.0.28
+   Compiling futures-sink v0.3.34
+   Compiling zmij v1.0.23
+   Compiling futures-task v0.3.34
+   Compiling smallvec v1.16.6
+   Compiling serde_json v1.0.154
+   Compiling rustc_version v0.4.1
+   Compiling hashbrown v0.17.2
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling utf_types v1.0.0
+   Compiling untrusted v0.9.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling rustls v0.23.46
+   Compiling utf8_iter v1.1.0
+   Compiling getrandom v0.4.3
+   Compiling http v1.5.0
+   Compiling percent-encoding v2.3.2
+   Compiling equivalent v1.0.3
+   Compiling httparse v1.10.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling core-foundation-sys v0.8.7
+   Compiling unicode-xid v0.2.6
+   Compiling thiserror v2.0.21
+   Compiling base64 v0.23.1
+   Compiling form_urlencoded v1.2.3
+   Compiling fastrand v2.5.0
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling convert_case v0.10.0
+   Compiling digest v0.10.7
+   Compiling ipnet v2.12.2
+   Compiling zerocopy v0.8.64
+   Compiling atomic-waker v1.1.2
+   Compiling ring v0.17.14
+   Compiling errno v0.3.15
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.5
+   Compiling signal-hook-registry v1.4.8
+   Compiling cpufeatures v0.2.17
+   Compiling getrandom v0.2.17
+   Compiling http-body v1.1.0
+   Compiling tower-service v0.3.3
+   Compiling try-lock v0.2.5
+   Compiling want v0.3.2
+   Compiling core-foundation v0.10.1
+   Compiling hybrid-array v0.4.15
+   Compiling base64ct v1.8.3
+   Compiling httpdate v1.0.3
+   Compiling unicase v2.10.0
+   Compiling pem-rfc7468 v1.0.0
+   Compiling mime_guess v2.0.5
+   Compiling sha2 v0.10.9
+   Compiling security-framework-sys v2.17.0
+   Compiling futures-channel v0.3.34
+   Compiling chacha20 v0.10.2
+   Compiling sync_wrapper v1.0.2
+   Compiling tower-layer v0.3.3
+   Compiling const-oid v0.10.3
+   Compiling objc2 v0.6.5
+   Compiling rand v0.10.4
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling security-framework v3.7.0
+   Compiling objc2-encode v4.1.0
+   Compiling mime v0.3.18
+   Compiling http-body-util v0.1.5
+   Compiling inout v0.1.4
+   Compiling indexmap v2.14.2
+   Compiling hashbrown v0.16.1
+   Compiling digest v0.11.3
+   Compiling curve25519-dalek v5.0.0
+   Compiling n0-future v0.3.2
+   Compiling base16ct v1.0.0
+   Compiling fixedbitset v0.5.9
+   Compiling parking v2.2.1
+   Compiling cordyceps v0.3.5
+   Compiling spin v0.10.1
+   Compiling diatomic-waker v0.2.3
+   Compiling futures-lite v2.6.1
+   Compiling futures-buffered v0.2.14
+   Compiling cipher v0.4.4
+   Compiling cpufeatures v0.3.1
+   Compiling universal-hash v0.5.1
+   Compiling aho-corasick v1.1.5
+   Compiling signature v3.0.0
+   Compiling winnow v1.0.5
+   Compiling pkg-config v0.3.34
+   Compiling rustversion v1.0.23
+   Compiling opaque-debug v0.3.1
+   Compiling system-configuration-sys v0.6.0
+   Compiling vcpkg v0.2.15
+   Compiling heck v0.5.0
+   Compiling ciborium-io v0.2.2
+   Compiling data-encoding v2.11.1
+   Compiling regex-syntax v0.8.12
+   Compiling synstructure v0.14.0
+   Compiling leb128fmt v0.1.0
+   Compiling libsqlite3-sys v0.36.0
+   Compiling toml_parser v1.1.6+spec-1.1.0
+   Compiling polyval v0.6.2
+   Compiling zeroize_derive v1.5.0
+   Compiling tracing-attributes v0.1.31
+   Compiling derive_more-impl v2.1.1
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling tokio-macros v2.7.2
+   Compiling zeroize v1.9.2
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling tokio v1.54.1
+   Compiling futures-macro v0.3.34
+   Compiling rustls-pki-types v1.16.0
+   Compiling zerofrom v0.1.8
+   Compiling thiserror-impl v2.0.21
+   Compiling zerocopy-derive v0.8.64
+   Compiling yoke v0.8.4
+   Compiling spez v0.1.2
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling n0-error-macros v1.0.3
+   Compiling futures-util v0.3.34
+   Compiling der v0.8.3
+   Compiling tinystr v0.8.5
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling rustls-webpki v0.103.17
+   Compiling icu_collections v2.4.0
+   Compiling n0-error v1.0.3
+   Compiling pin-project-internal v1.2.0
+   Compiling derive_more v2.1.1
+   Compiling regex-automata v0.4.19
+   Compiling data-encoding-macro-internal v0.1.19
+   Compiling block2 v0.6.2
+   Compiling icu_provider v2.4.0
+   Compiling spki v0.8.1
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling serdect v0.4.3
+   Compiling pkcs8 v0.11.0
+   Compiling once_cell v1.21.4
+   Compiling tracing-core v0.1.36
+   Compiling tracing v0.1.44
+   Compiling pin-project v1.2.0
+   Compiling ed25519 v3.0.0
+   Compiling wasmparser v0.245.1
+   Compiling dispatch2 v0.3.1
+   Compiling idna_adapter v1.2.2
+   Compiling sha2 v0.11.1
+   Compiling idna v1.1.0
+   Compiling curve25519-dalek v4.1.3
+   Compiling heapless v0.7.17
+   Compiling noq-udp v1.5.0
+   Compiling byteorder v1.5.1
+   Compiling url v2.5.9
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling rustc-hash v2.1.3
+   Compiling crc32fast v1.5.5
+   Compiling data-encoding-macro v0.1.21
+   Compiling tokio-util v0.7.20
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.21
+   Compiling tower-http v0.6.11
+   Compiling half v2.7.1
+   Compiling regex v1.13.2
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling ed25519-dalek v3.0.0
+   Compiling toml_edit v0.25.20+spec-1.1.0
+   Compiling hash32 v0.2.1
+   Compiling objc2-core-foundation v0.3.2
+   Compiling ghash v0.5.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling aead v0.5.2
+   Compiling slotmap v1.1.1
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling deranged v0.5.9
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling time-core v0.1.9
+   Compiling simd-adler32 v0.3.10
+   Compiling signature v2.2.0
+   Compiling num-conv v0.2.2
+   Compiling rustix v1.1.6
+   Compiling n0-dns-resolver v0.1.1
+   Compiling autocfg v1.5.1
+   Compiling anyhow v1.0.105
+   Compiling crunchy v0.2.4
+   Compiling powerfmt v0.2.1
+   Compiling time v0.3.55
+   Compiling ed25519 v2.2.3
+   Compiling aes-gcm v0.10.3
+   Compiling system-configuration v0.8.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling objc2-security v0.3.2
+   Compiling coglet-types v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-types)
+   Compiling iroh-base v1.5.0
+   Compiling cobs v0.3.0
+   Compiling webpki-roots v1.0.12
+   Compiling enum-assoc v1.4.2
+   Compiling strum_macros v0.28.0
+   Compiling postcard-derive v0.2.3
+   Compiling hashlink v0.11.1
+   Compiling blake3 v1.8.7
+   Compiling lru v0.18.5
+   Compiling quick-xml v0.42.0
+   Compiling rand_pcg v0.10.3
+   Compiling noq v1.5.0
+   Compiling iroh-dns v1.5.0
+   Compiling simple-dns v0.13.1
+   Compiling tiny-keccak v2.0.2
+   Compiling hex v0.4.3
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling identity-hash v0.1.0
+   Compiling sorted-index-buffer v0.2.1
+   Compiling lru-slab v0.1.3
+   Compiling tinyvec v1.13.3
+   Compiling fallible-iterator v0.3.0
+   Compiling netdev v0.47.0
+   Compiling adler2 v2.0.1
+   Compiling noq-proto v1.5.0
+   Compiling miniz_oxide v0.9.1
+   Compiling strum v0.28.0
+   Compiling plist v1.10.4
+   Compiling wasm-encoder v0.245.1
+   Compiling postcard v1.2.0
+   Compiling ed25519-dalek v2.2.0
+   Compiling num_enum_derive v0.7.6
+   Compiling objc2-system-configuration v0.3.2
+   Compiling arc-swap v1.9.5
+   Compiling tokio-stream v0.1.19
+   Compiling iroh-metrics-derive v1.0.1
+   Compiling fs2 v0.4.3
+   Compiling netwatch v0.20.2
+   Compiling iroh-relay v1.5.0
+   Compiling mac-addr v0.3.0
+   Compiling zlib-rs v0.6.8
+   Compiling simdutf8 v0.1.5
+   Compiling arrayvec v0.7.8
+   Compiling ryu v1.0.23
+   Compiling base64 v0.22.1
+   Compiling constant_time_eq v0.4.2
+   Compiling sha1_smol v1.0.1
+   Compiling tokio-websockets v0.13.3
+   Compiling tempfile v3.27.0
+   Compiling iroh-metrics v1.0.3
+   Compiling coglet-engine v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-engine)
+   Compiling num_enum v0.7.6
+   Compiling n0-watcher v1.0.1
+   Compiling serde_bytes v0.11.19
+   Compiling cmake v0.1.58
+   Compiling lru v0.19.2
+   Compiling nix v0.31.4
+   Compiling iroh v1.5.0
+   Compiling bumpalo v3.20.4
+   Compiling seize v0.5.1
+   Compiling cmov v0.5.4
+   Compiling ctutils v0.4.8
+   Compiling papaya v0.2.5
+   Compiling flate2 v1.1.11
+   Compiling coglet-engine-wamr v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-engine-wamr)
+   Compiling const-random-macro v0.1.18
+   Compiling coglet-fs v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-fs)
+   Compiling num-traits v0.2.19
+   Compiling smartstring v1.0.1
+   Compiling backon v1.6.0
+   Compiling ahash v0.8.17
+   Compiling const-random v0.1.20
+   Compiling sha1 v0.10.7
+   Compiling static_assertions v1.1.0
+   Compiling zopfli v0.8.4
+   Compiling coglet-actors v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-actors)
+   Compiling coglet-memory v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/memory)
+   Compiling rhai_codegen v3.3.0
+   Compiling wasm-encoder v0.263.0
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-runtime)
+   Compiling thin-vec v0.2.21
+   Compiling typed-path v0.12.4
+   Compiling unicode-width v0.2.3
+   Compiling rhai v1.27.0
+   Compiling zip v7.4.0
+   Compiling wast v263.0.0
+   Compiling coglet-wasi v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-wasi)
+   Compiling iroh-tickets v1.0.0
+   Compiling coglet-decision-core v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/decision-core)
+   Compiling coglet-guest-macros v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/guest-rust/macros)
+   Compiling coglet-skills v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/skills)
+   Compiling wat v1.263.0
+   Compiling rusqlite v0.38.0
+   Compiling coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/guest-rust)
+   Compiling coglet-surface-rust v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/surface-rust)
+   Compiling coglet-common v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-common)
+   Compiling coglet-db v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-db)
+   Compiling coglet-transform v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-transform)
+   Compiling coglet-fast-loop v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/sdk/fast-loop)
+   Compiling coglet-proto v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-proto)
+   Compiling coglet-llm v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-llm)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-hub)
+warning: use of deprecated static `libc::mach_task_self_`: use mach_task_self() instead
+  --> crates/coglet-hub/src/build/process.rs:12:19
+   |
+12 |             libc::mach_task_self_,
+   |                   ^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/caos-runnerd/runs/b8a7893db1512e50f370db83a10a69cf/tmp/caos-macos-work/crates/coglet-mock)
+warning: `coglet-hub` (lib) generated 1 warning
+warning: `coglet-hub` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [optimized] target(s) in 4m 11s
+  Executable unittests src/lib.rs (target/debug/build/coglet-hub/eed3d6e2b8086a10/out/coglet_hub-eed3d6e2b8086a10)
+  Executable unittests src/main.rs (target/debug/build/coglet-hub/308bafb5a680a5ad/out/coglet_hub-308bafb5a680a5ad)
+  Executable unittests src/bin/coglet-hub-build-validator.rs (target/debug/build/coglet-hub/bd09b4b7d48ecbe0/out/coglet_hub_build_validator-bd09b4b7d48ecbe0)
+  Executable unittests src/bin/coglet-mcp-gateway.rs (target/debug/build/coglet-hub/62f114cb893fe859/out/coglet_mcp_gateway-62f114cb893fe859)
+  Executable unittests src/bin/work_installed_host.rs (target/debug/build/coglet-hub/a68012ba1b50fd20/out/work_installed_host-a68012ba1b50fd20)
+  Executable tests/app_presence.rs (target/debug/build/coglet-hub/cb2bfc7b03648b6a/out/app_presence-cb2bfc7b03648b6a)
+  Executable tests/app_presence_registration.rs (target/debug/build/coglet-hub/51246685faaef3cc/out/app_presence_registration-51246685faaef3cc)
+  Executable tests/browser_correction.rs (target/debug/build/coglet-hub/b9ba7d27eed087e0/out/browser_correction-b9ba7d27eed087e0)
+  Executable tests/browser_health.rs (target/debug/build/coglet-hub/e0c3059cd43dc680/out/browser_health-e0c3059cd43dc680)
+  Executable tests/browser_installed_owner.rs (target/debug/build/coglet-hub/4b88d57b06db8da2/out/browser_installed_owner-4b88d57b06db8da2)
+  Executable tests/external_worker_routing.rs (target/debug/build/coglet-hub/f33d7b2f7c5b1bde/out/external_worker_routing-f33d7b2f7c5b1bde)
+  Executable tests/face_presence.rs (target/debug/build/coglet-hub/540b7e5d69dbd872/out/face_presence-540b7e5d69dbd872)
+  Executable tests/gate_gate.rs (target/debug/build/coglet-hub/49198d78dc5434b1/out/gate_gate-49198d78dc5434b1)
+  Executable tests/gate_prediction.rs (target/debug/build/coglet-hub/0e04a1da0c9bd301/out/gate_prediction-0e04a1da0c9bd301)
+  Executable tests/gate_rehearsal.rs (target/debug/build/coglet-hub/6b5d1081e3676a66/out/gate_rehearsal-6b5d1081e3676a66)
+  Executable tests/gate_statements.rs (target/debug/build/coglet-hub/d0fabe83e90d6638/out/gate_statements-d0fabe83e90d6638)
+  Executable tests/integration.rs (target/debug/build/coglet-hub/84553787ac6bcc45/out/integration-84553787ac6bcc45)
+  Executable tests/promotion.rs (target/debug/build/coglet-hub/61fface72dd42dbb/out/promotion-61fface72dd42dbb)
+  Executable tests/sole_store_publication.rs (target/debug/build/coglet-hub/97959049196fa322/out/sole_store_publication-97959049196fa322)
+  Executable tests/transcript_export_chain.rs (target/debug/build/coglet-hub/dcfebe49dbfe44f6/out/transcript_export_chain-dcfebe49dbfe44f6)
+  Executable tests/work.rs (target/debug/build/coglet-hub/6031ea63b3e3ee31/out/work-6031ea63b3e3ee31)
