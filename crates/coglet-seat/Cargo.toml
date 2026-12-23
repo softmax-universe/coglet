@@ -20,5 +20,5 @@ sha2 = "0.10"
 wasmparser = "=0.245.1"
 
 [dev-dependencies]
-ciborium = "0.2"
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
 wat = "1.245.1"

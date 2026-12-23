@@ -7,6 +7,7 @@
 use crate::contract::Failure;
 use crate::manage::{FAULTED, Fault, Manage};
 use crate::panel::{PANEL_PATH, Panel};
+use coglet_guest_rust::chat::json_to_cbor;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
 use coglet_types::Value as Profile;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -570,9 +571,7 @@ impl<H: Host> Desk<'_, '_, H> {
             id: id.clone(),
             coglet: me,
             capability: capability.into(),
-            args: Profile::serialized(args)
-                .and_then(|v| v.deserialized())
-                .map_err(encoding)?,
+            args: json_to_cbor(args)?.deserialized().map_err(encoding)?,
             deadline: self.ctx.logical_time.saturating_add(ACTION_DEADLINE),
             correlation_id: self.correlation.clone(),
         })?;
@@ -662,7 +661,7 @@ mod tests {
             let source = format!("coglet:{}", "a".repeat(64));
             let event = json!({"source": source, "kind": kind, "seq": 0, "logical_time": 0,
                 "payload": payload, "correlation_id": "0".repeat(32)});
-            let event = Profile::serialized(&event).unwrap().deserialized().unwrap();
+            let event = json_to_cbor(&event).unwrap().deserialized().unwrap();
             self.step += 1;
             run::<Echo, _>(&mut Context::new(self, self.step, 0, 0), &[event])
         }
