@@ -719,8 +719,8 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   // Rebuilding the scene drops the focused card. Only report focus the canvas itself holds.
   function focusedNodeId() {
-    const active = svg.getRootNode().activeElement;
-    return worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
+    const active = svg.getRootNode?.().activeElement;
+    return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
   }
 
   return {
