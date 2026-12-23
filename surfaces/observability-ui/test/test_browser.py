@@ -381,6 +381,31 @@ def main():
                 }""")
                 assert focus == {'kept': True, 'still': True, 'outside': True}, focus
 
+                # 10. A live update leaves the reader where they were in the panel.
+                reading = page.evaluate("""async () => {
+                    const { createDemoSnapshot } = await import('./demo-fixture.mjs');
+                    const snapshot = createDemoSnapshot();
+                    window.__obsUI.update(snapshot);
+                    window.__obsUI.select('alpha.rcv');
+                    const body = document.querySelector('.sp-body');
+                    const filter = () => body.querySelector('.log-filter-input');
+                    const before = filter();
+                    before.focus({ preventScroll: true });
+                    before.value = 'abc';
+                    before.dispatchEvent(new Event('input'));
+                    before.setSelectionRange(1, 2);
+                    body.scrollTop = 120;
+                    const top = body.scrollTop;
+                    window.__obsUI.update(snapshot);
+                    const after = filter();
+                    const typed = after !== before && document.activeElement === after
+                        && after.value === 'abc' && after.selectionStart === 1 && after.selectionEnd === 2;
+                    const kept = top > 0 && body.scrollTop === top;
+                    window.__obsUI.clearSelection();
+                    return { typed, kept };
+                }""")
+                assert reading == {'typed': True, 'kept': True}, reading
+
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
             finally:

@@ -1,0 +1,6 @@
+[package]
+name = "coglet-observability-ui"
+description = "The browser files of @coglet/observability-ui, for Rust hosts that serve them"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

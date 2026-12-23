@@ -92,6 +92,15 @@ export function createObservabilityUI(container, options = {}) {
   let errorBanner = null;
   let currentModel = null;
   let currentScope = null;
+  let reported = '[]';
+
+  // Tells the host once per change, not on every update of the same selection.
+  function reportSelection(selIds) {
+    const ids = [...selIds], key = JSON.stringify(ids);
+    if (key === reported) return;
+    reported = key;
+    options.onSelectionChange?.(ids);
+  }
 
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
@@ -107,6 +116,7 @@ export function createObservabilityUI(container, options = {}) {
     onSelectionChange: (selIds, wireCount) => {
       panel.render(currentModel, selIds);
       if (!currentModel) return;
+      reportSelection(selIds);
       if (selIds.size === 0) {
         statusRight.textContent = `${currentModel.brand} · ${currentModel.nodes.size} nodes · ${currentModel.edges.length} wires`;
       } else {
@@ -188,6 +198,12 @@ export function createObservabilityUI(container, options = {}) {
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
     clearSelection: () => canvas.clearSelection(),
+    /** Selects one node by id and moves the camera to it, no closer than 150% so its surroundings stay in view. False if there is no such node. */
+    select(id) {
+      if (!currentModel?.nodes.has(id)) return false;
+      canvas.focusAndSelect(id, 1.5);
+      return true;
+    },
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
       canvas.destroy();
