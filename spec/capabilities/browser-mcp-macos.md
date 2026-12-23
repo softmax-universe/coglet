@@ -141,13 +141,14 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      dialog, a button without a name, or whose name is on those lists or on a longer
      one for dialogs, is refused. The bare answers OK, Okay, Yes, Save, Accept,
      Continue and Proceed work only in such a dialog. Apply and Clear all also work in one
-     with something at stake, because filters show prices, but not if the text asks a
-     question or says that something is deleted, replaced, sent or lost, unless the
-     heading says to filter or sort. All of these need something in the dialog to pick,
+     with something at stake, because filters show prices, but not if the text says that
+     something is deleted, replaced, sent or lost, or asks a question under a heading that
+     doesn't say to filter or sort. All of these need something in the dialog to pick,
      or a heading that says to choose, filter or sort. The heading may have no listed
      word otherwise. A box such as "Don't ask again" is nothing to pick. Except for Apply
      and Clear all, they are also refused next to a text field that isn't a search,
-     because they would hand in what is written there.
+     because they would hand in what is written there. A number
+     field counts as one if the dialog is about an offer, amount, bid, tip or price.
      `dismiss_banner` follows its own rules for closing.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.
