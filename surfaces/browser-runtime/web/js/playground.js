@@ -115,7 +115,7 @@ for (const id of ["reading", "papers", "homes"]) new IntersectionObserver(([{ is
   { rootMargin: "-45% 0px -45% 0px" }).observe($(id));
 
 bear.page = (unasked) => {
-  const picked = String(getSelection()).trim().slice(0, 500);
+  const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
   return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""}${
     document.body.dataset.app === "yes" ? " Babybear, the bear of the Softmax app or the Chrome extension, runs on their computer too." : ""}`, !unasked);
 };
@@ -125,28 +125,46 @@ bear.addEventListener("cogent-answer", async ({ detail }) => {
   await world.act(detail.do).finally(() => { acts -= 1; });
 });
 bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon); });
-/** Gets somebody new a Cogent, once. Resolves to whether they have one. */
+/** Gets somebody new a Cogent, or connects again to the one they have. Resolves to whether
+ *  they have one. */
 let meeting;
-const meet = () => meeting ??= (async () => {
+const meet = () => meeting ??= greet().finally(() => { meeting = undefined; });
+async function greet() {
+  await begun;
   const met = await connect("POST").catch(() => undefined);
   if (met?.ok) {
+    const before = who.cogent;
     who = await met.json();
-    save();
+    const mine = saved();
+    if (who.cogent !== before && mine) load(mine); else save(); // They may be somebody after all.
     reconnect();
+    expect(() => {
+      bear.giveUp();
+      bear.feel("oops");
+      bear.say("I cannot find my words right now. Please ask me again in a moment.");
+    });
     return true;
   }
-  meeting = undefined;
   bear.giveUp();
   bear.feel("sad");
   bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
     : "I cannot talk to anybody new right now. We can still play.");
   return false;
-})();
-/** Somebody spoke who has no Cogent yet. */
-bear.addEventListener("cogent-wanted", async () => {
-  if (who.state !== "nobody" || meeting) return; // It is on its way.
+}
+/** Does `otherwise` if the Cogent is not there ten seconds after it began to connect. */
+let began = 0, patience;
+function expect(otherwise, since = performance.now()) {
+  began = since;
+  clearTimeout(patience);
+  patience = setTimeout(() => { if (!running) otherwise(); }, since + 10_000 - performance.now());
+}
+/** Somebody spoke, and there is no Cogent yet, or not any more. */
+bear.addEventListener("cogent-wanted", () => {
+  running = false;
   bear.say("");
-  await meet();
+  if (meeting) return;
+  if (who.state !== "nobody" && performance.now() < began + 10_000) return expect(meet, began); // It is on its way.
+  meet();
 });
 bear.addEventListener("cogent-ready", async () => {
   running = true;
@@ -155,14 +173,11 @@ bear.addEventListener("cogent-ready", async () => {
   if (who.state !== "account") { synced = true; return; }
   let kept;
   try { kept = await bear.recall(); } catch { return; } // The next connection asks again.
-  try {
-    const there = JSON.parse(kept), { own } = world.state;
-    if (there.at > at) {
-      at = there.at;
-      world.load({ ...there, own });
-    }
-  } catch { /* It has kept nothing yet. */ }
+  let there;
+  try { there = JSON.parse(kept); } catch { /* It has kept nothing yet. */ }
   synced = true;
+  if (there?.at > at) load({ ...there, own: world.state.own });
+  else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
 watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
 for (const each of document.querySelectorAll("[data-ask]")) {
@@ -183,9 +198,20 @@ function save() {
   if (synced || who.state !== "account") at = Date.now();
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
   clearTimeout(later);
-  // What the person pasted stays in this browser, unless they talk about it.
-  later = setTimeout(() => { if (running && synced) bear.keep(JSON.stringify({ ...world.state, at, own: "", marks: [], text: "bees" })); }, 8000);
+  later = setTimeout(leave, 8000);
 }
+/** Leaves a copy with the Cogent. What the person pasted stays in this browser, unless they
+ *  talk about it. */
+function leave() {
+  clearTimeout(later);
+  later = undefined;
+  if (running && synced) bear.keep(JSON.stringify({ ...world.state, at, own: "", marks: [], text: "bees" }));
+}
+function load(state) {
+  at = Number(state?.at) || 0;
+  world.load(state);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && later) leave(); });
 world.addEventListener("change", save);
 
 // --------------------------------------------------------------------------- adopting
@@ -200,6 +226,7 @@ $("sign").addEventListener("click", async () => {
   // It is this Cogent that they adopt, so they need one even if they never talked.
   if (who.state === "nobody" && !await meet()) return;
   save();
+  leave();
   try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
 });
 $("have").addEventListener("click", () => adopt({ name: "" }).catch((error) => bear.say(error.message)));
@@ -238,11 +265,10 @@ async function begin() {
   who = await connect("GET").then((r) => r.json()).catch(() => who);
   world.home = who.state === "account";
   const before = saved();
-  at = Number(before?.at) || 0;
   // Who just adopted it, or came to find it, meets it in its den.
-  world.load(before && came ? { ...before, place: "den" } : before);
+  load(before && came ? { ...before, place: "den" } : before);
   if (came) scrollTo(0, 0);
-  if (world.home) await connect("POST"); // Their Cogent gets new code if there is some.
+  if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
   knows();
   document.body.classList.add("ready");
   photos();

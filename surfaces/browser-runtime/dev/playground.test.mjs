@@ -60,8 +60,8 @@ async function check(name, body) {
     console.log(`ok   ${name} (${Math.round(performance.now() - began)} ms)`);
   } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.stack}`); }
 }
-async function until(test, what) {
-  for (let i = 0; i < 320; i++) {
+async function until(test, what, seconds = 8) {
+  for (let i = 0; i < 40 * seconds; i++) {
     const value = await test();
     if (value) return value;
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -226,6 +226,10 @@ await check("somebody who never talked keeps the name and the world too", async 
   await adopt(cat);
   await cat.reads("I am Mo");
   assert.deepEqual(await cat.at("ball"), ball);
+  const elsewhere = await person();
+  await adopt(elsewhere);
+  await until(async () => (await elsewhere.at("ball"))[0] === ball[0], "the ball is there in another browser too");
+  await elsewhere.context.close();
   await cat.context.close();
   account = "ann";
 });
@@ -236,6 +240,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   await dan.page.locator("#titles [value=own]").click();
   await dan.page.locator("#own").fill("SECRET " + "ж".repeat(5900));
   for (const i of [0, 1, 3]) await titles.nth(i).click();
+  await dan.page.locator("#own").evaluate((own) => { own.focus(); own.select(); });
   answer = "Busy paws!";
   await dan.reads("Busy paws!");
   assert.equal(asked.length, before + 1);
@@ -254,7 +259,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   assert.equal(asked.length, before + 3);
   await dan.context.close();
 });
-await check("two quick questions make one Cogent, and without room for one the page still plays", async () => {
+await check("two quick questions make one Cogent, without room for one the page still plays, and one that fails to start is started again", async () => {
   const eva = await person();
   const made = [];
   eva.page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/v1/connect")) made.push(r); });
@@ -270,6 +275,18 @@ await check("two quick questions make one Cogent, and without room for one the p
   await late.page.locator("#weather [value=rain]").click();
   await late.reads("cardboard");
   await late.context.close();
+  const back = await person();
+  await back.say("Hi", "Two at once!");
+  let fails = 1;
+  await back.page.route("**/v1/runtimes/*/coglets", (route) => fails-- > 0 ? route.fulfill({ status: 503 }) : route.continue());
+  await back.page.reload();
+  await back.page.locator("body.ready").waitFor();
+  await until(() => fails < 1, "its start fails");
+  answer = "Found my words.";
+  await back.field.fill("Are you there?");
+  await back.field.press("Enter");
+  await until(async () => (await back.bubble.textContent()) === answer, "it starts again", 14);
+  await back.context.close();
 });
 await check("starting over makes them a stranger again", async () => {
   await ann.page.locator("[data-over]").click();

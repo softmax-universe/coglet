@@ -342,7 +342,7 @@ export class World extends EventTarget {
         break;
       case "mark":
         state.marks = [...state.marks.filter((m) => m !== to), to].slice(-MOST.marks); this.#read();
-        told = `marked “${to.slice(0, 60)}”`;
+        told = state.text === "own" ? "marked a passage in the person's text" : `marked “${to.slice(0, 60)}”`;
         deed = state.text === "own" ? "Read something of yours" : `Read about ${{ bees: "dancing bees", octopus: "octopuses", voyager: "a record in space" }[state.text]}`;
         break;
       case "note":
@@ -385,7 +385,8 @@ export class World extends EventTarget {
     music: { how: [...tunes, "off"].map((t) => `music ${t}`).join(" | "), at: "tunes", step: ([to]) => [...tunes, "off"].includes(to) && { what: "music", to } },
     read: { how: Object.keys(TEXTS).map((t) => `read ${t}`).join(" | "), at: "titles", step: ([to]) => Object.hasOwn(TEXTS, to ?? "") && { what: "read", to } },
     mark: { how: "mark WORDS (highlights a short passage; copy the words exactly from the text that is open)", at: "reading", step: (_, rest) => {
-      const plain = (s) => s.toLowerCase().replace(/[“”„]/g, "\"").replace(/[’‘]/g, "'").replace(/\s/g, " ");
+      // The Cogent sees [ as (, see guests/talk.rs.
+      const plain = (s) => s.toLowerCase().replace(/[“”„]/g, "\"").replace(/[’‘]/g, "'").replaceAll("[", "(").replace(/\s/g, " ");
       const words = plain(rest.replace(/^["“]|["”]$/g, "")), at = words.length > 2 ? plain(this.#text).indexOf(words) : -1;
       return at >= 0 && words.length <= MOST.note && { what: "mark", to: this.#text.slice(at, at + words.length) };
     } },
