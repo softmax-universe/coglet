@@ -17,6 +17,9 @@ no negotiation of 1.0 authorizes Git-tree hash semantics.
 
 > **Names on this page.** The prose says *adapter* and *router* ([ADR-0020](../docs/adr/0020-vocabulary.md)). Identifiers, file names and wire names still say `surface` and `hub` until the rename lands; they mean the same things. The runtime's own dispatcher is called the *event router*.
 
+Names and messages between coglets on one runtime are specified in
+[cogent namespace](cogent-namespace.md); they add nothing to this wire protocol.
+
 Normative MUST/SHOULD follow RFC 2119. Decision: [ADR-0004](../docs/adr/0004-hub-protocol.md),
 submitted first as [PR #7](https://github.com/softmax-universe/coglet/pull/7).
 Import [common conventions](conventions.md), including identities, errors, version
