@@ -1,0 +1,153 @@
+import Foundation
+import XCTest
+@testable import Softmax
+
+/// The coglets outside this app's runtime: what is read from the hub and Cogora, and how the Console shows it.
+@MainActor
+final class ConsoleCohortTests: XCTestCase {
+    private func cloud(_ path: String, status: String = "running", manager: String? = nil, targets: [String] = []) -> ConsoleCohort.CloudCoglet {
+        .init(id: "id-\(path)", path: path, status: status, owner: "user:me", manager: manager, targets: targets)
+    }
+    private func snapshot(_ cohort: ConsoleCohort) -> [String: Any] {
+        ConsoleSnapshotBuilder.build(model: ShellModel(testing: true), cohort: cohort)
+    }
+    private func all(_ node: [String: Any]) -> [[String: Any]] {
+        [node] + (node["children"] as? [[String: Any]] ?? []).flatMap(all)
+    }
+    private func nodes(_ snapshot: [String: Any]) -> [String: [String: Any]] {
+        let roots = [snapshot["root"] as! [String: Any]] + (snapshot["externals"] as! [[String: Any]]) + (snapshot["substrates"] as! [[String: Any]])
+        let list = roots.flatMap(all)
+        let byID = Dictionary(list.map { ($0["id"] as! String, $0) }, uniquingKeysWith: { first, _ in first })
+        XCTAssertEqual(byID.count, list.count, "the Console refuses a snapshot with an id twice")
+        return byID
+    }
+
+    func testHubAnswerIsRead() throws {
+        let reply: [String: Any] = ["kind": "cohort", "hub": "h", "attention": "coglet:a",
+            "face": ["coglet": "coglet:f", "present": true],
+            "domains": [["domain": "minecraft", "label": "Minecraft", "coglet": "coglet:m", "device": "d", "in_front": true, "pid": 42],
+                        ["domain": "minecraft", "coglet": "coglet:again"], ["label": "no name"]]]
+        let hub = try XCTUnwrap(ConsoleCohort.hub(from: reply))
+        XCTAssertTrue(hub.facePresent)
+        XCTAssertEqual(hub.domains, [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 42)])
+        XCTAssertNil(ConsoleCohort.hub(from: ["kind": "registered"]))
+    }
+
+    func testCloudPageIsReadAndBadRowsAreLeftOut() throws {
+        let page = Data("""
+        {"coglets":[{"coglet_id":"1","path":"/user/me/a","status":"paused","owner":"user:me","description":null,
+          "links":{"managed_by":"/user/me","metrics":{"queue_depth":3},"route_targets":["/user/me/b",7]}},
+          {"coglet_id":"2","path":"relative"},{"coglet_id":"3","path":"/"},{"path":"/no/id"}],"next_cursor":"c+1"}
+        """.utf8)
+        let read = try XCTUnwrap(ConsoleCohort.cloudPage(from: page))
+        XCTAssertEqual(read.coglets, [.init(id: "1", path: "/user/me/a", status: "paused", owner: "user:me",
+                                            waiting: 3, manager: "/user/me", targets: ["/user/me/b"])])
+        XCTAssertEqual(read.next, "c+1")
+        XCTAssertNil(ConsoleCohort.cloudPage(from: Data("<html>".utf8)))
+        XCTAssertEqual(ConsoleCohortReader.page(after: "c+1").absoluteString,
+                       "https://cogora.nexus.softmax.com/v1/coglets?links=true&limit=200&cursor=c%2B1")
+        XCTAssertEqual(ConsoleCohortReader.page(after: nil).query, "links=true&limit=200")
+    }
+
+    func testOnlyATokenIsTakenFromTheTool() {
+        XCTAssertEqual(ConsoleCohortReader.token(printed: Data("aa.b-b.c_c\n".utf8)), "aa.b-b.c_c")
+        for bad in ["", "Unable to find token. Please run login.", "a.b", "a..c", "a.b.c\nd"] {
+            XCTAssertNil(ConsoleCohortReader.token(printed: Data(bad.utf8)), bad)
+        }
+    }
+
+    func testCogletProgramsAreRecognizedAndNamedAfterTheirProject() {
+        let cases = [("/x/reachy-control/packages/bin/cogletd-darwin-arm64", "reachy-control"),
+                     ("/x/mini-hub/target/debug/coglet-hub", "mini-hub"),
+                     ("/Applications/Other.app/Contents/Helpers/cogletd", "Other"),
+                     ("/x/bin/craftmax-coglet-companion", "craftmax"), ("/bin/cogletd", "cogletd")]
+        for (path, label) in cases {
+            XCTAssertTrue(ConsoleCohort.isCogletProgram(path), path)
+            XCTAssertEqual(ConsoleCohort.programLabel(path), label)
+        }
+        for path in ["/x/coglet/bin/python3", "/x/coglet-hub/notes", "/x/coglet-router-receiver"] {
+            XCTAssertFalse(ConsoleCohort.isCogletProgram(path), path)
+        }
+    }
+
+    func testSnapshotHoldsTheWholeCohort() throws {
+        var cohort = ConsoleCohort()
+        cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
+                           domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 8)])
+        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd"), .init(pid: 8, path: "/x/craftmax-coglet-companion")]
+        cohort.cloud = .loaded
+        cohort.cloudCoglets = [
+            cloud("/user/me/boss"), cloud("/user/me/boss/kid", status: "faulted", manager: "/user/me/boss"),
+            cloud("/user/me/lanes/one", status: "created", manager: "/user/me/boss",
+                  targets: ["id-/user/me/boss", "/user/me/boss", "/user/else/hidden", "/user/me/lanes/one"]),
+        ]
+        let snapshot = snapshot(cohort), nodes = nodes(snapshot)
+        XCTAssertEqual(nodes["softmax"]?["subtitle"] as? String, "4 on this Mac · 3 in the cloud")
+        XCTAssertEqual(nodes["local.app.minecraft"]?["status"] as? String, "running")
+        XCTAssertEqual(nodes["local.program.7"]?["label"] as? String, "reachy")
+        XCTAssertNil(nodes["local.program.8"], "Minecraft is already there")
+        XCTAssertEqual(nodes["cloud"]?["subtitle"] as? String, "1 of 3 running · /user/me")
+        XCTAssertEqual(nodes["cloud:/user/me/boss"]?["kind"] as? String, "group")
+        XCTAssertEqual(nodes["cloud:/user/me/boss/kid"]?["status"] as? String, "faulted")
+        XCTAssertEqual(nodes["cloud:/user/me/boss/kid"]?["label"] as? String, "kid")
+        XCTAssertEqual(nodes["cloud:/user/me/lanes/one"]?["label"] as? String, "lanes/one")
+        XCTAssertEqual(nodes["cloud:/user/me/lanes/one"]?["status"] as? String, "stopped")
+        let edges = snapshot["edges"] as! [[String: Any]]
+        XCTAssertEqual(Set(edges.map { $0["id"] as! String }).count, edges.count)
+        for edge in edges {
+            XCTAssertNotNil(nodes[edge["source"] as! String]); XCTAssertNotNil(nodes[edge["target"] as! String])
+        }
+        XCTAssertEqual(edges.compactMap { $0["id"] as? String }.filter { $0.contains("cloud:") }.sorted(),
+                       ["data:cloud:/user/me/lanes/one>cloud:/user/me/boss", "policy:cloud:/user/me/boss>cloud:/user/me/lanes/one"])
+        XCTAssertEqual(snapshot["cloudSignIn"] as? Bool, false)
+    }
+
+    func testStatesWithoutACloudListSayWhy() {
+        var cohort = ConsoleCohort()
+        cohort.cloud = .signedOut
+        XCTAssertEqual(snapshot(cohort)["cloudSignIn"] as? Bool, true)
+        XCTAssertEqual(nodes(snapshot(cohort))["cloud"]?["subtitle"] as? String, "Sign in to see your coglets on Cogora")
+        XCTAssertEqual(nodes(snapshot(cohort))["local"]?["status"] as? String, "unknown")
+        cohort.cloud = .failed
+        cohort.cloudCoglets = [cloud("/user/me/a")]
+        XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["status"] as? String, "unknown", "an old answer is not shown as current")
+        XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["subtitle"] as? String, "last seen running")
+        XCTAssertNil(nodes(ConsoleSnapshotBuilder.build(model: ShellModel(testing: true)))["cloud"])
+    }
+
+    func testTheHubIsAskedOverItsSocket() async throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc-" + UUID().uuidString.prefix(8))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertNil(ConsoleCohortReader.readHub(root: root), "no hub, no answer")
+        let listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(listener) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let path = root.appendingPathComponent("domains.sock").path
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(listener, 1), 0)
+        // A reader that never connects fails the test instead of blocking it.
+        XCTAssertEqual(fcntl(listener, F_SETFL, O_NONBLOCK), 0)
+        let asked = Task.detached { () -> String? in
+            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+            guard Darwin.poll(&ready, 1, 5_000) == 1 else { return nil }
+            let peer = Darwin.accept(listener, nil, nil)
+            guard peer >= 0 else { return nil }
+            defer { close(peer) }
+            _ = fcntl(peer, F_SETFL, 0)
+            let question = try ComputerDomainBridge.read(fd: peer, deadline: Date().addingTimeInterval(5))
+            try ComputerDomainBridge.write(["kind": "cohort", "attention": "coglet:a", "domains": [] as [Any],
+                                            "face": ["coglet": "coglet:f", "present": false] as [String: Any]], fd: peer)
+            return question.count == 1 ? question["kind"] as? String : nil
+        }
+        let hub = await Task.detached { ConsoleCohortReader.readHub(root: root) }.value
+        let question = try await asked.value
+        XCTAssertEqual(question, "cohort")
+        XCTAssertEqual(hub, .init(face: "coglet:f", facePresent: false, attention: "coglet:a", domains: []))
+    }
+}

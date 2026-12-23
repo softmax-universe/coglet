@@ -41,6 +41,7 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       <div id="host-controls">
         <button id="import-btn" type="button">Import JSON</button>
         <button id="live-btn" type="button" hidden>Live Softmax</button>
+        <button id="signin-btn" type="button" hidden>Sign in to the cloud</button>
         <input id="import-file" type="file" accept=".json,application/json" hidden>
       </div>
       <script type="module" src="./host.mjs"></script>
@@ -56,12 +57,13 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     // Operator callbacks exist only when the host bridge is present. Every request is
     // re-validated natively; the page never learns why a request was refused.
     const bridge = window.webkit?.messageHandlers?.softmaxOperator;
+    const cohort = window.webkit?.messageHandlers?.softmaxCohort;
     const post = async (message) => {
       let result;
       try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
       if (result !== 'ok') throw new Error('operator request failed');
     };
-    const options = { brand: 'Softmax', allowFreeformEvents: false };
+    const options = { brand: 'Softmax', allowFreeformEvents: false, overview: true };
     if (bridge) {
       options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
       options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
@@ -81,22 +83,28 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     const importBtn = document.getElementById('import-btn');
     const liveBtn = document.getElementById('live-btn');
     const importFile = document.getElementById('import-file');
+    const signInBtn = document.getElementById('signin-btn');
+    const showSignIn = () => { signInBtn.hidden = importedMode || lastLive?.cloudSignIn !== true; };
 
     window.__softmaxConsoleUpdate = (snapshot) => {
       lastLive = snapshot;
       if (!importedMode) ui.update(snapshot);
+      showSignIn();
     };
+    signInBtn.addEventListener('click', () => { cohort?.postMessage({ kind: 'signIn' }).catch(() => {}); });
 
     importBtn.addEventListener('click', () => importFile.click());
     liveBtn.addEventListener('click', () => {
       importedMode = false;
       liveBtn.hidden = true;
       if (lastLive) ui.update(lastLive);
+      showSignIn();
     });
     importFile.addEventListener('change', async () => {
       const file = importFile.files?.[0];
       importFile.value = '';
       if (!file) return;
+      signInBtn.hidden = true;
       if (file.size > 2 * 1024 * 1024) { importedMode = true; liveBtn.hidden = false; ui.update(null); return; }
       try {
         const parsed = JSON.parse(await file.text());
@@ -109,6 +117,8 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         ui.update(null);
       }
     });
+    // Softmax sends the first snapshot only now: one sent before this module ran is lost.
+    cohort?.postMessage({ kind: 'ready' }).catch(() => {});
     """
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
@@ -182,8 +192,12 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
     private var webView: WKWebView?
-    private var isPageLoaded = false
+    /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
+    private var isPageReady = false
+    private var lastPushed: String?
     private var observation: AnyCancellable?
+    /// The coglets outside this app's runtime. Read only while the Console is on screen.
+    private let cohortReader = ConsoleCohortReader()
     /// Host-owned inspectable nodes. Empty by default: inspection fails closed.
     var inspectionAuthority: ConsoleInspectionAuthority = .none {
         didSet { if inspectionAuthority != oldValue { refreshPatchHistory() } }
@@ -229,6 +243,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             handleInspectionMessage(message, origin: origin, replyHandler: replyHandler)
         case ConsoleOperatorBridge.handlerName:
             handleOperatorMessage(message, origin: origin, replyHandler: replyHandler)
+        case ConsoleCohortReader.handlerName:
+            handleCohortMessage(message, origin: origin, replyHandler: replyHandler)
         default:
             replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
         }
@@ -338,14 +354,42 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         }
     }
 
+    private func handleCohortMessage(_ message: WKScriptMessage, origin: WKSecurityOrigin,
+                                     replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        switch (message.body as? [String: Any])?["kind"] as? String {
+        case "ready":
+            isPageReady = true
+            lastPushed = nil
+            pushSnapshot()
+        case "signIn" where window?.isVisible == true:
+            cohortReader.signIn()
+        default:
+            replyHandler(nil, ConsoleOperatorFailure.malformed.rawValue)
+            return
+        }
+        replyHandler("ok", nil)
+    }
+
     func show() {
         let win = ensureWindow()
         SoftmaxWindowExclusionRegistry.shared.register(win)
         startObserving()
         win.makeKeyAndOrderFront(nil)
         onVisibilityChanged()
+        startReadingCohort()
         pushSnapshot()
         refreshPatchHistory()
+    }
+
+    private func startReadingCohort() {
+        guard !model.testing else { return }
+        cohortReader.changed = { [weak self] in self?.pushSnapshot() }
+        cohortReader.start(hubRoot: { [weak self] in self?.model.localHubSupervisor?.root },
+                           isWatched: { [weak self] in self?.window?.isVisible == true })
     }
 
     private func ensureWindow() -> NSWindow {
@@ -357,6 +401,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
                                                               name: ConsoleInspectionBridge.handlerName)
         config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
                                                               name: ConsoleOperatorBridge.handlerName)
+        config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleCohortReader.handlerName)
 
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         wv.navigationDelegate = self
@@ -408,16 +454,21 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             patchHistoryScope = nil
             refreshPatchHistory()
         }
-        guard isPageLoaded, let webView, window?.isVisible == true,
+        guard isPageReady, let webView, window?.isVisible == true,
               let json = ConsoleSnapshotBuilder.jsonString(model: model, authority: operatorAuthority,
                                                            inspection: inspectionAuthority,
-                                                           patches: patchHistory) else { return }
+                                                           patches: patchHistory,
+                                                           cohort: cohortReader.cohort),
+              json != lastPushed else { return }
+        lastPushed = json
         webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(json));")
     }
 
     func windowWillClose(_ notification: Notification) {
         observation?.cancel()
         observation = nil
+        cohortReader.stop()
+        lastPushed = nil
         // Closing the Console drops fetched private history; it is re-fetched on show().
         patchRefresh?.cancel()
         patchRefresh = nil
@@ -434,11 +485,6 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     /// A hidden Console accepts no operator requests, whatever the page posts.
     private var acceptsOperatorRequests: Bool { window?.isVisible == true }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isPageLoaded = true
-        pushSnapshot()
-    }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
