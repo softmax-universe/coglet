@@ -231,6 +231,19 @@ def main():
                 page.keyboard.press('f')
                 page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
+                # A late `resize` event from set_viewport_size re-reads the viewport rect; wait for
+                # resize activity to go quiet so it cannot land inside the measured window.
+                page.wait_for_function('() => innerWidth === 1440 && innerHeight === 900')
+                page.evaluate("""() => new Promise(done => {
+                    let timer;
+                    const arm = () => { clearTimeout(timer); timer = setTimeout(finish, 250); };
+                    const ro = new ResizeObserver(arm);
+                    const finish = () => { ro.disconnect(); removeEventListener('resize', arm); done(); };
+                    addEventListener('resize', arm);
+                    ro.observe(document.querySelector('.obs-viewport'));
+                    arm();
+                })""")
+
                 # 3. 120fps invariant: zero getBoundingClientRect() calls during wheel zoom & < 2ms median JS cost
                 zoom_perf = page.evaluate("""() => new Promise(resolve => {
                     const vp = document.querySelector('.obs-viewport');
