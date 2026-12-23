@@ -224,6 +224,18 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
     orphaned copy of the adapter (parent PID 1) still held its lock file. That
     the lock causes the failure is inferred, not tested.
 
+  The two checks rc32 left open were run later the same day on the same host,
+  with the then-installed, notarized 0.0.1-rc33 (build 952), which also links
+  `AVKit.framework`. They were observed through the Accessibility API and
+  `UserDefaults`:
+  - **Pass:** with an H.264 `file://` movie surface open and playing, turning
+    Display Surfaces off closed its window. The app kept running (same process).
+  - **Pass:** Voice app launching, turned off, was still off after quitting and
+    relaunching `/Applications/Softmax.app` (new process), both in the stored
+    setting and on the Settings switch.
+
+  Both switches were turned back on afterwards and the app was left running.
+
 ### Follow-ups
 
 1. Voice commands “show <url>” / “play <movie>” through the voice command
