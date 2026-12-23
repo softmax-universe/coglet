@@ -630,7 +630,8 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.faceHost.pendingDomainUpdates, [mc, slack])
 
         var stoppedFacePlayback = 0
-        _ = model.beginFacePlayback { stoppedFacePlayback += 1 }
+        model.ptt.setState(.speaking)
+        model.stopFacePlayback = { stoppedFacePlayback += 1 }
         let priorTurn = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         model.faceHost.hubConversation.begin(priorTurn)
 

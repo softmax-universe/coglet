@@ -53,8 +53,9 @@ Whenever an agent discovers a worthwhile improvement, architectural gap, or out-
 6. **Throughput acceleration & post-wave simplification (`accelerate` & `retro`):**
    - **`accelerate` ([`.repopt/roles/accelerate.md`](.repopt/roles/accelerate.md)):** Audits the 6 `/accelerate-graph` bottleneck layers — CI wall-clock drag (3-dot `BASE...HEAD` path filters in `scripts/ci/ci_paths.py`, fast PR smoke vs. `main` shards), append-only hot-file conflict churn ([`.gitattributes`](.gitattributes) `merge=union` on `.repopt/notes/*.md`, `.repopt/pop-quiz.jsonl`, and `docs/ideas/README.md`), and over-serialized subsystem/DAG edges — without weakening crate/sealer or conformance gates.
    - **CI budget invariant:** Rust, conformance and Softmax Mac share a workflow/branch
-     slot only for `push/main`, cancelling superseded main work instead of spending
-     queue capacity on obsolete trees. PR-number and merge-group-SHA domains remain
+     slot only for `push/main`. Long native runs (Softmax Mac deep, WAMR platforms)
+     finish and only their pending successor is replaced, so main keeps getting
+     results; Swift cancels superseded main work. PR-number and merge-group-SHA domains remain
      event-isolated; dispatches remain SHA-scoped. Preserve the eight required
      contexts, newest-main native qualification, three-dot merge-base path filters,
      test coverage, queue settings and the main-health merge hold (lanes stay

@@ -48,7 +48,6 @@ public enum OverlayLimits {
     public static let maxButtonsPerCard: Int = 4
     public static let maxDisplays: Int = 16
     public static let exclusiveResourceName: String = "display.overlay"
-    public static let catalogSurfaceResourceName: String = "overlay.surface"
 }
 
 // MARK: - Self-Contained Screen-Capture Exclusion Hook
@@ -74,18 +73,6 @@ public struct OverlayDisplayDescriptor: Equatable, Sendable {
         self.displayID = displayID
         self.frame = frame
         self.scaleMilli = max(1_000, min(4_000, scaleMilli))
-    }
-
-    /// Integer bounds matching `overlay-rect` (`RectPx`).
-    public var overlayRect: OverlayDisplayRect {
-        OverlayDisplayRect(
-            displayID: displayID,
-            x: Int64(frame.origin.x.rounded()),
-            y: Int64(frame.origin.y.rounded()),
-            width: UInt64(max(1, min(32_768, Int(frame.size.width.rounded())))),
-            height: UInt64(max(1, min(32_768, Int(frame.size.height.rounded())))),
-            scaleMilli: scaleMilli
-        )
     }
 }
 
@@ -167,10 +154,6 @@ public final class OverlayCanvasView: NSView {
 
     public func unregisterInteractiveView(_ view: NSView) {
         interactiveViews.removeAll { $0 === view }
-    }
-
-    public var hasInteractiveViews: Bool {
-        !interactiveViews.isEmpty
     }
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
@@ -371,19 +354,6 @@ public final class OverlayWindowManager {
             registerWindowNumberIfNeeded(for: displayID, panel: panel)
         }
         return panel
-    }
-
-    /// Ensures one panel exists for every currently active display.
-    @discardableResult
-    public func ensurePanelsForAllActiveDisplays(show: Bool = false) -> [any OverlaySurfaceWindow] {
-        refreshDisplayDescriptors()
-        var created: [any OverlaySurfaceWindow] = []
-        for displayID in activeDisplayIDs {
-            if let panel = try? ensurePanel(for: displayID, show: show) {
-                created.append(panel)
-            }
-        }
-        return created
     }
 
     /// Returns the existing panel for `displayID`, if created.

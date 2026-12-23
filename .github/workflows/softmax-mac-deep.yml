@@ -279,8 +279,6 @@ jobs:
           fi
           swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter 'Hub(Connection|EnrollmentCommand|Keychain)Tests'
       - name: Test portable core
-        env:
-          FACE_SNAPSHOT_OUTPUT: ${{ github.workspace }}/apps/softmax-mac/build
         run: |
           set -euo pipefail
           swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
@@ -290,12 +288,6 @@ jobs:
           fi
           # These modules ran above with their required helper/interpreter fixtures.
           swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Face-native-snapshots
-          path: apps/softmax-mac/build/FaceSnapshots
-          if-no-files-found: ignore
   macos-runtime-conformance:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)

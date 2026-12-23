@@ -167,7 +167,6 @@ public final class MCPPrivateStore {
             throw MCPProvisioningError.unsafeFilesystem
         }
     }
-    public func removeConfiguration() { _ = unlinkat(descriptor, "mcp-pins.json", 0); _ = fsync(descriptor) }
 }
 private func systemWrite(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int {
     #if canImport(Darwin)
@@ -175,31 +174,4 @@ private func systemWrite(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -
     #else
     return Glibc.write(fd, bytes, count)
     #endif
-}
-
-/// Lifecycle is owned by the app, not a detached launch agent. Configuration
-/// changes stop/reap the old process before publishing any new authority. A
-/// failed verification/write/start leaves the feature disabled, without retries.
-@MainActor public final class MCPHostLifecycle {
-    public enum State: Equatable { case off, running, failed }
-    public private(set) var state: State = .off
-    private let verify: () throws -> Void
-    private let launch: (URL) throws -> Void
-    private let stop: () -> Void
-    private let store: MCPPrivateStore
-    public init(store: MCPPrivateStore, verify: @escaping () throws -> Void,
-                launch: @escaping (URL) throws -> Void, stop: @escaping () -> Void) {
-        self.store = store; self.verify = verify; self.launch = launch; self.stop = stop
-    }
-    public func enable(configuration: Data) throws {
-        disable()
-        do {
-            try verify()
-            try store.write(configuration)
-            try launch(store.directory.appendingPathComponent("mcp-pins.json"))
-            state = .running
-        } catch { stop(); store.removeConfiguration(); state = .failed; throw error }
-    }
-    public func disable() { stop(); store.removeConfiguration(); state = .off }
-    public func processExited() { stop(); store.removeConfiguration(); state = .failed }
 }

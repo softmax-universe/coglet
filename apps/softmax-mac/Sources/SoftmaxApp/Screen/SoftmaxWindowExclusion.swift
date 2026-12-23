@@ -60,14 +60,6 @@ public final class SoftmaxWindowExclusionRegistry: @unchecked Sendable {
         return snapshot
     }
 
-    /// Snapshot of all explicitly registered window numbers as `CGWindowID`s.
-    public var excludedWindowIDs: Set<CGWindowID> {
-        Set(excludedWindowNumbers.compactMap { number -> CGWindowID? in
-            guard number > 0, number <= Int(CGWindowID.max) else { return nil }
-            return CGWindowID(number)
-        })
-    }
-
     /// Removes all explicit and weak registrations (intended for tests and teardown).
     public func removeAll() {
         lock.lock()

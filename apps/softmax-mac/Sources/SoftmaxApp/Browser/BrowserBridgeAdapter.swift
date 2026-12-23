@@ -29,6 +29,8 @@ public struct BrowserConsentRequest: Sendable, Equatable {
     /// One yes covers this kind of reading until the task ends. Never set for `browser.commit`.
     /// `summary` is then the app's own text on what the coglet can do, not the coglet's.
     public var coversTask = false
+    /// The script that a yes runs on the page. The card shows all of it (ADR-0073).
+    public var script: String?
 }
 
 public protocol BrowserConsentPresenting: Sendable {
@@ -386,6 +388,7 @@ public actor BrowserBridgeAdapter {
         return try sanitize("browser.snapshot", result)
     }
     static let cannotJoin = "the extension cannot join an open tab"
+    static let noScripts = "the extension cannot run scripts"
 
     /// Host-only operations that need no more than the site rules: the person's own tabs, a
     /// video in a task tab, and saving text. The extension checks the arguments, and leaves out
@@ -405,6 +408,20 @@ public actor BrowserBridgeAdapter {
             return url == "chrome://newtab/" || (try? checkNavigable(url: url, snapshot)) != nil
         })
         return try sanitize(operation, .object(fields))
+    }
+
+    /// Host-only: runs a script on a task tab's page once, after the person saw its code and said
+    /// yes (ADR-0073). It is no step of the guest's `browser.commit`, so no coglet can send one there.
+    func addScript(_ args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
+                   unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        try BrowserOperationPolicy.validateScript(args)
+        guard case .object(var fields) = args, let code = fields.removeValue(forKey: "code") else { throw BrowserBridgeError.invalidArgument("code") }
+        fields["step"] = .object(["kind": .string("script"), "code": code])
+        let snapshot = policy()
+        return try await commit(.object(fields), cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot,
+                                context: context(cogletID, taskLabel, snapshot, taskID: taskID), authorized: authorized)
     }
 
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
@@ -443,10 +460,15 @@ public actor BrowserBridgeAdapter {
             throw BrowserBridgeError.conflict("the origin does not match the step")
         }
 
+        // An extension from before scripts prepares any step and refuses it only after the person's yes.
+        let isScript = step["kind"]?.stringValue == "script"
+        guard !isScript || target.hasPrefix("script of ") else { throw BrowserBridgeError.unsupported(Self.noScripts) }
+
         // Phase 2: mandatory native consent. No guest field can skip, waive or pre-answer it.
-        let approved = await consent.requestConsent(BrowserConsentRequest(
-            summary: summary, origin: originCanonical, target: target, action: action,
-            taskLabel: taskLabel, cogletID: cogletID))
+        var card = BrowserConsentRequest(summary: summary, origin: originCanonical, target: target, action: action,
+                                         taskLabel: taskLabel, cogletID: cogletID)
+        if isScript { card.script = step["code"]?.stringValue }
+        let approved = await consent.requestConsent(card)
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this action") }
         // Kill / grant replacement / Stop during the card must win: never send the nonce.
@@ -463,7 +485,15 @@ public actor BrowserBridgeAdapter {
             "tab_id": tabID, "nav_seq": navSeq, "step": step, "summary": .string(summary),
             "authorization_nonce": .string(nonce)
         ]), context: context, dispatchPolicy: snapshot)
-        return try sanitize("browser.commit", result)
+        let page = try sanitize("browser.commit", result)
+        guard card.script != nil else { return page }
+        // What a script returned, or its error, is the page's word for all we know.
+        guard case .object(var fields) = page, case .bool(let ok)? = result["script"]?["ok"],
+              let text = result["script"]?["text"]?.stringValue, text.utf8.count <= 4_096 else {
+            throw BrowserBridgeError.internalError("script result")
+        }
+        fields["script"] = .object(["ok": .bool(ok), "text": .string(text)])
+        return .object(fields)
     }
 
     /// Reading the person's own browser data: a native card once per task and operation.

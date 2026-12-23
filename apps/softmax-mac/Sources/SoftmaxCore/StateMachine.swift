@@ -1,17 +1,5 @@
 public enum AppState: String, CaseIterable, Hashable, Sendable {
     case onboarding, idle, listening, thinking, speaking, offline, error
-
-    public var symbolName: String {
-        switch self {
-        case .onboarding: "sparkles"
-        case .idle: "circle"
-        case .listening: "mic.fill"
-        case .thinking: "ellipsis.circle"
-        case .speaking: "speaker.wave.2.fill"
-        case .offline: "network.slash"
-        case .error: "exclamationmark.triangle.fill"
-        }
-    }
 }
 
 public enum AppEvent: CaseIterable, Hashable, Sendable {

@@ -434,15 +434,6 @@ final class ShellModel: ObservableObject {
     }
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
     var stopFacePlayback: (() -> Void)?
-    @discardableResult
-    func beginFacePlayback(stop: @escaping () -> Void) -> UInt64 {
-        ptt.setState(.speaking)
-        stopFacePlayback = stop
-        return ptt.operationID
-    }
-    func finishFacePlayback(operation: UInt64) {
-        if ptt.complete(operation: operation, state: .speaking) { stopFacePlayback = nil }
-    }
     func finishSpeechInput(operation: UInt64) { ptt.complete(operation: operation, state: .thinking) }
     var state: AppState {
         talkState == .idle ? machine.state : talkState

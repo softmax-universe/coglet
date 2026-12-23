@@ -32,7 +32,6 @@ import FaceMac
     private var feeding: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var idleSince: TimeInterval?
-    public var willBegin: (() -> Void)?
     /// A final item finished playing (or `closeStream` found the stream already drained).
     public var onStreamDrained: ((String) -> Void)?
     public init(session: FacePlaybackSession, synthesis: any LocalSpeechSynthesis,
@@ -144,7 +143,6 @@ import FaceMac
         guard current == nil, !queue.isEmpty else { return }
         let item = queue.removeFirst(); current = item
         guard now() < item.deadline else { fail("deadline_exceeded"); return }
-        willBegin?()
         token = session.begin()
         if item.deadline != .max {
             expiry = Task { [weak self] in

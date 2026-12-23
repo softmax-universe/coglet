@@ -13,7 +13,7 @@ struct BabybearPresentation {
     let intensity: Double
 
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
-        let parameters = driver.parameters(reduceMotion: true)
+        driver.tick()
         var expression = driver.state.label.lowercased()
         switch driver.expression {
         case .neutral: break
@@ -32,8 +32,7 @@ struct BabybearPresentation {
         }
         // Preserve the existing contract's continuous happy/concerned intensity.
         switch driver.expression {
-        case .happy: intensity = parameters.happy
-        case .concerned: intensity = parameters.concerned
+        case .happy, .concerned: intensity = driver.intensity
         default: intensity = 1
         }
     }

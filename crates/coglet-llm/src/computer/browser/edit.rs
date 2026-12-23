@@ -55,6 +55,19 @@ pub fn tool(capability: &str) -> Option<Tool> {
 }
 
 /// How an edit ended, next to the page as it is then.
+/// Models put the declarations of a style edit in a field named `style`.
+pub fn request(edits: &mut [Value]) {
+    for edit in edits.iter_mut().filter_map(Value::as_object_mut) {
+        let takes_css = matches!(
+            edit.get("kind").and_then(Value::as_str),
+            Some("css" | "style")
+        );
+        if takes_css && let Some(css) = edit.remove("style") {
+            edit.entry("css").or_insert(css);
+        }
+    }
+}
+
 pub fn outcome(raw: &Value, out: &mut Value) {
     out["completed_edits"] = json!(raw["completed"].as_u64());
     out["changed"] = json!(raw["changed"].as_u64());
@@ -88,6 +101,9 @@ pub fn advice(reason: &str) -> &'static str {
         "hides_control" | "disguises_control" | "changes_control" | "names_control" => {
             "That would hide or disguise a control that buys, sends, deletes or takes a secret, or make something look like one. Those stay as the site made them. Choose a smaller part or another style, or tell the person."
         }
+        "empties_page" => {
+            "That would leave the page blank, so it was taken back. A rule that hides everything also hides what is inside, such as an article. Name the parts that should go, or put the new parts in first."
+        }
         "nothing_matched" => {
             "No part has that name, path or text. Look at how the page is built, then try again."
         }
@@ -99,7 +115,7 @@ pub fn advice(reason: &str) -> &'static str {
             "pointer-events and animations are not allowed, and rules for states such as :hover may change only colours, borders, shadows and text decoration."
         }
         "html_not_allowed" => {
-            "New parts can't have scripts, forms, buttons, fields, frames or drawings. details and summary can fold. If the person wants a working widget, say that you can't add one."
+            "New parts can't have scripts, forms, buttons, fields, frames or drawings. details and summary can fold. For something that works, use chrome_add_script. Without that tool, say that you can't add one."
         }
         "holds_controls" => {
             "That part has controls in it. Change the text of the smaller parts inside it."
