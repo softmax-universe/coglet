@@ -491,5 +491,9 @@ out"#
     let words = r#"if contains(t, "can you") { out.push(url); }"#;
     assert!(visit(real, words).contains("by reading"));
     assert_eq!(visit(real, "out.push(t);"), "null");
-    assert!(visit(guessed, "out.push(t);").contains("are guesses"));
+    assert!(visit(guessed, "out.push(t);").contains("numbered addresses"));
+    // Not a judgement, and addresses that anybody can know.
+    let doubles = "if !out.contains(url) { out.push(url); }";
+    let known = r#"["https://a.example/s?k=kettle", "https://b.example/search?q=kettle", "https://c.example/find/kettle"]"#;
+    assert_eq!(visit(known, doubles), "null");
 }

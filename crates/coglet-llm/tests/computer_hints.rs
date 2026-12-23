@@ -67,7 +67,9 @@ fn many_rows_are_for_a_script() {
     assert!(out["note"].as_str().unwrap().contains("chrome_load_more"));
     // By the third page it has looked further than the first.
     for n in 1..=3 {
-        chrome.result("browser.open", &page(n, &format!("Page {n}")));
+        let mut seen = page(n, "Page");
+        seen["url"] = json!(format!("https://s.example/{n}"));
+        chrome.result("browser.open", &seen);
     }
     let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":"a\t1\n"}));
     assert!(out.get("note").is_none());
@@ -178,7 +180,11 @@ fn a_look_at_a_part_or_a_cut_page_is_not_compared() {
 fn a_question_about_a_beginning_asks_for_older_entries() {
     for (asked, noted) in [
         ("In which version did it add dark mode?", true),
+        ("When was the pool first open?", true),
         ("Is it open on Sunday?", false),
+        ("When did my parcel arrive?", false),
+        ("Which version should I download for my address?", false),
+        ("When does the concert start?", false),
     ] {
         let mut chrome = Session::new(UNIX_EPOCH);
         chrome.about(asked);

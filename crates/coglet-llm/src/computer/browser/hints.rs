@@ -12,15 +12,20 @@ const COMES_BACK: &str = "This tab closes when you finish. The edits come back w
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
 const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
-const ONE_PAGE: &str = "If what was asked for is in this text, answer. If not, do not say yet that it is missing, because this is only one page as far as it has loaded. If it is a list or feed, call chrome_load_more now and read again. Otherwise open the page's own links that may lead there, one after the other, and links on the pages behind them.";
-const BEGAN: &str = "The person asks when or where something began. A page that mentions it is no proof that it began there: a change to it says that it is older. Open the older entries too before you answer.";
-pub const MADE_UP: &str = "The script opened addresses that no page has shown, so they are guesses: some may be missing, and others may be the wrong ones. Get the real ones with extract(tab, \"links\") and run it again before you answer.";
-pub const BY_WORDS: &str = "If the script chose items by fixed words, it missed those that say it another way, and took some that say the opposite. For what a message or text means, print the text of each one and choose by reading it.";
+const ONE_PAGE: &str = "If what was asked for is in this text, or they asked only about this page, answer. Otherwise do not say yet that it is missing, because this is only one page as far as it has loaded. If it is a list or feed, call chrome_load_more now and read again. If not, open the two or three links of the page that may lead there, and the likely ones on the pages behind them.";
+const BEGAN: &str = "If the question is when something was first there: a page that mentions it is no proof that it began there, and a change to it says that it is older. Then open the older entries too before you answer.";
+pub const MADE_UP: &str = "No page has shown these numbered addresses. If you counted them up yourself, some may be missing, and others may be the wrong ones. Then get the real ones with extract(tab, \"links\") and run it again before you answer.";
+pub const BY_WORDS: &str = "If the script chose items by fixed words, it may have missed those that say it another way, and taken some that say the opposite. For what a message or text means, print the text of each one and choose by reading it.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
+
+/// From here on nothing more is kept of what pages said, and no address is a guess.
+const ENOUGH: usize = 1 << 20;
 
 #[derive(Default)]
 pub struct Hints {
     pages: HashSet<String>,
+    /// Addresses of the pages that the model or a script has seen.
+    read: HashSet<String>,
     /// Tabs that a tool call opened and none has kept.
     closing: BTreeSet<u64>,
     /// What the running call is about.
@@ -37,9 +42,9 @@ pub struct Hints {
     /// The running call asked only for a part of the page.
     part: bool,
     /// What the request and the pages said, to tell an address that was read from a guess,
-    /// and how many guesses were opened.
+    /// and how many of each kind of guess were opened.
     said: String,
-    pub guesses: usize,
+    guesses: HashMap<String, usize>,
     /// The request is about when something began.
     began: bool,
     /// The running edit also has them come back on later visits.
@@ -48,18 +53,23 @@ pub struct Hints {
 
 impl Hints {
     pub fn request(&mut self, text: &str) {
-        const WORDS: [&str; 7] = [
+        const PAST: [&str; 6] = [
             "when did",
+            "when was",
+            "when were",
             "since when",
-            "which version",
-            "what version",
-            "which release",
-            "first added",
-            "introduced",
+            "version",
+            "release",
         ];
+        const BEGIN: [&str; 6] = ["introduc", "launch", "first", "start", "began", "since"];
         self.said.push_str(text);
         let text = text.to_lowercase();
-        self.began = WORDS.iter().any(|words| text.contains(words));
+        let mut words = text.split(|c: char| !c.is_alphanumeric());
+        self.began = PAST.iter().any(|words| text.contains(words))
+            && words.any(|word| {
+                ["add", "adds", "added"].contains(&word)
+                    || BEGIN.iter().any(|begin| word.starts_with(begin))
+            });
     }
 
     pub fn asked(&mut self, capability: &str, args: &Map<String, Value>) {
@@ -82,28 +92,46 @@ impl Hints {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            self.guesses += usize::from(!self.was_said(&url));
+            self.guess(&url);
             self.asked = url;
         }
     }
 
-    pub fn said(&mut self, raw: &Value) {
-        const ENOUGH: usize = 1 << 20;
-        if self.said.len() < ENOUGH {
+    /// What came before the request.
+    pub fn recall(&mut self, text: &str) {
+        self.said.push_str(text);
+    }
+
+    pub fn said(&mut self, capability: &str, raw: &Value) {
+        if self.said.len() < ENOUGH && capability != "browser.picture" {
             self.said.push_str(&raw.to_string());
         }
     }
 
-    /// Lists of links leave out what comes after a question mark, and a page can name an
-    /// address by its last part alone.
+    /// Addresses such as /mail/1 and /mail/2 are often counted up, and off by one.
+    /// Others, such as a search or a well-known page, may well be right.
+    fn guess(&mut self, url: &str) {
+        let path = url.splitn(4, '/').nth(3).unwrap_or("");
+        if path.contains(|c: char| c.is_ascii_digit()) && !self.was_said(url) {
+            let shape = url.replace(|c: char| c.is_ascii_digit(), "");
+            *self.guesses.entry(shape).or_default() += 1;
+        }
+    }
+
+    /// Whether the running script opened three or more of one kind.
+    pub fn guessed(&self) -> bool {
+        self.guesses.values().any(|count| *count > 2)
+    }
+
+    pub fn script(&mut self) {
+        self.guesses.clear();
+    }
+
+    /// Lists of links leave out what comes after a question mark.
     fn was_said(&self, url: &str) -> bool {
         let url = url.split(['?', '#']).next().unwrap_or("");
         let path = url.splitn(4, '/').nth(3).unwrap_or("");
-        let last = path.rsplit('/').next().unwrap_or("");
-        path.is_empty()
-            || self.said.contains(&format!("/{path}"))
-            || self.said.contains(&format!("\"{last}\""))
-            || self.said.contains(&format!("/{last}\""))
+        path.is_empty() || self.said.len() >= ENOUGH || self.said.contains(&format!("/{path}"))
     }
 
     /// Links whose address goes on after a question mark are listed without that part.
@@ -148,6 +176,7 @@ impl Hints {
     /// Refs are left out: a page that draws its buttons again gives them new ones.
     pub fn shows(&mut self, page: &Value, cut: bool) {
         self.same = false;
+        self.read.extend(page["url"].as_str().map(str::to_owned));
         if self.part {
             return;
         }
@@ -183,8 +212,8 @@ impl Hints {
     }
 
     /// For the text of a page. Live runs ended with "it is not on this page" after one.
-    pub fn read(&self, text: &str) -> Option<&'static str> {
-        rows(text).or_else(|| (self.pages.len() < 3).then_some(ONE_PAGE))
+    pub fn text(&self, text: &str) -> Option<&'static str> {
+        rows(text).or_else(|| (self.read.len() < 3).then_some(ONE_PAGE))
     }
 
     pub fn kept(&mut self) {
@@ -306,5 +335,13 @@ pub fn by_words(source: &str) -> bool {
             None => code.push(c),
         }
     }
-    code.contains("contains(") || code.contains("index_of(")
+    let mut found = code
+        .match_indices("contains(")
+        .chain(code.match_indices("index_of("));
+    found.any(|(at, _)| {
+        let name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+        let before = code[..at].trim_end_matches(name);
+        // `!seen.contains(url)` only leaves out what came before.
+        !(before.ends_with('!') && code[..at].ends_with('.'))
+    })
 }
