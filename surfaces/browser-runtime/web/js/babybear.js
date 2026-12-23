@@ -35,8 +35,8 @@
 // - With the attribute `no-key` Option is left to another face.
 // - `page`, a function, returns what the page shows and what can be done on it. It gets
 //   whether the person said nothing, so that it can leave out what is private, and
-//   whether they spoke. The
-//   answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
+//   whether they spoke, or `{from, to}`, when they did, in milliseconds as of `Date.now()`.
+//   The answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
 //   come from a model that has read whatever is on the page, so the page checks each.
 // - `feel(NAME)` shows an expression, `say(TEXT)` puts words into the bubble, `ask(TEXT)`
 //   asks, `notice(TEXT)` tells what the person did, unless it is `engaged`, and `look(x, y)`, from -1 to 1, turns
@@ -47,7 +47,10 @@
 //   `giveUp()` forgets it. `cogent-lost` says that the coglet will not come before the page
 //   connects again, and `lost` is whether that is so.
 // - `theirs` is whether another face is there instead of this one, undefined until that is
-//   known, and `cogent-turn` says that it changed.
+//   known. `yours` is whether that one speaks for the Cogent of this page's session, and
+//   `cogent-turn` says that one of the two changed. Such a face gets what `page` returns, and
+//   what its Cogent wants to do goes to `act`, a function that resolves to the actions that
+//   made no sense.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
@@ -63,6 +66,8 @@ const seconds = () => performance.now() / 1000;
 const HOLD = 250;
 /** The most a page may submit, in bytes. A runtime takes 16 KiB of text in one field. */
 const MOST_SUBMITTED = 16_000;
+/** Of what a page says, for another bear, in bytes. A cogent takes 12 KiB. */
+const MOST_LENT = 12_000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Around the floating bear, in the colors that the app has for the same. */
@@ -84,6 +89,7 @@ class Babybear extends HTMLElement {
   #waiting; // the arguments of the last #ask, while no coglet runs
   #down = false; // whether the runtime gave up
   #seen; // whether the last question was only about what the person did
+  #yours = false; // see `yours`
   #turn; // what `theirs` was last
   #awaits = 0; // until when an answer may still come, in milliseconds
   #speaks = false;
@@ -147,7 +153,13 @@ class Babybear extends HTMLElement {
     if (this.hasAttribute("always")) return;
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
     else watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
-    watchSoftmaxApp((runs) => { this.#appRuns = runs; this.#settle(); });
+    watchSoftmaxApp((runs, yours) => {
+      const changed = yours !== this.#yours;
+      this.#appRuns = runs;
+      this.#yours = yours;
+      this.#settle();
+      if (changed) this.dispatchEvent(new CustomEvent("cogent-turn"));
+    }, { answer: (message) => this.#lend(message) });
   }
 
   attributeChangedCallback() {
@@ -171,6 +183,23 @@ class Babybear extends HTMLElement {
   /** Whether another bear is there instead, or undefined until that is known. When it
    *  changes, `cogent-turn` fires. */
   get theirs() { return this.hasAttribute("always") ? false : this.#appRuns || this.#inWindow || (this.#appRuns === undefined || this.#inWindow === undefined ? undefined : false); }
+  /** Whether that one speaks for the Cogent of this page's session. */
+  get yours() { return this.#yours && Boolean(this.theirs); }
+  /** Another bear works with this page: it asks what the page shows, for the question that
+   *  somebody asked it, and then sends what its Cogent wants to do here. The page does not
+   *  hear what they said. */
+  async #lend({ wants, from, to, do: actions }) {
+    if (!this.theirs || window.top !== window) return undefined;
+    if (wants === "page" && this.page) {
+      const voice = Number.isFinite(from) && Number.isFinite(to) && { from, to };
+      const page = new TextEncoder().encode(this.page(false, voice).toWellFormed()).slice(0, MOST_LENT);
+      return { page: new TextDecoder().decode(page).replace(/\uFFFD$/, "") };
+    }
+    if (!Array.isArray(actions) || !this.act) return undefined;
+    actions = actions.filter((action) => typeof action === "string" && action.length <= 4096).slice(0, 40);
+    const missed = await this.act(actions);
+    return { did: actions.length - missed.length, missed };
+  }
   head() { return this.#button.getBoundingClientRect(); }
   look(x, y) { Object.assign(this.#gaze, { toX: x, toY: y }); }
   /** Whether it could. */

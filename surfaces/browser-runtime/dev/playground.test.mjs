@@ -74,9 +74,9 @@ const browser = await chromium.launch();
 async function person(options = {}, runs = false) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
   await context.addInitScript((runs) => {
-    const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
+    const connect = () => ({ postMessage: (message) => (window.told ??= []).push(message), onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
       (window.apps ??= []).push(tell);
-      window.tellApp = (running) => { for (const each of window.apps) each({ running }); };
+      window.tellApp = (running, more) => { for (const each of window.apps) each({ running, ...more }); };
       setTimeout(() => tell({ running: window.appRuns ?? runs }));
     } } });
     Object.defineProperty(window.chrome ??= {}, "runtime", { value: { connect } });
@@ -193,7 +193,7 @@ await check("it reads with them, and what it writes is only text", async () => {
 await check("it rewrites the page in place, and the original comes back", async () => {
   const text = ann.page.locator("#text"), before = await text.innerText();
   await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title Как пчёлы показывают дорогу\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.");
-  await until(async () => (await ann.page.locator("#title h1.ours").first().innerText()).includes("Этому"), "the sign is rewritten");
+  await until(async () => (await ann.page.locator("#title h1.shared").innerText()).includes("Этому"), "the sign is rewritten");
   assert.match(await text.innerText(), /^Когда пчела находит цветы, <b>она<\/b> танцует\.\n\nThe dance is a map/);
   assert.equal(await ann.page.locator("#titles [value=bees]").innerText(), "Как пчёлы показывают дорогу");
   await text.scrollIntoViewIfNeeded();
@@ -206,7 +206,7 @@ await check("it rewrites the page in place, and the original comes back", async 
   assert.match(await text.innerText(), /^Когда/);
   await ann.page.locator(".original[data-of=text]").click();
   assert.match(await text.innerText(), /^When a honeybee/);
-  assert.equal(await ann.page.locator("#title h1.stranger.ours").innerText(), "This bear needs a home.");
+  assert.equal(await ann.page.locator("#title h1.shared").innerText(), "This bear needs a home.");
   assert.ok(!await ann.page.locator(".original[data-of=world]").isVisible());
   assert.notEqual(before, "");
 });
@@ -351,7 +351,7 @@ await check("it remarks by itself without what they pasted, and never over a que
   // What it made of that is as private.
   await dan.say("Sum it up.", "Here.\n> note SUMMARY\n> write sign SUMMARY\n> read bees\n> write title SUMMARY\n> write 1 SUMMARY\n> mark SUMMARY");
   await until(async () => await dan.page.locator("#text mark").count(), "it is done");
-  assert.equal(await dan.page.locator("#title h1.ours").textContent(), "SUMMARY");
+  assert.equal(await dan.page.locator("#title h1.shared").textContent(), "SUMMARY");
   await note.click();
   const before = asked.length;
   for (const i of [0, 1, 0, 3]) await titles.nth(i).click();
@@ -457,6 +457,51 @@ await check("who has the app's or the extension's bear sees no other, and that o
   await page.locator("body.ready").waitFor();
   assert.ok(await bob.thing("crown").isVisible(), "the crown is in the world");
   await bob.context.close();
+});
+await check("the extension's bear can speak for this page's Cogent", async () => {
+  const eve = await person({}, true), { page } = eve, before = asked.length;
+  /** What the page answers to a message of the extension. */
+  const send = async (message) => {
+    await page.evaluate((message) => { window.told = []; window.apps.at(-1)(message); }, message);
+    await until(() => page.evaluate(() => window.told.length), "the page answers");
+    return page.evaluate(() => window.told[0]);
+  };
+  // Of whose Cogent it is it says nothing, so there is nothing to adopt.
+  const guest = (await send({ wants: "page", id: 1 })).page;
+  assert.match(guest, /This page is about another Cogent/);
+  assert.doesNotMatch(guest, /adoption papers|- name NAME|- wear/);
+  assert.ok(!await page.locator("#papers").isVisible());
+  await page.evaluate(() => tellApp(true, { yours: true }));
+  await page.locator("#papers").waitFor();
+  assert.match(await page.locator("#title").innerText(), /^This bear needs a home\./);
+  for (const gone of ["coglet-babybear", "#tag", "#hand", "#try", ".asks"]) assert.ok(!await page.locator(gone).isVisible(), gone);
+  // What the pointer was on while they spoke, and not where it is now.
+  await eve.thing("boat").hover();
+  await page.waitForTimeout(400);
+  const from = Date.now();
+  await page.waitForTimeout(400);
+  const to = Date.now();
+  await eve.thing("ball").hover();
+  await page.waitForTimeout(400);
+  const spoken = await send({ wants: "page", id: 7, from, to });
+  assert.equal(spoken.id, 7);
+  assert.match(spoken.page, /While the person spoke, their pointer was on boat/);
+  assert.match(spoken.page, /The adoption papers below say: name still empty/);
+  assert.match((await send({ wants: "page", id: 8 })).page, /The person's pointer is on ball/);
+  assert.deepEqual(await send({ do: ["weather snow", "name Pip", "open https://example.com", 5], id: 8 }),
+    { did: 2, missed: ["open https://example.com"], id: 8 });
+  assert.equal(await page.locator("#world").getAttribute("data-weather"), "snow");
+  assert.equal(await page.locator("#name").inputValue(), "Pip");
+  await page.locator("#titles [value=own]").click();
+  await page.locator("#own").fill("蜜蜂".repeat(3000));
+  const long = (await send({ wants: "page", id: 9 })).page;
+  assert.ok(Buffer.byteLength(long) <= 12_000 && Buffer.byteLength(long) > 11_990 && !long.includes("\uFFFD"));
+  await eve.picture("5-yours");
+  await page.evaluate(() => { window.told = []; tellApp(false); window.apps.at(-1)({ wants: "page", id: 10 }); });
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => window.told), [], "nothing while this page has its own bear");
+  assert.equal(asked.length, before);
+  await eve.context.close();
 });
 await check("two quick questions make one Cogent, without room for one the page still plays, and one that fails to start is started again", async () => {
   const eva = await person();

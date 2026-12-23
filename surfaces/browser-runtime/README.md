@@ -221,15 +221,28 @@ texts to read, and the Cogent can use all of them.
 - **It knows what the visitor does**: what they clicked and dragged, and what their pointer is
   on when they ask. If they hold Option to speak, it is told what the pointer was on
   meanwhile. This goes along only with something they say, or with one of its remarks, and
-  a remark gets nothing of a pasted text.
+  a remark gets nothing of a pasted text. What the Cogent writes while there is a pasted
+  text counts as part of it. What it remembers of the conversation is its own.
 - **Adopting** it leads to its den, the same page for somebody whose Cogent has a home, with
   the things where they were left.
 - **What is kept**: the browser remembers the world, and the Cogent has a copy, so that it is
   the same in another browser. A text that the visitor pasted is not in that copy, but the
   model reads it when they talk to the Cogent while it is open.
-- **With the app's or the extension's bear** there is no other on the page (ADR-0072). That
-  bear can play with the page's controls and with "A line for your bear", a text field for the
-  same lines. It is not the visitor's Cogent yet, so there is nothing to adopt then.
+- **With the app's or the extension's bear** there is no other on the page (ADR-0072). The
+  app's plays with the page's controls and with "A line for your bear", a text field for the
+  same lines. It is not the visitor's Cogent, so there is nothing to adopt then.
+- **The extension's bear can speak for the Cogent of this page's session.** It says so over
+  the port that tells whether the app runs, and then the adoption papers stay on the page:
+
+  | From the extension | From the page |
+  | --- | --- |
+  | `{running: true, yours: true}` | |
+  | `{wants: "page", id, from, to}`, when somebody asks it something. `from` and `to` are the `Date.now()` of the start and the end of what they said, and missing if they typed | `{page: TEXT, id}`, what the page shows and what can be done, at most 12,000 bytes |
+  | `{do: [ACTION, ...], id}`, what the Cogent wants to do | `{did: COUNT, missed: [ACTION, ...], id}` |
+
+  The page does not hear what they said, and checks each action as it does those of its own
+  Cogent. It answers only in a tab of its own, and only while another bear is there. A bear
+  without `yours` gets the page too, without the papers.
 - **In a frame of another site** there is only what `connect.js` shows.
 
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
