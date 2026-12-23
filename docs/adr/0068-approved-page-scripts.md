@@ -33,7 +33,8 @@ question each time.
 The fence stops mistakes. It is no jail: code that means to get out can, for example with a style that loads a picture, or by
 putting an attribute's name together in pieces. Code can also open an address, which can carry the page's words along, and a
 timer it started goes on after Stop, until the page reloads. A page can mislead the model into writing such code. So the
-person's yes to what they read is the protection, and the card must never show less than what runs.
+person's yes to what they read is the protection, and the card must never show less than what runs. Letters of two alphabets that
+look the same are not caught.
 
 ## Alternatives
 

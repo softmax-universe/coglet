@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Authors: Softmax Mac
-- Supersedes / superseded by: Supplements ADR-0049 (browser bridge). ADR-0061 adds tabs that are already open
+- Supersedes / superseded by: Supplements ADR-0049 (browser bridge). ADR-0061 adds tabs that are already open; ADR-0068 adds scripts that the person approves one by one
 
 ## Context
 

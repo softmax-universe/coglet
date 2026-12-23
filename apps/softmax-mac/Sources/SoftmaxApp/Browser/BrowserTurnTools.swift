@@ -253,6 +253,7 @@ public final class BrowserTurnTools {
         guard let error = error as? BrowserBridgeError else { return "internal" }
         if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
         if case .unsupported(BrowserBridgeAdapter.cannotJoin) = error { return "extension_outdated" }
+        if case .unsupported(BrowserBridgeAdapter.noScripts) = error { return "extension_outdated" }
         // The extension's answer to an operation that it does not know yet.
         if case .unsupported("unknown browser operation") = error { return "extension_outdated" }
         guard case .permissionDenied(let reason) = error else { return error.code }

@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, HashSet};
 
 pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may load more when you scroll down with chrome_act, and other pages of it, such as Next, were not searched. Parts in another site's frame can't be seen.";
 const SAME_PAGE: &str = "This shows the same as a page you have already read. If you made up this address, it does not work here: press the page's own link instead, such as Next, with chrome_act.";
-const NOT_KEPT: &str = "This tab closes when you finish, and the edits with it. If the person should see it, call chrome_keep with why \"result\".";
-const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens the site. If they should see it now, call chrome_keep with why \"result\".";
+const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not kept go with it. If the person should see it, call chrome_keep with why \"result\".";
+const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const COUNT: &str =
     "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head.";
@@ -32,7 +32,7 @@ impl Hints {
             && args
                 .get("edits")
                 .and_then(Value::as_array)
-                .is_some_and(|edits| edits.iter().any(|edit| edit["kind"] == "keep"));
+                .is_some_and(|edits| edits.last().is_some_and(|edit| edit["kind"] == "keep"));
         if capability == "browser.open" {
             let url = args
                 .get("url")

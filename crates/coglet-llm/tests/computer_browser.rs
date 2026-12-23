@@ -1409,7 +1409,7 @@ fn a_tab_that_closes_takes_a_script_but_not_kept_edits_with_it() {
     let requests = requests.lock().unwrap();
     let told = results(&requests[4]);
     let note = |i: usize| told[i]["note"].as_str().unwrap().to_owned();
-    assert!(note(1).contains("the edits with it"));
+    assert!(note(1).contains("edits that are not kept go with it"));
     assert!(note(2).contains("The edits come back"));
     assert!(note(3).contains("what the script added goes with it"));
 }

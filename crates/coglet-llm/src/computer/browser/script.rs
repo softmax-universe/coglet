@@ -48,7 +48,10 @@ pub fn advice(capability: &str, code: &str) -> Option<&'static str> {
             "Chrome has its own switch for this. Tell the person to open the Softmax extension's page in Chrome, go to \"Working buttons and widgets\" and turn it on there. That page also says if Chrome is too old for this."
         }
         "invalid_argument" => {
-            "Not run. The code may not have javascript: addresses, script, iframe, object or embed parts, on... attributes or invisible characters, and at most 16384 bytes."
+            "Not run. The code may not have javascript: addresses, script, iframe, object or embed parts, on... attributes, invisible characters or more than 10 blank lines in a row, and at most 16384 bytes. The summary must be one line."
+        }
+        "permission_denied" => {
+            "Not run. No scripts on a page that takes a password or payment, or on a site marked sensitive. Say so, and do not try again."
         }
         _ => return None,
     })

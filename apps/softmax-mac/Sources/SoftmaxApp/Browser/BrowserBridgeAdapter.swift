@@ -388,6 +388,7 @@ public actor BrowserBridgeAdapter {
         return try sanitize("browser.snapshot", result)
     }
     static let cannotJoin = "the extension cannot join an open tab"
+    static let noScripts = "the extension cannot run scripts"
 
     /// Host-only operations that need no more than the site rules: the person's own tabs, a
     /// video in a task tab, and saving text. The extension checks the arguments, and leaves out
@@ -459,10 +460,14 @@ public actor BrowserBridgeAdapter {
             throw BrowserBridgeError.conflict("the origin does not match the step")
         }
 
+        // An extension from before scripts prepares any step and refuses it only after the person's yes.
+        let isScript = step["kind"]?.stringValue == "script"
+        guard !isScript || target.hasPrefix("script of ") else { throw BrowserBridgeError.unsupported(Self.noScripts) }
+
         // Phase 2: mandatory native consent. No guest field can skip, waive or pre-answer it.
         var card = BrowserConsentRequest(summary: summary, origin: originCanonical, target: target, action: action,
                                          taskLabel: taskLabel, cogletID: cogletID)
-        if step["kind"]?.stringValue == "script" { card.script = step["code"]?.stringValue }
+        if isScript { card.script = step["code"]?.stringValue }
         let approved = await consent.requestConsent(card)
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this action") }

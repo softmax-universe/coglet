@@ -400,17 +400,32 @@ public enum BrowserOperationPolicy {
         for value in [summary, code] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw BrowserBridgeError.invalidArgument("code and summary can't be blank")
         }
-        let unreadable = code.unicodeScalars.contains { scalar in
-            // Some letters take no room, such as the Hangul fillers. The other two belong to emoji.
-            if scalar.properties.isDefaultIgnorableCodePoint { return scalar.value != 0x200d && scalar.value != 0xfe0f }
+        guard isReadable(code, lines: true) else { throw BrowserBridgeError.invalidArgument("code has characters that can't be shown") }
+        guard isReadable(summary, lines: false) else { throw BrowserBridgeError.invalidArgument("summary has characters that can't be shown") }
+        // Code far below an empty stretch is easy to miss on the card.
+        var blank = 0
+        for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
+            blank = line.allSatisfy(\.isWhitespace) ? blank + 1 : 0
+            guard blank <= 10 else { throw BrowserBridgeError.invalidArgument("code has too many blank lines in a row") }
+        }
+    }
+
+    /// Whether every character shows. One that doesn't could make two names look the same, or hold hidden text.
+    private static func isReadable(_ text: String, lines: Bool) -> Bool {
+        var last: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            defer { last = scalar }
+            // Gives an emoji its colours. A few emoji are also letters of a name.
+            if scalar.value == 0xfe0f, let before = last, before.value > 0x7f, before.properties.isEmoji, !before.properties.isIDContinue { continue }
+            if lines, scalar == "\n" || scalar == "\t" { continue }
+            // Blank or missing pictures that count as characters.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x2800 || scalar.value == 0xfffc { return false }
             switch scalar.properties.generalCategory {
-            case .control: return scalar != "\n" && scalar != "\t"
-            case .format: return true
-            case .lineSeparator, .paragraphSeparator: return true
-            default: return false
+            case .control, .format, .lineSeparator, .paragraphSeparator: return false
+            default: break
             }
         }
-        guard !unreadable else { throw BrowserBridgeError.invalidArgument("code has characters that can't be shown") }
+        return true
     }
 
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {

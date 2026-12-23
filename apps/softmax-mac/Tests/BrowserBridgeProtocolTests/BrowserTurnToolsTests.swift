@@ -37,6 +37,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         let lostTab = LockedBox(false)
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
+        /// Prepares a script like any step it does not know, as extensions did before ADR-0068.
+        let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
         let attention = LockedBox<[String: BrowserJSON]?>(nil)
         /// `permission_denied` with this text, by operation.
@@ -78,7 +80,8 @@ final class BrowserTurnToolsTests: XCTestCase {
                 }
                 return ["tabs": .array(tabs), "left_out": .int(0), "can_reopen": .int(1), "done": .int(1), "asked": .int(1)]
             case "browser.prepare_commit":
-                return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
+                let script = message["args"]?["step"]?["kind"]?.stringValue == "script" && !oldScripts.value
+                return ["origin": .string("https://shop.example"), "target": .string(script ? "script of 2 lines" : "target"), "action": .string("act"),
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
             case "browser.commit" where message["args"]?["step"]?["kind"]?.stringValue == "script":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps"), "extra": .string("x"),
@@ -587,7 +590,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         let step = BrowserJSON.object(["kind": .string("script"), "code": .string(code)])
         XCTAssertEqual(chrome.sent.value.last?["args"]?["step"], step)
         // Nobody is asked about code that the card can't show as it is, or about another step.
-        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", "let \u{3164} = 1"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
+        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", "let \u{3164} = 1"),
+                             ("code", "let row\u{200d}s = 1"), ("code", "let row\u{fe0f}s = 1"), ("code", "let \u{2139}\u{fe0f} = 1"), ("code", "'\u{2764}\u{fe0f}\u{fe0f}'"),
+                             ("code", "1" + String(repeating: "\n", count: 12) + "2"), ("summary", "Sorts\nit"), ("summary", "a\u{202e}b"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
                              ("summary", " "), ("step", "x"), ("authorization_nonce", "nonce-0123456789abcdef")] {
             let refused = await tools.perform("browser.add_script", script.merging([key: value]) { $1 }, turn: "a")
             XCTAssertEqual(self.code(refused), "invalid_argument", key)
@@ -599,11 +604,21 @@ final class BrowserTurnToolsTests: XCTestCase {
         } catch {}
         var cards = await person.cards
         XCTAssertEqual(cards.count, 2)
+        // An emoji shows, so it may stay.
+        let heart = await tools.perform("browser.add_script", script.merging(["code": "return '\u{2764}\u{fe0f}'"]) { $1 }, turn: "a")
+        XCTAssertNil(self.code(heart))
+        // An extension from before scripts would refuse only after the card.
+        chrome.oldScripts.mutate { $0 = true }
+        let old = await tools.perform("browser.add_script", script, turn: "a")
+        XCTAssertEqual(self.code(old), "extension_outdated")
+        chrome.oldScripts.mutate { $0 = false }
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 3)
         chrome.refused.mutate { $0 = ["browser.prepare_commit": "adding scripts is turned off in the extension"] }
         let off = await tools.perform("browser.add_script", script, turn: "a")
         XCTAssertEqual(self.code(off), "turned_off")
         cards = await person.cards
-        XCTAssertEqual(cards.count, 2)
+        XCTAssertEqual(cards.count, 3)
     }
 
     func testARefusedScriptIsNotAskedForAgain() async {

@@ -139,6 +139,8 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
             view.isSelectable = true
             view.isRichText = false
             view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            view.textColor = .textColor
+            view.backgroundColor = .textBackgroundColor
             view.string = script
             view.setAccessibilityLabel("Script")
             view.setAccessibilityIdentifier("softmax.browser.consent.script")
