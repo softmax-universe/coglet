@@ -119,6 +119,7 @@ const walk = (node, fn) => { fn(node); node.children.forEach(c => walk(c, fn)); 
 const findAll = (root, pred) => { const out = []; walk(root, n => { if (pred(n)) out.push(n); }); return out; };
 
 function installEnv() {
+  const env = {};
   const raf = { next: 1, pending: new Map(), cancelled: [] };
   const timers = { next: 1, pending: new Map(), cleared: [] };
   const winListeners = new Map();
@@ -132,7 +133,7 @@ function installEnv() {
     },
   };
   class FakeResizeObserver {
-    constructor(cb) { this.cb = cb; }
+    constructor(cb) { this.cb = cb; env.resize = cb; }
     observe() {}
     disconnect() {}
   }
@@ -150,7 +151,7 @@ function installEnv() {
   set('clearTimeout', id => { timers.cleared.push(id); timers.pending.delete(id); });
   set('performance', { now: () => now });
   set('ResizeObserver', FakeResizeObserver);
-  return {
+  return Object.assign(env, {
     raf, timers,
     advance(ms) { now += ms; },
     /** Run every currently-pending rAF callback at the given timestamp. */
@@ -167,7 +168,7 @@ function installEnv() {
         if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
       }
     },
-  };
+  });
 }
 
 const { createCanvas } = await import('../canvas.mjs');
@@ -819,6 +820,9 @@ test('an overview refits a picture that grew until the person moves the camera, 
   assert.notDeepEqual(grown, first, 'refitted');
   canvas.fitWholePicture();
   assert.deepEqual(canvas.getCamera(), grown, 'to the whole picture');
+  viewport.rect = { left: 0, top: 0, width: 600, height: 800 };
+  ctx.env.resize();
+  assert.ok(canvas.getCamera().z < grown.z, 'and to a smaller window');
   setZoom(ctx, 0.2);
   assert.equal(+lodPair(nodeGroup, container.id).second.getAttribute('opacity'), 1);
   viewport.dispatch('wheel', { clientX: 5, clientY: 5, deltaY: -50 });

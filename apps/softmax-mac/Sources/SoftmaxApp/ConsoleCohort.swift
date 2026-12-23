@@ -9,6 +9,8 @@ struct ConsoleCohort: Equatable, Sendable {
         var label: String
         var coglet: String
         var inFront: Bool
+        /// The program that connected it.
+        var pid: Int32?
     }
     struct Hub: Equatable, Sendable {
         var face: String
@@ -61,7 +63,7 @@ extension ConsoleCohort {
         let domains: [Domain] = rows.compactMap { row in
             guard let name = text(row["domain"]), let coglet = text(row["coglet"]), seen.insert(name).inserted else { return nil }
             return Domain(name: name, label: text(row["label"]) ?? name, coglet: coglet,
-                          inFront: row["in_front"] as? Bool ?? false)
+                          inFront: row["in_front"] as? Bool ?? false, pid: row["pid"] as? Int32)
         }
         return Hub(face: faceID, facePresent: face["present"] as? Bool ?? false, attention: attention, domains: domains)
     }
@@ -136,7 +138,9 @@ extension ConsoleCohort {
                     "Coglet of the app domain \(domain.name). \(domain.coglet)", hubActive: domain.inFront)
             }
         }
-        for program in programs {
+        // A program that connected a coglet to the hub is there already, as that coglet.
+        let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
+        for program in programs where !connected.contains(program.pid) {
             add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
                 "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
                 "Runs its own coglets, apart from this app's hub. \((program.path as NSString).abbreviatingWithTildeInPath)",
@@ -217,7 +221,7 @@ extension ConsoleCohort {
         case .noTool: "Install cloudflared to see your coglets on Cogora"
         case .signedOut: "Sign in to see your coglets on Cogora"
         case .signingIn: "Finish signing in, in your browser"
-        case .failed: cloudCoglets.isEmpty ? "Cogora isn't answering" : "Cogora isn't answering. This is what was there last"
+        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora" : "Can't read Cogora now. This is what was there last"
         case .loaded: "\(running) of \(cloudCoglets.count) running" + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
         }
         let status = switch cloud {
@@ -229,9 +233,11 @@ extension ConsoleCohort {
         // Only between coglets that are shown. One inside its manager needs no wire to say so.
         var edges: [[String: Any]] = [], seen = Set<String>()
         func connect(_ source: String?, _ target: String?, _ stream: String) {
-            guard let source, let target, source != target, folders[source]?.coglet != nil, folders[target]?.coglet != nil,
-                  seen.insert("\(stream):\(source)>\(target)").inserted else { return }
-            edges.append(Self.wire("cloud:\(source)", "cloud:\(target)", stream, active: false))
+            // The paths as drawn: Swift finds a folder by another spelling of the same Unicode text, the page doesn't.
+            guard let from = source.flatMap({ folders[$0] }), let to = target.flatMap({ folders[$0] }),
+                  from !== to, from.coglet != nil, to.coglet != nil else { return }
+            guard seen.insert("\(stream):\(from.path)>\(to.path)").inserted else { return }
+            edges.append(Self.wire("cloud:\(from.path)", "cloud:\(to.path)", stream, active: false))
         }
         for folder in folders.values.sorted(by: { $0.path < $1.path }) {
             guard let coglet = folder.coglet else { continue }

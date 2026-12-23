@@ -114,7 +114,7 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
         one["domains"],
         json!([{"domain":"minecraft","label":"Minecraft",
             "coglet":coglet_hub::app_presence::AppPresenceBackend::domain_id("minecraft"),
-            "device":hub_id,"in_front":false}])
+            "device":hub_id,"in_front":false,"pid":std::process::id()}])
     );
     drop(game);
     timeout(Duration::from_secs(5), async {

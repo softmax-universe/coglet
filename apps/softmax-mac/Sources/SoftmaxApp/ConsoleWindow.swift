@@ -468,6 +468,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         observation?.cancel()
         observation = nil
         cohortReader.stop()
+        lastPushed = nil
         // Closing the Console drops fetched private history; it is re-fetched on show().
         patchRefresh?.cancel()
         patchRefresh = nil

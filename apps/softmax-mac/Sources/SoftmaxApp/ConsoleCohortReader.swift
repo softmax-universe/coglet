@@ -66,6 +66,8 @@ final class ConsoleCohortReader {
         let outcome = await Self.fetchCloud(token: token)
         guard !Task.isCancelled else { return }
         token = outcome.token
+        // A sign-in that began meanwhile stays on show; the list is read again when it ends.
+        guard login == nil || outcome.state == .loaded else { return }
         var next = cohort
         next.cloud = outcome.state
         switch outcome.state {
@@ -82,7 +84,7 @@ final class ConsoleCohortReader {
         cohort.cloud = .signingIn
         login = Task { [weak self] in
             // It prints the token: nothing reads or keeps that output.
-            _ = await Self.offMain { Self.run(tool, ["access", "login", Self.cogora], seconds: 300, keepOutput: false) }
+            _ = await Self.offMain { Self.run(tool, ["access", "login", Self.cogora], seconds: 180, keepOutput: false) }
             guard let self else { return }
             self.login = nil
             if self.cloud != nil { self.watchCloud() }
@@ -154,13 +156,21 @@ final class ConsoleCohortReader {
         guard let tool = cloudflared() else { return Outcome(state: .noTool) }
         // Prints the token of an earlier sign-in, or fails. It never opens a browser.
         let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10, keepOutput: true) }
-        guard let token = printed.flatMap(token(printed:)) else { return Outcome(state: .signedOut) }
+        guard let token = printed.flatMap(token(printed:)) else {
+            // It also fails without a network. Only an answer that asks for a sign-in means that one is missing.
+            return Outcome(state: await asksForSignIn() ? .signedOut : .failed)
+        }
         do { return Outcome(state: .loaded, coglets: try await coglets(token), token: token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
         catch { return Outcome(state: .failed, token: token) }
     }
 
-    private nonisolated static func coglets(_ token: String) async throws -> [ConsoleCohort.CloudCoglet] {
+    private nonisolated static func asksForSignIn() async -> Bool {
+        do { _ = try await coglets(nil) } catch CloudError.signedOut { return true } catch {}
+        return false
+    }
+
+    private nonisolated static func coglets(_ token: String?) async throws -> [ConsoleCohort.CloudCoglet] {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.httpShouldSetCookies = false
@@ -172,7 +182,8 @@ final class ConsoleCohortReader {
             request.setValue(token, forHTTPHeaderField: "cf-access-token")
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if (300..<400).contains(status) || status == 401 || status == 403 { throw CloudError.signedOut }
+            // Not 403: signing in again gives nobody a right they don't have.
+            if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
             guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
             all += page.coglets
             cursor = page.next == cursor ? nil : page.next

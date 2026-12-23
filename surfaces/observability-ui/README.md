@@ -19,7 +19,7 @@ ui.destroy();
 `options.onSelectionChange(nodeIds)` reports each change, so a host can keep the selection in its URL.
 `options.overview: true` is for a host whose reader wants everything at a glance. It opens in Tree View,
 with each node's subtitle. The canvas shows what is inside groups at every zoom, and keeps the whole
-picture in view as it grows until the person moves the camera.
+picture in view, as it or the window changes size, until the person moves the camera.
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 
 A Rust host can take the files from the `coglet-observability-ui` crate in this directory

@@ -25,11 +25,11 @@ final class ConsoleCohortTests: XCTestCase {
     func testHubAnswerIsRead() throws {
         let reply: [String: Any] = ["kind": "cohort", "hub": "h", "attention": "coglet:a",
             "face": ["coglet": "coglet:f", "present": true],
-            "domains": [["domain": "minecraft", "label": "Minecraft", "coglet": "coglet:m", "device": "d", "in_front": true],
+            "domains": [["domain": "minecraft", "label": "Minecraft", "coglet": "coglet:m", "device": "d", "in_front": true, "pid": 42],
                         ["domain": "minecraft", "coglet": "coglet:again"], ["label": "no name"]]]
         let hub = try XCTUnwrap(ConsoleCohort.hub(from: reply))
         XCTAssertTrue(hub.facePresent)
-        XCTAssertEqual(hub.domains, [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true)])
+        XCTAssertEqual(hub.domains, [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 42)])
         XCTAssertNil(ConsoleCohort.hub(from: ["kind": "registered"]))
     }
 
@@ -73,8 +73,8 @@ final class ConsoleCohortTests: XCTestCase {
     func testSnapshotHoldsTheWholeCohort() throws {
         var cohort = ConsoleCohort()
         cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
-                           domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true)])
-        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd")]
+                           domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 8)])
+        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd"), .init(pid: 8, path: "/x/craftmax-coglet-companion")]
         cohort.cloud = .loaded
         cohort.cloudCoglets = [
             cloud("/user/me/boss"), cloud("/user/me/boss/kid", status: "faulted", manager: "/user/me/boss"),
@@ -85,6 +85,7 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(nodes["softmax"]?["subtitle"] as? String, "4 on this Mac · 3 in the cloud")
         XCTAssertEqual(nodes["local.app.minecraft"]?["status"] as? String, "running")
         XCTAssertEqual(nodes["local.program.7"]?["label"] as? String, "reachy")
+        XCTAssertNil(nodes["local.program.8"], "Minecraft is already there")
         XCTAssertEqual(nodes["cloud"]?["subtitle"] as? String, "1 of 3 running · /user/me")
         XCTAssertEqual(nodes["cloud:/user/me/boss"]?["kind"] as? String, "group")
         XCTAssertEqual(nodes["cloud:/user/me/boss/kid"]?["status"] as? String, "faulted")
@@ -130,9 +131,15 @@ final class ConsoleCohortTests: XCTestCase {
         }
         XCTAssertEqual(bound, 0)
         XCTAssertEqual(Darwin.listen(listener, 1), 0)
+        // A reader that never connects fails the test instead of blocking it.
+        XCTAssertEqual(fcntl(listener, F_SETFL, O_NONBLOCK), 0)
         let asked = Task.detached { () -> String? in
+            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+            guard Darwin.poll(&ready, 1, 5_000) == 1 else { return nil }
             let peer = Darwin.accept(listener, nil, nil)
+            guard peer >= 0 else { return nil }
             defer { close(peer) }
+            _ = fcntl(peer, F_SETFL, 0)
             let question = try ComputerDomainBridge.read(fd: peer, deadline: Date().addingTimeInterval(5))
             try ComputerDomainBridge.write(["kind": "cohort", "attention": "coglet:a", "domains": [] as [Any],
                                             "face": ["coglet": "coglet:f", "present": false] as [String: Any]], fd: peer)

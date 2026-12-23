@@ -204,11 +204,13 @@ export function createCanvas(rootEl, instId, callbacks) {
     rafId = requestAnimationFrame(() => { rafId = 0; applyCamera(); });
   }
 
+  /** How much of what is inside groups shows. An overview shows it at every zoom: a big picture is not empty boxes. */
+  const insides = (z) => (callbacks.overview ? 1 : smoothstep(0.42, 0.62, z));
+
   function applyCamera() {
     if (!model) return;
     worldRoot.setAttribute('transform', `translate(${cam.x.toFixed(2)} ${cam.y.toFixed(2)}) scale(${cam.z.toFixed(4)})`);
-    // An overview shows what is inside groups at every zoom: a big picture is not empty boxes.
-    const t1 = callbacks.overview ? 1 : +smoothstep(0.42, 0.62, cam.z).toFixed(3);
+    const t1 = +insides(cam.z).toFixed(3);
     const t2 = +smoothstep(1.65, 2.25, cam.z).toFixed(3);
 
     if (t1 !== lastT1) {
@@ -683,7 +685,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const y0 = (Math.min(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
       const x1 = (Math.max(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
       const y1 = (Math.max(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
-      const t1 = smoothstep(0.42, 0.62, cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
+      const t1 = insides(cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
       const hits = [];
       for (const n of model.nodes.values()) {
         if (n.depth === 0) continue;
@@ -720,7 +722,10 @@ export function createCanvas(rootEl, instId, callbacks) {
   viewport.addEventListener('pointerenter', refreshViewportRect);
   window.addEventListener('resize', refreshViewportRect);
   window.addEventListener('scroll', refreshViewportRect, { passive: true, capture: true });
-  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refreshViewportRect) : null;
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    refreshViewportRect();
+    if (callbacks.overview && showsWhole) fitWholePicture(false);
+  }) : null;
   ro?.observe(viewport);
   refreshViewportRect();
 
