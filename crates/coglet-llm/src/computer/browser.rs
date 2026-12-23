@@ -12,6 +12,7 @@ use std::{
 pub mod code;
 mod hints;
 pub mod media;
+pub mod output;
 pub mod prompt;
 pub mod tabs;
 pub mod watch;
@@ -19,7 +20,7 @@ pub mod watch;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 24] = [
+pub const OPERATIONS: [&str; 26] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -30,6 +31,8 @@ pub const OPERATIONS: [&str; 24] = [
     "browser.save_text",
     "browser.watch",
     "browser.watches",
+    "browser.print",
+    "browser.aloud",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -232,7 +235,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         _ => tabs::tool(capability)
             .or_else(|| media::tool(capability))
-            .or_else(|| watch::tool(capability))?,
+            .or_else(|| watch::tool(capability))
+            .or_else(|| output::tool(capability))?,
     };
     Some((
         name,
@@ -305,6 +309,7 @@ impl Session {
                 | "browser.arrange_tabs"
                 | "browser.save_text"
                 | "browser.watches"
+                | "browser.aloud"
                 | "browser.downloads"
                 | "browser.bookmarks"
                 | "browser.history"
@@ -511,13 +516,12 @@ impl Session {
                 self.read_page = true;
                 tabs::result(capability, raw)
             }
-            "browser.media" => {
+            "browser.media" | "browser.watch" | "browser.watches" => {
                 self.read_page = true;
-                media::result(raw)
-            }
-            "browser.watch" | "browser.watches" => {
-                self.read_page = true;
-                watch::result(capability, raw)
+                match capability {
+                    "browser.media" => media::result(raw),
+                    _ => watch::result(capability, raw),
+                }
             }
             "browser.picture" => {
                 self.read_page = true;
@@ -526,6 +530,7 @@ impl Session {
                 about
             }
             "browser.save_text" => media::saved(raw),
+            "browser.print" | "browser.aloud" => output::result(capability, raw),
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -649,6 +654,12 @@ impl Session {
     }
 }
 
+fn extra_advice(capability: &str, code: &str) -> Option<&'static str> {
+    media::advice(capability, code)
+        .or_else(|| watch::advice(capability, code))
+        .or_else(|| output::advice(capability, code))
+}
+
 fn listed(tab: &Value) -> Option<Value> {
     Some(json!({
         "tab_id": tab["tab_id"].as_u64()?,
@@ -723,15 +734,8 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
         }
-        (code, "browser.watch" | "browser.watches")
-            if watch::advice(capability, code).is_some() =>
-        {
-            watch::advice(capability, code).unwrap_or_default()
-        }
-        (code, "browser.media" | "browser.picture" | "browser.save_text")
-            if media::advice(capability, code).is_some() =>
-        {
-            media::advice(capability, code).unwrap_or_default()
+        (code, _) if extra_advice(capability, code).is_some() => {
+            extra_advice(capability, code).unwrap_or_default()
         }
         (code, "browser.list_tabs" | "browser.arrange_tabs") if tabs::advice(code).is_some() => {
             tabs::advice(code).unwrap_or_default()

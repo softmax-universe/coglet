@@ -143,3 +143,21 @@ fn a_picture_travels_apart_from_what_is_said_about_it() {
             .is_ok()
     );
 }
+
+#[test]
+fn reading_aloud_and_printing_say_what_happens_next() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    chrome
+        .request("browser.aloud", json!({"action":"stop"}))
+        .unwrap();
+    let out = chrome.result(
+        "browser.aloud",
+        &json!({"state":"speaking","letters":60000,"of":61000}),
+    );
+    assert_eq!(out["state"], "speaking");
+    assert!(out["note"].as_str().unwrap().contains("first 60000"));
+    let out = chrome.result("browser.aloud", &json!({"state":"<b>","letters":1,"of":1}));
+    assert_eq!(out, json!({"state":null}));
+    let out = chrome.result("browser.print", &json!({"tab_id":3,"nav_seq":1}));
+    assert!(out["note"].as_str().unwrap().contains("Save as PDF"));
+}

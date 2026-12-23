@@ -26,6 +26,8 @@ public final class BrowserTurnTools {
         "browser.save_text": "Save text as a new file in Downloads",
         "browser.watch": "Look at a part of a page again later and notify the person",
         "browser.watches": "List or stop what is being watched",
+        "browser.print": "Open Chrome's print window for a task tab after the task",
+        "browser.aloud": "Read a page or a text aloud",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
         "browser.batch": "Run steps in a task tab",
@@ -54,7 +56,9 @@ public final class BrowserTurnTools {
         "browser.picture": ("task.picture", ["tab_id", "ref"]),
         "browser.save_text": ("task.save_text", ["name", "text"]),
         "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
-        "browser.watches": ("task.watches", ["action", "id"])
+        "browser.watches": ("task.watches", ["action", "id"]),
+        "browser.print": ("task.print", ["tab_id"]),
+        "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"])
     ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [

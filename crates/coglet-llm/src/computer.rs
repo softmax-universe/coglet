@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 35] = [
+pub const CAPABILITIES: [&str; 37] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -27,6 +27,8 @@ pub const CAPABILITIES: [&str; 35] = [
     "browser.save_text",
     "browser.watch",
     "browser.watches",
+    "browser.print",
+    "browser.aloud",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -332,6 +334,9 @@ impl Planner {
             }
             if names.values().any(|cap| cap == "browser.watch") {
                 chrome += browser::watch::INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.aloud") {
+                chrome += browser::output::INSTRUCTIONS;
             }
             if codes {
                 chrome += browser::prompt::CODE_INSTRUCTIONS;
