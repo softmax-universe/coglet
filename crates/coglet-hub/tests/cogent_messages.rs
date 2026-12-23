@@ -115,6 +115,22 @@ fn invalid_files_stop_startup() {
             "duplicate message",
             changed("messages", json!(["task.done", "task.done"])),
         ),
+        (
+            "expression action",
+            changed("messages", json!(["expression.set_expression"])),
+        ),
+        (
+            "expression read",
+            changed("messages", json!(["expression.state"])),
+        ),
+        (
+            "sim action",
+            changed("messages", json!(["sim.gridbot_move"])),
+        ),
+        (
+            "sim read",
+            changed("messages", json!(["sim.cartpole_state"])),
+        ),
     ];
     for (case, file) in &invalid {
         assert!(parse(file.to_string().as_bytes()).is_err(), "{case}");
