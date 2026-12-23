@@ -17,7 +17,8 @@ const PATIENCE = 2000;
 /** Milliseconds that go on after the end. People let go of the key with the last word. */
 const TAIL = 120;
 
-let offered = false, granted = false, context;
+let offered = false, granted = false;
+let context, users = 0; // One for all talks. It rests while nobody uses it.
 
 /** Asks Cogora whether it can hear this person. Until then it cannot. */
 export async function offer() {
@@ -57,13 +58,17 @@ async function sourceOf(stream) {
   }
 }
 
-/** Opens the microphone. `takes` gets each piece of sound. Rejects if there is none. */
-async function open(takes) {
-  let stream, node, source, ended;
+/** Opens the microphone. `takes` gets each piece of sound. Rejects if there is none, or
+ *  if nobody `wants` it anymore. */
+async function open(takes, wants) {
+  let stream, node, source, ended, closed = false;
+  users++;
   const close = () => {
+    if (closed) return;
+    closed = true;
     for (const track of stream?.getTracks() ?? []) track.stop();
     source?.disconnect();
-    source?.context.suspend();
+    if (--users === 0) context?.then((made) => { if (!users) made.suspend(); }, () => {});
   };
   const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
@@ -71,6 +76,7 @@ async function open(takes) {
     const warm = worklet().catch(() => {});
     stream = await navigator.mediaDevices.getUserMedia({ audio });
     granted = true;
+    if (!wants()) throw new Error("it was cancelled");
     await Promise.race([warm, late(PATIENCE)]);
     source = await sourceOf(stream);
     node = new AudioWorkletNode(source.context, "mic", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
@@ -146,7 +152,7 @@ export function talk({ slip }, on) {
     /** Whether somebody made a sound. */
     sound: false,
     /** Resolves once there is sound from the microphone. Rejects if it does not work. */
-    began: open(takes).then((opened) => {
+    began: open(takes, () => !over).then((opened) => {
       mic = opened;
       if (over) mic.close();
     }),

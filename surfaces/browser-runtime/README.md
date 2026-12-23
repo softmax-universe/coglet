@@ -131,11 +131,13 @@ Everywhere else the element is hidden and its coglet is stopped.
 - **Where the sound goes**: to Cogora while you talk, if the user's own Cogent
   (`<home>/cogent`) is bound to a chat adapter registered with `--hears`. That adapter has
   OpenRouter turn it into text, which is there about when you let go of the key. Cogora
-  stores neither the sound nor the text of it. The microphone opens a tenth of a second after Option goes down, and
-  the first quarter of a second stays in the page, in case it was a slip.
+  stores neither the sound nor the text of it. Where the microphone is
+  already allowed it opens a tenth of a second after Option goes down, and the first
+  quarter of a second stays in the page, in case it was a slip.
 - **Without that**, or once it failed, speech is recognized on this computer if the browser can
   do that, which takes longer. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
-  service, Chrome to Google's. With the attribute `on-device` that never happens, and there is no
+  service, Chrome to Google's. With the attribute `on-device` the sound never
+  leaves the computer, neither to Cogora nor to the browser's maker, and there is no
   microphone where the browser cannot do without.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
   its flat bear in a browser without a graphics processor. `build.sh` copies the

@@ -94,6 +94,7 @@ export function listen({ held, deviceOnly }, hears, done) {
       if (local === "available" && !text) failures = 2;
       end(local === "available" ? "The speech recognition on this computer does not answer." : TROUBLES.network);
       recognition?.abort();
+      if (talk && !text) stream.giveUp();
       talk?.cancel();
     }, PATIENCE);
   };
@@ -121,6 +122,7 @@ export function listen({ held, deviceOnly }, hears, done) {
     try { await talk.began; } catch (error) {
       talk.cancel();
       talk = undefined;
+      if (over) return true;
       if (error.name === "NotAllowedError") end(DENIED);
       else if (error.name === "NotFoundError") end(TROUBLES["audio-capture"]);
       else {
@@ -191,7 +193,11 @@ export function listen({ held, deviceOnly }, hears, done) {
         // The browser takes its time to say that this was all.
         clearTimeout(pause);
         if (finished && text && [...results].every((result) => result.isFinal)) {
-          pause = setTimeout(() => { end(); recognition.abort(); }, 250);
+          pause = setTimeout(() => {
+            if (local === "available") failures = 0;
+            end();
+            recognition.abort();
+          }, 250);
         }
       };
       recognition.onerror = ({ error }) => {

@@ -208,11 +208,16 @@ class Babybear extends HTMLElement {
 
   async #open() {
     this.#form.hidden = false;
-    this.#mic.hidden = !await canListen(this.hasAttribute("on-device"));
+    await this.#offerMic();
   }
 
-  #listen(held) {
-    this.#quiet();
+  async #offerMic() { this.#mic.hidden = !await canListen(this.hasAttribute("on-device")); }
+
+  /** For the first `slip` milliseconds an answer goes on being read, in case that nobody
+   *  means to talk. */
+  #listen(held, slip = 0) {
+    if (slip) this.#listening?.cancel();
+    else this.#quiet();
     const before = this.#bubble.textContent;
     const hears = (text) => {
       this.#bubble.textContent = text;
@@ -223,10 +228,11 @@ class Babybear extends HTMLElement {
       if (!text) this.#bubble.textContent = trouble ?? before;
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
-      this.#show(text ? "thinking" : "idle");
+      this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
       this.#ask(text, true);
     });
     this.#mic.setAttribute("aria-pressed", "true");
+    if (slip) setTimeout(() => { if (this.#listening === mine) { hush(); this.#speaks = false; this.#show("listening"); } }, slip);
     return mine;
   }
 
@@ -250,12 +256,13 @@ class Babybear extends HTMLElement {
       }
       if (event.repeat || hold || this.#onlyWords || this.hasAttribute("no-key")) return;
       const mine = hold = { since: performance.now() };
+      const deviceOnly = this.hasAttribute("on-device"), sooner = early(deviceOnly);
       mine.timer = setTimeout(async () => {
-        const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
+        const can = await canListen(deviceOnly);
         if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
-        if (can) mine.listening = this.#listen(true);
+        if (can) mine.listening = this.#listen(true, sooner);
         else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
-      }, HOLD - early(this.hasAttribute("on-device")));
+      }, HOLD - sooner);
     }, true);
     addEventListener("keyup", (event) => {
       if (event.key !== "Alt" || !hold) return;
@@ -363,7 +370,7 @@ class Babybear extends HTMLElement {
         this.#reveal();
         if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
         if (this.#coglet?.id) {
-          if (!this.hasAttribute("on-device")) offer();
+          if (!this.hasAttribute("on-device")) offer().then(() => this.#offerMic());
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;
           this.#waiting = undefined;

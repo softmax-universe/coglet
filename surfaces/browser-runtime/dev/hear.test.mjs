@@ -59,20 +59,31 @@ function prepare() {
   window.opened = 0;
   window.SpeechRecognition = class {
     static available = async () => "available";
-    start() { window.recognized++; setTimeout(() => this.onaudiostart()); }
+    start() { window.recognized++; (window.local ??= []).push(this.processLocally === true); setTimeout(() => this.onaudiostart()); }
     stop() {
+      if (window.silent) return this.onend();
       this.onresult({ results: [Object.assign([{ transcript: "By the browser." }], { isFinal: true })] });
-      if (!window.slow) this.onend();
+      setTimeout(() => this.onend(), window.slow ? 400 : 0);
     }
     abort() {}
   };
   Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
   const media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
-  media.getUserMedia = (how) => { window.opened++; return window.broken ? Promise.reject(new Error("odd")) : open(how); };
+  media.getUserMedia = async (how) => {
+    window.opened++;
+    await new Promise((resolve) => setTimeout(resolve, window.delays?.shift() ?? 0));
+    if (window.broken) throw new Error("odd");
+    return open(how);
+  };
+  window.hushed = 0;
+  Object.defineProperty(window, "speechSynthesis", { value: {
+    speak(utterance) { utterance.onstart(); }, cancel() { window.hushed++; },
+  } });
 }
-async function open(attributes = "") {
+async function open(attributes = "", also) {
   const page = await browser.newPage();
   await page.addInitScript(prepare);
+  if (also) await page.addInitScript(also);
   page.on("pageerror", (e) => console.error("page error:", e.message));
   const offers = [], bear = page.locator("coglet-babybear");
   page.on("response", (response) => { if (response.url().endsWith("/v1/runtimes/hear")) offers.push(response.status()); });
@@ -153,6 +164,63 @@ await check("a slip sends nothing, and another key ends a talk", async () => {
   assert.equal(asked.length, questions, "nothing was asked");
   await page.close();
 });
+const seconds = (talk) => talk.sound.reduce((sum, piece) => sum + piece.length, 0) / 32_000;
+await check("a talk right after another one, or after a slip, is heard whole", async () => {
+  heard.said = (pieces, over) => over ? "" : pieces ? "so far" : "";
+  const page = await open();
+  await offered(page, 204);
+  for (const gap of [10, 20, 30, 40, 100]) {
+    await page.down(); await page.says("so far"); await page.up();
+    await page.waitForTimeout(gap);
+    const before = heard.talks.length;
+    await page.down(); await page.waitForTimeout(1500);
+    assert.equal(heard.talks.length, before + 1, `${gap} ms later it listens again`);
+    assert.ok(seconds(heard.talks.at(-1)) > 0.8, `${gap} ms later: ${seconds(heard.talks.at(-1))} s of sound`);
+    await page.up(); await page.waitForTimeout(500);
+  }
+  for (const second of [50, 250, 450]) {
+    await page.evaluate((second) => { window.delays = [700, second]; }, second);
+    await page.down(); await page.waitForTimeout(170); await page.up();
+    const before = heard.talks.length;
+    await page.down(); await page.waitForTimeout(second + 1500);
+    assert.equal(heard.talks.length, before + 1, "only the hold is heard");
+    assert.ok(seconds(heard.talks.at(-1)) > 0.8, `opened after ${second} ms: ${seconds(heard.talks.at(-1))} s of sound`);
+    await page.up(); await page.waitForTimeout(500);
+  }
+  assert.equal(await page.count("recognized"), 0);
+  await page.close();
+});
+await check("a slip does not interrupt an answer, and a hold does", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.down(); await page.says("Make it cozy"); await page.up();
+  await page.says("Done."); await page.looks("speaking");
+  const before = await page.count("hushed");
+  await page.down(); await page.waitForTimeout(170); await page.up(); await page.waitForTimeout(300);
+  await page.looks("speaking"); await page.says("Done.");
+  assert.equal(await page.count("hushed"), before);
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300);
+  assert.ok(await page.count("hushed") > before);
+  await page.keyboard.press("e"); await page.up();
+  await page.close();
+});
+await check("the microphone button is there without the browser's recognition", async () => {
+  const page = await open("early", () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+  await offered(page, 204);
+  await until(() => page.bear.locator("#mic").isVisible(), "the button shows");
+  await page.close();
+});
+await check("the browser's recognition stays on this computer unless it fails twice in a row", async () => {
+  const page = await open("on-device");
+  await page.bear.evaluate((bear) => { bear.removeAttribute("on-device"); window.slow = true; });
+  for (const silent of [true, false, true, false]) {
+    await page.evaluate((silent) => { window.silent = silent; }, silent);
+    await page.down(); await page.looks("listening"); await page.waitForTimeout(100); await page.up();
+    await page.says(silent ? "I heard no sound. Is the right microphone chosen, and is it on?" : "Done.");
+  }
+  assert.deepEqual(await page.count("local"), [true, true, true, true]);
+  await page.close();
+});
 await check("the microphone button ends by itself after a pause", async () => {
   const page = await open(), questions = asked.length;
   await offered(page, 204);
@@ -189,6 +257,17 @@ await check("with `on-device` nothing goes to Cogora", async () => {
   await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
   await page.says("Done.");
   assert.deepEqual([page.offers.length, heard.talks.length, await page.count("recognized")], [0, talks, 1]);
+  await page.close();
+});
+await check("when Cogora does not answer, the browser takes over", async () => {
+  const page = await open();
+  await offered(page, 204);
+  await page.route("**/v1/runtimes/hear/**", () => {});
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(300); await page.up();
+  await page.says("I cannot reach the service that turns speech into text.");
+  await page.down(); await page.looks("listening"); await page.waitForTimeout(200); await page.up();
+  await page.says("Done.");
+  assert.equal(await page.count("recognized"), 1);
   await page.close();
 });
 await check("when the provider refuses, one talk is lost and the browser takes over", async () => {
