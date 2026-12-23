@@ -12,7 +12,10 @@ impl DeviceHandler {
     /// [`Self::recover_running`] for a host that still maps `keep`'s
     /// `(target, source, holder)`. Every other retained ingress grant and its queue are
     /// discarded before that target can run or expose an adapter.
-    pub async fn recover_running_retaining(&self, keep: Option<(String, String, String)>) -> Result<()> {
+    pub async fn recover_running_retaining(
+        &self,
+        keep: Option<(String, String, String)>,
+    ) -> Result<()> {
         for coglet in self.all_target_ids()? {
             let kept = keep.as_ref().filter(|(target, ..)| *target == coglet);
             let kept = kept.map(|(_, source, holder)| (source.clone(), holder.clone()));
