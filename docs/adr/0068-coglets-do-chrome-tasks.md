@@ -1,4 +1,4 @@
-# ADR-0067: Coglets do whole tasks in Chrome
+# ADR-0068: Coglets do whole tasks in Chrome
 
 - Status: Accepted
 - Date: 2026-12-23

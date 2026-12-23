@@ -202,7 +202,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let hosting = BubbleHostingView(rootView: SoftmaxWindowRoot {
+            let hosting = BubbleHostingView(rootView: SoftmaxWindowRoot(paintsBackground: false) {
                 BubbleView(model: model, state: bubble, dismiss: { [weak self] in self?.dismissChat() },
                            resize: { [weak self] size in
                                self?.chatSize = size

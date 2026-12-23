@@ -576,7 +576,12 @@ async fn run_turn(
                             };
                             let mut browser = |cap: &str, args: serde_json::Value| {
                                 let result = perform(cap, args.clone())?;
-                                log.step("chrome", json!({"tool":cap,"args":args,"result":result}));
+                                let mut kept = result.clone();
+                                if cap == "browser.picture" && let Some(data) = kept.get_mut("data") {
+                                    // The model saw it, but it says nothing in a log.
+                                    *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
+                                }
+                                log.step("chrome", json!({"tool":cap,"args":args,"result":kept}));
                                 Ok(result)
                             };
                             return Ok(match task.run(&mut browser, &|| active(TO_ANSWER)) {
