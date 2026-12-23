@@ -19,10 +19,10 @@ file from the disk, so neither may.
   the file. A no counts for the rest of the task.
 - **The extension shows the card, not the app.** Chrome's own file chooser gives the extension the content of the file alone, never its
   folder. The file does not pass through the app, the hub or a model.
-- **Nobody else learns which file it was.** The answer says how many files were attached and whether the page moved on or
-  held back its form.
+- **Nobody else learns which file it was.** The answer says how many files were attached and whether the page moved on,
+  wanted to send its form or asked a question.
 - **The barrier against sending opens for five seconds, in that tab alone**, and only for requests that the page's scripts make, because many sites
-  send a file as soon as it is chosen. The card says so. It closes early when the page moves on or the task ends or is stopped. A
+  send a file as soon as it is chosen. The card says so. It closes early when the page moves on or the task ends or is stopped, also while the page is busy. A
   form that the page tries to submit then is still held back.
 - The extension refuses fields that take a whole folder, pages with a password or payment field in the same dialog, and sensitive sites.
 - The app waits for this one operation longer than for others, for as long as the card may be open.
@@ -41,5 +41,5 @@ that site a file, and the words Softmax typed there may go with it.
 
 ## Consequences
 
-- It needs extension 0.32.0. An older one answers that it does not know the operation, and the app says that it is out of date.
+- It needs extension 0.33.0. An older one answers that it does not know the operation, and the app says that it is out of date.
 - Sites that take files only by dragging, or that make their file field only in the moment of a click, still leave this step to the person.

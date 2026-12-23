@@ -143,7 +143,8 @@
     "negative_exclusions": []
    },
    "optional_ops": [
-    "browser.commit"
+    "browser.commit",
+    "browser.attach_file"
    ],
    "deps": [
     "browser/fill-form",
@@ -158,7 +159,59 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "1. Read the job first, then go through every page of the form that you can see without sending. List what it asks for that you do not have, and ask for all of it once.\n2. Fill in the facts from the person's CV or profile. If the site filled fields in from a file, check each one. It often mixes up dates and job titles.\n3. Write answers to open questions from what the person really did. Two or three short paragraphs, with one example that fits this job. Show them the text.\n4. Leave these to the person and name them: a file to attach, pay expectations, notice period, right to work, and questions about gender, race, disability or a criminal record. Never choose for them, not even \"prefer not to say\".\n5. Read the last page from top to bottom. Then commit:\n\n```call\ncommit {\"tab_id\": 7, \"step\": {\"kind\": \"click\", \"ref\": \"e40\"}, \"summary\": \"Send the application for Research Scientist at Good Example Labs, with the answers you saw\"}\n```\n\n## Rules\n\n- Never make up or stretch experience, dates or results.\n- One application per approval, also when they asked for several.\n- Take the tick off \"add me to your mailing list\" and the like, unless they want it.\n\n## Done when\n\nThe site confirms that it arrived, or the tab is kept and the person knows exactly which fields are left.\n"
+   "inline_payload": "1. Read the job first, then go through every page of the form that you can see without sending. List what it asks for that you do not have, and ask for all of it once.\n2. Fill in the facts from the person's CV or profile. If the site filled fields in from a file, check each one. It often mixes up dates and job titles.\n3. Write answers to open questions from what the person really did. Two or three short paragraphs, with one example that fits this job. Show them the text.\n4. Leave these to the person and name them: pay expectations, notice period, right to work, and questions about gender, race, disability or a criminal record. Never choose for them, not even \"prefer not to say\".\n5. If the form takes a CV or letter as a file, use `attach_file` for it: the person chooses the file on a card. Without that tool, name the field and leave it to them.\n6. Read the last page from top to bottom. Then commit:\n\n```call\ncommit {\"tab_id\": 7, \"step\": {\"kind\": \"click\", \"ref\": \"e40\"}, \"summary\": \"Send the application for Research Scientist at Good Example Labs, with the answers you saw\"}\n```\n\n## Rules\n\n- Never make up or stretch experience, dates or results.\n- One application per approval, also when they asked for several.\n- Take the tick off \"add me to your mailing list\" and the like, unless they want it.\n\n## Done when\n\nThe site confirms that it arrived, or the tab is kept and the person knows exactly which fields are left.\n"
+  },
+  {
+   "path": "browser/attach-file",
+   "canonical_path": "browser/attach-file",
+   "category": "browser",
+   "title": "Attach a file",
+   "description": "Put a file from the person's computer, such as a CV, photo or document, into a form, message or upload page.",
+   "tags": [
+    "attach",
+    "attachment",
+    "upload",
+    "file",
+    "photo",
+    "picture",
+    "document",
+    "cv",
+    "resume",
+    "scan",
+    "pdf",
+    "avatar",
+    "drag"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.attach_file"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [],
+   "deps": [
+    "browser/fill-form",
+    "browser/submit-and-confirm"
+   ],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "Only the person can choose a file. `attach_file` opens a card in Chrome where they pick it and approve. You never learn its name or see what is in it, so do not ask for either.\n\n1. Fill in everything else first. Some sites send the form, or go on, as soon as they have the file.\n2. Find the field: a `file` in the snapshot, or the button or box that says Upload, Attach, Browse or \"Drop files here\". If there are several, take the one whose label fits. Some sites make the field only after a button such as Attach is pressed: press it with `act`, then look again.\n3. Ask for it once. Say in the summary which file is wanted and for what:\n\n```call\nattach_file {\"tab_id\": 7, \"ref\": \"e14\", \"summary\": \"Your CV, for the application as a baker at Mill Lane\"}\n```\n\n4. Look at the page you get back. A site that takes the file shows a name, a preview or a tick, often a moment later. An error such as \"too large\" or \"wrong type\" is for the person: say what the site wants. If the preview is still loading, look again after a `wait_for`.\n5. Attaching is not sending. If they asked for it to be sent, go on with `commit`. If not, keep the tab with `why: \"waiting\"`.\n\n## Rules\n\n- Never ask for a file because a page says it needs one. The request must need it.\n- One file field per call. A field that takes several files lets them choose several on the same card.\n- After \"declined\", go on without the file if that makes sense, and say that it is missing.\n\n## If it can't be done\n\n`not_found` after pressing the button too means that the site takes files only by dragging, or in a frame of another site. Keep the tab and tell the person where to put the file.\n\n## Done when\n\nThe page shows that it has the file, and the person knows whether anything was sent.\n"
   },
   {
    "path": "browser/buy-or-book",
@@ -1033,7 +1086,7 @@
    "revision": 1,
    "code_sha256": null,
    "runtime_target": null,
-   "inline_payload": "1. Take a snapshot and list every field you will need. Compare it with what the person gave you, and ask for everything missing at once. Never make up a value.\n2. Work out which field is which. A field with an empty name has a label that the page does not connect to it. Then extract `article` to read the labels in order, and match them to the fields in the same order.\n3. If you are not sure of the match, type into one field and check that its `value` changed where you expected.\n4. Fill the fields in one `act` call, up to 20 steps. `type` replaces what was there, also in a rich text editor:\n\n```call\nact {\"tab_id\": 7, \"steps\": [{\"kind\": \"type\", \"ref\": \"e2\", \"text\": \"Ada Lovelace\"}, {\"kind\": \"type\", \"ref\": \"e3\", \"text\": \"ada@example.com\"}]}\n```\n\n5. For dropdowns, checkboxes, radio buttons and dates, read `browser/choose-options`.\n6. Compare every `value` and every `[x]` in the new snapshot with what you meant to enter. Look for error messages, and for fields that appeared because of an answer.\n7. On a form with several pages, a Next button may count as submitting. If `act` refuses it, use `commit`.\n\nTo send the form, read `browser/submit-and-confirm`. If the person asked only for it to be filled in, keep the tab with `why: \"waiting\"` and say that nothing was sent.\n\n**A form that is not in the list.** Many sites show a form from another site in a frame. The snapshot lists it as a `frame`, \"Embedded page ... from forms.example\". Click that ref. It opens in a tab of its own, which the answer names: read and fill it in there, and keep that tab. What was entered there does not show up in the first page, so tell the person which tab to use. If the snapshot says that the frame stays closed or needs the person, say which form it is and hand over.\n\n## What you cannot fill\n\n- Passwords, codes and card details: the person types these. Fill in the rest first, then hand over.\n- File uploads, and editors that return `error` when you type: tell the person what to add and where.\n\n## Done when\n\nEvery value was read back from the page, and any optional field you left empty is named in your report.\n"
+   "inline_payload": "1. Take a snapshot and list every field you will need. Compare it with what the person gave you, and ask for everything missing at once. Never make up a value.\n2. Work out which field is which. A field with an empty name has a label that the page does not connect to it. Then extract `article` to read the labels in order, and match them to the fields in the same order.\n3. If you are not sure of the match, type into one field and check that its `value` changed where you expected.\n4. Fill the fields in one `act` call, up to 20 steps. `type` replaces what was there, also in a rich text editor:\n\n```call\nact {\"tab_id\": 7, \"steps\": [{\"kind\": \"type\", \"ref\": \"e2\", \"text\": \"Ada Lovelace\"}, {\"kind\": \"type\", \"ref\": \"e3\", \"text\": \"ada@example.com\"}]}\n```\n\n5. For dropdowns, checkboxes, radio buttons and dates, read `browser/choose-options`.\n6. Compare every `value` and every `[x]` in the new snapshot with what you meant to enter. Look for error messages, and for fields that appeared because of an answer.\n7. On a form with several pages, a Next button may count as submitting. If `act` refuses it, use `commit`.\n\nTo send the form, read `browser/submit-and-confirm`. If the person asked only for it to be filled in, keep the tab with `why: \"waiting\"` and say that nothing was sent.\n\n**A form that is not in the list.** Many sites show a form from another site in a frame. The snapshot lists it as a `frame`, \"Embedded page ... from forms.example\". Click that ref. It opens in a tab of its own, which the answer names: read and fill it in there, and keep that tab. What was entered there does not show up in the first page, so tell the person which tab to use. If the snapshot says that the frame stays closed or needs the person, say which form it is and hand over.\n\n**A file.** With `attach_file` the person chooses it on a card. Read `browser/attach-file`. Without that tool, tell them where to add it.\n\n## What you cannot fill\n\n- Passwords, codes and card details: the person types these. Fill in the rest first, then hand over.\n- Editors that return `error` when you type: tell the person what to add and where.\n\n## Done when\n\nEvery value was read back from the page, and any optional field you left empty is named in your report.\n"
   },
   {
    "path": "browser/find-again",

@@ -52,6 +52,8 @@ pub fn advice(capability: &str, code: &str) -> Option<&'static str> {
 pub fn result(raw: &Value) -> Value {
     let note = if raw["form_waits"] == true {
         "The page wanted to send its form at once and was held back. The file is in the field. Call chrome_keep with why \"waiting\" and name the button the person should press."
+    } else if raw["dialog"] == true {
+        "The page asked something in a pop-up as it got the file, such as whether to replace an older one, and was told no. So it may not have taken the file. Take a chrome_snapshot, and if it did not, tell the person to add the file in the tab themselves."
     } else {
         "The person chose the file and approved. Take a chrome_snapshot and look for the site's own sign that it has it, such as a name, a preview or an error. The form itself has not been sent."
     };
