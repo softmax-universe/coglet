@@ -35,7 +35,7 @@ def main():
     if sys.platform != "darwin":
         raise SystemExit("native smoke requires macOS; not a portable qualification")
     binary = Path(sys.argv[1]).resolve(strict=True)
-    catalogs = Path(__file__).resolve().parents[2] / "Resources" / "Catalogs"
+    catalogs = Path(__file__).resolve().parents[4] / "spec/catalogs"
     # Keep UDS path below macOS sockaddr_un's 104-byte bound.
     with tempfile.TemporaryDirectory(prefix="mcp-") as scratch:
         root = Path(scratch)

@@ -139,7 +139,7 @@ async fn signed_install_composed_browser_catalogs_and_containment_reopen() {
     let mut env = environment(234).await;
     let intent = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
     let browser =
-        include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+        include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
     env.config
         .targets
         .get_mut(&env.coglet)

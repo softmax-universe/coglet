@@ -52,7 +52,7 @@ final class RuntimeHostTests: XCTestCase {
             config["setup"] = setup
             let resources = URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+                .deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
             config["trusted_extension_catalog"] = ["json": try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8),
                                                    "sha256": AppSurfaceProvisioning.mcpCatalogPin]
             try JSONSerialization.data(withJSONObject: config).write(to: configuration)

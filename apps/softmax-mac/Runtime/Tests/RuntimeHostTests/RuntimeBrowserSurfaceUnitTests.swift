@@ -10,7 +10,7 @@ import SoftmaxCore
 final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
     private static var catalogDirectory: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
     }
     private func catalogJSON() throws -> String {
         try String(contentsOf: Self.catalogDirectory.appendingPathComponent("browser.catalog.v1.json"), encoding: .utf8)

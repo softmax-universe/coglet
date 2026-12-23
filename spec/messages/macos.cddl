@@ -1,5 +1,5 @@
 ; ADR-0049 product extension (macos); provisioned only through an ADR-0022 trusted
-; catalog (apps/softmax-mac/Resources/Catalogs/macos.catalog.v1.json). Self-contained
+; catalog (spec/catalogs/macos.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
 macos = macos-empty / macos-apps-result / macos-script / macos-script-result / macos-open-file / macos-open-file-result / macos-step-args / macos-interrupted

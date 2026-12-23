@@ -53,10 +53,10 @@ class PathClassificationTests(unittest.TestCase):
         for suite in ("rust", "apple-check", "go", "python", "swift-codegen", "conformance"):
             with self.subTest(suite=suite):
                 self.assertFalse(ci_paths.needs_suite(suite, ui_paths))
-        # Conformance inputs under apps/softmax-mac/ remain fail-closed.
+        # The app's conformance inputs remain fail-closed.
         for path in (
             "apps/softmax-mac/Surface/catalog.v1.json",
-            "apps/softmax-mac/Resources/Catalogs/default.catalog.v1.json",
+            "spec/catalogs/browser.catalog.v1.json",
             "apps/softmax-mac/tools/runtime-config.schema.json",
             "apps/softmax-mac/scripts/tests/test_browser_work_provisioning.py",
         ):

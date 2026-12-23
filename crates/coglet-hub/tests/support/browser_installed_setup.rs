@@ -6,7 +6,7 @@ use coglet_runtime::digest;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =
-    include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+    include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
 const FACE_OPS: &[&str] = &[
     "intent.request",
     "intent.cancel",

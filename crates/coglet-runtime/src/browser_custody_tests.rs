@@ -60,7 +60,7 @@ impl Fixture {
         let assign = event(&router_id, "intent.assign", 1, request.clone());
         let intent_raw = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
         let browser_raw =
-            include_bytes!("../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+            include_bytes!("../../../spec/catalogs/browser.catalog.v1.json");
         let catalog = crate::TrustedExtensionCatalog::compose(vec![
             crate::TrustedExtensionCatalog::from_pinned_bytes(intent_raw, INTENT_PIN).unwrap(),
             crate::TrustedExtensionCatalog::from_pinned_bytes(browser_raw, BROWSER_PIN).unwrap(),

@@ -84,7 +84,7 @@ fn immutable_artifact_pins_are_literal() {
         INTENT_PIN
     );
     assert_eq!(
-        include_str!("../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.sha256")
+        include_str!("../../../spec/catalogs/browser.catalog.v1.sha256")
             .trim(),
         BROWSER_PIN
     );

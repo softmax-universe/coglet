@@ -126,7 +126,7 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
 
-        let catalogsDir = repoRoot().appendingPathComponent("apps/softmax-mac/Resources/Catalogs")
+        let catalogsDir = repoRoot().appendingPathComponent("spec/catalogs")
         let screenJSON = try String(contentsOf: catalogsDir.appendingPathComponent("screen.catalog.v1.json"), encoding: .utf8)
         let owner = "coglet:" + String(repeating: "a", count: 64)
         let speech = "surface:" + String(repeating: "b", count: 64)
@@ -197,7 +197,7 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
                 "correlation_id": overlayActionID,
             ],
         ]
-        let catalogsDir = repoRoot().appendingPathComponent("apps/softmax-mac/Resources/Catalogs")
+        let catalogsDir = repoRoot().appendingPathComponent("spec/catalogs")
         configuration["trusted_extension_catalogs"] = [
             [
                 "json": try String(contentsOf: catalogsDir.appendingPathComponent("screen.catalog.v1.json"), encoding: .utf8),

@@ -42,25 +42,25 @@ targets:
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.json
+      - path: ../../spec/catalogs/mcp.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+      - path: ../../spec/catalogs/mcp.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.json
+      - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.sha256
+      - path: ../../spec/catalogs/screen.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.json
+      - path: ../../spec/catalogs/browser.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.sha256
+      - path: ../../spec/catalogs/browser.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.json
+      - path: ../../spec/catalogs/macos.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.sha256
+      - path: ../../spec/catalogs/macos.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.json
+      - path: ../../spec/catalogs/overlay.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+      - path: ../../spec/catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
     dependencies:
       - package: SoftmaxCore
@@ -174,25 +174,25 @@ targets:
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.json
+      - path: ../../spec/catalogs/mcp.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+      - path: ../../spec/catalogs/mcp.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.json
+      - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.sha256
+      - path: ../../spec/catalogs/screen.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.json
+      - path: ../../spec/catalogs/browser.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.sha256
+      - path: ../../spec/catalogs/browser.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.json
+      - path: ../../spec/catalogs/macos.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.sha256
+      - path: ../../spec/catalogs/macos.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.json
+      - path: ../../spec/catalogs/overlay.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+      - path: ../../spec/catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
       - path: Tests/AppProofFixtures
     settings:

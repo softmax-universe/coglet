@@ -272,7 +272,7 @@ fn managed_catalog_wrong_pin_and_closed_record_refuse_before_wal() {
 fn managed_catalog_explicit_flat_composition_retains_individual_browser_and_intent_pins() {
     use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
     let browser =
-        include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+        include_str!("../../../../spec/catalogs/browser.catalog.v1.json");
     let intent = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
     let artifact = |raw: &str, hash: &str| json!({"json":raw,"sha256":hash});
     let configured = |additional: Value| {
