@@ -8,6 +8,8 @@ public final class OrbButton: NSButton {
     public var onClick: (() -> Void)?
     public var onVoice: (() -> Void)?
     public var onDrop: (() -> Void)?
+    /// When set, right-click opens this menu instead of the voice gesture.
+    public var contextMenu: (() -> NSMenu?)?
     private var dragStart: CGPoint?
     private var windowStart: CGPoint?
     private var moved = false
@@ -56,7 +58,10 @@ public final class OrbButton: NSButton {
         onVoice()
         return true
     }
-    public override func rightMouseDown(with event: NSEvent) { _ = performVoice() }
+    public override func rightMouseDown(with event: NSEvent) {
+        if let menu = contextMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+        else { _ = performVoice() }
+    }
     public override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
         performClick(nil)

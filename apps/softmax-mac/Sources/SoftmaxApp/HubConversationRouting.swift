@@ -111,7 +111,7 @@ extension ShellModel {
             faceHost.hubConversation.stop()
             inFlightDomainConsumes.removeValue(forKey: domain)
             recomputePendingDomainUpdates()
-            recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+            recordVoiceTurnFailed(VoiceNotices.router)
         }
     }
 

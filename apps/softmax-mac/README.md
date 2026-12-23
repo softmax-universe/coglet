@@ -154,7 +154,9 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
   Dragging snaps to the nearest left/right visible-screen edge with a 16-point inset.
   Monitor removal rehomes it on the main display. Toggle off also hides the conversation.
-  Summon Cogent remains accessible from the menu bar when the orb is off. It opens one conversation with visual presence, a text draft, and voice controls together.
+  Babybear shows at every launch once onboarding is done, unless the orb is on; switching the orb swaps the two.
+  **Show Babybear** / **Hide Babybear** in the menu bar and the command list bring it back and put it away, and
+  a right-click on Babybear also hides it.
   The conversation's small menu clears the draft or hides the orb. Chat sending
   remains unavailable; runtime speech delivery uses the local ADAPTER above.
   Check for Updates opens the honest Updates placeholder; it does not claim that
@@ -251,13 +253,13 @@ a newer capture.
 
 ## Face host and speech output
 
-Use Summon Cogent for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
+Click Babybear for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
 panel joins all Spaces, remembers its dragged position, and clamps restored bounds
 to a visible screen. Compact Face reduces it to an orb; Expand Face restores the
-280-point panel. Escape cancels unsent capture and speech
-and hides the panel. While another app has focus, global Escape observation requires
+280-point panel. Escape cancels unsent capture and speech.
+It never hides the panel. While another app has focus, global Escape observation requires
 an existing keyboard-observation grant; no new permission is requested by Face.
-The visible Hide Face and Stop buttons remain available without that grant.
+**Hide Babybear** in the menu bar and in the right-click menu works without that grant.
 
 The `FaceDriver` seam takes state and expression 0.1 values; the current spec has no
 viseme payload. Reduce Motion removes scale motion and transition interpolation;

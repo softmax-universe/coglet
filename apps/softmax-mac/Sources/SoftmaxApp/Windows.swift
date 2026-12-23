@@ -53,7 +53,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
-        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
+        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues voice text replies reply mute"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
         case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media web enable disable"
@@ -228,7 +228,7 @@ struct SettingsView: View {
             .sheet(isPresented: $model.keyboardShortcutsOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Keyboard shortcuts").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or cancel speech\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
+                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or stop Babybear talking\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
                     CogletButton("Done", id: "keyboard_shortcuts.done", registry: model.appControls,
                         window: "keyboard_shortcuts", route: "shortcuts", failure: model.appControlFailure) {
                             model.keyboardShortcutsOpen = false
@@ -344,7 +344,9 @@ struct SettingsView: View {
                     }, failure: model.appControlFailure)
             }
             if let reason = model.voiceRouteReason {
-                Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
+                Text(model.activeVoiceRoute == model.preferredVoiceRoute
+                    ? "The last voice turn had a problem: \(VoiceNotices.fallback(reason))."
+                    : "\(model.voiceRouteLabel) is in use for now, because \(VoiceNotices.fallback(reason)).")
             }
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
@@ -353,6 +355,7 @@ struct SettingsView: View {
         } footer: {
             SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
         }
+        ReplySettings(model: model, replies: model.replies)
     }
 
     private func voiceRouteDescription(_ value: String) -> String {
@@ -413,6 +416,27 @@ struct SettingsView: View {
         guard let owner = model.realtimeVoice?.browserWork else { return ("Off", .neutral) }
         if owner.busy { return ("Running", .good) }
         return owner.selected ? ("Selected", .neutral) : ("Off", .neutral)
+    }
+}
+
+/// The same two switches as the bubble above Babybear.
+private struct ReplySettings: View {
+    let model: ShellModel
+    @ObservedObject var replies: ReplyController
+    var body: some View {
+        Section("Replies") {
+            SettingsRow(title: "Voice replies", subtitle: replies.modes.voice && replies.modes.outputMuted
+                ? "This Mac is muted, so replies show as text." : "Babybear says its replies out loud.") {
+                CogletToggle("Voice replies", id: "settings.audio.voice_replies", registry: model.appControls,
+                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.voice,
+                    failure: model.appControlFailure)
+            }
+            SettingsRow(title: "Text replies", subtitle: "Replies show in a bubble above Babybear.") {
+                CogletToggle("Text replies", id: "settings.audio.text_replies", registry: model.appControls,
+                    window: "settings", route: "hotkey", showsLabel: false, isOn: $replies.text,
+                    failure: model.appControlFailure)
+            }
+        }
     }
 }
 
@@ -515,7 +539,9 @@ struct OnboardingView: View {
                         HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub",
                             showsDevelopmentWarning: false)
                         LoginItemControls(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
-                        Text("Voice not set up · return to Settings to review permissions and connection.")
+                        Text(model.permissions.canUseGlobalPushToTalk && model.hasWorkingRouter
+                            ? "Voice is ready · \(model.toggleMode ? "press" : "hold") \(model.hotkeyName) in any app to talk to Babybear."
+                            : "Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }
                 if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()) }

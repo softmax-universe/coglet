@@ -145,10 +145,12 @@ struct PermissionsSettings: View {
     func recoverPermissionsOnLaunch() async {
         guard !headlessRoomHost else { return }
         await PermissionLaunchRecovery.run(testing: testing, onboardingComplete: machine.state != .onboarding,
-            refresh: {
+            skipped: guidedPermissions.declined, refresh: {
                 self.refreshPermissions()
-                return self.guidedPermissions.granted(self)
-            }, start: { await self.requestSettingsPermissions() })
+                let granted = self.guidedPermissions.granted(self)
+                self.guidedPermissions.forgetDeclined(granted: granted)
+                return granted
+            }, start: { await self.requestSettingsPermissions(skipping: self.guidedPermissions.declined) })
     }
 
     func requestInputMonitoring() {
@@ -158,11 +160,11 @@ struct PermissionsSettings: View {
     }
 
     /// Request OS consent without changing capture or automation policy.
-    func requestSettingsPermissions() async {
+    func requestSettingsPermissions(skipping skipped: Set<GuidedPermission> = []) async {
         guard !testing, !requestingSettingsPermissions else { return }
         requestingSettingsPermissions = true
         defer { requestingSettingsPermissions = false }
-        await guidedPermissions.start(model: self)
+        await guidedPermissions.start(model: self, skipping: skipped)
     }
 
     func relaunchAfterPermissions() {

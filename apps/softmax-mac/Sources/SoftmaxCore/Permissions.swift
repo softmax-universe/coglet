@@ -103,6 +103,11 @@ public enum GuidedPermissionPlan {
         GuidedPermission.allCases.first { !granted.contains($0) && !skipped.contains($0) }
     }
 
+    /// Skips to keep: none for a permission granted since, so losing it later asks again.
+    public static func remembered(skipped: Set<GuidedPermission>, granted: Set<GuidedPermission>) -> Set<GuidedPermission> {
+        skipped.subtracting(granted)
+    }
+
     public static func banner(step: GuidedPermission, microphone: PermissionStatus = .notDetermined) -> String {
         let number = step.rawValue + 1
         let total = GuidedPermission.allCases.count

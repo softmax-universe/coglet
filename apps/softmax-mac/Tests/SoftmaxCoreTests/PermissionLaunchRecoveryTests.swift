@@ -15,6 +15,22 @@ final class PermissionLaunchRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testLaunchAsksOnlyForPermissionsNotPassedOver() async {
+        var starts = 0
+        for (granted, skipped, expected) in [
+            (Set<GuidedPermission>([.microphone, .inputMonitoring, .accessibility]), Set<GuidedPermission>([.screenRecording]), 0),
+            ([.microphone, .accessibility], [.screenRecording], 1)
+        ] {
+            starts = 0
+            await PermissionLaunchRecovery.run(testing: false, onboardingComplete: true, skipped: skipped,
+                refresh: { granted }, start: { starts += 1 })
+            XCTAssertEqual(starts, expected)
+        }
+        XCTAssertEqual(GuidedPermissionPlan.remembered(skipped: [.accessibility, .screenRecording], granted: [.accessibility]),
+                       [.screenRecording])
+    }
+
+    @MainActor
     func testTCCResetStartsOnceForAllMissingPermissions() async {
         var starts = 0
         await PermissionLaunchRecovery.run(testing: false, onboardingComplete: true,
