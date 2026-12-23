@@ -229,7 +229,13 @@ await check("somebody who never talked keeps the name and the world too, until t
   assert.deepEqual(await cat.at("ball"), ball);
   const elsewhere = await person();
   await adopt(elsewhere);
-  await until(async () => (await elsewhere.at("ball"))[0] === ball[0], "the ball is there in another browser too");
+  // The first browser may still be leaving it with the Cogent.
+  for (let tries = 0; tries < 5 && (await elsewhere.at("ball"))[0] !== ball[0]; tries++) {
+    await elsewhere.page.reload();
+    await elsewhere.page.locator("body.ready").waitFor();
+    await elsewhere.page.waitForTimeout(1500);
+  }
+  assert.equal((await elsewhere.at("ball"))[0], ball[0], "the ball is there in another browser too");
   await elsewhere.context.close();
   await cat.page.locator("#titles [value=own]").click();
   await cat.page.locator("#own").fill("Dear diary");
@@ -328,6 +334,21 @@ await check("two quick questions make one Cogent, without room for one the page 
   await slow.reads(answer);
   assert.equal(asked.length, asks + 1);
   await slow.context.close();
+});
+await check("a click before the page knows its visitor does not replace what they had", async () => {
+  const kim = await person();
+  await kim.thing("ball").focus();
+  await kim.page.keyboard.press("ArrowRight");
+  const kept = () => kim.page.evaluate(() => localStorage.getItem("playground nobody"));
+  const ball = JSON.stringify(await until(async () => JSON.parse(await kept())?.things.ball, "it is saved"));
+  await kim.page.route("**/v1/connect", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1000)); await route.continue(); });
+  await kim.page.route("**/v1/connect/sign-in", (route) => route.abort());
+  await kim.page.reload();
+  await kim.page.locator("#have").click();
+  await kim.reads("cannot reach Softmax");
+  await kim.page.locator("body.ready").waitFor();
+  assert.equal(JSON.stringify(JSON.parse(await kept()).things.ball), ball);
+  await kim.context.close();
 });
 await check("starting over makes them a stranger again", async () => {
   await ann.page.locator("[data-over]").click();

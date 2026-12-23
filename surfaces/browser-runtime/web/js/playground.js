@@ -143,6 +143,7 @@ async function greet() {
     reconnect();
     return true;
   }
+  tried = false;
   bear.giveUp();
   bear.feel("sad");
   bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
@@ -197,8 +198,9 @@ function saved() {
 /** When the world was last changed, in this browser or another. The Cogent's copy counts if
  *  it is newer. Until that is known, changes here do not make this one newer, and nothing
  *  replaces the copy. A visitor has only one browser. */
-let at = 0, synced = false, later;
+let at = 0, synced = false, ready = false, later;
 function save() {
+  if (!ready) return; // Whose world it is, is not known yet.
   if (synced || who.state !== "account") at = Date.now();
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
   clearTimeout(later);
@@ -278,6 +280,7 @@ async function begin() {
   load(before && came ? { ...before, place: "den" } : before);
   if (came) scrollTo(0, 0);
   if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
+  ready = true;
   knows();
   document.body.classList.add("ready");
   photos();
