@@ -14,7 +14,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{OFFER_V4, Source, valid_companion_domain};
+use coglet_proto::conversation::{OFFER_V5, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -136,7 +136,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &OFFER_V4,
+            &OFFER_V5,
         )
         .await?;
         backend.set_handle(face.handle());

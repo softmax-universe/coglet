@@ -67,6 +67,7 @@ async fn run() -> Result<()> {
         }
     });
     let mut foreground: Option<Message> = None;
+    let mut reply_mode: Option<Message> = None;
     while let Some(command) = incoming.recv().await {
         let command = command?;
         if command["type"] == "foreground_changed" {
@@ -75,6 +76,12 @@ async fn run() -> Result<()> {
                 && message.valid()
             {
                 foreground = Some(message);
+            }
+            continue;
+        }
+        if command["type"] == "reply_mode" {
+            if let Ok(message @ Message::ReplyMode { .. }) = serde_json::from_value(command) {
+                reply_mode = Some(message);
             }
             continue;
         }
@@ -98,7 +105,7 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V4).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V5).await {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -118,6 +125,12 @@ async fn run() -> Result<()> {
             && let Some(snapshot) = &foreground
         {
             write(&mut c.send, snapshot).await?;
+        }
+        if let Some(c) = &mut conversation
+            && c.version >= 5
+            && let Some(mode) = &reply_mode
+        {
+            write(&mut c.send, mode).await?;
         }
         emit(
             json!({"state":"connected", "conversation_version": conversation.as_ref().map(|c| c.version)}),
@@ -148,13 +161,14 @@ async fn run() -> Result<()> {
                     }
                     let id = match &event {
                         Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id }
-                        | Message::SpeechAudio { turn_id, .. } | Message::TurnDone { turn_id } => turn_id,
+                        | Message::SpeechAudio { turn_id, .. } | Message::SpeechCaption { turn_id, .. } | Message::TurnDone { turn_id } => turn_id,
                         _ => break,
                     };
                     // A proactive (hub-initiated) turn opens with its first frame.
                     let opening = matches!(&event,
                         Message::SpeechAudio { chunk: 0, seq: 0, .. }
                         | Message::SpeechReply { chunk: 0, .. }
+                        | Message::SpeechCaption { chunk: 0, .. }
                         | Message::FaceMood { .. });
                     if active.is_none() && opening && !retired.contains(id) {
                         active = Some(id.clone());
@@ -170,6 +184,10 @@ async fn run() -> Result<()> {
                             retire(&mut retired, id.clone());
                             active = None;
                         }
+                    } else if opening && !retired.contains(id) && let Some(c) = &mut conversation && c.version >= 2 {
+                        // Busy: say so, or the hub counts the update as delivered.
+                        retire(&mut retired, id.clone());
+                        write(&mut c.send, &Message::ConversationCancel { turn_id: id.clone() }).await?;
                     }
                 },
                 command = incoming.recv() => {
@@ -183,6 +201,12 @@ async fn run() -> Result<()> {
                                     write(&mut c.send, &message).await?;
                                 }
                                 foreground = Some(message);
+                            },
+                            Ok(message @ Message::ReplyMode { .. }) => {
+                                if let Some(c) = &mut conversation && c.version >= 5 {
+                                    write(&mut c.send, &message).await?;
+                                }
+                                reply_mode = Some(message);
                             },
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
                                 if let Message::ConversationTurn { turn_id, .. } = &message

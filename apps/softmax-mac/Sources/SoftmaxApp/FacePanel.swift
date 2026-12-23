@@ -36,6 +36,8 @@ final class FaceHost: ObservableObject {
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
     let hubConversation: HubConversationPlayback
+    private var runtimeStream: String?
+    private var runtimeSilent = false
     private weak var shell: ShellModel?
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
         self.shell = shell; self.driver = driver
@@ -64,10 +66,22 @@ final class FaceHost: ObservableObject {
         // Realtime/Live sessions or local runtime speech.
         hubConversation.allowProactive = { [weak self, weak shell] in
             guard let self, let shell else { return false }
+            // Text on screen is still being read; a rejected update waits as a dot on its app's icon.
+            guard shell.replies.modes.speaks || shell.replies.presenter.visibleText == nil else { return false }
             return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
                 && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
         }
-        hubConversation.onTurnChanged = { [weak shell] in shell?.browserTurnTools.turnChanged() }
+        hubConversation.onTurnChanged = { [weak self, weak shell] in
+            shell?.browserTurnTools.turnChanged()
+            if self?.hubConversation.turn == nil { shell?.replies.presenter.finish() }
+        }
+        hubConversation.speaks = { [weak shell] in shell?.replies.modes.speaks ?? true }
+        hubConversation.onText = { [weak shell] turn, text, chunk in
+            shell?.replies.presenter.set(text, chunk: chunk, turn: turn)
+        }
+        hubConversation.onAudioOnly = { [weak shell] turn in
+            shell?.replies.presenter.set(ReplyPresenter.audioOnlyNotice, chunk: .max, turn: turn)
+        }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
         hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
@@ -83,7 +97,7 @@ final class FaceHost: ObservableObject {
             guard let text = action.text, let stream = action.stream, let chunk = action.chunk else {
                 completion("invalid_argument"); return
             }
-            runtimeSpeech.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline, completion: completion)
+            speakRuntimeChunk(text, stream: stream, chunk: chunk, action: action, completion: completion)
         case "expression.set_expression":
             guard let name = action.expression, let intensity = action.intensity, intensity <= 1000,
                   let duration = action.durationMS, duration <= 60000 else { completion("invalid_argument"); return }
@@ -93,6 +107,29 @@ final class FaceHost: ObservableObject {
             } catch { completion("invalid_argument") }
         default: completion("unavailable")
         }
+    }
+    /// Playback needs contiguous chunks, so a stream that starts silent stays silent.
+    private func speakRuntimeChunk(_ text: String, stream: String, chunk: UInt64, action: RuntimeAction,
+                                   completion: @escaping (String?) -> Void) {
+        guard !text.isEmpty, text.utf8.count <= 4096 else { completion("invalid_argument"); return }
+        let replies = shell?.replies
+        if stream != runtimeStream { runtimeStream = stream; runtimeSilent = replies?.modes.speaks == false }
+        replies?.presenter.set(text, chunk: chunk, turn: stream)
+        guard !runtimeSilent else {
+            replies?.presenter.finish(stream)
+            completion(nil)
+            return
+        }
+        runtimeSpeech.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline) { error in
+            replies?.presenter.finish(stream)
+            completion(error)
+        }
+    }
+    /// Voice was switched off: stop talking now, but keep the words coming.
+    func silenceReply() {
+        hubConversation.silenceCurrentTurn()
+        if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
+        if realtimeToken != nil { stopRealtime() }
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
     func beginSpeech() -> UUID {
@@ -167,7 +204,7 @@ final class FaceHost: ObservableObject {
             }
         }
     }
-    func cancel() { shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
 }
 
 @MainActor
