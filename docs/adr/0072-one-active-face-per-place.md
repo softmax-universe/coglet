@@ -84,9 +84,10 @@ within seconds; an answer that is being sent at that moment can still arrive. On
 computer conversation is shared, not those of apps with a coglet of their own, such as Minecraft.
 
 **What the app's own log hides is not shared either.** A turn that read calendar events, browsing
-history or cookies stays on the Mac, question and answer. So do the turns after it for as long as
-the conversation still holds it, eight at most, because their answers can repeat it. The app itself
-still remembers them.
+history or cookies stays on the Mac, question and answer. So do the eight turns after it, because
+the app still remembers the first one then and can repeat it. The app's own conversation keeps all
+of them. This is a rule about turns, not about words: what the app repeats even later, or a
+reminder that the person made from an event, is shared like anything else.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
 page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about

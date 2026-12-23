@@ -54,6 +54,13 @@ async fn say(c: &mut Conversation, turn: &str, text: &str) {
     };
     conversation::write(&mut c.send, &turn).await.unwrap();
 }
+/// Answers what the hub asks about the screen before each of the app's own turns.
+async fn screen(app: &mut UnixStream) {
+    let asked = frame(app).await;
+    assert_eq!(asked["capability"], "context.now");
+    let facts = json!({"kind":"tool_result","id":asked["id"],"result":{"app_in_front":"Notes"}});
+    socket::write(app, &facts).await.unwrap();
+}
 /// The game's answer to one turn.
 async fn play(game: &mut UnixStream, turn: &Value) {
     for reply in [
@@ -184,7 +191,8 @@ async fn naming_chrome_beats_the_game_in_front() {
     let mut app = register(
         root,
         json!({"kind":"register","domain":"computer","device":id,"match_rules":[],
-            "catalog":[{"name":"browser.open","parameters":{"type":"object"}},{"name":"context.now","parameters":{"type":"object"}}]}),
+            "catalog":[{"name":"browser.open","parameters":{"type":"object"}},{"name":"context.now","parameters":{"type":"object"}},
+                {"name":"calendar.events","parameters":{"type":"object"}}]}),
     )
     .await;
     let mut game = register(
@@ -304,6 +312,41 @@ async fn naming_chrome_beats_the_game_in_front() {
         ]
     );
 
+    // The cogent isn't told of a turn that read the calendar, nor of those that can repeat it.
+    // They all stay in the app's own conversation.
+    say(&mut c, "private", "What's next, says Chrome?").await;
+    screen(&mut app).await;
+    let (stream, _) = request(&llm, "/v1/chat/completions").await;
+    let read = json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{
+        "id":"c2","type":"function","function":{"name":"calendar_events","arguments":"{}"}}]}}]});
+    response(stream, "application/json", read.to_string().as_bytes()).await;
+    let call = frame(&mut app).await;
+    assert_eq!(call["capability"], "calendar.events");
+    let events = json!({"kind":"tool_result","id":call["id"],"result":{"events":[{"untrusted_title":"clinic"}]}});
+    socket::write(&mut app, &events).await.unwrap();
+    let (stream, _) = request(&llm, "/v1/chat/completions").await;
+    let done = json!({"choices":[{"message":{"role":"assistant","content":"The clinic."}}]});
+    response(stream, "application/json", done.to_string().as_bytes()).await;
+    assert_eq!(finish(&mut c, "private").await, "The clinic.");
+    for n in 1..=9 {
+        let turn = format!("after-{n}");
+        say(&mut c, &turn, &format!("Chrome {n}")).await;
+        screen(&mut app).await;
+        let (stream, seen) = request(&llm, "/v1/chat/completions").await;
+        let remembers = seen["messages"].to_string().contains("The clinic.");
+        assert_eq!(remembers, n < 9, "{n}");
+        let done = json!({"choices":[{"message":{"role":"assistant","content":"Yes."}}]});
+        response(stream, "application/json", done.to_string().as_bytes()).await;
+        assert_eq!(finish(&mut c, &turn).await, "Yes.");
+    }
+    for _ in 0..100 {
+        if heard().len() > 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(heard()[3..], [pair("Chrome 9", "Yes.")]);
+
     // Without Chrome control in the app, the game keeps the request.
     drop(app);
     let _app = loop {
@@ -349,12 +392,12 @@ async fn naming_chrome_beats_the_game_in_front() {
             .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
             .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
             .collect();
-        if turns.len() == 5 {
+        if turns.len() == 15 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(turns.len(), 5);
+    assert_eq!(turns.len(), 15);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];

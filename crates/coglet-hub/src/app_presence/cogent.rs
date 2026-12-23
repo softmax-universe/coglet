@@ -138,9 +138,11 @@ impl Cogent {
         // From the end, because the same words can come twice.
         let mut joined: Vec<_> = all.into_iter().skip(old).rev().collect();
         let joined = joined.drain(..).map(|(said, answer)| {
-            let own = here.iter_mut().enumerate().rev().find(|(_, own)| {
-                own.as_ref()
-                    .is_some_and(|((s, a), _)| is_cut(&said, s) && is_cut(&answer, a))
+            let own = here.iter_mut().enumerate().rev().find(|(n, own)| {
+                withheld.get(*n) != Some(&true)
+                    && own
+                        .as_ref()
+                        .is_some_and(|((s, a), _)| is_cut(&said, s) && is_cut(&answer, a))
             });
             match own.and_then(|(n, own)| own.take().map(|own| (Some(n), own))) {
                 Some(own) => own,
@@ -713,6 +715,13 @@ mod tests {
             ["Hi", "What's next?", "Web", "Bye", "And then?"]
         );
         assert_eq!(places, [None, Some(place), None, None, None]);
+
+        // The same words can be withheld later.
+        let (song, q) = (pair("Next song", "Done."), pair("Q", "a"));
+        let here = vec![song.clone(), q.clone(), song.clone()];
+        let known = cogent(vec![song, q], &[]);
+        let (all, _) = known.joined(here.clone(), vec![None; 3], &[false, false, true]);
+        assert_eq!(all, here);
 
         let full = (0..8).map(|n| pair(&n.to_string(), "a")).collect();
         let (all, places) = cogent(full, &[]).joined(vec![pair("Mine", "m")], vec![None], &[true]);
