@@ -56,14 +56,58 @@ async function dispatchHost(options, key, button, invoke) {
 }
 const dispatchKey = (kind, node, id = '') => JSON.stringify([kind, node.address, id]);
 const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+const SCALED = ['ms', '%', 'B'];
+/** 1234567 -> 1,234,567 and 0.123456 -> 0.1235; text stays as it is. */
+function shownValue(value, unit) {
+  if (typeof value !== 'number') return [scalar(value) || '—', unit].filter(Boolean).join(' ');
+  if (!Number.isFinite(value)) return '—';
+  if (SCALED.includes(unit)) return fmtRate(value, unit);
+  const text = value.toLocaleString('en-US', Number.isInteger(value) || Math.abs(value) >= 1000
+    ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 4 });
+  return unit ? `${text} ${unit}` : text;
+}
+const LEVELS = { warn: 'warning', bad: 'bad' };
+function metricCard(m) {
+  const level = Object.hasOwn(LEVELS, m.level) ? m.level : 'ok';
+  const card = el('div', { class: 'cv-metric', 'data-level': level });
+  const top = el('div', { class: 'cv-top' });
+  top.append(el('span', {}, scalar(m.label) || scalar(m.name)));
+  // The colour alone would not tell everybody.
+  if (level !== 'ok') top.append(el('span', { class: 'cv-level' }, LEVELS[level]));
+  const unit = scalar(m.unit), limited = Number.isFinite(m.value) && Number.isFinite(m.max) && m.max > 0;
+  // `3 of 8 jobs`, but `1.0 MiB of 2.0 GiB`.
+  const fixed = SCALED.includes(unit) ? unit : '';
+  card.append(top, el('span', { class: 'cv-value' }, limited
+    ? `${shownValue(m.value, fixed)} of ${shownValue(m.max, unit)}` : shownValue(m.value, unit)));
+  if (limited) {
+    const bar = el('div', { class: 'cv-bar' }), fill = el('div');
+    fill.style.width = `${Math.min(100, Math.max(0, (100 * m.value) / m.max))}%`;
+    bar.append(fill);
+    card.append(bar);
+  }
+  const trend = (Array.isArray(m.trend) ? m.trend : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
+  if (trend.filter(p => p.v !== null).length > 1) card.append(sparklineSvg(trend, 'currentColor'));
+  if (scalar(m.note)) card.append(el('span', { class: 'cv-note' }, scalar(m.note)));
+  return card;
+}
 export function renderDescriptors(descriptors, node, options = {}) {
   const wrap = el('div', { class: 'coglet-view' });
   for (const d of descriptors) {
     if (!d || Object.getPrototypeOf(d) !== Object.prototype
-      || !['kv', 'pills', 'table', 'sparkline', 'action'].includes(d.type)) continue;
+      || !['kv', 'pills', 'table', 'sparkline', 'metrics', 'action'].includes(d.type)) continue;
     const section = el('section', { class: 'sp-section declarative-view', 'data-view-type': d.type });
-    if (scalar(d.title)) section.append(el('h3', {}, scalar(d.title)));
-    if (d.type === 'kv') {
+    const title = scalar(d.title), source = scalar(d.source);
+    if (title || source) {
+      const head = el('div', { class: 'sp-section-head' });
+      if (title) head.append(el('h3', {}, title));
+      if (source) head.append(el('span', { class: 'cv-source' }, source));
+      section.append(head);
+    }
+    if (d.type === 'metrics') {
+      const grid = el('div', { class: 'cv-metrics' });
+      for (const m of Array.isArray(d.items) ? d.items : []) if (m && typeof m === 'object') grid.append(metricCard(m));
+      section.append(grid);
+    } else if (d.type === 'kv') {
       const dl = el('dl');
       for (const pair of Array.isArray(d.items) ? d.items : []) {
         if (!Array.isArray(pair)) continue;
