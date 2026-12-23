@@ -110,6 +110,8 @@ export function rowsOf(model, rates) {
       type: n.cogletType || n.kind, note: n.note ?? n.subtitle, owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
     };
+    // What is outside, such as an adapter, is listed and is no coglet, unless it reports numbers like one.
+    row.counted = !row.container && (n.kind !== 'external' || !!n.stats);
     rows.set(id, row);
     const inside = depth === 0 && id === model.rootId ? '' : `${prefix}${n.label}/`;
     if (kids.length) {
@@ -133,7 +135,7 @@ export function summaryOf(rows) {
   const groups = Object.fromEntries(GROUPS.map(g => [g, 0])), sum = Object.fromEntries(SUMMED.map(k => [k, null]));
   let count = 0;
   for (const r of rows.values()) {
-    if (r.container) continue;
+    if (!r.counted) continue;
     count++; groups[r.group]++;
     for (const k of SUMMED) sum[k] = add(sum[k], r.own[k]);
   }
@@ -151,7 +153,7 @@ const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r
 export function shownRows(rows, view) {
   const words = view.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (r) => {
-    if (view.group && (r.group !== view.group || r.container)) return false;
+    if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
     const text = `${r.prefix}${r.name} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
