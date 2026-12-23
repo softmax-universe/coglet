@@ -130,13 +130,16 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      A `role="dialog"` is redacted and refused if it asks for or shows a password,
      key, code or payment, if its text looks like one, or if the page names another
      language than English or names none and shows no sign of English. In a dialog
-     that asks a question in its heading, or whose text is about money, a sign-in or a
-     step that is hard to undo, only the names on a fixed list work: those that leave
-     it, those that choose a day, size, color or filter, and "Learn more" or "Details".
+     that asks a yes-or-no question in its heading (one that doesn't start with where,
+     which, what, when, who or how), or whose text has a word from the extension's list
+     about money, signing in or steps that are hard to undo, only the names on a fixed
+     list work: those that leave it, those that choose a day, size, color or filter,
+     and those that show details.
      A name that would agree instead is refused, such as Cancel in "Cancel your booking?".
      Options, tabs, ticks, toggles and menu openers work there too, unless their name
-     has a listed action word. In any other dialog, a button without a name, or whose
-     name has a listed action word, is refused.
+     is on the lists of verbs and actions that apply outside dialogs. In any other
+     dialog, a button without a name, or whose name is on those lists or on a longer
+     one for dialogs, is refused. `dismiss_banner` follows its own rules for closing.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
