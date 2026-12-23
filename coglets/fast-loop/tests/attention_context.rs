@@ -425,10 +425,7 @@ impl Rig {
     fn checked_request(&self, now: u64) -> usize {
         let request = self.requests.last().unwrap();
         assert_eq!(request.capability, "llm.complete");
-        assert_eq!(
-            request.input.keys().collect::<Vec<_>>(),
-            ["system", "user"]
-        );
+        assert_eq!(request.input.keys().collect::<Vec<_>>(), ["system", "user"]);
         let system = request.input["system"].as_text().unwrap();
         let user = request.input["user"].as_text().unwrap();
         assert_eq!(system, ROUTER_SYSTEM);
@@ -481,10 +478,7 @@ fn router_prompt_drops_events_older_than_the_recent_window() {
     rig.event(0, "stale\n");
     rig.ask(30_000_000);
     rig.checked_request(30_000_000);
-    assert_eq!(
-        rig.requests[0].input["user"].as_text(),
-        Some("PRESENCE\n")
-    );
+    assert_eq!(rig.requests[0].input["user"].as_text(), Some("PRESENCE\n"));
 }
 
 #[test]
