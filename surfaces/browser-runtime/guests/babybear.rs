@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 const HISTORY: usize = 8;
 /// The most bytes of JSON for the page. The runtime takes 16 KiB for a text.
 const MAX_SHOWN: usize = 16_000;
+/// Of these, what the words get at least if there is also a lot to do.
+const MIN_SAY: usize = 1_000;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
@@ -52,7 +54,7 @@ struct Open {
 }
 
 /// What the page submits as JSON.
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 struct Submitted {
     #[serde(flatten)]
     turn: Turn,
@@ -75,6 +77,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "page.click" if payload["target"] == "babybear" => json!({"show": "poke"}),
             "page.submit" if payload["target"] == "babybear" => {
                 let text = payload["text"].as_str().unwrap_or_default();
+                let Ok(submitted) = serde_json::from_str::<Submitted>(text) else {
+                    // The newest question, though unreadable: an answer to the one
+                    // before it would be taken for its answer.
+                    let mut talk: Talk = read(ctx)?;
+                    talk.asked += 1;
+                    talk.open = None;
+                    keep(ctx, &talk)?;
+                    let shown = json!({"trouble": "I could not read that. Please ask again."});
+                    render(ctx, &manifest, shown, event)?;
+                    continue;
+                };
                 let Submitted {
                     mut turn,
                     cogent,
@@ -82,7 +95,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
-                } = serde_json::from_str(text).unwrap_or_default();
+                } = submitted;
                 if let (Some(path), true) = (&cogent, recall || kept.is_some()) {
                     let place = match kept {
                         Some(text) => json!({"keep": text}),
@@ -201,14 +214,24 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             }
             _ => continue,
         };
-        let args = json!({"target": "babybear", "text": fit(shown)});
-        act(ctx, &manifest, "page.render", args, event)?;
+        render(ctx, &manifest, shown, event)?;
     }
     Ok(())
 }
 
-/// `shown` as JSON that the page can take. The words give way first, then what comes last
-/// of what to do. A task is not done by halves.
+fn render<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    shown: Value,
+    event: &Event,
+) -> Result<(), HostError> {
+    let args = json!({"target": "babybear", "text": fit(shown)});
+    act(ctx, manifest, "page.render", args, event)?;
+    Ok(())
+}
+
+/// `shown` as JSON that the page can take. The words give way first, down to `MIN_SAY`,
+/// then what comes last of what to do. A task is not done by halves.
 fn fit(mut shown: Value) -> String {
     loop {
         let json = shown.to_string();
@@ -216,8 +239,9 @@ fn fit(mut shown: Value) -> String {
             return json;
         };
         let say = shown["say"].as_str().unwrap_or_default();
-        if !say.is_empty() {
-            let mut room = json!(say).to_string().len().saturating_sub(over + 2);
+        let takes = json!(say).to_string().len() - 2;
+        if takes > MIN_SAY {
+            let mut room = takes.saturating_sub(over).max(MIN_SAY) - "…".len();
             let fits = |c: &char| {
                 let takes = match c {
                     '"' | '\\' | '\n' | '\r' | '\t' => 2,
@@ -228,7 +252,8 @@ fn fit(mut shown: Value) -> String {
                 room = left.unwrap_or_default();
                 left.is_some()
             };
-            shown["say"] = say.chars().take_while(fits).collect::<String>().into();
+            let start: String = say.chars().take_while(fits).collect();
+            shown["say"] = (start + "…").into();
         } else if shown["do"].as_array_mut().and_then(Vec::pop).is_none() {
             shown = json!({"trouble": "That was too long for me to pass on. Please ask for less at once."});
         }
@@ -249,6 +274,11 @@ mod tests {
         assert_eq!(read["do"], json!(["hop"]));
         let many = fit(json!({"say": "Hi", "do": vec!["x".repeat(4096); 16]}));
         let read: Value = serde_json::from_str(&many).unwrap();
+        assert_eq!(read["do"].as_array().unwrap().len(), 3);
+        let both = fit(json!({"say": "é".repeat(5000), "do": vec!["x".repeat(4096); 16]}));
+        let read: Value = serde_json::from_str(&both).unwrap();
+        assert!(read["say"].as_str().unwrap().ends_with("é…"));
+        assert!((MIN_SAY - 1..=MIN_SAY).contains(&read["say"].as_str().unwrap().len()));
         assert_eq!(read["do"].as_array().unwrap().len(), 3);
         let task = json!({"chrome_task": {"id": "1", "task": "é".repeat(8000)}});
         assert!(fit(task).contains("trouble"));
