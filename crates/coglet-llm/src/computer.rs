@@ -101,7 +101,8 @@ fn local_time(_: std::time::SystemTime, _: &std::ffi::CStr) -> Option<String> {
 pub fn local_stamp(at: std::time::SystemTime) -> Option<String> {
     local_time(at, c"%Y-%m-%dT%H:%M:%S%z")
 }
-fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
+/// Host local date and time for a model, with the day of the week.
+pub fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
     local_time(now, c"%A, %Y-%m-%d %I:%M:%S %p (%H:%M:%S) %Z (UTC%z)")
 }
 

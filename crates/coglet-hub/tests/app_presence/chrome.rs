@@ -268,3 +268,163 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(web["steps"][2]["tool"], "browser.open");
     assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
 }
+
+/// The app offers `browser.task`, so the coglets do the task: from the request to a
+/// press with the app's card, and an answer that says it was sent.
+#[cfg(feature = "chrome-coglets")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coglets_do_a_whole_task_with_the_apps_catalog() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let root = tempfile::Builder::new()
+        .prefix("task-")
+        .tempdir_in(".")
+        .unwrap();
+    let root = Path::new(root.path().file_name().unwrap());
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let lock = StateLock::acquire(root).unwrap();
+    let hub = endpoint(vec![conversation::ALPN.to_vec()]).await;
+    let device = endpoint(vec![]).await;
+    let sample = clock::resume(root).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root, hub.id(), Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
+    let llm = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let runtime = Runtime::start(
+        root,
+        &lock,
+        kernel,
+        &hub,
+        Settings {
+            paired_device: device.id().to_string(),
+            face_coglet: format!("coglet:{}", SecretKey::generate().public()),
+            openai_scope: "openai.inference".into(),
+            model: "gpt-5.4".into(),
+            cleaner_model: "off".into(),
+            language: Some("en-US".into()),
+            tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
+            llm_endpoint: format!("http://{}/v1/chat/completions", llm.local_addr().unwrap()),
+        },
+        sample,
+        Some("hermetic-fixture-key".into()),
+    )
+    .await
+    .unwrap();
+    // Every operation the app can have, with the two that ask for coglets.
+    let mut catalog: Vec<Value> = coglet_llm::computer::CAPABILITIES
+        .iter()
+        .filter(|name| **name != "context.now")
+        .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
+        .collect();
+    catalog.push(json!({"name":"browser.press","parameters":{"type":"object"}}));
+    let mut app = register(
+        root,
+        json!({"kind":"register","domain":"computer","device":hub.id().to_string(),
+            "match_rules":[],"catalog":catalog}),
+    )
+    .await;
+
+    let pairing = runtime.face.handle().pairing().clone();
+    let service = runtime.face.clone();
+    let accept = tokio::spawn(async move {
+        let connection = hub.accept().await.unwrap().await.unwrap();
+        service.serve_connection(connection).await;
+    });
+    let addresses = pairing.addresses.iter();
+    let addr = iroh::EndpointAddr::from_parts(
+        pairing.hub.parse().unwrap(),
+        addresses.map(|a| iroh::TransportAddr::Ip(a.parse().unwrap())),
+    );
+    let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3])
+        .await
+        .unwrap();
+    let foreground = Message::ForegroundChanged {
+        seq: 1,
+        app_bundle_id: "com.google.Chrome".into(),
+        app_name: "Chrome".into(),
+        executable_name: "Google Chrome".into(),
+        process_tag: None,
+    };
+    conversation::write(&mut c.send, &foreground).await.unwrap();
+
+    let uses = |name: &str, args: Value| {
+        json!({"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function",
+            "function":{"name":name,"arguments":args.to_string()}}]})
+    };
+    let says = |text: &str| json!({"role":"assistant","content":text});
+    let words = "Send the form on a.example in Chrome";
+    say(&mut c, "web", words).await;
+    let script = [
+        uses("chrome_task", json!({"task": words})),
+        uses("open", json!({"url":"https://a.example/"})),
+        uses("commit", json!({"tab_id":1,"ref":"e2","summary":"Send it"})),
+        // The Checker, before the press.
+        says("{\"ok\":true}"),
+        says("I sent the form."),
+        // The Checker, before the answer.
+        says("{\"ok\":true}"),
+        // A second task in the same turn is refused.
+        uses("chrome_task", json!({"task": "Send it again"})),
+        says("I sent the form."),
+    ];
+    let model = tokio::spawn(async move {
+        let mut seen = Vec::new();
+        for message in script {
+            let (stream, body) = request(&llm, "/v1/chat/completions").await;
+            seen.push(body);
+            let reply = json!({"choices":[{"message":message}]}).to_string();
+            response(stream, "application/json", reply.as_bytes()).await;
+        }
+        seen
+    });
+    let page = json!({"tab_id":1,"nav_seq":4,"url":"https://a.example/","title":"A","truncated":false,
+        "nodes":[{"ref":"e2","role":"button","name":"Send","interactive":true,"disabled":false}]});
+    let mut pressed = Vec::new();
+    let answering = async {
+        loop {
+            let call: Value = socket::read(&mut app).await.unwrap();
+            assert_eq!(call["turn_id"], "web");
+            let result = match call["capability"].as_str().unwrap() {
+                "browser.press" => {
+                    pressed.push(call["arguments"].clone());
+                    json!({"nav_seq":5,"url":"https://a.example/sent"})
+                }
+                "browser.open" | "browser.snapshot" => page.clone(),
+                "browser.extract" => {
+                    json!({"tab_id":1,"nav_seq":4,"text":"Send","truncated":false})
+                }
+                other => panic!("unexpected call: {other}"),
+            };
+            let reply = json!({"kind":"tool_result","id":call["id"],"result":result});
+            socket::write(&mut app, &reply).await.unwrap();
+        }
+    };
+    let spoken = tokio::select! {
+        () = answering => unreachable!(),
+        spoken = async {
+            loop {
+                match timeout(Duration::from_secs(40), c.next()).await.unwrap().unwrap() {
+                    Message::SpeechReply { text, .. } if !text.is_empty() => return text,
+                    Message::TurnDone { .. } => return String::new(),
+                    _ => {}
+                }
+            }
+        } => spoken,
+    };
+    assert_eq!(spoken, "I sent the form.");
+    let press = json!({"tab_id":1,"nav_seq":4,"ref":"e2","summary":"Send it"});
+    assert_eq!(pressed, [press]);
+    let seen = model.await.unwrap();
+    // The planner has one Chrome tool, and the coglets know the day and the language.
+    let tools = seen[0]["tools"].to_string();
+    assert!(tools.contains("chrome_task") && !tools.contains("chrome_open"));
+    assert!(!tools.contains("press\""), "{tools}");
+    let asked = seen[1]["messages"].to_string();
+    assert!(asked.contains("Local time as they asked") && asked.contains("en-US"));
+    let last = seen.last().unwrap()["messages"].to_string();
+    assert!(last.contains("one_task"), "{last}");
+
+    c.connection.close(0u32.into(), b"done");
+    accept.await.unwrap();
+    runtime.shutdown().await;
+    device.close().await;
+}

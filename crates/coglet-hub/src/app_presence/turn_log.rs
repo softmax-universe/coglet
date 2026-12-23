@@ -97,6 +97,8 @@ struct Body {
     steps: Vec<Value>,
     bytes: usize,
     dropped: usize,
+    /// How many steps were kept when one that read private things was dropped.
+    private_from: Option<usize>,
 }
 
 impl TurnLog {
@@ -110,10 +112,13 @@ impl TurnLog {
         if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
         }
-        let bytes = step.to_string().len();
+        let bytes = kept_bytes(&step);
         let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         if body.bytes + bytes > LINE {
             body.dropped += 1;
+            if reads_private(&step) && body.private_from.is_none() {
+                body.private_from = Some(body.steps.len());
+            }
         } else {
             body.bytes += bytes;
             body.steps.push(step);
@@ -147,10 +152,12 @@ fn write(root: &Path, body: Body) {
 fn line(body: Body) -> Value {
     let mut fields = body.fields;
     let (mut steps, mut private) = (Vec::new(), false);
-    for mut step in body.steps {
+    for (n, mut step) in body.steps.into_iter().enumerate() {
+        private |= body.private_from.is_some_and(|from| n >= from);
         private |= hide_private(&mut step, private);
         steps.push(clean(step));
     }
+    private |= body.private_from.is_some();
     if private && let Some(reply) = fields.get_mut("reply") {
         *reply = outline(reply);
     }
@@ -213,16 +220,35 @@ fn outline(value: &Value) -> Value {
     }
 }
 
-/// Visits and cookies are asked for one task, and do not outlive it here. Once
-/// a turn has read them (`already`), the model's words can repeat them, so those
-/// are outlined too. Says whether this step read or named any.
-fn hide_private(step: &mut Value, already: bool) -> bool {
+/// About how long a step's line is once `clean` has cut its texts.
+fn kept_bytes(value: &Value) -> usize {
+    match value {
+        Value::Object(fields) => {
+            let sizes = fields
+                .iter()
+                .map(|(name, v)| name.len() + 4 + kept_bytes(v));
+            2 + sizes.sum::<usize>()
+        }
+        Value::Array(items) => 2 + items.iter().map(|v| 1 + kept_bytes(v)).sum::<usize>(),
+        Value::String(text) if text.len() > TEXT => TEXT + 32,
+        other => other.to_string().len(),
+    }
+}
+
+fn reads_private(step: &Value) -> bool {
     const PRIVATE: [&str; 3] = [
         "browser.history",
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    let reads = step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t));
+    step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t))
+}
+
+/// Visits and cookies are asked for one task, and do not outlive it here. Once
+/// a turn has read them (`already`), the model's words can repeat them, so those
+/// are outlined too. Says whether this step read or named any.
+fn hide_private(step: &mut Value, already: bool) -> bool {
+    let reads = reads_private(step);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
         // Its answer comes from everything that the coglets read.
@@ -564,5 +590,47 @@ mod tests {
         });
         assert!(lines[0].to_string().len() < LINE + 4096);
         assert!(lines[0]["steps_dropped"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_dropped_step_still_hides_what_came_of_it() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step("model", json!({"text": "Looking."}));
+            for _ in 0..200 {
+                log.step(
+                    "chrome",
+                    json!({"tool": "browser.extract", "result": "x".repeat(TEXT)}),
+                );
+            }
+            log.step(
+                "chrome",
+                json!({"tool": "browser.history", "result": "y".repeat(TEXT)}),
+            );
+            log.step("model", json!({"text": "You visited secret.example"}));
+            log.set("reply", json!("You visited secret.example"));
+        });
+        let line = lines[0].to_string();
+        assert!(line.contains("Looking."));
+        assert!(
+            !line.contains("secret.example") && !line.contains("yyyy"),
+            "a visit is in the log"
+        );
+    }
+
+    /// Only the start of a long text is kept, so only that counts.
+    #[test]
+    fn long_results_do_not_push_out_later_steps() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            for _ in 0..80 {
+                log.step(
+                    "chrome",
+                    json!({"tool": "browser.extract", "result": "x".repeat(20 * TEXT)}),
+                );
+            }
+        });
+        assert_eq!(lines[0]["steps_dropped"], Value::Null);
+        assert_eq!(lines[0]["steps"].as_array().unwrap().len(), 80);
     }
 }

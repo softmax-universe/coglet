@@ -40,6 +40,9 @@ const SHORTEST_CARD: Duration = Duration::from_secs(30);
 /// Left after the coglets' work in Chrome, so that the planner can still answer.
 #[cfg(feature = "chrome-coglets")]
 const TO_ANSWER: Duration = Duration::from_secs(40);
+/// The same, plus time for the coglets to say what they have. They use no tools in it.
+#[cfg(feature = "chrome-coglets")]
+const TO_REPORT: Duration = Duration::from_secs(75);
 
 /// How long to wait for the app to answer one browser call with `left` of the
 /// turn to go. `None` means too little time remains to send it.
@@ -489,7 +492,10 @@ async fn run_turn(
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let steps = log.clone();
             #[cfg(feature = "chrome-coglets")]
-            let (coglet_model, coglet_endpoint) = (model.clone(), llm_endpoint.clone());
+            let (coglet_model, coglet_endpoint, coglet_language) =
+                (model.clone(), llm_endpoint.clone(), language.clone());
+            #[cfg(feature = "chrome-coglets")]
+            let mut had_task = false;
             #[cfg(not(feature = "chrome-coglets"))]
             let _ = coglets;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
@@ -551,6 +557,12 @@ async fn run_turn(
                         if let (coglet_llm::computer::browser::TASK, Some(offered)) =
                             (cap, &coglets)
                         {
+                            use coglet_llm::computer::browser::{MAY_HAVE_ACTED, ONE_TASK};
+                            if std::mem::replace(&mut had_task, true) {
+                                return Ok(json!({"error": ONE_TASK}));
+                            }
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
                             let task = super::chrome::Task {
                                 offered,
                                 model: &coglet_model,
@@ -559,6 +571,8 @@ async fn run_turn(
                                 task: args["task"].as_str().unwrap_or(&text),
                                 words: &text,
                                 facts: coglet_llm::computer::context::facts(&context),
+                                language: coglet_language.as_deref(),
+                                left: left.saturating_sub(TO_REPORT),
                             };
                             let mut browser = |cap: &str, args: serde_json::Value| {
                                 let result = perform(cap, args.clone())?;
@@ -567,9 +581,15 @@ async fn run_turn(
                             };
                             return Ok(match task.run(&mut browser, &|| active(TO_ANSWER)) {
                                 Ok(answer) => json!({"answer": answer}),
-                                Err(error) => {
-                                    log.step("chrome_failed", json!({"error":error}));
-                                    json!({"error": if active(Duration::ZERO) { "unavailable" } else { "cancelled" }})
+                                Err(failed) => {
+                                    log.step("chrome_failed", json!({"error":failed.reason,"may_have_acted":failed.may_have_acted}));
+                                    json!({"error": if failed.may_have_acted {
+                                        MAY_HAVE_ACTED
+                                    } else if active(Duration::ZERO) {
+                                        "unavailable"
+                                    } else {
+                                        "cancelled"
+                                    }})
                                 }
                             });
                         }

@@ -86,6 +86,7 @@ public final class BrowserTurnTools {
 
     private let adapter: @MainActor () -> BrowserBridgeAdapter
     private let currentTurn: @MainActor () -> String?
+    private let wholeTasks: @MainActor () -> Bool
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
@@ -101,8 +102,10 @@ public final class BrowserTurnTools {
     public private(set) var stoppedRequest: String?
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
-                currentTurn: @escaping @MainActor () -> String?) {
+                currentTurn: @escaping @MainActor () -> String?,
+                wholeTasks: @escaping @MainActor () -> Bool) {
         self.adapter = adapter
+        self.wholeTasks = wholeTasks
         self.currentTurn = currentTurn
     }
 
@@ -140,6 +143,8 @@ public final class BrowserTurnTools {
 
     public func perform(_ operation: String, _ arguments: [String: Any], turn: String?) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
+        // The router may not have heard yet that the person turned this off.
+        guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
         guard let turn, turn == currentTurn() else { return Self.failure("cancelled") }
         guard JSONSerialization.isValidJSONObject(arguments),
               let data = try? JSONSerialization.data(withJSONObject: arguments),

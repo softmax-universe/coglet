@@ -87,20 +87,21 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
     )
     .await;
     assert_eq!(frame["kind"], "rejected");
-    // More entries than CAPABILITIES.len(): refused.
+    // More entries than there are operations: refused.
     let mut excess: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
+    excess.push(entry("browser.press"));
     excess.push(entry("display.show"));
-    assert_eq!(excess.len(), coglet_llm::computer::CAPABILITIES.len() + 1);
     let frame = register(root_path, &hub_id, excess).await;
     assert_eq!(frame["kind"], "rejected");
-    // The full catalog is accepted.
-    let full: Vec<Value> = coglet_llm::computer::CAPABILITIES
+    // The full catalog is accepted, with the press that only the coglets use.
+    let mut full: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
+    full.push(entry("browser.press"));
     let frame = register(root_path, &hub_id, full).await;
     assert_eq!(frame, json!({"kind":"registered","domain":"computer"}));
 

@@ -94,6 +94,7 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     private var turn: String?
+    private var wholeTasks = true
     private var lamp: [String: Any] { ["url": "https://shop.example/lamps"] }
 
     private var receipt: [String: Any] {
@@ -107,7 +108,8 @@ final class BrowserTurnToolsTests: XCTestCase {
             consent: person, requestTimeoutNs: 5_000_000_000)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
-        return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn }), adapter, chrome)
+        return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn },
+                                 wholeTasks: { [unowned self] in self.wholeTasks }), adapter, chrome)
     }
     private func code(_ result: [String: Any]) -> String? { result["error"] as? String }
     private func wait(for chrome: Extension, _ ready: ([String]) -> Bool) async throws {
@@ -556,6 +558,12 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(refused), "invalid_argument")
         let task = await tools.perform(BrowserTurnTools.task, ["task": "x"], turn: "a")
         XCTAssertEqual(code(task), "unsupported")
+        // Turning the setting off counts at once, before the router hears of it.
+        wholeTasks = false
+        let off = await tools.perform("browser.press", button, turn: "a")
+        XCTAssertEqual(code(off), "turned_off")
+        let cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
     }
 
     func testAnExtensionThatCannotQueryIsOutdated() async {

@@ -31,7 +31,7 @@ hub says so on its error output.
 | `route`, `app_in_front` | Which part answered, and the app that was in front |
 | `outcome` | `done`, `failed`, `cancelled`, `timed_out`, `no_route`, `too_many_turns`, `stale` or `not_finished` |
 | `reply`, `error`, `planner_error` | What it said, or why it could not |
-| `steps` | In order: `context` (what the model was offered), `model` (one per model call, with tokens and time), `tool` (arguments and the result the model saw), `tool_failed` and `model_refused` |
+| `steps` | In order: `context` (what the model was offered), `model` (one per model call, with tokens and time), `tool` (arguments and the result the model saw), `tool_failed` and `model_refused`. A task done by the coglets in Chrome adds a `chrome` step for each operation, before the `tool` step for the whole task, and `chrome_failed` if it ended without an answer |
 
 A field keeps at most 16 KiB and a line about 2 MiB; `steps_dropped` counts the
 rest.

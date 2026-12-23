@@ -144,7 +144,7 @@ impl Bridge {
             .map_err(|_| "registration failed")?;
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register"
-            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len()
+            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len() + 1
             || (reg.domain != "computer" && !reg.catalog.is_empty())
         {
             return Err("invalid registration".into());
@@ -152,7 +152,8 @@ impl Bridge {
         let mut caps = std::collections::BTreeSet::new();
         for cap in &reg.catalog {
             let name = cap["name"].as_str().ok_or("invalid capability")?;
-            if !coglet_llm::computer::CAPABILITIES.contains(&name)
+            // The planner never gets `PRESS`, so it is not one of its capabilities.
+            if !(coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS)
                 || !caps.insert(name)
                 || cap["parameters"]["type"] != "object"
             {
