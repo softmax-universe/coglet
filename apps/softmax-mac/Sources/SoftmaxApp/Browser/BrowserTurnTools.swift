@@ -41,7 +41,7 @@ public final class BrowserTurnTools {
         "browser.press": "Press a button that sends, buys or deletes, approved each time"
     ]
     /// Offered in the catalog alone: it asks the router to do whole Chrome tasks with its
-    /// coglets (ADR-0068). They call the operations above.
+    /// coglets (ADR-0069). They call the operations above.
     public nonisolated static let task = "browser.task"
     /// The commit step each of these stands for, and the arguments that belong to the step.
     private nonisolated static let commitSteps: [String: (kind: String, fields: [String])] = [

@@ -72,7 +72,7 @@ and the other ADR status decisions remain separate.
 | 0064 | [Edit any page in Chrome](0064-edit-any-page-in-chrome.md) | Accepted; amends ADR-0049 and ADR-0057 with edits to what a page shows, as checked CSS and HTML, with undo |
 | 0065 | [Find and tidy the person's own tabs](0065-tidy-the-persons-tabs.md) | Accepted; amends ADR-0061 so a request can list, show, close, group and move the tabs the person has open |
 | 0067 | [Videos, pictures, saved text and watched pages in Chrome tasks](0067-videos-pictures-and-saved-text-in-chrome.md) | Accepted; amends ADR-0057 with video controls, one picture of a page, new text files in Downloads and pages that Chrome looks at again |
-| 0068 | [Coglets do whole tasks in Chrome](0068-coglets-do-chrome-tasks.md) | Accepted; amends ADR-0057 so that coglets do Chrome tasks and may press a button that sends, buys or deletes after a card for each press |
+| 0069 | [Coglets do whole tasks in Chrome](0069-coglets-do-chrome-tasks.md) | Accepted; amends ADR-0057 so that coglets do Chrome tasks and may press a button that sends, buys or deletes after a card for each press |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,
