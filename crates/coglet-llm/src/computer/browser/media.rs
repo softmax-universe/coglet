@@ -124,7 +124,7 @@ pub(super) fn advice(capability: &str, code: &str) -> Option<&'static str> {
             "No picture of that kind was found. It may be inside a frame or made of many small parts, which can't be seen. Use the words on the page, and say that you could not see it."
         }
         ("browser.picture", "permission_denied") => {
-            "That picture is in a pop-up that may ask for a sign-in, so it can't be seen. Say so."
+            "That picture can't be seen: Softmax may not use the site, or it is in a pop-up that may ask for a sign-in. Say so."
         }
         ("browser.picture", "conflict") => "The page changed. Look again without a ref.",
         ("browser.save_text", "deadline_exceeded") => {

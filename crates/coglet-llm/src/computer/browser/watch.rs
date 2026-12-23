@@ -16,7 +16,7 @@ pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Valu
                 "name": {"type": "string", "description": "What the notification says it is about, such as Nova lamp under 50 euros."},
                 "xpath": {"type": "string", "description": "The part to read, tried with chrome_query first. Use an id, a class or a label near it, never the text that is there now."},
                 "when": {"type": "string", "enum": ["changes", "below", "above", "says", "gone"], "description": "below and above compare the first number in the part. says and gone look for a text in it."},
-                "value": {"type": "string", "description": "The number or the text. Leave out for changes."},
+                "value": {"type": "string", "description": "The text, or a plain number such as 1299.50. Leave out for changes."},
                 "every_min": {"type": "integer", "description": "Minutes between looks, 15 to 10080. 60 if left out."}
             }),
             json!(["tab_id", "name", "xpath", "when"]),
@@ -87,13 +87,16 @@ pub(super) fn advice(capability: &str, code: &str) -> Option<&'static str> {
             "Nothing is being watched: that XPath finds no text. Try it with chrome_query first."
         }
         ("browser.watch", "invalid_argument") => {
-            "Nothing is being watched. below and above need a number as value and one in the part. says and gone need a text, changes takes none. every_min is 15 to 10080."
+            "Nothing is being watched. Check the XPath with chrome_query. below and above need a number as value and one in the part. says and gone need a text, changes takes none. every_min is 15 to 10080."
         }
         ("browser.watch", "resource_exhausted") => {
-            "Nothing new is being watched: 20 is the most. List them with chrome_watches and ask which to stop."
+            "Nothing new is being watched. Either 20 watches are running, which chrome_watches shows, and the person has to choose one to stop, or the XPath took too long and has to be simpler."
         }
         ("browser.watch", "permission_denied") => {
-            "Nothing is being watched. Sensitive sites are never opened in the background."
+            "Nothing is being watched. Softmax may not use this site, or it is a sensitive one, and those are never opened in the background."
+        }
+        ("browser.watch", "deadline_exceeded") => {
+            "It may be watched or not. List them with chrome_watches before you try again."
         }
         ("browser.watches", "not_found") => "There is no such watch. List them again.",
         _ => return None,
