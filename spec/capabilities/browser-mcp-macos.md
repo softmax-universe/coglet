@@ -140,7 +140,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      is on the lists of verbs and actions that apply outside dialogs. In any other
      dialog, a button without a name, or whose name is on those lists or on a longer
      one for dialogs, is refused. A bare answer such as OK, Yes, Save, Accept or
-     Continue works only in such a dialog, and only if something can be picked in it. `dismiss_banner` follows its own rules for closing.
+     Continue works only in such a dialog, and only if something can be picked in it.
+     `dismiss_banner` follows its own rules for closing.
      An option of a dropdown is refused if the dropdown is a menu of actions and the
      option is one of the sensitive verbs or words above.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
