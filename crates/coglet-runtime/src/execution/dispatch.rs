@@ -397,10 +397,6 @@ impl RuntimeService {
         *original = candidate;
         Ok(())
     }
-    /// Staged rows that the next step will consume.
-    pub(crate) fn has_staged_inbox(&self) -> bool {
-        self.state.staged_boundary.is_some()
-    }
     pub(crate) fn surface_epoch(&self, surface: &str) -> u64 {
         self.state.surface_epochs.get(surface).copied().unwrap_or(0)
     }
