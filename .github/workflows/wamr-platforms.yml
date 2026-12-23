@@ -44,9 +44,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  # Only push/main shares a branch slot; PRs stay event-isolated.
+  # Finish the active main run. GitHub replaces only its pending successor.
   group: wamr-platforms-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Preserve the required context and fail closed on every bounded platform job.
   apple:

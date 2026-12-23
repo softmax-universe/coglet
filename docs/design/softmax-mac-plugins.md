@@ -205,8 +205,27 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
 - **Live verification:** signed `softmax-mac-v0.0.1-rc30` aborted on opening a
   movie surface (web and image surfaces worked): it used SwiftUI `VideoPlayer`
   and did not link `AVKit.framework`. `release.py` and the deep CI Release build
-  now fail if AVKit is not linked. A signed, notarized build containing the fix
-  has not yet been re-exercised live.
+  now fail if AVKit is not linked.
+
+  Re-checked 2026-12-23 on `daveey-mini-1` (macOS 27.2.1, 26B131) with the
+  installed, notarized 0.0.1-rc32 (build 949), which links `AVKit.framework`:
+  - **Pass:** an H.264 `file://` movie opened in a surface and played to the end
+    of its 60 s timeline; same process before and after, no new crash report
+    ([playing](../evidence/softmax-mac-rc32/movie-playing.png),
+    [ended](../evidence/softmax-mac-rc32/movie-ended.png)).
+  - **Unverified:** disabling Display Surfaces closes open surfaces (changing the
+    setting was not yet permitted).
+  - **Pass:** Settings → Plugins lists the three built-ins and the Baby Bear Room
+    adapter, and Connections & Advanced has no second External Adapters block
+    ([built-ins](../evidence/softmax-mac-rc32/plugins-built-in.png),
+    [adapters](../evidence/softmax-mac-rc32/plugins-adapters.png),
+    [connections](../evidence/softmax-mac-rc32/connections-advanced.png)).
+  - **Unverified:** a plugin toggle persists across relaunch (same permission).
+  - **Pass:** Screen Sharing shows the seeded "Mac Mini One" → `daveey-mini-1`
+    ([computers](../evidence/softmax-mac-rc32/screen-sharing-computers.png)).
+  - **Defect seen:** Baby Bear Room showed "Unable to start — retrying" while an
+    orphaned copy of the adapter (parent PID 1) still held its lock file. That
+    the lock causes the failure is inferred, not tested.
 
 ### Follow-ups
 

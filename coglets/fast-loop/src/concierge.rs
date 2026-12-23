@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const MAX_PROMPT_BYTES: usize = 10_000;
+// A supplied prompt is kept for hedging; bound its escaped size so that the
+// checkpoint stays under MAX_STATE_BYTES.
+const MAX_ENCODED_PROMPT_BYTES: usize = 16 * 1024;
 const HISTORY: usize = 5;
 const STATE_PATH: &str = "/data/concierge.json";
 const MAX_STATE_BYTES: usize = 24 * 1024;
@@ -26,6 +29,9 @@ pub(super) struct Concierge {
     stop_gen: u64,
     #[serde(skip)]
     changed: bool,
+    /// This wake's opted-in `(system, user)` prompt.
+    #[serde(skip)]
+    pub(super) prompt: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +51,9 @@ struct Pending {
     epoch: u64,
     #[serde(default)]
     stop_gen: u64,
+    /// Set for a supplied prompt: `data` is then its user part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    system: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -132,15 +141,34 @@ pub(super) fn status(p: &Value) -> bool {
 }
 
 impl Router {
+    fn concierge_system(&self) -> String {
+        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
+        format!("{POLICY}{}", json!(skills))
+    }
+
+    fn concierge_request(&self, pending: &Pending, asked_again: bool) -> Value {
+        match &pending.system {
+            Some(system) => json!({"system":system,"user":pending.data}),
+            None => {
+                json!({"system":self.concierge_system(),"user":pending.data,"asked_again":asked_again})
+            }
+        }
+    }
+
     fn concierge_call<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
         s: &mut State,
         mut pending: Pending,
     ) -> Result<Option<Pending>> {
-        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
-        let system = format!("{POLICY}{}", json!(skills));
-        if system.len() + pending.data.len() > MAX_PROMPT_BYTES {
+        let system = pending
+            .system
+            .clone()
+            .unwrap_or_else(|| self.concierge_system());
+        if system.len() + pending.data.len() > MAX_PROMPT_BYTES
+            || pending.system.is_some()
+                && json!([system, pending.data]).to_string().len() > MAX_ENCODED_PROMPT_BYTES
+        {
             return Ok(None);
         }
         s.asked_again = s.tried.ask(
@@ -153,7 +181,7 @@ impl Router {
             correlation_id: pending.correlation.clone(),
             capability: "llm.complete".into(),
             model: "concierge".into(),
-            input: map(json!({"system":system,"user":pending.data,"asked_again":s.asked_again}))?,
+            input: map(self.concierge_request(&pending, s.asked_again))?,
         };
         if ctx.llm(&request).is_err() {
             return Ok(None);
@@ -195,16 +223,13 @@ impl Router {
         }
         pending.hedge_at = None;
         s.concierge.changed = true;
-        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
         let id = ctx.next_id()?;
         let request = LlmRequest {
             id: id.clone(),
             correlation_id: pending.correlation.clone(),
             capability: "llm.complete".into(),
             model: "concierge".into(),
-            input: map(
-                json!({"system":format!("{POLICY}{}",json!(skills)),"user":pending.data,"asked_again":s.asked_again}),
-            )?,
+            input: map(self.concierge_request(pending, s.asked_again))?,
         };
         if ctx.llm(&request).is_ok() {
             pending.hedge_id = Some(id);
@@ -261,12 +286,18 @@ impl Router {
         if let Some(activity) = s.owner.context(ctx.logical_time) {
             data["owner_activity"] = json!(activity);
         }
+        // A supplied prompt is complete: no factory summary may be loaded into it.
+        let (system, data, loaded) = match &s.concierge.prompt {
+            Some((system, user)) => (Some(system.clone()), user.clone(), true),
+            None => (None, data.to_string(), false),
+        };
         let pending = Pending {
             id: String::new(),
             correlation: e.correlation_id.clone(),
             user: user.clone(),
-            data: data.to_string(),
-            loaded: false,
+            data,
+            loaded,
+            system,
             hedge_id: None,
             hedge_at: None,
             failed_ids: Vec::new(),

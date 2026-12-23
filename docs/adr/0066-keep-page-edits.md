@@ -44,4 +44,4 @@ edits to a later decision.
   controls yet.
 - Sites that change their structure lose edits to single parts. Looks and style sheets last longer.
 - A tab that was open while the extension updated follows the list again only after a reload.
-- Kept edits still have no buttons or scripts of their own (ADR-0049).
+- Kept edits still have no buttons or scripts of their own. ADR-0073 allows scripts, but not kept ones.

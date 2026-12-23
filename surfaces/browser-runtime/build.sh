@@ -7,11 +7,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/../../target/browser-runtime}"
 rm -rf build
 mkdir build
 cp -r web build/web
-# Softmax's home page with the bear in the corner: for everybody who tries Babybear, and
-# at the plain address of Cogora's public host.
-home() { sed "s|</body>|$2&|" pages/home.html > "build/web/$1.html"; }
-home test '<coglet-babybear floating hidden cogent="cogent"></coglet-babybear><script type="module" src="/runtime/js/babybear.js"></script>'
-home cogent '<script src="/runtime/js/connect.js" async></script>'
+node dev/pages.mjs
 # The Mac app's own file, so the two faces cannot drift apart.
 { printf 'export default '; cat ../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json; } \
   > build/web/js/babybear/expressions.js

@@ -115,10 +115,6 @@ public final class OverlaySpeechPacer {
         self.onPauseChanged = onPauseChanged
     }
 
-    public var pendingBeats: [OverlayPacedBeat] {
-        beatOrder.compactMap { beatsByOverlayID[$0] }.filter { !$0.released }
-    }
-
     public var releasedOverlayIDs: [String] {
         beatOrder.compactMap { id in
             guard let beat = beatsByOverlayID[id], beat.released, beat.partID == nil else { return nil }

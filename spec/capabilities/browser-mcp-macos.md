@@ -351,11 +351,16 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
 - **Restart after Stop:** The app MAY send `can_restart: true` with `task.begin`. If the
-  person stops that task, the extension shows that it is stopped until they click the
-  toolbar icon again, and then sends `{"type": "restart"}` once. The extension MUST NOT
+  person stops that task, the extension shows for a limited time that it is stopped. If they
+  click the toolbar icon in that time, it sends `{"type": "restart"}` once. The extension MUST NOT
   send it otherwise, because an older app closes the connection. A restart carries no
   authority. The app MUST start a new task from the person's own request, MUST NOT resume
   the stopped one, and MUST ask again for every approval.
+- **Turning the extension off:** While no task runs, a click on the toolbar icon MAY turn the
+  whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
+  icon MUST show it. While it is off, the extension MUST answer every request except
+  `task.end` with `permission_denied` and the message "Softmax is turned off in the
+  extension". It MUST NOT run a task, show a face or listen to keys.
 
 ### Closed browser wire types
 
