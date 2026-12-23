@@ -417,6 +417,8 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
+        // Requests that came after `log_interrupted`.
+        self.log_interrupted();
     }
 }
 impl Drop for Runtime {

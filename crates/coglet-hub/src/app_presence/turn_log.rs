@@ -101,14 +101,15 @@ impl Logs {
             began: Instant::now(),
             body: Mutex::default(),
         }));
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        open.retain(|entry| entry.strong_count() > 0);
-        open.push(Arc::downgrade(&log.0));
-        drop(open);
         let at = coglet_llm::computer::local_stamp(SystemTime::now());
         log.set("at", json!(at));
         log.set("turn", json!(turn));
         log.set("hub", json!(env!("CARGO_PKG_VERSION")));
+        // Only now, because `finish` may write it from here on.
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|entry| entry.strong_count() > 0);
+        open.push(Arc::downgrade(&log.0));
+        drop(open);
         log
     }
 }

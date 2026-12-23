@@ -911,6 +911,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         tokio::select! {
             result=&mut operator_task=> {
+                if let Some(runtime) = &app_runtime { runtime.log_interrupted(); }
                 gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
                 if let Some(task) = gateway_task { let _ = task.await?; }
                 result??; return Err("operator listener ended unexpectedly".into());
