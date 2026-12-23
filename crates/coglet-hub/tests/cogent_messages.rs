@@ -52,7 +52,7 @@ fn start_with(namespace: &Value, configure: impl FnOnce(&mut Value)) -> String {
     std::fs::write(&path, namespace.to_string()).unwrap();
     let pin = json!({"grant_generation": 1, "delegation_generation": 1});
     let targets: serde_json::Map<String, Value> = (1..=5).map(|n| (id(n), pin.clone())).collect();
-    let config = json!({
+    let mut config = json!({
         "hub": "unused", "device": "unused", "hub_addr": "127.0.0.1:1",
         "authority_path": dir.path().join("authority.db"),
         "validator_path": dir.path().join("validator"),
