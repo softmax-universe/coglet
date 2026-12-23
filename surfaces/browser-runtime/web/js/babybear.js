@@ -137,16 +137,19 @@ class Babybear extends HTMLElement {
 
   #listen(held) {
     this.#quiet();
-    const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, (text, trouble) => {
-      if (trouble) this.#bubble.textContent = trouble;
+    const hears = (text) => {
+      this.#bubble.textContent = text;
+      if (!text) this.#show("listening");
+    };
+    const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
+      if (!text) this.#bubble.textContent = trouble ?? "";
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : "idle");
       this.#ask(text, true);
     });
     this.#mic.setAttribute("aria-pressed", "true");
-    this.#show("listening");
     return mine;
   }
 
@@ -154,19 +157,26 @@ class Babybear extends HTMLElement {
    *  only once the key was held for a moment, so that no slip reaches the microphone. */
   #holdToTalk() {
     let hold; // {timer, listening} from when Option goes down until it is let go
-    const drop = () => {
+    const drop = (why) => {
       if (!hold) return;
-      clearTimeout(hold.timer);
-      hold.listening?.cancel();
+      const { timer, listening } = hold;
       hold = undefined;
+      clearTimeout(timer);
+      if (!listening || this.#listening !== listening) return;
+      listening.cancel();
+      this.#bubble.textContent = `I stopped listening, because ${why}.`;
     };
     addEventListener("keydown", (event) => {
-      if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) return drop();
+      if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return drop(`the key ${event.key} was pressed`);
+      }
       if (event.repeat || hold) return;
       const mine = hold = {};
       mine.timer = setTimeout(async () => {
-        const can = await canListen(this.hasAttribute("on-device"));
-        if (can && hold === mine && this.isConnected && !this.hidden) mine.listening = this.#listen(true);
+        const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
+        if (hold !== mine || !this.isConnected || this.hidden) return;
+        if (can) mine.listening = this.#listen(true);
+        else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
       }, HOLD);
     }, true);
     addEventListener("keyup", (event) => {
@@ -179,8 +189,8 @@ class Babybear extends HTMLElement {
       this.#show("thinking");
       listening.finish();
     }, true);
-    addEventListener("pointerdown", drop, true);
-    addEventListener("blur", drop);
+    addEventListener("pointerdown", () => drop("of a click"), true);
+    addEventListener("blur", () => drop("something else took the keyboard"));
   }
 
   #ask(text, voice) {

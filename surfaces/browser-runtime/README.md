@@ -84,9 +84,11 @@ Everywhere else the element is hidden and its coglet is stopped.
   aloud with a system voice, not the app's. Submitting, talking and Escape
   interrupt an answer. The app's own key, the right Option, reaches the page too, so
   while the app runs use the left one.
+- **What it heard** shows above the bear while you talk. If nothing came of it, the
+  bear says why.
 - **Where the sound goes**: speech is recognized on this computer if the browser can
-  do that. Otherwise the browser sends the sound to its maker's service, Chrome to
-  Google's. With the attribute `on-device` that never happens, and there is no
+  do that. If not, or once that got nothing, the browser sends the sound to its maker's
+  service, Chrome to Google's. With the attribute `on-device` that never happens, and there is no
   microphone where the browser cannot do without.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
   its flat bear in a browser without a graphics processor. `build.sh` copies the
@@ -103,11 +105,11 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
-- **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
-  because its element has the attribute `always`. It talks to `cogent` below the
-  user's path, or to another with `?cogent=PATH`.
+- **To try it**: `web/test.html` shows Babybear while the app does not run. It talks to
+  `cogent` below the user's path, or to another with `?cogent=PATH`.
 - **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
-  serves the live page on this computer with the bear in its corner. Whoever can open
+  serves the live page on this computer with the bear in its corner, while the app does
+  not run. Whoever can open
   it acts as the token's user, so it binds to loopback and refuses other web pages.
 
 ## Softmax Connect
