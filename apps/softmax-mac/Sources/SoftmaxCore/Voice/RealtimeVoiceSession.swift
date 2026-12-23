@@ -52,6 +52,8 @@ import FoundationNetworking
     public var transcriptionOnly = false {
         didSet { if transcriptionOnly != oldValue { close() } }
     }
+    /// Read when a socket opens. Nil leaves the language to the provider.
+    public var language = VoiceLanguage.preferred()
     public var isReady: Bool { ready }
     private var committed: Utterance?
     private var commitDeadline: Task<Void, Never>?
@@ -116,6 +118,7 @@ import FoundationNetworking
             formatter.timeZone = .current
             formatter.dateFormat = "yyyy-MM-dd HH:mm:ss ZZZZZ"
             let localTime = "Current local date/time at session start: \(formatter.string(from: Date())) (\(TimeZone.current.identifier)). Use this timezone for temporal questions."
+            let context = [localTime, language?.instruction].compactMap { $0 }.joined(separator: " ")
             if let nativeFactory {
                 settingUp = true
                 let id = NativeIDs().next()
@@ -127,7 +130,7 @@ import FoundationNetworking
                     else { gemini = GeminiLiveTransport(session: id, browserOnly: true) }
                     // Authenticated startup precedes the first observation.
                     if let utteranceID, turn != nil { onEvent?(.start(utterance: utteranceID, positionMs: 0)) }
-                    media.enqueue(.setup(model: token.model, instructions: "You are Babybear, a warm, concise spoken desktop companion. Tools propose bounded browser work, not proof of success. Report only verified results. \(localTime)"))
+                    media.enqueue(.setup(model: token.model, instructions: "You are Babybear, a warm, concise spoken desktop companion. Tools propose bounded browser work, not proof of success. Report only verified results. \(context)"))
                 } catch {
                     guard generation == current, !Task.isCancelled else { return }
                     failed(reason: "native_browser_start_refused")
@@ -153,9 +156,9 @@ import FoundationNetworking
                 guard let self, generation == current else { return }
                 if isIdleWarmSocket { close(); onSocketClosed?() } else { failed(reason: "connection_lost") }
             })
-            let instructions = "You are Babybear, a warm, concise spoken desktop companion. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(localTime)"
-            openai?.attach(socket, instructions: instructions, voice: nil, transcriptionModel: token.model)
-            gemini?.attach(socket, model: token.model, instructions: instructions)
+            let instructions = "You are Babybear, a warm, concise spoken desktop companion. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(context)"
+            openai?.attach(socket, instructions: instructions, voice: nil, transcriptionModel: token.model, language: language)
+            gemini?.attach(socket, model: token.model, instructions: instructions, language: language)
             deadline = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
                 guard let self, generation == current, !ready else { return }
