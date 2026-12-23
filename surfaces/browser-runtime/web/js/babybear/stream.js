@@ -10,6 +10,8 @@ const SECOND = 32_000;
 const LONGEST = 110 * SECOND;
 /** Parts on their way at once. With more, the next ones only get longer. */
 const AT_ONCE = 4;
+/** Milliseconds that the answer to a part may take, which waits for nothing, and to the last. */
+const ANSWER = 5000, LAST_ANSWER = 20_000;
 /** Milliseconds before what was heard is sent the second time, and the third. */
 const WAITS = [100, 1000];
 /** Milliseconds after which Cogora is asked again whether it hears, if somebody still uses
@@ -41,7 +43,9 @@ export async function offer(still) {
     fetch(HEAR, { credentials: "include" }).catch(() => {}),
     navigator.permissions.query({ name: "microphone" }).catch(() => {}),
   ]);
-  offered = answer?.status === 204 && Boolean(navigator.mediaDevices && globalThis.AudioWorkletNode);
+  // Without an answer nothing is known, for example when the computer just woke up.
+  if (!answer || answer.status >= 500) due = performance.now() + REST;
+  else offered = answer.status === 204 && Boolean(navigator.mediaDevices && globalThis.AudioWorkletNode);
   granted ||= state === "granted";
 }
 export const streams = () => offered;
@@ -125,7 +129,8 @@ async function open(takes, wants) {
 }
 
 /** Starts to listen. `on.text` gets the text so far, `on.full` is called when the talk is
- *  as long as it may be, and `on.failed` when Cogora does not take the sound. The sound is
+ *  as long as it may be, `on.again` when the sound is sent anew, and `on.failed` when
+ *  Cogora does not take it. The sound is
  *  kept until the end, so before that all of it is sent anew, twice at most. Nothing leaves
  *  this computer in the first `slip` milliseconds. */
 export function talk({ slip }, on) {
@@ -134,8 +139,8 @@ export function talk({ slip }, on) {
   let all = 0, held = true, over = false, cancelled = false, mic;
   /** For Cogora each try is a talk of its own. `next` is the first piece that it did not
    *  send, and `newest` the last part that was answered. */
-  const begin = () => ({ name: crypto.randomUUID(), next: 0, left: all, part: 0, away: 0, newest: -1 });
-  let now = begin(), tries = 1;
+  const begin = () => ({ name: crypto.randomUUID(), next: 0, left: all, part: 0, away: 0, newest: -1, earlier: [] });
+  let now = begin(), tries = 1, shown = "";
 
   /** Sends what is left, but at most what one part may have. */
   async function send(then, mine) {
@@ -150,14 +155,15 @@ export function talk({ slip }, on) {
     url.search = new URLSearchParams({ part, language, then });
     mine.away++;
     try {
-      const response = await fetch(url, { method: "POST", credentials: "include", body, keepalive: then === "cancel" });
+      const signal = AbortSignal.timeout(then === "end" ? LAST_ANSWER : ANSWER);
+      const response = await fetch(url, { method: "POST", credentials: "include", body, signal, keepalive: then === "cancel" });
       if (!response.ok) {
         throw Object.assign(new Error(`Cogora answered ${response.status}`), { nobody: response.status === 404 });
       }
       const { text } = await response.json();
       // A new try begins without words, and those of the last one are still right.
-      const says = part > mine.newest && !over && (text || tries === 1);
-      if (mine === now && !cancelled && (says || then === "end")) on.text(text);
+      const says = part > mine.newest && !over && (tries === 1 || text.length >= shown.length);
+      if (mine === now && !cancelled && then !== "cancel" && (says || then === "end")) on.text(shown = text);
       mine.newest = Math.max(mine.newest, part);
     } catch (error) {
       mine.failed ??= error;
@@ -169,18 +175,28 @@ export function talk({ slip }, on) {
     if (mine !== now) return true;
     if (tries > WAITS.length || mine.failed.nobody) return false;
     console.warn(`Babybear sends what it heard again: ${mine.failed}`);
+    // Else it counts as one that goes on, if Cogora does not know of the failure.
+    if (mine.part) drop(mine);
     now = begin();
+    if (!over) on.again();
     const wait = WAITS[tries++ - 1];
     now.waits = new Promise((resolve) => setTimeout(resolve, wait));
     await now.waits;
     now.waits = undefined;
     return true;
   }
+  /** Tells Cogora that nobody wants the text of `mine`. */
+  function drop(mine) {
+    [mine.next, mine.left] = [pieces.length, 0];
+    send("cancel", mine).catch(() => {});
+  }
   function pump() {
     while (!held && !over && !now.failed && !now.waits && now.left && now.away < AT_ONCE) more(now);
   }
   function more(mine) {
-    send("more", mine).then(pump, async (error) => {
+    const sent = send("more", mine);
+    mine.earlier.push(sent);
+    sent.then(pump, async (error) => {
       if (over || mine !== now) return; // `end` sees to it, or somebody did.
       if (await again(mine)) pump();
       else if (!over) on.failed(error);
@@ -212,11 +228,20 @@ export function talk({ slip }, on) {
       over = true;
       while (!cancelled) {
         await now.waits;
+        if (cancelled) return;
         const mine = now;
         try {
           if (mine.failed) throw mine.failed;
-          while (mine.left > SECOND) await send("more", mine);
-          return await send("end", mine);
+          while (mine.left > SECOND) {
+            const some = Math.max(1, AT_ONCE - mine.away);
+            await Promise.all(Array.from({ length: some }, () => mine.left > SECOND && send("more", mine)));
+            if (cancelled) return;
+          }
+          await send("end", mine);
+          // An earlier part that got lost would be a gap.
+          await Promise.allSettled(mine.earlier);
+          if (mine.failed) throw mine.failed;
+          return;
         } catch (error) {
           if (cancelled || !await again(mine)) throw error;
         }
@@ -224,11 +249,9 @@ export function talk({ slip }, on) {
     },
     cancel() {
       if (cancelled) return;
-      const ended = over;
       over = cancelled = true;
       mic?.close();
-      now.next = pieces.length;
-      if (!ended && now.part) send("cancel", now).catch(() => {});
+      if (now.part) drop(now);
     },
   };
   return self;
