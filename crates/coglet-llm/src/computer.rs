@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 40] = [
+pub const CAPABILITIES: [&str; 43] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
