@@ -343,6 +343,26 @@ def main():
                 assert forced_light['bgLum'] > 0.8 and forced_light['contrast'] >= 4.5, forced_light
                 page.evaluate("delete document.querySelector('.obs-root').dataset.theme")
 
+                # 9. A live update keeps keyboard focus on the same card without moving the camera,
+                # and leaves focus held outside the canvas alone.
+                focus = page.evaluate("""async () => {
+                    const { createDemoSnapshot } = await import('./demo-fixture.mjs');
+                    const snapshot = createDemoSnapshot();
+                    window.__obsUI.update(snapshot);
+                    const card = () => document.querySelector('g.node-box[data-node-id="ext.cli"]');
+                    const camera = () => document.querySelector('svg.obs-canvas > g').getAttribute('transform');
+                    const before = card(), cameraBefore = camera();
+                    before.focus();
+                    window.__obsUI.update(snapshot);
+                    const kept = card() !== before && document.activeElement === card();
+                    const still = camera() === cameraBefore;
+                    const outside = document.querySelector('#import-btn');
+                    outside.focus();
+                    window.__obsUI.update(snapshot);
+                    return { kept, still, outside: document.activeElement === outside };
+                }""")
+                assert focus == {'kept': True, 'still': True, 'outside': True}, focus
+
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
             finally:
