@@ -129,45 +129,49 @@ bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon)
  *  they have one. */
 let meeting;
 const meet = () => meeting ??= greet().finally(() => { meeting = undefined; });
+const again = () => { clearTimeout(later); location.reload(); return new Promise(() => {}); };
 async function greet() {
   await begun;
   const met = await connect("POST").catch(() => undefined);
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
+    if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     const mine = saved();
-    if (who.cogent !== before && mine) load(mine); else save(); // They may be somebody after all.
+    if (!before && mine) load(mine); else save(); // The first answer may never have come.
+    if (world.home !== (who.state === "account")) return again();
     reconnect();
-    expect(() => {
-      bear.giveUp();
-      bear.feel("oops");
-      bear.say("I cannot find my words right now. Please ask me again in a moment.");
-    });
     return true;
   }
   bear.giveUp();
   bear.feel("sad");
   bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
-    : "I cannot talk to anybody new right now. We can still play.");
+    : who.state === "nobody" ? "I cannot talk to anybody new right now. We can still play."
+      : "I cannot find my words right now. Please ask me again in a moment.");
   return false;
 }
-/** Does `otherwise` if the Cogent is not there ten seconds after it began to connect. */
-let began = 0, patience;
-function expect(otherwise, since = performance.now()) {
-  began = since;
-  clearTimeout(patience);
-  patience = setTimeout(() => { if (!running) otherwise(); }, since + 10_000 - performance.now());
-}
 /** Somebody spoke, and there is no Cogent yet, or not any more. */
+let tried = false, patience;
 bear.addEventListener("cogent-wanted", () => {
   running = false;
   bear.say("");
-  if (meeting) return;
-  if (who.state !== "nobody" && performance.now() < began + 10_000) return expect(meet, began); // It is on its way.
-  meet();
+  clearTimeout(patience);
+  patience = setTimeout(() => { if (bear.waits) bear.say("I am still fetching my words. One moment."); }, 8000);
+  if (who.state === "nobody" || bear.lost) meet(); // Else it is on its way.
+});
+/** It cannot start. For a question that waits it tries once more. */
+bear.addEventListener("cogent-lost", () => {
+  running = false;
+  if (!bear.waits || meeting) return;
+  if (!tried) { tried = true; return void meet(); }
+  tried = false;
+  bear.giveUp();
+  bear.feel("oops");
+  bear.say("I cannot find my words right now. Please ask me again in a moment.");
 });
 bear.addEventListener("cogent-ready", async () => {
   running = true;
+  tried = false;
   if (synced) return;
   await begun;
   if (who.state !== "account") { synced = true; return; }
