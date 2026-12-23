@@ -695,7 +695,7 @@ impl SurfaceSession {
             && let Ok(mut service) = service.lock()
             && (!self.is_native_mcp() || service.surface_epoch(self.surface()) == self.epoch)
         {
-            let _ = service.purge_surface_events(self.surface(), self.epoch);
+            service.disconnect_surface_events(self.surface(), self.epoch);
         }
         #[cfg(unix)]
         {
@@ -928,18 +928,18 @@ impl SurfaceSession {
                     self.enqueue(self.health(now, &body["correlation_id"])?)?;
                 }
                 "kill" => {
+                    self.killed = true; // stop first; only the ack waits for the WAL
+                    self.grants.clear();
+                    self.stopped = true;
+                    self.expire_reads(now);
                     if self.owns_surface_epoch()
                         && let Some(service) = &self.service
                     {
                         service
                             .lock()
                             .map_err(|_| "runtime service poisoned")?
-                            .purge_surface_events(self.surface(), self.epoch)?;
+                            .kill_surface_events(self.surface(), self.epoch)?;
                     }
-                    self.killed = true;
-                    self.grants.clear();
-                    self.stopped = true;
-                    self.expire_reads(now);
                     self.enqueue(json!({"type":"health","body":{"state":"stopped","clock":now,"pending":0,"correlation_id":body["correlation_id"]}}))?;
                 }
                 "capabilities" => self.install_capabilities(body, now)?,

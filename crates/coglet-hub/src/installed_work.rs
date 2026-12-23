@@ -621,6 +621,12 @@ impl coglet_runtime::router_service::Composition for Host {
     {
         self.prepare_local_receivers()
     }
+    #[cfg(feature = "private-ownership-foundation")]
+    fn retained_ingress(&self) -> Option<(String, String, String)> {
+        let prepared = self.prepared.lock().ok()?;
+        let config = prepared.as_ref()?.settings.conversation.as_ref()?;
+        Some(config.retained())
+    }
     fn entry_authorities(
         &self,
         value: &Value,
@@ -872,7 +878,7 @@ impl coglet_runtime::router_service::Composition for Host {
                 let primary = peer;
                 let reason = loop {
                     tokio::select! {
-                        _ = &mut stop => break "Work host stopped",
+                        _ = &mut stop => break STOPPED,
                         _ = &mut dial => {
                             dial_ended = true;
                             break "Work configured peer ended";
@@ -910,13 +916,17 @@ impl coglet_runtime::router_service::Composition for Host {
                 while tasks.join_next().await.is_some() {}
                 #[cfg(feature = "private-ownership-foundation")]
                 if let Some(conversation) = conversation {
-                    conversation.shutdown().await;
+                    conversation
+                        .outlive_work((reason != STOPPED).then_some(reason), &mut stop)
+                        .await;
                 }
                 Err(reason.into())
             }
         })
     }
 }
+/// The one end of the Work loop that the host asked for.
+const STOPPED: &str = "Work host stopped";
 fn send(s: &mut SurfaceSession, now: u64, message: Value) -> crate::Result<()> {
     if s.send(&coglet_runtime::cbor(&message).map_err(refused)?, now) != 0 {
         return Err(Error::Denied);

@@ -347,6 +347,60 @@ impl SurfaceSession {
             .checked_add(now.checked_sub(runtime).ok_or("runtime clock rollback")?)
             .ok_or("surface clock overflow".into())
     }
+    /// Trusted in-process hosts only: keep this session's grant for `coglet`,
+    /// so queued private events survive disconnect and restart until it
+    /// expires or the source gets a newer epoch.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn retain_grant(&self, coglet: &str, holder: &str, now: u64) -> Result<()> {
+        let grant = self.grants.get(coglet).ok_or("permission_denied")?;
+        let remaining = grant["expires"]
+            .as_u64()
+            .ok_or("grant expiry")?
+            .checked_sub(self.surface_now(now)?)
+            .ok_or("expired grant")?;
+        let expires = now.checked_add(remaining).ok_or("grant expiry overflow")?;
+        self.service
+            .as_ref()
+            .ok_or("permission_denied")?
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .retain_surface_grant(self.surface(), self.epoch, expires, grant.clone(), holder)
+    }
+    /// Reinstall the retained grant at its original epoch and expiry, after
+    /// hello and capabilities. `false`: there is none still current, so the
+    /// caller sends a new grant epoch, which discards what was queued.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn resume_retained_grant(&mut self, now: u64) -> Result<bool> {
+        let clock = self.surface_now(now)?;
+        let Some(service) = &self.service else {
+            return Ok(false);
+        };
+        let retained = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .retained_surface_grant(self.surface(), self.epoch);
+        let Some((expires, mut grant)) = retained else {
+            return Ok(false);
+        };
+        let Some(remaining) = expires.checked_sub(now).filter(|left| *left > 0) else {
+            return Ok(false);
+        };
+        grant["expires"] = clock
+            .checked_add(remaining)
+            .ok_or("grant expiry overflow")?
+            .into();
+        self.check_transport_authority()?;
+        if self.killed || self.revision == 0 {
+            return Ok(false);
+        }
+        // A session that no longer advertises the grant starts a new epoch.
+        let Ok(grants) = self.checked_grants(&[grant], clock) else {
+            return Ok(false);
+        };
+        self.grants = grants;
+        self.stopped = false;
+        Ok(true)
+    }
     pub(super) fn install_capabilities(&mut self, body: &Value, now: u64) -> Result<()> {
         let revision = body["revision"].as_u64().ok_or("missing revision")?;
         let clock = body["clock"].as_u64().ok_or("missing clock")?;
@@ -474,15 +528,11 @@ impl SurfaceSession {
         self.peer_clock = Some(clock);
         Ok(())
     }
-    pub(super) fn install_grants(&mut self, body: &Value, now: u64) -> Result<()> {
-        let epoch = body["epoch"].as_u64().ok_or("missing epoch")?;
-        let clock = self.surface_now(now)?;
-        if self.revision == 0 || epoch <= self.epoch {
-            return Err("grant epoch rollback or missing capabilities".into());
-        }
+    /// Every check a grant passes before this session may hold it.
+    fn checked_grants(&self, entries: &[Value], clock: u64) -> Result<BTreeMap<String, Value>> {
         let mut grants = BTreeMap::new();
         let mut owners = BTreeSet::new();
-        for grant in body["entries"].as_array().ok_or("missing entries")? {
+        for grant in entries {
             let coglet = grant["coglet"].as_str().ok_or("missing coglet")?;
             if !self.binding.permitted_coglets.iter().any(|c| c == coglet)
                 || grant["expires"].as_u64().ok_or("missing expiry")? <= clock
@@ -507,6 +557,16 @@ impl SurfaceSession {
                 }
             }
         }
+        Ok(grants)
+    }
+    pub(super) fn install_grants(&mut self, body: &Value, now: u64) -> Result<()> {
+        let epoch = body["epoch"].as_u64().ok_or("missing epoch")?;
+        let clock = self.surface_now(now)?;
+        if self.revision == 0 || epoch <= self.epoch {
+            return Err("grant epoch rollback or missing capabilities".into());
+        }
+        let entries = body["entries"].as_array().ok_or("missing entries")?;
+        let grants = self.checked_grants(entries, clock)?;
         if let Some(service) = &self.service {
             let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
             self.check_transport_authority()?;

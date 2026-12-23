@@ -87,13 +87,14 @@ impl RuntimeService {
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("local reboot recovery requires attempt reconciliation".into());
         }
-        // Open revokes these. Refuse a live service: their event clocks would
-        // exceed the reset highwaters.
-        if !self.state.private_events.is_empty() || !self.state.heard_pending.is_empty() {
+        // A retained grant's expiry cannot be checked across boots, so neither
+        // it nor its queue survives. Open revokes all other events: refuse a
+        // live service, whose event clocks would exceed the reset highwaters.
+        let mut next = Self::without_retained_grants(&self.state)?;
+        if !next.private_events.is_empty() || !next.heard_pending.is_empty() {
             return Err("local reboot recovery must precede surface events".into());
         }
         let horizon = self.retained_horizon()?;
-        let mut next = self.state.clone();
         next.clock_anchor = Some(self.fenced_boot_anchor(horizon)?);
         for (_, adapter_clock) in next.surface_sequences.values_mut() {
             *adapter_clock = 0;

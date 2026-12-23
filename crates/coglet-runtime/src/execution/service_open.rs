@@ -402,15 +402,25 @@ impl RuntimeService {
         }
         // Restart has no live authenticated leases. Keep source highwaters but
         // never deliver queued old-owner observations into a fresh connection.
-        if !state.private_events.is_empty() || !state.heard_pending.is_empty() {
+        // A retained grant is the exception: its host resumes that same epoch,
+        // and expiry and ownership are still checked before delivery.
+        let discard: Vec<u64> = state
+            .private_events
+            .iter()
+            .filter(|(_, l)| !l.retained(&state))
+            .map(|(ordinal, _)| *ordinal)
+            .collect();
+        if !discard.is_empty() || !state.heard_pending.is_empty() {
             state.heard_pending.clear();
-            let revoked = std::mem::take(&mut state.private_events);
+            for ordinal in &discard {
+                state.private_events.remove(ordinal);
+            }
             let attempted =
                 historical_scope(legacy_version(&state.runtime.manifest["version"]), || {
                     Self::attempted_ordinals(&state)
                 })?;
             state.router.retain_ordinals(|ordinal| {
-                !revoked.contains_key(&ordinal) || attempted.contains(&ordinal)
+                !discard.contains(&ordinal) || attempted.contains(&ordinal)
             });
             normalized = true;
         }
@@ -616,6 +626,7 @@ impl RuntimeService {
             message_names: Default::default(),
             dispatches: BTreeMap::new(),
             surface_epochs: BTreeMap::new(),
+            retained_grants: BTreeMap::new(),
             staged_boundary: None,
             staged_heard_provenance: BTreeMap::new(),
             private_file_provenance: BTreeMap::new(),
