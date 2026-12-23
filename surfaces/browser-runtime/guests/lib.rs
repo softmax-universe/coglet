@@ -4,8 +4,12 @@
 mod babybear;
 #[cfg(feature = "chat")]
 mod chat;
+#[cfg(feature = "cogent")]
+mod cogent;
 #[cfg(feature = "counter")]
 mod counter;
+#[cfg(any(feature = "babybear", feature = "cogent"))]
+mod talk;
 
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use serde_json::Value;
@@ -16,7 +20,7 @@ fn manifest<H: Host>(ctx: &mut Context<'_, H>) -> Result<Value, HostError> {
     serde_json::from_slice(&bytes.unwrap_or_default()).map_err(|_| HostError::InvalidArgument)
 }
 
-#[cfg(any(feature = "babybear", feature = "chat"))]
+#[cfg(any(feature = "babybear", feature = "chat", feature = "cogent"))]
 /// The payload of the `action.outcome` at line `index` of the inbox.
 fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
     let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();

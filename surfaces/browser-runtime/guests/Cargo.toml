@@ -13,6 +13,7 @@ path = "lib.rs"
 babybear = []
 counter = []
 chat = []
+cogent = []
 
 [dependencies]
 coglet-guest-rust = { path = "../../../sdk/guest-rust" }
