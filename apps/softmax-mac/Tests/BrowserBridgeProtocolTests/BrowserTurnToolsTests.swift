@@ -107,11 +107,12 @@ final class BrowserTurnToolsTests: XCTestCase {
         ["tab_id": 7, "nav_seq": 1, "url": "https://shop.example/receipt.pdf", "summary": "Save the receipt"]
     }
 
+    private let blocked = LockedBox(["https://blocked.example"])
     private func rig(connected: Bool = true, person: Person = Person(false),
                      allowed: [String] = ["https://shop.example"], allSites: Bool = false,
                      timeoutNs: UInt64 = 5_000_000_000, fileCardNs: UInt64 = BrowserBridgeAdapter.fileCardNs) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
+            policy: { [blocked] in BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: blocked.value) },
             consent: person, requestTimeoutNs: timeoutNs, fileCardNs: fileCardNs)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
@@ -728,6 +729,19 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.refused.mutate { $0 = ["task.attach_file": "the person declined to give a file"] }
         let declined = await tools.perform("browser.attach_file", file, turn: "b")
         XCTAssertEqual(code(declined), "declined")
+    }
+
+    func testBlockingASiteEndsTheWaitForAFile() async throws {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        chrome.silent.mutate { $0 = ["task.attach_file"] }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file",
+            ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Your CV"], turn: "a")) }
+        try await wait(for: chrome) { $0.last == "task.attach_file" }
+        blocked.mutate { $0.append("https://shop.example") }
+        let ended = await waiting.value
+        XCTAssertEqual(ended, "permission_denied")
+        try await wait(for: chrome) { $0.contains("kill") }
     }
 
     func testCatalogOffersNoCommit() {

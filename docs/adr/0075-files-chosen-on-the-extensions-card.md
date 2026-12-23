@@ -25,7 +25,8 @@ file from the disk, so neither may.
   send a file as soon as it is chosen. The card says so. It closes early when the page moves on or the task ends or is stopped, also while the page is busy. A
   form that the page tries to submit then is still held back.
 - The extension refuses fields that take a whole folder, pages with a password or payment field in the same dialog, and sensitive sites.
-- The app waits for this one operation longer than for others, for as long as the card may be open.
+- The app waits for this one operation longer than for others, for as long as the card may be open. A change of the
+  site lists in Settings ends the wait, the card and the task.
 
 ## What this doesn't protect against
 
