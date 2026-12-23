@@ -5,6 +5,7 @@
 //!   Aggregator).
 //! * [`step`]: the base every coglet here is written against: saved state, one
 //!   input at a time, and effects that commit together with the state.
+//! * [`panel`]: what a coglet shows of itself to people and agents who look at it.
 //! * [`manage`]: what an owner can ask its host to do to another coglet.
 //! * [`group`]: Group of T, which speaks T's messages and keeps its members alive.
 //! * [`optimizer`]: Optimizer of T, which speaks T's messages and replaces the code
@@ -16,7 +17,9 @@ pub mod contract;
 pub mod group;
 pub mod manage;
 pub mod optimizer;
+pub mod panel;
 pub mod step;
 
 pub use contract::{Contract, Failure, Outcome};
+pub use panel::Panel;
 pub use step::{Coglet, Cx, Input, Message, run};

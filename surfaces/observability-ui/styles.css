@@ -676,6 +676,25 @@ dialog.obs-search::backdrop { background: var(--backdrop-bg); }
 .obs-root .card-badges .sp-section { padding: 0; border: 0; margin: 0; }
 .obs-root .card-badges .multi-pill { font-size: 9px; padding: 1px 4px; }
 
+/* Metrics that a host or a coglet describes as data. */
+.obs-root .cv-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 7px; }
+.obs-root .cv-metric { min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--mint); overflow-wrap: anywhere; }
+.obs-root .cv-metric[data-level="warn"] { color: var(--amber); border-color: currentColor; }
+.obs-root .cv-metric[data-level="bad"] { color: var(--exc-red-hi); border-color: currentColor; }
+.obs-root .cv-top { display: flex; justify-content: space-between; gap: 4px; font: 9.5px var(--mono); color: var(--muted); }
+.obs-root .cv-level { flex-shrink: 0; font-weight: 600; }
+.obs-root .cv-metric:not([data-level="ok"]) .cv-level { color: var(--ink); }
+.obs-root .cv-value { display: block; margin-top: 2px; font: 600 14px var(--mono); }
+.obs-root .cv-bar { height: 4px; margin-top: 5px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.obs-root .cv-bar > div { height: 100%; background: currentColor; }
+.obs-root .cv-metric svg.spark { display: block; width: 100%; height: 26px; margin-top: 5px; }
+.obs-root .cv-note, .obs-root .cv-source { font-size: 11px; color: var(--muted); }
+.obs-root .cv-note { display: block; margin-top: 4px; }
+.obs-root .cv-source { flex-shrink: 0; margin-left: auto; }
+/* However long a title is, the source beside it stays in view. */
+.obs-root .declarative-view .sp-section-head h3 { min-width: 0; overflow-wrap: anywhere; }
+.obs-root .sp-body .declarative-view > .multi-pill { display: inline-flex; margin: 0 6px 6px 0; }
+
 /* Respect the OS "reduce motion" preference: no wire flow, no transitions, no smooth effects. */
 @media (prefers-reduced-motion: reduce) {
   .obs-root *, .obs-root *::before, .obs-root *::after,

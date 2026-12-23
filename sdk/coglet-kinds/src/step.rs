@@ -6,6 +6,7 @@
 //! commit. A handler that fails or traps leaves neither state nor effects.
 use crate::contract::Failure;
 use crate::manage::{FAULTED, Fault, Manage};
+use crate::panel::{PANEL_PATH, Panel};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
 use coglet_types::Value as Profile;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -76,6 +77,11 @@ pub trait Coglet: Sized {
     type State: Default + Serialize + DeserializeOwned;
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError>;
     fn handle(&self, state: &mut Self::State, input: Input, cx: &mut Cx) -> Result<(), HostError>;
+    /// What to show of this coglet to whoever may read it, asked for after every
+    /// wake. `now` is the logical time in microseconds.
+    fn panel(&self, _state: &Self::State, _now: u64) -> Option<Panel> {
+        None
+    }
 }
 
 /// Reads and parses a JSON file of the code tree.
@@ -283,6 +289,17 @@ pub fn run<C: Coglet, H: Host>(
                 }
             }
         }
+    }
+    match coglet.panel(&saved.state, ctx.logical_time) {
+        Some(panel) => {
+            let bytes = serde_json::to_vec(&panel).map_err(encoding)?;
+            ctx.write_file(PANEL_PATH, &bytes)?;
+        }
+        // An empty file is no panel: the code before this may have had one.
+        None if ctx.read_file(PANEL_PATH)?.is_some_and(|p| !p.is_empty()) => {
+            ctx.write_file(PANEL_PATH, &[])?;
+        }
+        None => {}
     }
     let bytes = serde_json::to_vec(&saved).map_err(encoding)?;
     ctx.write_file(STATE_PATH, &bytes)
@@ -588,6 +605,7 @@ impl<H: Host> Desk<'_, '_, H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::panel::Metric;
 
     #[test]
     fn a_copy_does_not_keep_the_id_of_its_original() {
@@ -694,6 +712,29 @@ mod tests {
             }
             Ok(())
         }
+        fn panel(&self, state: &Value, now: u64) -> Option<Panel> {
+            let shown = state.as_u64()?;
+            Some(Panel::new().metrics(
+                "Echo",
+                [Metric::new("last", shown), Metric::new("now", now)],
+            ))
+        }
+    }
+
+    #[test]
+    fn the_panel_follows_the_state_and_goes_away_with_it() {
+        let mut host = Fake::default();
+        host.message("x.y", "\"no number\"").unwrap();
+        assert!(!host.files.contains_key(PANEL_PATH));
+        host.message("x.y", "7").unwrap();
+        let panel: Value = serde_json::from_slice(&host.files[PANEL_PATH]).unwrap();
+        assert_eq!(
+            panel,
+            json!({"version": 1, "sections": [{"type": "metrics", "title": "Echo", "items": [
+                {"name": "last", "value": 7}, {"name": "now", "value": 0}]}]})
+        );
+        host.message("x.y", "\"no number\"").unwrap();
+        assert!(host.files[PANEL_PATH].is_empty());
     }
 
     #[test]

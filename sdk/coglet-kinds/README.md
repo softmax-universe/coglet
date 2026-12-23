@@ -31,6 +31,25 @@ larger. `coglet build` itself accepts up to 4 MiB, so it does not catch this.
 The [workspace README](../../README.md) explains `--source-tree`, `--recipe` and
 `--policy`. A host that names the coglet itself replaces the manifest's `id`.
 
+## Show how it is doing
+
+A coglet that implements `Coglet::panel` decides what its details show:
+
+```rust
+fn panel(&self, state: &State, _now: u64) -> Option<Panel> {
+    let open = state.jobs.len();
+    let level = if open > 80 { Level::Warn } else { Level::Ok };
+    Some(Panel::new()
+        .metrics("Jobs", [Metric::new("open", open).label("Open").max(100.0).level(level)])
+        .facts("Set to", [("Lane", self.config.lane.as_str())]))
+}
+```
+
+It is asked after every wake, and the answer is committed with the state as
+`/data/panel.json`. A guest without this crate can write that file itself. Everybody
+who may read the coglet sees the panel, so keep secrets out of it. The builders are
+in [`src/panel.rs`](src/panel.rs).
+
 ## Files next to the Wasm
 
 A composite reads these under `/code/`:

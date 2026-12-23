@@ -170,7 +170,13 @@ functions `(normalizedNode) => descriptorArray`. Supported descriptors:
 - `{ type: 'pills', title?, items: [value, ...] }`
 - `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
 - `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
+- `{ type: 'metrics', title?, items: [{ name, label?, value, unit?, max?, level?, trend?, note? }, ...] }`:
+  one card per number. `max` adds a bar, `level` (`ok`, `warn` or `bad`) a colour, with a word for the last two, and
+  `trend` (numbers, oldest first) a line.
 - `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
+
+Any of them can have a `source`, a line beside the title for sections that repeat what somebody
+else wrote, such as the coglet itself. A host that passes such data on leaves out `action`.
 
 Values are strings, numbers, or booleans; nested objects/DOM nodes are not
 rendered. Unknown descriptors are ignored. Actions require `onViewAction`;
