@@ -16,8 +16,8 @@ use coglet_actors::{
 };
 use coglet_skills::model::decode_json;
 use coglet_skills::{
-    ConsolidationReason, HealthStatus, Outcome, SearchHit, SearchRequest, SkillStats,
-    SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, Telemetry,
+    ConsolidationReason, HealthStatus, Outcome, SearchHit, SearchRequest, SkillStats, SkillStatus,
+    SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, Telemetry,
 };
 use coglet_skills_host::{CaosTreeStore, SnapshotSkillsView};
 use common::rec;
@@ -43,7 +43,14 @@ impl Host {
                 msg,
             },
         };
-        let event = Event::msg(format!("e{}", self.step), self.step, self.step, 7, None, msg);
+        let event = Event::msg(
+            format!("e{}", self.step),
+            self.step,
+            self.step,
+            7,
+            None,
+            msg,
+        );
         let fx = self.opt.step(&[event]).unwrap();
         let mut applied = false;
         for out in &fx.outputs {
@@ -145,11 +152,8 @@ fn boot(root: &Path) -> Host {
         let mut record = rec(path, &[]);
         record.params_schema =
             serde_json::json!({"type":"object","properties":{"tier2only":{"type":"string"}}});
-        tree.put(
-            &format!("skills/{path}.json"),
-            &record.encode().unwrap(),
-        )
-        .unwrap();
+        tree.put(&format!("skills/{path}.json"), &record.encode().unwrap())
+            .unwrap();
     }
     tree.rebuild_index().unwrap();
 
@@ -276,7 +280,10 @@ fn caos_tree_through_self_optimizing_group_with_canary_isolation() {
     let view_read = snapshot.read("web/fetch").unwrap().0;
     assert_eq!(dump(dir.path()), before);
     assert!(!before.contains_key("inbox.jsonl"));
-    assert_eq!(host.ask(SkillsIn::Summary), SkillsOut::Summary(view_summary));
+    assert_eq!(
+        host.ask(SkillsIn::Summary),
+        SkillsOut::Summary(view_summary)
+    );
     assert_eq!(host.search("fetch"), view_hits);
     assert_eq!(
         host.ask(SkillsIn::Read {

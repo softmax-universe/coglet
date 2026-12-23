@@ -147,14 +147,16 @@ fn guest_reads_match_the_snapshot_view_without_touching_the_inbox() {
                 .collect(),
         )
         .unwrap();
-        let mut view =
-            coglet_skills_host::SnapshotSkillsView::from_runtime_snapshot(&snapshot);
+        let mut view = coglet_skills_host::SnapshotSkillsView::from_runtime_snapshot(&snapshot);
         let search = coglet_skills::SearchRequest {
             query: "pr".into(),
             ..Default::default()
         };
         assert_eq!(json!(view.summary().unwrap().0), reply(1, "Summary"));
-        assert_eq!(json!(view.search(&search).unwrap().0), reply(2, "SearchResult"));
+        assert_eq!(
+            json!(view.search(&search).unwrap().0),
+            reply(2, "SearchResult")
+        );
         assert_eq!(json!(view.read("git/pr").unwrap().0), reply(3, "Read"));
     }
 }

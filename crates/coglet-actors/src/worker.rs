@@ -423,7 +423,7 @@ impl ContextCompactor {
         let high_water = (self.policy.max_context_chars as f32) * self.policy.summary_trigger_ratio;
         let over_threshold = (self.total_chars() as f32) >= high_water;
 
-        if self.turn_counter > 0 && (self.turn_counter % interval == 0 || over_threshold) {
+        if self.turn_counter > 0 && (self.turn_counter.is_multiple_of(interval) || over_threshold) {
             self.run_quantized_elision();
         }
         if (self.total_chars() as f32) >= high_water {
@@ -446,10 +446,9 @@ impl ContextCompactor {
                 blob_ref: None,
                 ..
             } = &entry.turn
+                && content.chars().count() > self.policy.medium_tool_elide_chars
             {
-                if content.chars().count() > self.policy.medium_tool_elide_chars {
-                    to_store.push((idx, content.clone()));
-                }
+                to_store.push((idx, content.clone()));
             }
         }
         for (idx, raw) in to_store {

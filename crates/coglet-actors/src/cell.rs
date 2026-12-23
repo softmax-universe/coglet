@@ -305,14 +305,14 @@ impl<A: Actor> ManagedCell<A> {
         cap: &str,
         declared: &BTreeSet<&str>,
     ) -> Result<(), ActorException> {
-        if let Some(granted) = &self.granted_capabilities {
-            if !declared.contains(cap) || !granted.contains(cap) {
-                return Err(ActorException {
-                    kind: ExceptionKind::AdapterContractBreach,
-                    message: format!("capability `{cap}` missing from manifest or active grants"),
-                    retryable: false,
-                });
-            }
+        if let Some(granted) = &self.granted_capabilities
+            && (!declared.contains(cap) || !granted.contains(cap))
+        {
+            return Err(ActorException {
+                kind: ExceptionKind::AdapterContractBreach,
+                message: format!("capability `{cap}` missing from manifest or active grants"),
+                retryable: false,
+            });
         }
         Ok(())
     }

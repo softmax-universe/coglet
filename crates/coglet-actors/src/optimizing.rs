@@ -194,18 +194,16 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
                         .insert(rec.cohort_id.clone(), (rec.credit_seq, vpm));
                 }
                 // Confirm probation after a clean positive LKG/Probation credit settles.
-                if let Some(prob_gen) = self.probation_gen {
-                    if vpm > 0.0 {
-                        if let Some(confirm) = &self.confirm_builder {
-                            if let Ok(st) = self.target.patch(confirm(prob_gen)) {
-                                self.target_state = st;
-                                self.probation_gen = None;
-                                self.lkg_gen = self.target.generation();
-                                if let Some(grad) = self.pending_graduation.take() {
-                                    fx.outputs.push(OptOut::Graduate(grad));
-                                }
-                            }
-                        }
+                if let Some(prob_gen) = self.probation_gen
+                    && vpm > 0.0
+                    && let Some(confirm) = &self.confirm_builder
+                    && let Ok(st) = self.target.patch(confirm(prob_gen))
+                {
+                    self.target_state = st;
+                    self.probation_gen = None;
+                    self.lkg_gen = self.target.generation();
+                    if let Some(grad) = self.pending_graduation.take() {
+                        fx.outputs.push(OptOut::Graduate(grad));
                     }
                 }
             }
@@ -250,14 +248,13 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
             return;
         };
         self.canary_credits.clear();
-        if canary_mean >= threshold {
-            if let Some(patch) = trial.pending_patch_for_target {
-                if let Ok(st) = self.target.patch(patch) {
-                    self.probation_gen = Some(self.target.generation());
-                    self.target_state = st;
-                    self.pending_graduation = trial.graduation;
-                }
-            }
+        if canary_mean >= threshold
+            && let Some(patch) = trial.pending_patch_for_target
+            && let Ok(st) = self.target.patch(patch)
+        {
+            self.probation_gen = Some(self.target.generation());
+            self.target_state = st;
+            self.pending_graduation = trial.graduation;
         }
     }
 }

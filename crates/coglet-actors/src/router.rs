@@ -202,10 +202,8 @@ impl Router {
     fn apply_presence_change(&mut self, next: PresenceMode, outputs: &mut Vec<RouterOut>) {
         let became_present = matches!(next, PresenceMode::Present { .. });
         self.presence = next;
-        if became_present {
-            if let Some(digest) = self.drain_check_in() {
-                outputs.push(digest);
-            }
+        if became_present && let Some(digest) = self.drain_check_in() {
+            outputs.push(digest);
         }
     }
 
@@ -341,10 +339,10 @@ impl Actor for Router {
                         if let Ok(mode) = serde_json::from_value::<PresenceMode>(payload.clone()) {
                             self.apply_presence_change(mode, &mut fx.outputs);
                         }
-                    } else if event_name == "presence.flush" {
-                        if let Some(digest) = self.drain_check_in() {
-                            fx.outputs.push(digest);
-                        }
+                    } else if event_name == "presence.flush"
+                        && let Some(digest) = self.drain_check_in()
+                    {
+                        fx.outputs.push(digest);
                     }
                 }
                 EventPayload::Msg(msg) => match msg {
