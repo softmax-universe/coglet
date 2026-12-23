@@ -7,6 +7,8 @@ import Foundation
     public let speech: FaceSpeechSink
     private let ptt: PushToTalk
     private var operation: UInt64?
+    /// Speech became active; `speech.active` is already true.
+    public var onBegin: (() -> Void)?
     public var onFinish: (() -> Void)?
     public var onResult: ((Bool) -> Void)?
     public init(ptt: PushToTalk, speech: FaceSpeechSink) {
@@ -24,7 +26,9 @@ import Foundation
         speech.stop()
         ptt.setState(.speaking)
         operation = ptt.operationID
-        return speech.begin()
+        let token = speech.begin()
+        onBegin?()
+        return token
     }
     public func stop() { speech.stop() }
 }

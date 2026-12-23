@@ -26,6 +26,27 @@
 // with the attribute `always` shows in any case. Its page adds the attribute `words` while
 // another face is there: then only the bubble and the field show, and it neither listens
 // nor speaks.
+//
+// For a page that plays along with its cogent:
+//
+// - With the attribute `early` the bear shows before its coglet runs, for somebody who has
+//   no session yet. What they say then waits, and the element fires `cogent-wanted`, so
+//   that the page can get them one.
+// - With the attribute `no-key` Option is left to another face.
+// - `page`, a function, returns what the page shows and what can be done on it. It gets
+//   whether the person said nothing, so that it can leave out what is private. The
+//   answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
+//   come from a model that has read whatever is on the page, so the page checks each.
+// - `feel(NAME)` shows an expression, `say(TEXT)` puts words into the bubble, `ask(TEXT)`
+//   asks, `notice(TEXT)` tells what the person did, unless it is `engaged`, and `look(x, y)`, from -1 to 1, turns
+//   the eyes. `head()` is where the bear is in the window, and `posed`, a function, gets
+//   every pose that is drawn, for something it wears.
+// - `engaged` is whether the person talks to it, waits for an answer or hears one. Each
+//   question fires `cogent-asked`. `waits` is whether one waits for the coglet, and
+//   `giveUp()` forgets it. `cogent-lost` says that the coglet will not come before the page
+//   connects again, and `lost` is whether that is so.
+// - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
+//   resolves to "" if there is none, and fails if the cogent did not say.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
@@ -55,6 +76,13 @@ class Babybear extends HTMLElement {
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
   #lost; // what to say once there is a connection again
+  #waiting; // the arguments of the last #ask, while no coglet runs
+  #down = false; // whether the runtime gave up
+  #awaits = 0; // until when an answer may still come, in milliseconds
+  #speaks = false;
+  #recalled; // resolves recall()
+  #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
+  page; posed; // set by the page
 
   connectedCallback() {
     if (this.#button) return;
@@ -85,17 +113,18 @@ class Babybear extends HTMLElement {
         background: Canvas; color: CanvasText; box-shadow: 0 .1rem .8rem #0005; }
       :host([floating]) form { width: 100%; margin: 0 0 .5rem; padding: .4rem; }
     </style>
-    <p id="bubble" aria-live="polite"></p>
+    <p id="bubble" part="bubble" aria-live="polite"></p>
     <button id="bear" part="bear" type="button"><canvas></canvas></button>
-    <form hidden>
-      <input aria-label="Say something to Babybear" placeholder="Talk to me" maxlength="4000" autocomplete="off">
-      <button id="mic" type="button" aria-label="Speak" aria-pressed="false" hidden>🎤</button>
-      <button id="sound" type="button" aria-label="Answers aloud">🔊</button>
+    <form part="form" hidden>
+      <input part="field" aria-label="Say something to Babybear" placeholder="Talk to me" maxlength="4000" autocomplete="off">
+      <button id="mic" part="mic" type="button" aria-label="Speak" aria-pressed="false" hidden>🎤</button>
+      <button id="sound" part="sound" type="button" aria-label="Answers aloud">🔊</button>
     </form>`;
     const find = (selector) => this.shadowRoot.querySelector(selector);
     [this.#button, this.#canvas, this.#bubble] = [find("#bear"), find("canvas"), find("#bubble")];
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
     this.#converse();
+    if (this.hasAttribute("early")) this.#open();
     new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
@@ -113,6 +142,27 @@ class Babybear extends HTMLElement {
       this.#form.hidden = false; // There is no bear to click.
     }
     this.#draw();
+  }
+
+  feel(name) { this.#show(name); }
+  /** Words that no model made. They are not read aloud. */
+  say(text) { if (!this.#listening) this.#bubble.textContent = text; }
+  ask(text) { this.#ask(text, false); }
+  notice(text) { if (!this.engaged) this.#ask(text, false, true); }
+  get engaged() { return Boolean(this.#listening || this.#waiting || this.#speaks || this.#field?.value.trim() || performance.now() < this.#awaits); }
+  get waits() { return Boolean(this.#waiting); }
+  get lost() { return this.#down || Boolean(this.#coglet?.failed); }
+  giveUp() { this.#waiting = undefined; }
+  head() { return this.#button.getBoundingClientRect(); }
+  look(x, y) { Object.assign(this.#gaze, { toX: x, toY: y }); }
+  keep(text) { if (this.#coglet?.id) this.#submit({ keep: text }); }
+  recall() {
+    if (!this.#coglet?.id) return Promise.reject(new Error("it does not run"));
+    return new Promise((resolve, reject) => {
+      this.#recalled = resolve;
+      setTimeout(reject, 10_000, new Error("no answer"));
+      this.#submit({ recall: true });
+    });
   }
 
   get #onlyWords() { return this.hasAttribute("words"); }
@@ -148,8 +198,13 @@ class Babybear extends HTMLElement {
   }
 
   async talk() {
-    this.#form.hidden = false;
+    const open = this.#open();
     this.#field.focus();
+    await open;
+  }
+
+  async #open() {
+    this.#form.hidden = false;
     this.#mic.hidden = !await canListen(this.hasAttribute("on-device"));
   }
 
@@ -188,7 +243,7 @@ class Babybear extends HTMLElement {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
         return drop(`the key ${event.key} was pressed`);
       }
-      if (event.repeat || hold || this.#onlyWords) return;
+      if (event.repeat || hold || this.#onlyWords || this.hasAttribute("no-key")) return;
       const mine = hold = {};
       mine.timer = setTimeout(async () => {
         const deviceOnly = this.hasAttribute("on-device"), can = await canListen(deviceOnly);
@@ -211,16 +266,27 @@ class Babybear extends HTMLElement {
     addEventListener("blur", () => drop("something else took the keyboard"));
   }
 
-  #ask(text, voice) {
-    if (!text.trim() || !this.#coglet?.id) return;
+  #ask(text, voice, seen = false) {
+    if (!text.trim()) return;
+    if (!seen) this.dispatchEvent(new CustomEvent("cogent-asked"));
+    if (!this.#coglet?.id) {
+      if (!this.hasAttribute("early") || seen) return;
+      this.#waiting = [text, voice];
+      this.#show("thinking");
+      return void this.dispatchEvent(new CustomEvent("cogent-wanted"));
+    }
     this.#quiet();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
-    emit("page.submit", { target: "babybear", text: JSON.stringify({ text, voice, time, cogent: this.#cogent }) });
+    this.#awaits = performance.now() + 90_000;
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen) });
   }
+
+  #submit(what) { emit("page.submit", { target: "babybear", text: JSON.stringify({ ...what, cogent: this.#cogent }) }); }
 
   /** Stop talking and listening. */
   #quiet() {
     hush();
+    this.#speaks = false;
     this.#listening?.cancel();
   }
 
@@ -229,25 +295,38 @@ class Babybear extends HTMLElement {
     let told;
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
+    if (typeof told?.place === "string") return this.#recalled?.(told.place);
     const text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
+    this.#awaits = 0;
+    const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
+    this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
     this.#bubble.textContent = text;
     if (this.#listening) return; // The person has the word.
     this.#show("idle");
     if (told.say === undefined) this.#show("oops");
-    else if (canSpeak && !this.#onlyWords && this.#sound.ariaPressed === "true") {
-      speak(text, (now) => this.#show(now ? "speaking" : "idle"));
+    else if (text && canSpeak && !this.#onlyWords && this.#sound.ariaPressed === "true") {
+      speak(text, (now) => { this.#speaks = now; this.#show(now ? "speaking" : "idle"); });
     }
   }
 
   #runtime({ event, runtime, path, coglet }) {
+    if (event === "signed-out" || event === "failed") {
+      this.#down = true;
+      return void this.dispatchEvent(new CustomEvent("cogent-lost"));
+    }
+    if (event === "connected" || event === "terminated") this.#down = false;
     if (event === "connected") this.#tab = { runtime, path };
     else if (event === "disconnected" || event === "terminated") {
       this.#tab = this.#coglet = undefined;
+      this.#awaits = 0;
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
       this.#quiet();
     }
-    else if (event === "fault" && coglet === this.#coglet?.id) this.#coglet = { failed: true };
+    else if (event === "fault" && coglet === this.#coglet?.id) {
+      this.#coglet = { failed: true };
+      this.dispatchEvent(new CustomEvent("cogent-lost"));
+    }
     else return;
     this.#settle();
   }
@@ -264,6 +343,13 @@ class Babybear extends HTMLElement {
         const change = wanted ? await this.#launch(tab) : await this.#stop();
         if (tab === this.#tab) this.#coglet = change;
         this.#reveal();
+        if (this.#coglet?.failed) this.dispatchEvent(new CustomEvent("cogent-lost"));
+        if (this.#coglet?.id) {
+          this.dispatchEvent(new CustomEvent("cogent-ready"));
+          const waiting = this.#waiting;
+          this.#waiting = undefined;
+          if (waiting) this.#ask(...waiting);
+        }
       }
     } finally { this.#busy = false; }
   }
@@ -286,8 +372,9 @@ class Babybear extends HTMLElement {
         body: JSON.stringify({ source, name: "babybear", route_targets: cogent ? [cogent] : [] }),
       });
       const made = await response.json();
-      this.#show("idle");
-      this.#bubble.textContent = this.#lost ?? this.getAttribute("greeting") ?? "";
+      if (!this.#waiting) this.#show("idle");
+      const greeting = this.hasAttribute("early") ? this.#bubble.textContent : this.getAttribute("greeting");
+      this.#bubble.textContent = this.#lost ?? greeting ?? "";
       this.#lost = undefined;
       if (response.ok) return { id: made.coglet_id, url: `${coglets}/babybear` };
       console.warn(`Babybear cannot run ${source}: ${made.error}`);
@@ -307,7 +394,7 @@ class Babybear extends HTMLElement {
   }
 
   #reveal() {
-    this.hidden = !this.#coglet?.id || !this.#mayShow();
+    this.hidden = !(this.#coglet?.id || this.hasAttribute("early")) || !this.#mayShow();
     if (this.hasAttribute("window") && this.hidden === Boolean(this.#leave)) {
       this.#leave = this.hidden ? this.#leave() : takeTurn();
     }
@@ -324,7 +411,14 @@ class Babybear extends HTMLElement {
     if (this.hidden || !this.isConnected || this.#onlyWords) return;
     const pixels = Math.round(this.#button.clientWidth * devicePixelRatio);
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
-    draw(this.#canvas.getContext("2d"), this.#player.pose(seconds(), calm.matches));
+    const pose = this.#player.pose(seconds(), calm.matches), gaze = this.#gaze;
+    gaze.x += (gaze.toX - gaze.x) * 0.12;
+    gaze.y += (gaze.toY - gaze.y) * 0.12;
+    pose.gx += 5 * gaze.x;
+    pose.gy += 4 * gaze.y;
+    pose.yaw += 0.22 * gaze.x;
+    draw(this.#canvas.getContext("2d"), pose);
+    this.posed?.(pose);
     const { showing } = this.#player;
     this.#button.setAttribute("aria-label", `Babybear, ${showing}`);
     this.#button.style.setProperty("--glow", GLOWS[showing] ?? "");

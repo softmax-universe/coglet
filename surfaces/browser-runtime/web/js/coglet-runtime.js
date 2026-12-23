@@ -93,6 +93,9 @@ document.addEventListener("submit", (event) => {
   emit("page.submit", { target: form.dataset.cogletSubmit, text: form.elements[0].value });
 });
 
+/** Register again, with the session that the browser has now. */
+export function reconnect() { restart({}); }
+
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
   worker.postMessage({ type: "event", kind, payload });

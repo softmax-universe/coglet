@@ -27,10 +27,14 @@ final class FaceHost: ObservableObject {
     @Published private(set) var routerInjured = false
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
     @Published private(set) var visible = false
+    /// Ends timed expressions while a face is on screen.
     private var timer: Timer?
+    /// Follows playback. Runs only while speech plays, whether or not a face is showing.
+    private var speechClock: Timer?
     private var conversationVisible = false
     private var orbVisible = false
     var renderingActive: Bool { timer != nil }
+    var speechClockRunning: Bool { speechClock != nil }
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
     let hubConversation: HubConversationPlayback
@@ -50,6 +54,7 @@ final class FaceHost: ObservableObject {
             guard let self, self.speech.active else { return }
             self.driver.setState(.speaking(level: self.speech.level))
         }
+        playback.onBegin = { [weak self] in self?.startSpeechClock() }
         playback.onFinish = { [weak self] in
             guard let self else { return }
             self.driver.setState(.idle)
@@ -183,12 +188,20 @@ final class FaceHost: ObservableObject {
     private func updateVisibilityTimer() {
         timer?.invalidate(); timer = nil
         guard visible || orbVisible || conversationVisible else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.driver.tick(); self.speech.tick()
-            }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.driver.tick() }
         }
+        timer?.tolerance = 0.05
+    }
+    private func startSpeechClock() {
+        guard speechClock == nil else { return }
+        speechClock = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepSpeechClock() }
+        }
+    }
+    private func stepSpeechClock() {
+        guard speech.active else { speechClock?.invalidate(); speechClock = nil; return }
+        observedPlayback.sample(); speech.tick()
     }
     func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }

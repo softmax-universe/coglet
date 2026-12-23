@@ -458,6 +458,19 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testSpeechClockRunsOnlyWhileSpeaking() async throws {
+        let host = ShellModel(testing: true).faceHost
+        host.setVisible(true)
+        XCTAssertFalse(host.speechClockRunning)
+        host.setVisible(false)
+        _ = host.beginSpeech()
+        XCTAssertTrue(host.speechClockRunning, "playback is followed even while the face is hidden")
+        host.stopRealtime()
+        for _ in 0..<100 where host.speechClockRunning { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(host.speechClockRunning)
+    }
+
+    @MainActor
     func testVoiceRoutePreservesHaloPresentation() {
         XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "voice")
         XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")

@@ -100,13 +100,14 @@ import SoftmaxCore
             else { shell?.deliverRealtimeEvent(event) }
         }
         session.onFence = { [weak shell] incarnation in shell?.fenceRealtimeGeneration(incarnation) }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.enabled, let shell = self.shell else { return }
-                shell.faceHost.observedPlayback.sample(); shell.faceHost.speech.tick()
+        // Token expiry and the warm socket's idle limit; FaceHost follows playback.
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.enabled, self.shell != nil else { return }
                 self.session.tick(); self.warm.tick()
             }
         }
+        timer?.tolerance = 0.2
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
