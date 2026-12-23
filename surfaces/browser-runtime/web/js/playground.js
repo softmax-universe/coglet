@@ -153,9 +153,9 @@ async function greet() {
     const before = who.cogent;
     who = await met.json();
     if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
+    if (world.home !== (who.state === "account")) return again(); // Before anything here replaces what that one has.
     const mine = saved();
     if (!before && mine) load(mine); else save(); // The first answer may never have come.
-    if (world.home !== (who.state === "account")) return again();
     reconnect();
     return true;
   }
@@ -333,8 +333,9 @@ async function hello() {
 }
 /** That bear speaks for the Cogent of this session, which may be newer than this page. */
 async function current() {
-  const now = await connect("GET").then((r) => r.json()).catch(() => who);
-  if (now.state !== who.state || now.cogent !== who.cogent) meet();
+  const now = await connect("GET").then((r) => r.ok ? r.json() : who).catch(() => who);
+  if (now.state === who.state && now.cogent === who.cogent) return;
+  if (now.state === "nobody") again(); else meet();
 }
 const known = new Promise((resolve) => {
   const turn = () => {
