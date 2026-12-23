@@ -406,6 +406,19 @@ def main():
                 }""")
                 assert reading == {'typed': True, 'kept': True}, reading
 
+                # 11. A node the host selects is drawn, inside a compact container too.
+                for node in ('alpha.rcv', 'alpha.wd'):
+                    page.evaluate("id => window.__obsUI.select(id)", node)
+                    page.wait_for_timeout(400)
+                    shown = page.evaluate("""id => {
+                        const card = document.querySelector(`[data-node-id="${id}"]`);
+                        let opacity = 1;
+                        for (let e = card; e; e = e.parentElement) opacity *= +getComputedStyle(e).opacity;
+                        return opacity > 0.9 && card.getBoundingClientRect().width > 0;
+                    }""", node)
+                    assert shown, node
+                page.evaluate("() => window.__obsUI.clearSelection()")
+
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
             finally:

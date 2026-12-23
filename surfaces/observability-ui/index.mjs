@@ -99,7 +99,8 @@ export function createObservabilityUI(container, options = {}) {
     const ids = [...selIds], key = JSON.stringify(ids);
     if (key === reported) return;
     reported = key;
-    options.onSelectionChange?.(ids);
+    // An error of the host is not one of the snapshot being drawn.
+    try { options.onSelectionChange?.(ids); } catch (err) { console.error('onSelectionChange failed', err); }
   }
 
   const panel = createPanel(rootEl, {
@@ -194,14 +195,17 @@ export function createObservabilityUI(container, options = {}) {
         panel.render(null, new Set());
         statusRight.textContent = 'Invalid snapshot';
         showError(`Invalid snapshot: ${err.message}`);
+        reportSelection([]);
       }
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
     clearSelection: () => canvas.clearSelection(),
-    /** Selects one node by id and moves the camera to it, no closer than 150% so its surroundings stay in view. False if there is no such node. */
+    /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;
-      canvas.focusAndSelect(id, 1.5);
+      // What is inside a compact container is drawn from 225% on.
+      const { parentId } = currentModel.nodes.get(id);
+      canvas.focusAndSelect(id, currentModel.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
       return true;
     },
     destroy() {

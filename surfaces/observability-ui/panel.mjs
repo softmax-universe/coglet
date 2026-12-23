@@ -352,7 +352,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     sec.append(el('h3', {}, 'Patches'));
     if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, 'No patches'));
     for (const p of telemetry.patches || []) {
-      const details = el('details', { 'data-key': p.id });
+      const details = el('details', { 'data-key': JSON.stringify([p.id, p.ts, p.summary]) });
       details.append(el('summary', {}, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
         el('pre', { class: 'patch-diff' }, p.diff));
       sec.append(details);
@@ -465,7 +465,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const key = JSON.stringify([model?.scope, ...selectedIds]);
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
-    const caret = filter && filter === document.activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
+    const caret = filter && filter === body.getRootNode?.().activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
     draw(model, selectedIds, key);
     if (!same || tab !== state.tab || aside.hidden) return;
