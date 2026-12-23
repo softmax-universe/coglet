@@ -1,12 +1,13 @@
 use coglet_guest_rust::{
     Action, Context, Host, HostError, Operation,
     cbor::{Reader, Writer, events},
+    chat::json_to_cbor,
 };
 use coglet_types::{Value, encode_profile};
 use serde_json::json;
 
 fn encode(json: serde_json::Value) -> Vec<u8> {
-    encode_profile(&Value::serialized(&json).unwrap()).unwrap()
+    encode_profile(&json_to_cbor(&json).unwrap()).unwrap()
 }
 
 #[derive(Default)]

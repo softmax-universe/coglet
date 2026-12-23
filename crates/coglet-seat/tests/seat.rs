@@ -74,7 +74,7 @@ fn script(ops: &[(u8, u8, &[u8])]) -> Vec<u8> {
 }
 
 fn cbor(json: serde_json::Value) -> Vec<u8> {
-    let value = ciborium::Value::serialized(&json).unwrap();
+    let value = coglet_guest_rust::chat::json_to_cbor(&json).unwrap();
     coglet_types::encode_profile(&value).unwrap()
 }
 
