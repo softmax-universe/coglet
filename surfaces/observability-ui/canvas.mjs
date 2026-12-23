@@ -717,8 +717,15 @@ export function createCanvas(rootEl, instId, callbacks) {
   ro?.observe(viewport);
   refreshViewportRect();
 
+  // Rebuilding the scene drops the focused card. Only report focus the canvas itself holds.
+  function focusedNodeId() {
+    const active = svg.getRootNode().activeElement;
+    return worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
+  }
+
   return {
     setModel(nextModel, isNewScope) {
+      const keepFocusId = isNewScope ? undefined : focusedNodeId();
       cancelDrag();
       refreshViewportRect();
       if (isNewScope) offsets.clear();
