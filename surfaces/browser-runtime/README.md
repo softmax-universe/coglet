@@ -175,7 +175,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   From the Softmax extension it can hand over whole tasks in Chrome, as
   `guests/cogent_chrome.md` tells it to. `guests/babybear.rs` passes those on: the
   question comes with `chrome`, the page gets `{"chrome_task": {"id", "task"}}`, and submits
-  `chrome_task_result` when it is over.
+  `chrome_task_result` when it is over. One submit takes 16,000 bytes of JSON, so cut the
+  answer to that; a longer one is only `refused`. A new submit replaces a question that is
+  still open, so send the result once there is none.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
   the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.

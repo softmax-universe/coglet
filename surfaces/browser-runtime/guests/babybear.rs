@@ -8,7 +8,8 @@
 //!   `{"trouble": TEXT}` says why there is none.
 //! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
 //!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
-//!   to this Babybear or one launched later.
+//!   to this Babybear or one launched later. That is a question too, and only the newest
+//!   question gets its answer.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
@@ -45,6 +46,9 @@ struct Open {
     said: String,
     /// The path of the cogent that was asked.
     cogent: Option<String>,
+    /// Whether the page can do tasks in Chrome.
+    #[serde(default)]
+    chrome: bool,
 }
 
 /// What the page submits as JSON.
@@ -101,6 +105,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if turn.text.is_empty() && chrome_task_result.is_none() {
                     continue;
                 }
+                let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
                 let id = match &cogent {
@@ -120,8 +125,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
-                let said = turn.text;
-                talk.open = Some(Open { id, said, cogent });
+                talk.open = Some(Open {
+                    id,
+                    said: turn.text,
+                    cogent,
+                    chrome: tasks,
+                });
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
             }
@@ -174,16 +183,19 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
-                    if talk.open.take_if(answers).is_none() {
+                    let Some(open) = talk.open.take_if(answers) else {
                         continue;
-                    }
+                    };
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
-                        None if said["chrome_task"].is_object() => {
+                        None if open.chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }
-                        None => json!({"trouble": said["trouble"].as_str().unwrap_or_default()}),
+                        None => {
+                            let why = said["trouble"].as_str();
+                            json!({"trouble": why.unwrap_or("I got an answer that I cannot use.")})
+                        }
                     }
                 }
             }

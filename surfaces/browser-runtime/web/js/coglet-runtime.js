@@ -16,7 +16,7 @@
 //   <meta name="cogora" content="https://cogora.nexus.softmax.com">
 //   <meta name="coglets" content="babybear.wasm">
 //
-// The second one lists the coglets in its package. Nothing else runs there.
+// The second one lists the coglets in its package. Cogora can launch nothing else there.
 const named = document.querySelector("meta[name=cogora]")?.content;
 /** Where Cogora is. */
 export const cogora = new URL(named ?? "/", import.meta.url);
