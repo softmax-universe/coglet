@@ -273,7 +273,6 @@ import SoftmaxCore
                 let text: String
                 do {
                     text = try await transcribe(utterance)
-                    session.mark(.transcript)
                 } catch {
                     guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
                     // Recognition is local even when its transcript is destined for a router.
@@ -285,6 +284,7 @@ import SoftmaxCore
                     return
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
+                session.mark(.transcript)
                 try await shell.deliverConversation(text, source: .voice, generation: generation)
                 guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 shell.recordVoiceTurnDelivered()

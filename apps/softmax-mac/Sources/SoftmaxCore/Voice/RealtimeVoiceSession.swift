@@ -332,7 +332,8 @@ import FoundationNetworking
     public func playbackBegan() { rendered = 0 }
     public func playbackEnded(cancelled: Bool) {
         if rendering && !stoppingForBarge { position(state: cancelled ? "stopped" : "finished") }
-        if !cancelled { mark(.playbackEnd) }
+        // Every playback on this Mac ends here, one per spoken chunk; only the provider's own audio is a whole reply.
+        if !cancelled, rendering { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
     }

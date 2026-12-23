@@ -44,21 +44,46 @@ final class HubConversationPlaybackTests: XCTestCase {
         XCTAssertEqual(synth.completions.count, 66)
         conversation.stop()
     }
-    @MainActor func testMilestonesFollowFirstWordsFirstAudioAndDrain() {
+    /// Wired as the app does: every chunk's playback also reports to the voice session.
+    @MainActor func testRouterReplyTimingsSpanTheWholeReply() {
+        final class Clock: @unchecked Sendable { var ms: UInt64 = 1000 }
+        struct NoTokens: RealtimeTokenSource {
+            func mint(route: VoiceRoute) async throws -> EphemeralRealtimeToken { throw HubError.unavailable }
+        }
+        let clock = Clock()
+        let voice = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .localMac, tokens: NoTokens()),
+                                         timing: TurnTimingRecorder(clock: { clock.ms * 1_000_000 }))
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
-        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let session = FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device))
+        let player = RuntimeSpeechPlayback(session: session, synthesis: synth)
+        let playerResult = session.onResult
+        session.onResult = { cancelled in voice.playbackEnded(cancelled: cancelled); playerResult?(cancelled) }
         let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
-        var seen: [String] = []
-        conversation.onMilestone = { seen.append("\($0) \($1.rawValue)") }
+        conversation.onMilestone = { turn, milestone in if turn == "one" { voice.mark(milestone) } }
+        let frame = PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+        voice.mark(.keyDown)
         conversation.begin("one")
-        XCTAssertEqual(seen, [])
-        conversation.receive(.speech(turn: "one", text: "hello", chunk: 0, final: true))
-        XCTAssertEqual(seen, ["one first_words"], "words arrive before the Mac has synthesized them")
-        synth.completions[0](.success([PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)]))
-        XCTAssertEqual(seen, ["one first_words", "one first_audio"])
+        clock.ms += 100
+        conversation.receive(.speech(turn: "one", text: "first", chunk: 0, final: false))
+        conversation.receive(.speech(turn: "one", text: "last", chunk: 1, final: true))
+        clock.ms += 100
+        synth.completions[0](.success([frame]))
+        clock.ms += 100
         device.renderedFrames = 1; device.callbacks[0]()
-        XCTAssertEqual(seen, ["one first_words", "one first_audio", "one playback_end"])
+        XCTAssertNil(voice.timing.marks[.playbackEnd], "one chunk is not the whole reply")
+        clock.ms += 100
+        synth.completions[1](.success([frame]))
+        clock.ms += 100
+        device.renderedFrames = 2; device.callbacks[1]()
+        XCTAssertEqual(voice.timing.diagnostics, "key_down=0ms first_words=100ms first_audio=200ms playback_end=500ms")
+
+        voice.mark(.keyDown)
+        conversation.begin("typed")
+        conversation.receive(.speech(turn: "typed", text: "other", chunk: 0, final: true))
+        synth.completions[2](.success([frame]))
+        device.renderedFrames = 3; device.callbacks[2]()
+        XCTAssertEqual(voice.timing.diagnostics, "key_down=0ms", "another turn's speech is not this turn's")
     }
     @MainActor func testCorrelatedChunksPlayAndMoodReachesDriver() throws {
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
