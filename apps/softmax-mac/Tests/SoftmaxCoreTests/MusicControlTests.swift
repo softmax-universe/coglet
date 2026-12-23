@@ -79,11 +79,26 @@ import XCTest
         let played = try await core.control(["action": "play"])
         XCTAssertEqual(played["player"] as? String, "music")
         XCTAssertEqual(players.ran.last, "play on music")
+        XCTAssertTrue(try XCTUnwrap(played["note"] as? String).hasPrefix("Spotify is also open"))
+        // The one that answers is playing, so there is nothing to warn about.
+        players.open = [.spotify: .paused, .music: .playing]
+        let playing = try await core.nowPlaying([:])
+        XCTAssertNil(playing["note"])
         // Neither answers: report why, and do not send the command blind.
         players.outcomes = [.spotify: .notAllowed, .music: .noAnswer]
         let neither = try await core.control(["action": "play"])
         XCTAssertEqual(neither["error"] as? String, "NotAllowed")
         XCTAssertEqual(players.ran.last, "now_playing on music")
+    }
+
+    func testAPendingPromptIsNotFollowedByASecondOne() async throws {
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        players.open = [.spotify: .playing, .music: .paused]
+        players.outcomes = [.spotify: .noAnswer]
+        let result = try await core.control(["action": "next"])
+        XCTAssertEqual(result["error"] as? String, "NoAnswer")
+        XCTAssertTrue(try XCTUnwrap(result["note"] as? String).contains("nothing was done"))
+        XCTAssertEqual(players.ran, ["now_playing on spotify"])
     }
 
     func testWithBothOpenNowPlayingAsksEachPlayerOnce() async throws {

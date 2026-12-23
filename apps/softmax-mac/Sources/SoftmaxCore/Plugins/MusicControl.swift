@@ -185,15 +185,25 @@ public enum MusicScript {
         // With both open, the one that is playing is the one the person hears. Otherwise take one
         // that answers: a player the person refused must not hide the other.
         var best: (player: MusicPlayer, outcome: MusicOutcome, rank: Int)?
+        var unreachable: [String] = []
         for player in open {
             let outcome = await controller.run(.nowPlaying, on: player, within: Self.sharedWait)
             let rank = Self.rank(outcome)
             if rank > (best?.rank ?? -1) { best = (player, outcome, rank) }
-            if rank == Self.playingRank { break }
+            if rank == 0 { unreachable.append(player.name) }
+            // No answer usually means macOS is asking about this player. Don't raise a second prompt.
+            if rank == Self.playingRank || outcome == .noAnswer { break }
         }
         guard let best else { return ["error": "Unavailable"] }
-        guard best.rank > 0, command != .nowPlaying else { return Self.answer(best.outcome, from: best.player) }
-        return Self.answer(await controller.run(command, on: best.player, within: Self.sharedWait), from: best.player)
+        guard best.rank > 0 else { return Self.answer(best.outcome, from: best.player, sent: false) }
+        let outcome = command == .nowPlaying ? best.outcome
+            : await controller.run(command, on: best.player, within: Self.sharedWait)
+        var result = Self.answer(outcome, from: best.player)
+        // Never let "paused" hide a player that may still be making the sound.
+        if best.rank < Self.playingRank, result["error"] == nil, !unreachable.isEmpty {
+            result["note"] = "\(unreachable.joined(separator: " and ")) is also open but could not be reached, and may be the one playing. Tell the person."
+        }
+        return result
     }
 
     private nonisolated static let playingRank = 3
@@ -206,7 +216,7 @@ public enum MusicScript {
         }
     }
 
-    nonisolated static func answer(_ outcome: MusicOutcome, from player: MusicPlayer) -> [String: Any] {
+    nonisolated static func answer(_ outcome: MusicOutcome, from player: MusicPlayer, sent: Bool = true) -> [String: Any] {
         switch outcome {
         case .status(let status):
             var result: [String: Any] = ["player": player.rawValue, "state": status.state.rawValue]
@@ -218,7 +228,7 @@ public enum MusicScript {
         case .notAllowed:
             return ["error": "NotAllowed", "note": "macOS does not let Softmax control \(player.name). The person can allow it in System Settings, Privacy & Security, Automation."]
         case .noAnswer:
-            return ["error": "NoAnswer", "note": "\(player.name) did not answer, so it is unknown whether this worked. macOS may be asking the person to allow Softmax to control it."]
+            return ["error": "NoAnswer", "note": "\(player.name) did not answer, so \(sent ? "it is unknown whether this worked" : "nothing was done"). macOS may be asking the person to allow Softmax to control it."]
         case .failed: return ["error": "Unavailable"]
         }
     }

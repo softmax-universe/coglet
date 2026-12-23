@@ -278,10 +278,11 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
 - **Nothing is started.** A closed player gives `NotOpen`, and the script checks again before it
   talks to one. With both open, the one that is playing is used, then a paused one, then any that
-  answers. A tie goes to Spotify.
+  answers. A tie goes to Spotify. If the other one could not be reached and nothing is known to be
+  playing, the result carries a `note` that it may be the one playing.
 - Track names come from whoever published them, so their keys start with `untrusted_`. They are cut
-  to 200 characters on one line. After
-  a web page has been read in a turn, both tools are refused, like the other Mac tools.
+  to 200 characters on one line. After a web page has been read in a turn, both tools are refused,
+  like the other Mac tools.
 - Not yet: playing a named song, artist or playlist. Spotify's script interface plays only a
   known track address, so finding one needs its web API and a sign-in.
 
