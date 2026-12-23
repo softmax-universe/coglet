@@ -308,10 +308,10 @@ impl<MIn: Clone, MOut> Coglet for CogletGroup<MIn, MOut> {
                     slot_id,
                     lease_epoch,
                 } => {
-                    if let Some(e) = self.members.get_mut(member_id) {
-                        if e.leases.get(slot_id).map(|(ep, _)| *ep) == Some(*lease_epoch) {
-                            e.leases.remove(slot_id);
-                        }
+                    if let Some(e) = self.members.get_mut(member_id)
+                        && e.leases.get(slot_id).map(|(ep, _)| *ep) == Some(*lease_epoch)
+                    {
+                        e.leases.remove(slot_id);
                     }
                 }
                 GroupIn::HeartbeatTick { now_ms } => {
