@@ -6,6 +6,8 @@ const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 // net committed file/effect/log CBOR growth. `host_bytes` budgets all Wasm
 // host-boundary transfers, not materialized WAL output, so it is not used raw.
 pub(super) const MAX_HOST_RECORD_RESERVE: usize = 16 * 1024 * 1024;
+pub(crate) const FULL: &str =
+    "resource_exhausted: staged inbox exceeds materialized WAL admission budget";
 
 fn cbor_head_len(len: usize) -> usize {
     match len as u64 {
