@@ -1,40 +1,48 @@
-//! Babybear on a page. The person talks to it with `page.submit`, and a model
-//! answers through the `chat` adapter of Cogora. The coglet keeps the conversation
-//! and says with `page.render` what the page should do:
+//! Babybear on a page. The person talks to it with `page.submit`. A cogent answers,
+//! if the page names one, and else a model through the `chat` adapter of Cogora. The
+//! coglet says with `page.render` what the page should do:
 //!
 //! - `{"show": NAME}` shows an expression. A poke when clicked, and whatever
 //!   another coglet asks for with a `{"line": NAME}` message, as page-chat sends.
 //! - `{"say": TEXT}` is the answer. `{"trouble": TEXT}` says why there is none.
 //!
-//! The prompt and the limits follow the Softmax app, `crates/coglet-llm/src/computer.rs`,
-//! without the tools that only the app has.
+//! `cogent.rs` says what it exchanges with a cogent.
+use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read};
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const TALK: &str = "/data/talk.json";
 /// Exchanges the model is reminded of.
 const HISTORY: usize = 8;
-const MAX_TEXT: usize = 4096;
+const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
 struct Talk {
-    /// What was said and answered, oldest first.
-    past: Vec<(String, String)>,
-    /// The id of the question that waits for an answer, and what was said.
+    /// Empty with a cogent, which keeps the conversation itself.
+    past: Past,
+    /// Questions so far.
+    asked: u64,
     /// The answer to an older question is ignored.
-    open: Option<(String, String)>,
+    open: Option<Open>,
 }
 
-/// What the page submits as JSON. Only the page knows the local time.
+/// The question that waits for an answer.
+#[derive(Deserialize, Serialize)]
+struct Open {
+    /// Of the action that asked.
+    id: String,
+    said: String,
+    /// The path of the cogent that was asked.
+    cogent: Option<String>,
+}
+
+/// What the page submits as JSON.
 #[derive(Default, Deserialize)]
-struct Turn {
-    text: String,
-    #[serde(default)]
-    voice: bool,
-    #[serde(default)]
-    time: String,
+struct Submitted {
+    #[serde(flatten)]
+    turn: Turn,
+    cogent: Option<String>,
 }
 
 #[coglet]
@@ -45,37 +53,49 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         let shown = match event.kind.as_str() {
             "page.click" if payload["target"] == "babybear" => json!({"show": "poke"}),
             "page.submit" if payload["target"] == "babybear" => {
-                let turn = payload["text"].as_str().unwrap_or_default();
-                let turn: Turn = serde_json::from_str(turn).unwrap_or_default();
-                let said = cut(turn.text.trim());
-                if said.is_empty() {
+                let text = payload["text"].as_str().unwrap_or_default();
+                let Submitted { mut turn, cogent } = serde_json::from_str(text).unwrap_or_default();
+                turn.text = cut(turn.text.trim()).to_owned();
+                if turn.text.is_empty() {
                     continue;
                 }
-                let mut talk = talk(ctx)?;
-                let request = json!({"messages": messages(&talk, &turn, said)}).to_string();
-                let args = json!({"request": request});
-                let id = act(ctx, &manifest, "chat.complete", args, event)?;
-                talk.open = Some((id, said.to_owned()));
+                let mut talk: Talk = read(ctx)?;
+                talk.asked += 1;
+                let id = match &cogent {
+                    Some(path) => {
+                        let ask = json!({"ask": turn, "number": talk.asked}).to_string();
+                        let args = json!({"target_path": path, "kind": "cogent.ask",
+                            "correlation_id": "", "payload_json": ask});
+                        act(ctx, &manifest, "router.send", args, event)?
+                    }
+                    None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
+                };
+                let said = turn.text;
+                talk.open = Some(Open { id, said, cogent });
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
             }
             "runtime.inbox" => {
                 let outcome = inbox(ctx, payload["index"].as_u64())?;
-                let mut talk = talk(ctx)?;
-                let Some((_, said)) = talk.open.take_if(|(id, _)| outcome["id"] == **id) else {
+                let mut talk: Talk = read(ctx)?;
+                // That a cogent got the question is not its answer.
+                let Some(open) = talk.open.take_if(|open| {
+                    outcome["id"] == *open.id
+                        && (open.cogent.is_none() || outcome["status"] == "failed")
+                }) else {
                     continue;
                 };
-                let answer = outcome["result"]["payload_json"].as_str();
-                let answer: Value =
-                    serde_json::from_str(answer.unwrap_or_default()).unwrap_or_default();
-                let shown = match answer["text"].as_str() {
-                    Some(text) => {
-                        talk.past.push((said, cut(text).to_owned()));
+                let shown = match answer(&outcome) {
+                    _ if open.cogent.is_some() => {
+                        json!({"trouble": "I cannot reach your cogent. It may be stopped."})
+                    }
+                    Ok(text) => {
+                        talk.past.push((open.said, cut(&text).to_owned()));
                         let old = talk.past.len().saturating_sub(HISTORY);
                         talk.past.drain(..old);
                         json!({"say": text})
                     }
-                    None => json!({"trouble": trouble(&outcome["error"])}),
+                    Err(why) => json!({"trouble": why}),
                 };
                 keep(ctx, &talk)?;
                 shown
@@ -83,9 +103,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let said: Value = serde_json::from_str(json).unwrap_or_default();
-                match said["line"].as_str() {
-                    Some(name) => json!({"show": name}),
-                    None => continue,
+                if let Some(name) = said["line"].as_str() {
+                    json!({"show": name})
+                } else {
+                    let mut talk: Talk = read(ctx)?;
+                    let asked = talk.asked;
+                    let from = payload["sender_path"].as_str();
+                    let answers = |open: &mut Open| {
+                        from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
+                    };
+                    if talk.open.take_if(answers).is_none() {
+                        continue;
+                    }
+                    keep(ctx, &talk)?;
+                    match said["say"].as_str() {
+                        Some(text) => json!({"say": text}),
+                        None => json!({"trouble": said["trouble"].as_str().unwrap_or_default()}),
+                    }
                 }
             }
             _ => continue,
@@ -94,51 +128,4 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         act(ctx, &manifest, "page.render", args, event)?;
     }
     Ok(())
-}
-
-fn talk<H: Host>(ctx: &mut Context<'_, H>) -> Result<Talk, HostError> {
-    let bytes = ctx.read_file(TALK)?.unwrap_or_default();
-    Ok(serde_json::from_slice(&bytes).unwrap_or_default())
-}
-
-fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
-    let bytes = serde_json::to_vec(talk).map_err(|_| HostError::InvalidArgument)?;
-    ctx.write_file(TALK, &bytes)
-}
-
-/// The start of `text` that the conversation has room for.
-fn cut(text: &str) -> &str {
-    &text[..text.floor_char_boundary(MAX_TEXT)]
-}
-
-fn messages(talk: &Talk, turn: &Turn, said: &str) -> Vec<Value> {
-    let time = match cut(&turn.time) {
-        "" => "unavailable; do not guess the current time",
-        time => time,
-    };
-    let how = if turn.voice {
-        "The user spoke aloud into their microphone, and their browser transcribed their speech to text for this turn. If asked whether you can hear them, confirm yes, via live speech transcription. You do not receive raw audio: do not claim perception of raw tone, pitch, or ambient background noise."
-    } else {
-        "The user typed this turn. Do not describe this typed turn as microphone speech."
-    };
-    let system = format!(
-        "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. Current host local wall-clock time: {time}. Use this context to answer date/time questions. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result. Your reply is shown on the page and may be spoken aloud via text-to-speech, so write plain sentences without formatting. {how}"
-    );
-    let mut all = vec![json!({"role": "system", "content": system})];
-    for (user, assistant) in &talk.past {
-        all.push(json!({"role": "user", "content": user}));
-        all.push(json!({"role": "assistant", "content": assistant}));
-    }
-    all.push(json!({"role": "user", "content": said}));
-    all
-}
-
-fn trouble(error: &Value) -> &'static str {
-    match error["code"].as_str().unwrap_or_default() {
-        "not_found" => {
-            "I have no model to think with yet. My coglet is not bound to a chat adapter."
-        }
-        "permission_denied" => "My model did not accept the key that the chat adapter has.",
-        _ => "I could not get an answer. Please try again.",
-    }
 }
