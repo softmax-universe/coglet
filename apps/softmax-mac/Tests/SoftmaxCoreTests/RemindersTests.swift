@@ -19,9 +19,9 @@ import XCTest
     private func core(_ defaults: UserDefaults) -> RemindersCore {
         let core = RemindersCore(defaults: defaults, now: { self.time }, timeZone: { TimeZone(secondsFromGMT: -8 * 3600)! },
                                  isEnabled: { self.enabled })
-        core.present = { reminder, isNew in
+        core.present = { due, isNew in
             self.new.append(isNew)
-            if self.screenIsFree { self.shown.append(reminder.text) }
+            if self.screenIsFree { self.shown.append(due.map(\.text).joined(separator: "+")) }
             return self.screenIsFree
         }
         core.chime = { self.chimes += 1 }
@@ -64,22 +64,32 @@ import XCTest
         let second = core(store.defaults)
         second.tick()
         XCTAssertEqual(shown.count, 3, "still there after a restart")
-        second.done(try XCTUnwrap(second.pending.first).id)
+        second.done(second.pending.map(\.id))
         XCTAssertTrue(core(store.defaults).pending.isEmpty)
     }
 
-    func testRemindersTakeTurnsAndWaitForAFreeScreen() throws {
+    func testAnUnattendedReminderNeverHidesALaterOne() throws {
         let store = try store(); defer { store.cleanup() }
         let core = core(store.defaults)
-        _ = try core.set(["text": "Second", "in_seconds": 20])
+        var babybearVisible = true
+        core.present = { due, isNew in
+            guard RemindersCore.mayShow(isNew: isNew, busy: !self.screenIsFree, babybearVisible: babybearVisible) else { return false }
+            self.shown.append(due.map(\.text).joined(separator: "+"))
+            return true
+        }
+        _ = try core.set(["text": "Second", "in_seconds": 1800])
         _ = try core.set(["text": "First", "in_seconds": 10])
         time += 60; screenIsFree = false
         core.tick()
-        XCTAssertEqual(chimes, 0)
+        XCTAssertEqual(chimes, 0, "never during a turn")
         screenIsFree = true
         core.tick()
-        core.done(try XCTUnwrap(core.pending.first).id)
-        XCTAssertEqual(shown, ["First", "Second"])
+        babybearVisible = false
+        core.tick()
+        XCTAssertEqual(shown, ["First"], "hiding Babybear hides it")
+        time += 1800
+        core.tick(); core.tick()
+        XCTAssertEqual(shown, ["First", "First+Second"], "a new one brings Babybear back, once")
         XCTAssertEqual(chimes, 2)
     }
 
@@ -116,22 +126,27 @@ import XCTest
     func testWithTheRealBubble() throws {
         let store = try store(); defer { store.cleanup() }
         let core = core(store.defaults), presenter = ReplyPresenter()
-        core.present = { reminder, _ in presenter.remind(reminder.text, id: reminder.id) }
+        core.present = { due, _ in presenter.remind(due.map(\.text).joined(separator: "\n"), ids: due.map(\.id)) }
         core.withdraw = { presenter.withdrawReminder($0) }
-        presenter.onReminderDismissed = { core.done($0) }
+        presenter.onRemindersDismissed = { core.done($0) }
         _ = try core.set(["text": "Tea", "in_seconds": 10])
         _ = try core.set(["text": "Call", "in_seconds": 20])
-        time += 60
+        _ = try core.set(["text": "Later", "in_seconds": 600])
+        time += 15
         core.tick(); XCTAssertEqual(presenter.visibleText, "Tea")
+        time += 15
+        core.tick(); XCTAssertEqual(presenter.visibleText, "Tea\nCall")
         presenter.clear()
         presenter.notice("Not sent."); core.tick(); XCTAssertEqual(presenter.visibleText, "Not sent.")
-        presenter.clear(); core.tick(); XCTAssertEqual(presenter.visibleText, "Tea")
+        presenter.clear(); core.tick(); XCTAssertEqual(presenter.visibleText, "Tea\nCall")
         enabled = false; core.enabledChanged()
         XCTAssertNil(presenter.visibleText)
-        XCTAssertEqual(core.pending.count, 2, "switching off closes nothing")
+        XCTAssertEqual(core.pending.count, 3, "switching off closes nothing")
         enabled = true; core.enabledChanged(); core.tick()
-        presenter.dismiss(); XCTAssertEqual(presenter.visibleText, "Call", "the next one follows")
-        presenter.dismiss(); XCTAssertNil(presenter.visibleText); XCTAssertTrue(core.pending.isEmpty)
+        _ = try core.cancel(["id": 1])
+        core.tick(); XCTAssertEqual(presenter.visibleText, "Call")
+        presenter.dismiss(); core.tick()
+        XCTAssertNil(presenter.visibleText); XCTAssertEqual(core.pending.map(\.text), ["Later"])
     }
 
     func testThereIsALimit() throws {

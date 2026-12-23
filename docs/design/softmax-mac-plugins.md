@@ -317,9 +317,9 @@ A built-in plugin, enabled by default, for timers and one-time reminders. It nee
 - **Shown by Babybear.** A due reminder appears in the reply bubble with one sound, whatever the
   voice and text choices are, and stays until its close button is clicked. It waits while the person
   is talking, or a reply is arriving or on screen. If a reply or a failure message takes its place, it
-  comes back afterwards. Several due ones take turns.
+  comes back afterwards. All that are due share the bubble, and closing it closes them all.
 - **Hiding Babybear hides it.** A reminder that comes due brings Babybear up once. If the person hides
-  Babybear, it stays hidden, and the reminder is there the next time Babybear is shown.
+  Babybear, it stays hidden until Babybear is shown again or another reminder comes due.
 - **Times.** `at` is this Mac's local time when the reminder is set, and is kept as one moment: after
   travel it still comes due at that moment. Changing the Mac's clock moves timers with it.
 - **Only while Softmax runs.** One that comes due while the Mac sleeps or Softmax is closed appears

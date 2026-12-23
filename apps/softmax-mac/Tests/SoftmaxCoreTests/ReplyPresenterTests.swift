@@ -69,22 +69,22 @@ final class ReplyPresenterTests: XCTestCase {
         var time = 0.0, closed: [Int] = []
         let presenter = ReplyPresenter(now: { time })
         presenter.modes = .init(voice: false, text: false)
-        presenter.onReminderDismissed = { closed.append($0) }
+        presenter.onRemindersDismissed = { closed += $0 }
         presenter.modes.text = true
         presenter.set("Reply.", chunk: 0, turn: "a")
-        XCTAssertFalse(presenter.remind("Tea", id: 1))
+        XCTAssertFalse(presenter.remind("Tea", ids: [1]))
         presenter.dismiss(); presenter.modes.text = false
-        XCTAssertTrue(presenter.remind("Tea", id: 1))
+        XCTAssertTrue(presenter.remind("Tea", ids: [1]))
         XCTAssertEqual(presenter.visibleText, "Tea", "shown whatever the reply choices are")
         presenter.finish(); time = 9_999; presenter.tick()
         XCTAssertEqual(presenter.visibleText, "Tea"); XCTAssertTrue(presenter.isShowingReminder)
         presenter.notice("Not sent.")
         XCTAssertEqual(presenter.visibleText, "Not sent.", "a failure is never hidden by a reminder")
-        XCTAssertFalse(presenter.isShowingReminder); XCTAssertFalse(presenter.remind("Tea", id: 1))
+        XCTAssertFalse(presenter.isShowingReminder); XCTAssertFalse(presenter.remind("Tea", ids: [1]))
         presenter.set("Reply.", chunk: 0, turn: "b"); presenter.finish("b")
         XCTAssertNil(presenter.visibleText)
         XCTAssertEqual(closed, [], "a new turn does not close it")
-        XCTAssertTrue(presenter.remind("Tea", id: 1))
+        XCTAssertTrue(presenter.remind("Tea", ids: [1]))
         presenter.withdrawReminder(2); XCTAssertEqual(presenter.visibleText, "Tea")
         presenter.dismiss()
         XCTAssertNil(presenter.visibleText); XCTAssertEqual(closed, [1])

@@ -295,10 +295,10 @@ final class ShellModel: ObservableObject {
         agentToolSnapshot.store(agentTools.catalog())
         var last = agentTools.catalog().compactMap { $0["name"] as? String }
         reminderClock = ReminderClock(core: reminders, presenter: replies.presenter) { [weak self] isNew in
-            guard let self, self.state != .onboarding, !self.turnIsActive, !self.faceHost.speech.active,
-                  self.realtimeVoice?.session.isTurnActive != true else { return false }
-            // A new one brings Babybear up. After that, hiding Babybear hides it too.
-            return isNew || self.faceHost.visible || self.orbEnabled
+            guard let self else { return false }
+            return RemindersCore.mayShow(
+                isNew: isNew, busy: self.state == .onboarding || self.turnIsActive || self.faceHost.speech.active,
+                babybearVisible: self.faceHost.visible || self.orbEnabled)
         }
         agentToolsSubscription = plugins.objectWillChange
             .receive(on: DispatchQueue.main)

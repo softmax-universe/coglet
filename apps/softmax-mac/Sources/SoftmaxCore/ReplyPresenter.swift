@@ -29,9 +29,9 @@ public struct ReplyModes: Equatable, Sendable {
     private var chunks: [UInt64: String] = [:]
     private var dismissed = false
     private var isNotice = false
-    /// Set while a reminder is on screen. It stays until the person closes it.
-    private var reminder: Int?
-    public var onReminderDismissed: ((Int) -> Void)?
+    /// The reminders on screen. They stay until the person closes them.
+    private var reminders: [Int] = []
+    public var onRemindersDismissed: (([Int]) -> Void)?
     private var finished = false
     private var expires: TimeInterval?
     private let now: () -> TimeInterval
@@ -53,30 +53,31 @@ public struct ReplyModes: Equatable, Sendable {
     /// Says that something went wrong, whatever the reply choices are. A reply on screen stays. A
     /// reminder gives way, because it is offered again.
     public func notice(_ text: String) {
-        guard visibleText == nil || isNotice || reminder != nil else { return }
+        guard visibleText == nil || isNotice || !reminders.isEmpty else { return }
         reset(); isNotice = true; turn = "notice"; chunks[0] = text
         finish(); publish()
     }
-    public var isShowingReminder: Bool { reminder != nil && visibleText != nil }
-    /// Shows a due reminder, whatever the reply choices are. False while something else is on
+    public var isShowingReminder: Bool { !reminders.isEmpty && visibleText != nil }
+    /// Shows the due reminders together, whatever the reply choices are. False while something else is on
     /// screen; the caller must not offer it during a turn, which may not have any words yet. A new
     /// turn or a notice takes its place, so the caller offers it again until it is dismissed.
-    public func remind(_ text: String, id: Int) -> Bool {
-        if reminder == id { return true }
-        guard visibleText == nil else { return false }
-        reset(); reminder = id; turn = "reminder"; chunks[0] = text
+    public func remind(_ text: String, ids: [Int]) -> Bool {
+        if reminders == ids { return true }
+        guard visibleText == nil || isShowingReminder else { return false }
+        reset(); reminders = ids; turn = "reminder"; chunks[0] = text
         publish()
         return true
     }
-    public func withdrawReminder(_ id: Int) { if reminder == id { clear() } }
+    public func withdrawReminder(_ id: Int) { if reminders.contains(id) { clear() } }
     public func finish(_ id: String? = nil) {
-        guard turn != nil, reminder == nil, id == nil || id == turn, !finished else { return }
+        guard turn != nil, reminders.isEmpty, id == nil || id == turn, !finished else { return }
         finished = true; expires = now() + Self.readingTime(joined)
     }
     /// The person closed the bubble: this reply stays closed even if more of it arrives.
     public func dismiss() {
-        guard let reminder else { dismissed = true; publish(); return }
-        clear(); onReminderDismissed?(reminder)
+        guard !reminders.isEmpty else { dismissed = true; publish(); return }
+        let closed = reminders
+        clear(); onRemindersDismissed?(closed)
     }
     public func clear() { reset(); publish() }
     public func tick() {
@@ -96,10 +97,10 @@ public struct ReplyModes: Equatable, Sendable {
         if finished { expires = now() + Self.readingTime(joined) }
         publish()
     }
-    private func reset() { turn = nil; chunks = [:]; dismissed = false; isNotice = false; reminder = nil; finished = false; expires = nil }
+    private func reset() { turn = nil; chunks = [:]; dismissed = false; isNotice = false; reminders = []; finished = false; expires = nil }
     private func publish() {
         let text = joined
-        let next = (modes.showsText || isNotice || reminder != nil) && !dismissed && !text.isEmpty ? text : nil
+        let next = (modes.showsText || isNotice || !reminders.isEmpty) && !dismissed && !text.isEmpty ? text : nil
         guard next != visibleText else { return }
         visibleText = next; onChange?()
     }

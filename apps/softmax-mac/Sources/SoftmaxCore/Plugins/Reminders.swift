@@ -24,11 +24,12 @@ public struct Reminder: Codable, Equatable, Sendable {
     /// The wall clock can jump, and the Mac can sleep, so never trust one long wait.
     private static let longestWait: TimeInterval = 30
 
-    /// Shows a due reminder. False when it has to wait. The flag is true until it has appeared once.
-    public var present: ((Reminder, _ isNew: Bool) -> Bool)?
+    /// Shows everything that is due, oldest first. False when it has to wait. The flag is true
+    /// until each of them has appeared once.
+    public var present: (([Reminder], _ isNew: Bool) -> Bool)?
     /// Takes a reminder off the screen.
     public var withdraw: ((Int) -> Void)?
-    /// Called once per reminder and launch, when it first appears.
+    /// Called when a reminder first appears, once per launch.
     public var chime: (() -> Void)?
     /// The wait for the next `tick` changed.
     public var onChange: (() -> Void)?
@@ -53,10 +54,18 @@ public struct Reminder: Codable, Equatable, Sendable {
         return left <= 0 ? Self.retry : min(max(left, 0.1), Self.longestWait)
     }
 
-    /// Shows the oldest due reminder. The next one follows once the person closes it.
+    /// A new reminder brings Babybear up. After that, hiding Babybear hides it too.
+    public nonisolated static func mayShow(isNew: Bool, busy: Bool, babybearVisible: Bool) -> Bool {
+        !busy && (isNew || babybearVisible)
+    }
+
+    /// Shows what is due. One bubble holds them all, so an unattended reminder never hides a later one.
     public func tick() {
-        guard isEnabled(), let next = pending.first, next.due <= now(), present?(next, !chimed.contains(next.id)) == true else { return }
-        if chimed.insert(next.id).inserted { chime?() }
+        let due = pending.prefix { $0.due <= now() }
+        let ids = Set(due.map(\.id)), isNew = !ids.isSubset(of: chimed)
+        guard isEnabled(), !due.isEmpty, present?(Array(due), isNew) == true, isNew else { return }
+        chimed.formUnion(ids)
+        chime?()
     }
 
     /// The plugin was switched on or off. What is waiting is kept.
@@ -65,8 +74,8 @@ public struct Reminder: Codable, Equatable, Sendable {
         onChange?()
     }
 
-    /// The person closed it.
-    public func done(_ id: Int) { remove(id); tick() }
+    /// The person closed them.
+    public func done(_ ids: [Int]) { remove(Set(ids)) }
 
     // MARK: tools
 
@@ -107,7 +116,7 @@ public struct Reminder: Codable, Equatable, Sendable {
         guard Set(args.keys) == ["id"], let raw = args["id"] else { throw AgentToolArguments.Failure.invalid }
         let id = try AgentToolArguments.integer(raw, in: 1...Int(Int32.max))
         guard let reminder = pending.first(where: { $0.id == id }) else { return ["error": "Unknown"] }
-        remove(id)
+        remove([id])
         withdraw?(id)
         return ["cancelled": describe(reminder)]
     }
@@ -116,7 +125,7 @@ public struct Reminder: Codable, Equatable, Sendable {
         ["id": reminder.id, "text": reminder.text, "due": local.string(from: reminder.due)]
     }
 
-    private func remove(_ id: Int) { pending.removeAll { $0.id == id }; save() }
+    private func remove(_ ids: Set<Int>) { pending.removeAll { ids.contains($0.id) }; save() }
 
     private func save() {
         if let data = try? JSONEncoder().encode(pending) { defaults.set(data, forKey: Self.storageKey) }
