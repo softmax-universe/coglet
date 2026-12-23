@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Adopt a Cogent | Softmax</title>
+<!--FONTS-->
+<style>
+  :root { color-scheme: dark; --ground: #0a0a0a; --card: #171717; --line: #ffffff1f; --text: #fafafa; --muted: #a1a1a1; --accent: #05d6a1;
+    --paper: #f6efe0; --ink: #2b1a12; --mono: "IBM Plex Mono", monospace; --sans: "IBM Plex Sans", system-ui, sans-serif; --bear: 170px; --edge: 28px; }
+  *, ::before, ::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--ground); scroll-padding: 5rem; }
+  body { margin: 0; color: var(--text); font: 1rem/1.6 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  h1, h2 { font-family: var(--mono); font-weight: 600; letter-spacing: -.03em; line-height: 1.12; margin: 0; text-wrap: balance; }
+  h2 { font-size: clamp(1.5rem, 2.6vw, 2.1rem); }
+  p { margin: 0; }
+
+  header { height: 64px; padding: 0 var(--edge); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  header a { display: flex; align-items: center; gap: .5rem; color: inherit; text-decoration: none; font-weight: 600; font-size: 1.15rem; letter-spacing: -.02em; }
+  header img { width: 18px; height: 19px; }
+  .quiet { background: none; border: 1px solid var(--line); border-radius: 99px; padding: .4rem 1rem; font-size: .875rem; }
+  .quiet:hover { background: #ffffff14; }
+
+  /* The world */
+  #world { position: relative; height: max(520px, calc(100svh - 64px - 74px)); overflow: hidden; user-select: none;
+    background: linear-gradient(var(--top), var(--foot) 62%); --size-x: 100vw; }
+  #sky, #land, #things, #weather-over { position: absolute; inset: 0; }
+  #things, #sky { pointer-events: none; }
+  #weather-over { width: 100%; height: 100%; pointer-events: none; z-index: 120; }
+  #sky svg, .land { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stars { fill: #fff; opacity: var(--stars); }
+  .stars rect { animation: twinkle 4s infinite alternate; }
+  @keyframes twinkle { to { opacity: .35; } }
+  .clouds { color: #fff; opacity: calc(var(--bright) * .5 - .16); }
+  .cloud { animation: drift 160s linear infinite; }
+  .cloud0 { --y: 70px; animation-delay: -30s; } .cloud1 { --y: 190px; animation-delay: -95s; animation-duration: 210s; } .cloud2 { --y: 34px; animation-delay: -128s; }
+  [data-weather=rain] .clouds, [data-weather=snow] .clouds { opacity: .6; }
+  @keyframes drift { from { transform: translate(-200px, var(--y)); } to { transform: translate(1500px, var(--y)); } }
+  .orb { position: absolute; left: var(--orb-x); top: var(--orb-y); width: 92px; height: 92px; margin: -46px; border-radius: 50%; }
+  [data-orb=sun] .orb { background: radial-gradient(circle at 36% 30%, #fff8d8, #ffd65c 55%, #ffb02e); box-shadow: 0 0 90px 30px #ffd97a66; }
+  [data-orb=moon] .orb { background: radial-gradient(circle at 36% 30%, #fff, #e4e4f2 55%, #aeb2d2); box-shadow: 0 0 70px 16px #cfd6ff3d; }
+  #land { filter: saturate(calc(.7 + var(--bright) * .3)); transition: opacity .4s; }
+
+  #tree, #lamp { position: absolute; }
+  #tree { left: 37%; top: 63%; width: 13.5%; min-width: 130px; transform: translate(-50%, -100%); filter: brightness(var(--bright)); pointer-events: none; }
+  #lamp { all: unset; box-sizing: border-box; cursor: pointer; position: absolute; left: 78%; top: 64%; width: 3.6%; min-width: 34px; transform: translate(-50%, -100%); }
+  #lamp:focus-visible, #player:focus-visible { outline: 2px solid #fff; border-radius: 8px; }
+  .bulb { fill: #6d6f7c; }
+  .lit .bulb { fill: #ffe08a; filter: drop-shadow(0 0 14px #ffd86b); }
+  #glow { position: absolute; left: 78%; top: 36%; width: 70vw; height: 70vw; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 110;
+    background: radial-gradient(#ffdd8a66, #ffc65a24 34%, transparent 62%); mix-blend-mode: screen; }
+  .lit #glow { opacity: calc(1.25 - var(--bright) * .8); }
+  #line { position: absolute; left: 40%; top: 32%; width: 38%; height: 10%; overflow: visible; pointer-events: none; }
+  #player { all: unset; box-sizing: border-box; cursor: pointer; position: absolute; left: 6%; top: 70%; width: 9%; min-width: 80px; transform: translate(-30%, -100%); filter: brightness(var(--bright)); }
+  .music #player svg { animation: sway .7s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+  @keyframes sway { from { transform: rotate(-2.5deg) scaleY(.98); } to { transform: rotate(2.5deg) scaleY(1.02); } }
+  [data-place=den] :is(#tree, #line, .orb-only) { display: none; }
+
+  .thing { all: unset; position: absolute; width: calc(var(--size) * 1vw * var(--depth, 1)); min-width: calc(var(--size) * 8.5px * var(--depth, 1)); transform: translate(-50%, -50%); cursor: grab; touch-action: none; pointer-events: auto;
+    filter: brightness(var(--bright)) drop-shadow(0 .5vw .35vw #0005); }
+  .thing:focus-visible { outline: 2px solid #fff; border-radius: 12px; }
+  .thing svg { display: block; width: 100%; overflow: visible; transition: transform .2s; }
+  .thing:hover svg { transform: translateY(-3%) scale(1.03); }
+  .thing.held { cursor: grabbing; z-index: 130 !important; }
+  .thing.held > * { transform: scale(1.1) rotate(-3deg); }
+  .thing.carried { transition: left var(--slide) ease-in-out, top var(--slide) ease-in-out; z-index: 130 !important; }
+  .floats:not(.picture, .held, .carried) > svg { animation: bob 3.4s ease-in-out infinite alternate; }
+  @keyframes bob { from { transform: translateY(-5%) rotate(-3deg); } to { transform: translateY(5%) rotate(3deg); } }
+  .hops { animation: hop .7s; }
+  @keyframes hop { 0%, 100% { translate: 0 0; scale: 1 1; } 12% { scale: 1.15 .82; } 42% { translate: 0 -5vw; scale: .94 1.08; } 78% { translate: 0 0; scale: 1.12 .86; } }
+  .lit [data-thing=star], [data-thing=star] { --glow: calc(1 - var(--bright)); }
+  [data-thing=star] { filter: brightness(max(var(--bright), .97)) drop-shadow(0 0 calc(var(--glow) * 50px) #ffd968); }
+  .photo { display: block; position: relative; padding: 6% 6% 0; background: #fdfaf3; border-radius: 3px; transform: rotate(var(--tilt)); transform-origin: 50% -6%; transition: transform .3s; }
+  .photo::before { content: ""; position: absolute; left: 46%; top: -7%; width: 8%; height: 17%; border-radius: 2px; background: #c08550; }
+  .picture:hover .photo { transform: rotate(calc(var(--tilt) * -.4)); }
+  .photo svg { border-radius: 2px; }
+  .photo canvas { position: absolute; left: 24%; top: 21%; width: 54%; }
+  .photo b { display: block; font: 500 clamp(9px, .86vw, 14px)/2.1 var(--mono); color: var(--ink); text-align: center; white-space: nowrap; }
+
+  #title { position: absolute; left: var(--edge); top: clamp(18px, 4.4vh, 44px); width: min(26rem, 60vw); text-shadow: 0 1px 22px #0006; z-index: 5; pointer-events: none; }
+  #title h1 { font-size: clamp(2rem, 4.3vw, 3.5rem); }
+  #title p { margin-top: .8rem; max-width: 23rem; font-size: 1.05rem; line-height: 1.5; }
+  #try { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.2rem; max-width: 21rem; pointer-events: auto; }
+  #try button { padding: .45rem .8rem; border: 1px solid #ffffff59; border-radius: 8px; background: #0a0a0a73; font-size: .9rem; }
+  #try button:hover { background: #0a0a0ab3; }
+
+  /* The controls under it */
+  #controls { min-height: 74px; padding: .75rem calc(var(--bear) + 70px + var(--edge)) .75rem var(--edge); display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 2rem; border-block: 1px solid var(--line); background: var(--ground); }
+  .control { display: flex; align-items: center; gap: .7rem; font: 500 .8rem var(--mono); }
+  .control > span { color: var(--muted); }
+  .choice { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .choice button { background: none; border: 0; padding: .5rem .7rem; }
+  .choice button + button { border-left: 1px solid var(--line); }
+  .choice button:hover { background: #ffffff14; }
+  .choice [aria-pressed=true] { background: #0b4f4a; color: #96f7e4; }
+  #hour { appearance: none; width: clamp(120px, 13vw, 190px); height: 10px; border-radius: 9px; cursor: pointer;
+    background: linear-gradient(90deg, #1a2145, #4a3b6b 20%, #ffb99a 27%, #7cc4f0 38%, #7cc4f0 66%, #ffc08a 76%, #ee7f74 81%, #403a70 88%, #1a2145); }
+  #hour::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 3px var(--ground); }
+  #hour::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 3px var(--ground); }
+  #clock { width: 3.2em; color: var(--text) !important; font-variant-numeric: tabular-nums; }
+  #switch { width: 46px; height: 26px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  #switch::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 5px; background: var(--muted); transition: transform .15s; }
+  #switch[aria-checked=true] { background: #6b4d10; } #switch[aria-checked=true]::before { transform: translateX(20px); background: #ffd86b; }
+
+  /* Sections below */
+  main > section:not(#world) { max-width: 1200px; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) var(--edge); }
+  .lead { margin-top: .8rem; color: var(--muted); max-width: 34rem; }
+  #reading > div { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 2.5rem; margin-top: 2rem; }
+  #titles { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.4rem; }
+  #titles button, .asks button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .8rem; font-size: .9rem; text-align: left; }
+  #titles button:hover, .asks button:hover { background: #ffffff14; }
+  #titles [aria-pressed=true] { background: #0b4f4a; color: #96f7e4; border-color: transparent; }
+  #text { white-space: pre-line; font-size: 1.12rem; line-height: 1.75; max-width: 38rem; }
+  mark { color: inherit; background: linear-gradient(#05d6a14d, #05d6a14d) no-repeat 0 / 100%; border-radius: 3px; animation: mark .7s ease-out; }
+  @keyframes mark { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+  #own { width: 100%; min-height: 15rem; margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); line-height: 1.6; resize: vertical; }
+  .asks { display: grid; gap: .5rem; justify-items: start; }
+  .asks h3 { margin: 0 0 .3rem; font: 500 .85rem var(--mono); color: var(--muted); }
+  #notes { list-style: none; margin: 1.6rem 0 0; padding: 0; display: grid; gap: 1rem; }
+  #notes li { position: relative; padding: 1rem 2rem 1.1rem 1.1rem; background: #ffe08a; color: var(--ink); border-radius: 2px; box-shadow: 0 8px 20px #0007; line-height: 1.45; overflow-wrap: anywhere; animation: pin .4s; }
+  #notes li:nth-child(odd) { rotate: -1.2deg; } #notes li:nth-child(even) { rotate: 1deg; }
+  #notes button { position: absolute; right: .3rem; top: .2rem; background: none; border: 0; font-size: 1.2rem; line-height: 1.4; }
+  @keyframes pin { from { opacity: 0; transform: translateY(-14px) scale(1.06); } }
+
+  /* The adoption papers, and the same on the den's wall */
+  .paper { background: var(--paper); color: var(--ink); border-radius: 4px; box-shadow: 0 24px 60px #000a; }
+  #papers form { max-width: 760px; padding: clamp(1.6rem, 5vw, 3.6rem); }
+  #papers label { display: block; margin-top: 2rem; font: 500 .85rem var(--mono); }
+  #name { display: block; width: 100%; margin-top: .3rem; padding: .2rem 0; border: 0; border-bottom: 2px solid var(--ink); background: none; border-radius: 0; font: 600 clamp(1.5rem, 4vw, 2.4rem) var(--mono); letter-spacing: -.03em; outline-color: #0b7a66; }
+  #name::placeholder { color: #2b1a1259; }
+  #wrong { min-height: 1.6em; font-size: .875rem; color: #a5281b; }
+  #papers h3 { margin: 1rem 0 0; font: 500 .85rem var(--mono); }
+  #deeds { margin: .4rem 0 0; padding: 0; list-style: none; columns: 2; column-gap: 2rem; }
+  #deeds li { break-inside: avoid; border-bottom: 1px solid #2b1a1233; padding: .45rem 0; min-height: 2.6rem; }
+  #deeds li:not(.blank) { animation: pin .5s; }
+  .promise { margin-top: 1.8rem; max-width: 36rem; }
+  #sign { margin-top: 1.8rem; padding: 3px; border: 0; border-radius: 12px; background: conic-gradient(from 210deg, #ffc76b, #ffd166 13%, #80b359 25%, #128ab3 37%, #17a0b0 50%, #05d6a1 62%, #6680b3 75%, #b34d99 82%, #ff6b6b 88%, #ffa36b 94%, #ffc76b); }
+  #sign span { display: block; padding: .85rem 1.5rem; border-radius: 9px; background: var(--ground); color: #fff; font: 600 1.05rem var(--mono); }
+  #sign:hover span { background: #1d1d1d; }
+  .small { margin-top: 1rem; font-size: .875rem; color: #2b1a12bf; }
+  #certificate { display: none; }
+  .home #certificate { position: absolute; left: 73%; top: 8%; display: block; width: clamp(150px, 15vw, 230px); padding: 1.1vw; border: .6vw solid #7a4d28; border-radius: 4px; text-align: center; font-size: clamp(.68rem, .82vw, .85rem); line-height: 1.4; z-index: 3; filter: brightness(calc(.3 + var(--bright) * .7)); }
+  #certificate b { display: block; margin: .3em 0; font: 600 1.7em/1.15 var(--mono); letter-spacing: -.04em; overflow-wrap: anywhere; }
+  [data-place=field] #certificate { display: none; }
+
+  /* The den */
+  [data-place=den] { --floor: #6e4429; }
+  [data-place=den]#world { background: #49323a; }
+  [data-place=den] #sky { inset: 7% auto auto 36%; width: 27%; height: 42%; overflow: hidden; border: .8vw solid #7a4d28; border-radius: 6px; background: linear-gradient(var(--top), var(--foot)); }
+  [data-place=den] #sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#7a4d28, #7a4d28) 50% / .6vw 100% no-repeat, linear-gradient(#7a4d28, #7a4d28) 50% / 100% .6vw no-repeat; }
+  [data-place=den] .orb { scale: .6; }
+  [data-place=den] #weather-over { clip-path: inset(8% 38% 52% 37%); z-index: 1; }
+
+  #homes { display: none; }
+  .home #homes { display: block; } .home :is(#papers, .stranger) { display: none !important; } body:not(.home) .owner { display: none !important; }
+  #homes ol { list-style: none; margin: 2.4rem 0 0; padding: 0; border-top: 1px solid var(--line); max-width: 900px; }
+  #homes li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 1.5rem; align-items: baseline; padding: 1.6rem 0; border-bottom: 1px solid var(--line); }
+  #homes b { font: 600 1.15rem var(--mono); } #homes li p { color: var(--muted); } #homes li span { font: 500 .8rem var(--mono); color: var(--muted); } #homes .here { color: var(--accent); }
+
+  footer { padding: 2rem var(--edge) calc(var(--bear) + 5rem); display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; color: var(--muted); font-size: .875rem; border-top: 1px solid var(--line); }
+
+  /* The bear, in its box in the corner */
+  coglet-babybear { right: var(--edge) !important; bottom: 44px !important; width: min(20rem, 100vw - 2rem) !important; color-scheme: light; z-index: 200 !important; }
+  coglet-babybear::part(bear) { width: var(--bear); margin-right: 20px; }
+  .home coglet-babybear { bottom: 12px !important; }
+  coglet-babybear::part(bubble) { background: #fffdf8; color: var(--ink); border-radius: 16px 16px 4px 16px; padding: .75rem 1rem; font: 1rem/1.45 var(--sans); box-shadow: 0 10px 34px #0007; }
+  coglet-babybear::part(form) { background: #fffdf8; border-radius: 12px; }
+  coglet-babybear::part(field) { border: 0; background: none; color: var(--ink); padding: .4rem .5rem; }
+  coglet-babybear::part(mic), coglet-babybear::part(sound) { border: 0; border-radius: 8px; background: none; padding: .3rem .4rem; }
+  coglet-babybear::part(form) { transition: margin .25s; }
+  .hatted coglet-babybear::part(form) { margin-bottom: 58px; }
+  #box { position: fixed; right: calc(var(--edge) - 2px); bottom: 0; width: 214px; z-index: 201; pointer-events: none; transition: transform .2s; }
+  #box.over { transform: scale(1.06); }
+  #box > svg { display: block; width: 100%; margin-bottom: -14px; }
+  #tag { position: absolute; left: 50%; top: 36%; translate: -50% 0; rotate: -2deg; white-space: nowrap; pointer-events: auto; padding: .35rem .9rem; border: 0; border-radius: 3px; background: var(--paper); color: var(--ink); font: 600 1rem var(--mono); box-shadow: 0 2px 5px #0005; }
+  #tag:hover { background: #fff; }
+  .home #box > :not(#hat) { display: none; }
+  #hat { position: fixed; right: calc(var(--edge) + 20px + var(--bear) / 2); bottom: calc(44px + var(--bear) * .84); width: 0; z-index: 202; transform-origin: 0 60px; }
+  .home #hat { bottom: calc(12px + var(--bear) * .84); }
+  .thing.worn { position: absolute; left: 0 !important; top: auto !important; bottom: 0; width: 74px; min-width: 0; transform: translate(-50%, 18%); z-index: 1 !important; filter: drop-shadow(0 3px 3px #0005); }
+  .aside coglet-babybear { right: auto !important; left: var(--edge); align-items: flex-start !important; }
+  .aside coglet-babybear::part(bear) { margin: 0 0 0 20px; }
+  .aside #box { right: auto; left: calc(var(--edge) - 2px); }
+  .aside #hat { right: auto; left: calc(var(--edge) + 20px + var(--bear) / 2); }
+  .aside #controls { padding: .75rem var(--edge) .75rem calc(var(--bear) + 70px + var(--edge)); }
+  .paw { position: fixed; left: 0; top: 0; width: 74px; z-index: 210; pointer-events: none; filter: drop-shadow(0 6px 8px #0006); }
+  .bit { position: fixed; top: 0; width: 14px; height: 14px; z-index: 220; pointer-events: none; }
+
+  @media (max-width: 860px) {
+    :root { --bear: 104px; --edge: 16px; }
+    #world { height: 78svh; }
+    #controls { padding: 1rem var(--edge) calc(var(--bear) + 40px) !important; }
+    #try { display: none; }
+    #title h1 { font-size: 1.75rem; }
+    #tree { left: 14%; } #line { left: 18%; width: 72%; } #lamp, #glow { left: 90%; }
+    .picture { min-width: 84px; }
+    .papers coglet-babybear::part(bubble), .papers coglet-babybear::part(form) { display: none; }
+    #reading > div, #homes li { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    #title { width: auto; right: var(--edge); } #title p { font-size: .95rem; }
+    #box { width: 136px; } #tag { font-size: .85rem; padding: .25rem .6rem; top: 34%; }
+    coglet-babybear { bottom: 26px !important; } coglet-babybear::part(bear) { margin-right: 14px; }
+    #hat { bottom: calc(26px + var(--bear) * .84); right: calc(var(--edge) + 14px + var(--bear) / 2); } .thing.worn { width: 48px; }
+    #deeds { columns: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="https://softmax.com/"><img src="LOGO" alt="">softmax</a>
+  <button class="quiet stranger" id="have" type="button">I have a Cogent</button>
+</header>
+<main>
+  <section id="world" aria-label="A small world to play in">
+    <div id="sky"></div>
+    <div id="land"></div>
+    <div id="title">
+      <h1 class="stranger">This bear needs a home.</h1>
+      <p class="stranger">It is a Cogent, an AI companion by Softmax. Move things, change the sky, or tell it to. It sees what you do here, and it can reach everything you can.</p>
+      <h1 class="owner" data-name="Your Cogent"></h1>
+      <p class="owner">lives here now, and remembers you.</p>
+      <div id="try" aria-label="Things to ask for">
+        <button type="button" data-ask="Make it snow!">Make it snow</button>
+        <button type="button" data-ask="Put something on your head.">Put something on your head</button>
+        <button type="button" data-ask="Make a face out of the toys, up in the sky.">Make a face in the sky</button>
+      </div>
+    </div>
+    <svg id="line" viewBox="0 0 440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0Q220 60 440 8" fill="none" stroke="#e9dfcc" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div id="tree"></div>
+    <button id="lamp" type="button" aria-label="The lamp"></button>
+    <button id="player" type="button" aria-label="The record player"></button>
+    <div id="certificate" class="paper">This says that<b data-name="this Cogent"></b>has a home.</div>
+    <div id="things"></div>
+    <div id="glow"></div>
+    <canvas id="weather-over"></canvas>
+  </section>
+  <div id="controls">
+    <label class="control"><span>Sky</span><input id="hour" type="range" min="0" max="24" step="0.25"><span id="clock"></span></label>
+    <div class="control"><span>Weather</span><div class="choice" id="weather"></div></div>
+    <div class="control"><span id="lamp-label">Lamp</span><button id="switch" type="button" role="switch" aria-labelledby="lamp-label"></button></div>
+    <div class="control"><span>Record</span><div class="choice" id="tunes"></div></div>
+  </div>
+  <section id="reading">
+    <h2>Read something together</h2>
+    <p class="lead">Open a text or paste your own. Your Cogent reads what is open here when you talk to it. It can mark the good parts and pin notes.</p>
+    <div>
+      <div>
+        <div id="titles"></div>
+        <textarea id="own" placeholder="Paste a text here" aria-label="Your own text" maxlength="6000" hidden></textarea>
+        <div id="text"></div>
+      </div>
+      <div>
+        <div class="asks">
+          <h3>Ask it</h3>
+          <button type="button" data-ask="Sum this text up for me in one note, and mark the most important sentence.">Sum this up in one note</button>
+          <button type="button" data-ask="What is the strangest thing in this text? Mark it.">Mark the strangest thing</button>
+          <button type="button" data-ask="Act this text out for me with the things in your world. Go there first.">Act it out with the toys</button>
+        </div>
+        <ol id="notes"></ol>
+      </div>
+    </div>
+  </section>
+  <section id="papers">
+    <form class="paper" onsubmit="return false">
+      <h2>Adoption papers</h2>
+      <label>What will you call it?<input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="A good name"></label>
+      <p id="wrong" aria-live="polite"></p>
+      <h3>What you did together</h3>
+      <ul id="deeds"></ul>
+      <p class="promise">It stays the same Cogent. It keeps this conversation and everything you moved, and only you can talk to it. You need a Softmax account, which you make in the next step.</p>
+      <button id="sign" type="button"><span>Adopt <span data-name="this bear" style="all: unset"></span></span></button>
+      <p class="small">If nobody adopts it, a visitor's Cogent is deleted about a week after the last visit.</p>
+    </form>
+  </section>
+  <section id="homes">
+    <h2>Where <span data-name="your Cogent"></span> can live</h2>
+    <p class="lead">For now it lives on this page. It would like to come along.</p>
+    <ol>
+      <li><b>This page</b><p>Its den and its field, in any browser where you sign in.</p><span class="here">Here now</span></li>
+      <li><b>Chrome</b><p>With the Softmax extension it sits in the corner of the websites you visit. It can read along there and help with the page.</p><span>Coming soon</span></li>
+      <li><b>Your computer</b><p>With the Softmax app for Mac it gets a face on your desktop and can work in your other apps.</p><span>Coming soon</span></li>
+    </ol>
+  </section>
+</main>
+<footer><span>A trial for people at Softmax.</span><button class="quiet" type="button" data-over>Start over as a new visitor</button></footer>
+<div id="box"><button id="tag" type="button">Adopt me</button><div id="hat"></div></div>
+<coglet-babybear always early floating cogent="cogent"></coglet-babybear>
+<script type="module" src="/runtime/js/playground.js"></script>
+</body>
+</html>

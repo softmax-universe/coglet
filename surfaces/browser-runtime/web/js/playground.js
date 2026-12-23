@@ -1,0 +1,231 @@
+// The page where a visitor plays with a Cogent that would like to be adopted, and the den
+// where it lives once it is. pages/playground.html has the markup, playground/world.js the
+// world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { adopt } from "./adopt.js";
+import "./babybear.js";
+import { reconnect, watch } from "./coglet-runtime.js";
+import { World } from "./playground/world.js";
+import { watchSoftmaxApp } from "./softmax-app.js";
+
+const $ = (id) => document.getElementById(id);
+const bear = document.querySelector("coglet-babybear");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const connect = (method, path = "") => fetch(`/v1/connect${path}`, { method, headers: { "content-type": "application/json" } });
+const world = new World(bear);
+if (location.hash) history.scrollRestoration = "manual";
+let who = { state: "nobody" }; // what GET /v1/connect says
+
+// ------------------------------------------------------------------------- the bear
+
+// Another face on this computer has the corner and the Option key (ADR-0072). This bear is
+// what the page is about, so it stays, on the other side, and only clicks make it listen.
+watchSoftmaxApp((runs) => {
+  document.body.classList.toggle("aside", Boolean(runs));
+  bear.toggleAttribute("no-key", Boolean(runs));
+  document.body.dataset.app = runs === null ? "unknown" : runs ? "yes" : "no";
+});
+bear.posed = ({ hx, hy, rot, sy }) => {
+  $("hat").style.transform = `translate(${hx * 0.5}px, ${hy * 0.5 + (1 - sy) * 60}px) rotate(${rot}deg)`;
+};
+addEventListener("pointermove", ({ clientX, clientY }) => {
+  const { left, right, top, bottom } = bear.head();
+  const to = (v) => Math.max(-1, Math.min(1, v / 500));
+  bear.look(to(clientX - (left + right) / 2), to(clientY - (top + bottom) / 2));
+}, { passive: true });
+/** The photos show the real bear. */
+async function photos() {
+  const [{ draw }, { default: expressions }, { Player }] = await Promise.all(
+    ["draw", "expressions", "pose"].map((name) => import(`./babybear/${name}.js`)));
+  const { PICTURES } = await import("./playground/art.js");
+  for (const [id, { bear: face }] of Object.entries(PICTURES)) {
+    if (!face) continue;
+    const player = new Player(expressions);
+    player.show(face, 0);
+    draw(document.querySelector(`[data-thing=${id}] canvas`).getContext("2d"), player.pose(1, true));
+  }
+}
+
+// ---------------------------------------------------------- what it says without a model
+
+/** Once each, for what the person does. The Cogent itself answers what they say. */
+const REMARKS = {
+  "move ball": ["happy", "Good throw! I would fetch it, but then I would have to give it back."],
+  "move honey": ["surprised", "Careful, that is the whole honey budget."],
+  "move snail": ["surprised", "You picked up Gerald! It took him since Tuesday to get there."],
+  "move star": ["starstruck", "Try it up in the sky. I think it is homesick."],
+  "move gap": ["shy", "That frame is empty. I am keeping it for somebody."],
+  wear: ["starstruck", "How do I look? Be honest. No, be kind."],
+  "weather rain": ["surprised", "Rain! I should mention that my box is cardboard."],
+  "weather snow": ["starstruck", "Snow! Square snow, but still."],
+  "weather fireflies": ["love", "Fireflies! They like it best when the lamp is off."],
+  "lamp true": ["lights", "Ah. Now I can see your face. Well, your cursor."],
+  music: ["bop", "I know this one! I know three, and this is one of them."],
+  sky: ["happy", "You just moved the sun. You did not even stretch first."],
+};
+const heard = new Set();
+let remarks = 0, busy = false; // busy: the Cogent is answering or acting
+function remark({ what, thing, to }) {
+  const key = [`${what} ${thing ?? to}`, what].find((k) => Object.hasOwn(REMARKS, k));
+  if (!key || heard.has(key) || busy || (what === "wear" && !thing) || to === "off") return false;
+  heard.add(key);
+  const [face, words] = REMARKS[key];
+  bear.feel(face);
+  bear.say(words);
+  remarks += 1;
+  return true;
+}
+
+/** Now and then the Cogent says something of its own about what the person does. Each time
+ *  costs an answer, so seldom. */
+const NOTICES = 3;
+let notices = 0, since = [], soon;
+function notice(told) {
+  since.push(told);
+  clearTimeout(soon);
+  if (!running || notices >= NOTICES || since.length < 4 * (notices + 1)) return;
+  soon = setTimeout(() => {
+    if (busy || document.hidden) return;
+    notices += 1;
+    busy = true;
+    bear.notice(since.splice(0).slice(-6).join(". "));
+  }, 5000);
+}
+world.addEventListener("did", ({ detail }) => {
+  if (detail.who !== "you") return;
+  touched = true;
+  if (!remark(detail)) notice(detail.told);
+});
+
+// ------------------------------------------------------------------- the conversation
+
+let running = false, touched = false;
+const place = new Map([["world", "the world"], ["reading", "the text"], ["papers", "the adoption papers"], ["homes", "the part about homes"]]);
+let seen = "the world";
+new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) if (isIntersecting) seen = place.get(target.id);
+}, { rootMargin: "-45% 0px -45% 0px" }).observe($("world"));
+for (const id of ["reading", "papers", "homes"]) new IntersectionObserver(([{ isIntersecting }]) => {
+    document.body.classList.toggle(id, isIntersecting); // A phone has no room for both the papers and the words.
+    if (isIntersecting) seen = place.get(id);
+  },
+  { rootMargin: "-45% 0px -45% 0px" }).observe($(id));
+
+bear.page = () => {
+  const picked = String(getSelection()).trim().slice(0, 500);
+  return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""}${
+    document.body.dataset.app === "yes" ? " Babybear, the bear of the Softmax app or the Chrome extension, runs on their computer too." : ""}`);
+};
+bear.addEventListener("cogent-answer", async ({ detail }) => {
+  since = [];
+  busy = true;
+  if (detail.do.length) await world.act(detail.do);
+  busy = false;
+});
+/** Somebody spoke who has no Cogent yet. */
+bear.addEventListener("cogent-wanted", async () => {
+  bear.say("");
+  const met = await connect("POST").catch(() => undefined);
+  if (!met?.ok) {
+    bear.feel("sad");
+    return bear.say(met?.status === 429 ? "So many visitors at once! Please try again in a little while."
+      : "I cannot talk to anybody new right now. We can still play.");
+  }
+  who = await met.json();
+  save();
+  reconnect();
+});
+bear.addEventListener("cogent-ready", async () => {
+  running = true;
+  if (who.state !== "account" || saved()) return;
+  try { world.load(JSON.parse(await bear.recall())); } catch { /* It has kept nothing yet. */ }
+});
+watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
+for (const each of document.querySelectorAll("[data-ask]")) {
+  each.addEventListener("click", () => { busy = touched = true; bear.ask(each.dataset.ask); });
+}
+
+// ----------------------------------------------------------------- what is remembered
+
+const key = () => `playground ${who.cogent ?? "nobody"}`;
+function saved() {
+  try { return JSON.parse(localStorage.getItem(key())) ?? undefined; } catch { return undefined; }
+}
+let later;
+function save() {
+  localStorage.setItem(key(), JSON.stringify(world.state));
+  clearTimeout(later);
+  // What the person pasted stays in this browser, unless they talk about it.
+  later = setTimeout(() => { if (running) bear.keep(JSON.stringify({ ...world.state, own: "", marks: [], text: "bees" })); }, 8000);
+}
+world.addEventListener("change", save);
+
+// --------------------------------------------------------------------------- adopting
+
+$("name").addEventListener("input", () => {
+  const fine = world.call($("name").value);
+  $("name").setAttribute("aria-invalid", !fine);
+  $("wrong").textContent = fine ? "" : "Letters, digits, spaces, hyphens and apostrophes, at most 24.";
+});
+$("sign").addEventListener("click", async () => {
+  if ($("name").ariaInvalid === "true") return $("name").focus();
+  save();
+  try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
+});
+$("have").addEventListener("click", () => adopt({ name: "" }).catch((error) => bear.say(error.message)));
+$("tag").addEventListener("click", () => {
+  $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
+  $("name").focus({ preventScroll: true });
+});
+for (const each of document.querySelectorAll("[data-over]")) each.addEventListener("click", async () => {
+  await connect("POST", "/sign-out");
+  localStorage.removeItem("playground nobody");
+  location.replace(location.pathname);
+});
+
+/** Blocks in all of Softmax's colors, once. */
+function party() {
+  if (calm.matches) return;
+  const colors = ["#ffc76b", "#80b359", "#128ab3", "#05d6a1", "#6680b3", "#b34d99", "#ff6b6b"];
+  for (let i = 0; i < 90; i++) {
+    const bit = document.createElement("i");
+    bit.className = "bit";
+    bit.style.cssText = `left: ${Math.random() * 100}vw; background: ${colors[i % colors.length]}`;
+    document.body.append(bit);
+    bit.animate([{ transform: "translateY(-5vh)" }, { transform: `translate(${Math.random() * 20 - 10}vw, 105vh) rotate(${Math.random() * 4 - 2}turn)` }],
+      { duration: 2200 + Math.random() * 2600, delay: Math.random() * 900, easing: "cubic-bezier(.3,.2,.7,1)" }).finished.then(() => bit.remove());
+  }
+}
+
+// ------------------------------------------------------------------------------ begin
+
+const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+async function begin() {
+  const came = location.hash.slice(1);
+  if (came) history.replaceState(null, "", location.pathname);
+  who = await connect("GET").then((r) => r.json()).catch(() => who);
+  world.home = who.state === "account";
+  const before = saved();
+  // Who just adopted it, or came to find it, meets it in its den.
+  world.load(before && came ? { ...before, place: "den" } : before);
+  if (came) scrollTo(0, 0);
+  if (world.home) await connect("POST"); // Their Cogent gets new code if there is some.
+  document.body.classList.add("ready");
+  photos();
+  const { name } = world.state;
+  await wait(0.6);
+  if (came === "adopted") {
+    party();
+    bear.feel("love");
+    return bear.say(`You signed it! I am yours now${name ? `, and I am ${name}` : ""}. Come in, this is my den. I remember everything we did out there.`);
+  }
+  if (came === "not-yet") return bear.say("No hurry. The papers keep, and the honey does too.");
+  bear.feel("hello");
+  if (world.home) return bear.say(came === "welcome-back" ? "There you are! We already know each other." : "You came back! Shall we go outside, or stay in?");
+  if (who.state === "visitor") return bear.say("You came back! I kept everything where you left it.");
+  bear.say("Oh, a visitor! Hello. I live in this box, but I hope that it is temporary.");
+  await wait(7);
+  if (touched || document.hidden) return;
+  bear.say("Look, I can reach anything on this page. Catch!");
+  await world.act(["move ball 52 90", "hop ball"]);
+}
+begin();
