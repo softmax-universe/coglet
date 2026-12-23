@@ -40,7 +40,7 @@ export class Rates {
     return a[key] === null ? null : (Math.max(0, b[key] - a[key]) * MINUTE) / (b.at - a.at);
   }
 
-  /** Growth in each 15 s of the last five minutes, oldest first; null where nothing was seen yet. */
+  /** Growth in each 15 s of the last five minutes, oldest first; null where it is not known. */
   trend(id) {
     const list = this.#seen.get(id);
     if (!list || list.length < 2) return null;
