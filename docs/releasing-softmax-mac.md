@@ -265,23 +265,29 @@ policy in the native app test target. Portable release policy tests do not prove
 Apple notarization or a real installed update.
 
 Stable feed:
-`https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml`
+`https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml`
 
 Every release also carries its immutable appcast pointing to that release's DMG.
-RC/beta tags never replace the stable feed. On a successful stable release, the
-workflow uploads and downloads the dedicated feed asset and byte-compares it.
+RC/beta tags never replace the stable feed. Both feeds are files on the
+`softmax-mac-updates` branch, because GitHub locks a published release's assets.
+`scripts/publish-feed.sh` commits the signed appcast there, reads it back, byte-compares
+it, and refuses to replace a newer build. If only that step of a release failed, run the
+script by hand with that release's `appcast.xml`. GitHub may serve the old feed for about
+five minutes. Do not delete the branch. RC31 and earlier carry a stable-feed address on a
+release that was never published, so they need one update by hand or the preview feed.
 The feed is public and needs no GitHub credentials in the client. Before the first
 stable release, the stable-feed URL is intentionally unavailable; RC users can
 manually test their release's appcast but are not silently enrolled in a beta feed.
+
 ### Following every build (opt-in preview feed)
 
 Every release, including RCs, also advances the public preview feed at
-`https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml`.
+`https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/preview/appcast.xml`.
 A Mac follows it only after its user opts in with Softmax quit:
 
 ```sh
 defaults write com.softmax.app SUFeedURL -string \
-  'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml'
+  'https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/preview/appcast.xml'
 defaults write com.softmax.app SUEnableAutomaticChecks -bool YES
 defaults write com.softmax.app SUAutomaticallyUpdate -bool YES
 defaults write com.softmax.app SUScheduledCheckInterval -int 3600
