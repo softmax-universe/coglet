@@ -737,7 +737,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
   }
 
-  function drawModel(nextModel, refit) {
+  function drawModel(nextModel, refit, before = model) {
     const keepFocusId = refit ? undefined : focusedNodeId();
     cancelDrag();
     refreshViewportRect();
@@ -747,7 +747,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
     }
     resetBtn.hidden = offsets.size === 0;
-    const grown = model && (model.worldW !== nextModel.worldW || model.worldH !== nextModel.worldH);
+    const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
     buildScene(nextModel);
     if (refit || (callbacks.overview && grown && showsWhole)) fitWholePicture(false);
     else applyCamera();
@@ -761,7 +761,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       else for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
       if (shown) drawModel(nextModel, isNewScope);
       else {
-        undrawn = { refit: isNewScope || !!undrawn?.refit };
+        undrawn = { refit: isNewScope || !!undrawn?.refit, before: undrawn ? undrawn.before : model };
         model = nextModel;
       }
       syncSelection();
@@ -772,7 +772,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       cancelDrag();
       shown = on;
       if (!on || !model) return;
-      if (undrawn) drawModel(model, undrawn.refit);
+      if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
       undrawn = null;
       syncSelection();
     },

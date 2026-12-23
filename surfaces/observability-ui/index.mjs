@@ -133,7 +133,8 @@ export function createObservabilityUI(container, options = {}) {
     },
   });
   const table = createTable(rootEl, {
-    onSelect: (id, multi) => (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
+    // A paused table can hold rows that are gone.
+    onSelect: (id, multi) => currentModel?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
     onStatus: (text) => { statusRight.textContent = text; },
   });
   topbar.append(...[table.toolbar, options.toolbar, viewBtn, liveBtn].filter(Boolean));

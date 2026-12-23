@@ -217,13 +217,13 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         cell.className = 'tp-cell name';
         cell.style.paddingLeft = view.tree ? `${r.depth * 14}px` : '';
         put(arrow, !view.tree ? '' : r.kids.length ? (folded ? '▸' : '▾') : ' ');
-        put(prefix, view.tree ? '' : r.prefix);
+        put(prefix, view.tree || !r.prefix ? '' : `\u200e${r.prefix}\u200e`);
         put(name, r.name);
         put(below, folded ? ` +${r.below}` : '');
         cell.title = `${r.prefix}${r.name}`;
       } else if (c.key === 'trend') {
         cell.className = 'tp-cell trend';
-        drawTrend(cell, view.tree && (r.container || folded) ? null : rates.trend(r.id));
+        drawTrend(cell, view.tree && (r.container || folded) || (r.own.steps ?? r.own.time) === null ? null : rates.trend(r.id));
       } else {
         // A dash is a number this row lacks; a row that reports no numbers at all stays empty.
         const value = c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value);
@@ -306,7 +306,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   body.addEventListener('pointerleave', () => { movedAt = -Infinity; });
   head.addEventListener('click', (e) => {
     const key = e.target.dataset?.sort, c = COLUMNS.find(x => x.key === key);
-    if (c) sortBy(key, key === view.sort ? !view.down : !!c.number);
+    if (!c) return;
+    sortBy(key, key === view.sort ? !view.down : !!c.number);
+    grid.focus({ preventScroll: true }); // the button is a new one now
   });
   body.addEventListener('click', (e) => {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
@@ -339,7 +341,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       waiting = null;
       model = next;
       if (model) refresh();
-      else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); chips.replaceChildren(); sums.replaceChildren(); }
+      else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); body.style.height = ''; empty.hidden = true; chips.replaceChildren(); sums.replaceChildren(); }
     },
     show(on) {
       pane.hidden = !on;
@@ -352,8 +354,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
       refresh();
     },
     setSelection(ids) {
+      const changed = ids.size !== selected.size || [...ids].some(id => !selected.has(id));
       selected = new Set(ids);
-      if (selected.size === 1) [cursor] = selected;
+      // Every update tells the selection again. Then the cursor stays where the person moved it.
+      if (changed && selected.size === 1) [cursor] = selected;
       drawRows();
     },
     /** Brings a row into view, whatever hides it. */

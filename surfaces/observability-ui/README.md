@@ -34,7 +34,7 @@ what it did in `stats`; every field is optional, and a column that no node fills
 | `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
 | `pid`, `owner`, `code` | | PID, OWNER, CODE |
 
-`node.note` is the ABOUT text; without it `subtitle` is. Rates cover the last minute of what the page has
+`node.note` is the ABOUT text; if it is left out, `subtitle` is. Rates cover the last minute of what the page has
 seen, so the host calls `update()` with every reading, and the trend covers five minutes. A number that no
 host reported stays blank and is never shown as 0.
 

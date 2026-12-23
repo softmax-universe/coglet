@@ -105,8 +105,7 @@ def main():
                 assert names() == ['w999', 'w998', 'w997'], names()
                 page.locator('[data-sort="steps"]').click()
                 assert names() == ['w0', 'w1', 'w2'], names()
-                grid.focus()
-                page.keyboard.press('End')
+                page.keyboard.press('End')  # the heading gave the focus to the table
                 active = lambda: page.evaluate("() => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.dataset.nodeId")
                 assert active() == 'k999', active()
                 box, last = grid.bounding_box(), page.locator('.tp-row[data-node-id="k999"]').bounding_box()
@@ -115,6 +114,15 @@ def main():
                 expect(page.locator('.sp-address')).to_have_text('r.lane3.w999')
                 page.evaluate('__many()')
                 expect(page.locator('.tp-row.selected')).to_have_attribute('data-node-id', 'k999')
+                # An update moves neither the cursor nor the focus in the panel.
+                page.keyboard.press('ArrowUp')
+                page.evaluate('__many()')
+                assert active() == 'k998', active()
+                up = page.locator('.obs-panel button', has_text='Up to lane3')
+                up.focus()
+                page.evaluate('__many()')
+                expect(up).to_be_focused()
+                grid.focus()
                 page.keyboard.press('Escape')
                 expect(page.locator('.obs-panel')).to_be_hidden()
                 page.keyboard.press('Home')
@@ -140,6 +148,12 @@ def main():
                 page.locator('.tp-chips button[data-group="failing"]').click()
                 if args.screenshots:
                     page.screenshot(path=str(args.screenshots / 'table.png'))
+                # A paused table still has rows that are gone, and they open nothing.
+                page.get_by_role('button', name='Live').click()
+                page.evaluate("__obsUI.update({ scope: 'many', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy' } })")
+                page.locator('.tp-body .tp-row').first.click()
+                expect(page.locator('.tp-row.selected')).to_have_count(0)
+                page.get_by_role('button', name='Paused').click()
                 page.locator('.obs-view-toggle').click()
                 page.reload(wait_until='networkidle')
                 page.locator('.obs-view-toggle').click()
@@ -422,15 +436,20 @@ def main():
                     before.setSelectionRange(1, 2);
                     body.scrollTop = 120;
                     const top = body.scrollTop;
+                    // Without news about it, the panel is not even drawn again.
+                    window.__obsUI.update(snapshot);
+                    const same = filter() === before;
+                    const find = n => (n.id === 'alpha.rcv' ? n : (n.children || []).map(find).find(Boolean));
+                    find(snapshot.root).description = 'News';
                     window.__obsUI.update(snapshot);
                     const after = filter();
                     const typed = after !== before && document.activeElement === after
                         && after.value === 'abc' && after.selectionStart === 1 && after.selectionEnd === 2;
                     const kept = top > 0 && body.scrollTop === top;
                     window.__obsUI.clearSelection();
-                    return { typed, kept };
+                    return { same, typed, kept };
                 }""")
-                assert reading == {'typed': True, 'kept': True}, reading
+                assert reading == {'same': True, 'typed': True, 'kept': True}, reading
 
                 # 11. A node the host selects is drawn, inside a compact container too.
                 for node in ('alpha.rcv', 'alpha.wd'):

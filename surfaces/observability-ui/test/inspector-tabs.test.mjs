@@ -335,19 +335,20 @@ test('race: result arriving after render() bumped the generation is ignored', as
   assert.equal(h.body.querySelector('.memories-panel'), null);
 });
 
-test('race: a same-selection rerender also bumps generation, so an in-flight result is dropped', async () => {
-  // Pins current behavior: state.generation++ happens on every render(), not only on selection change.
-  const d = deferred();
-  const h = setup([makeNode(1)], { onQueryMemories: () => d.promise });
-  h.select('n1'); h.open('memories');
-  const staleResult = h.result();
-  const done = h.submit('x');
-  h.select('n1');
-  d.resolve([{ id: 'late' }]);
-  await done;
-  assert.equal(staleResult.querySelectorAll('article').length, 0);
-  // The rebuilt panel is a fresh form/result; the stale query never reaches it.
-  assert.equal(h.result().textContent, 'No memories');
+test('an update that changes nothing in the panel keeps a query under way; one that does drops it', async () => {
+  for (const changes of [false, true]) {
+    const d = deferred(), node = makeNode(1);
+    const h = setup([node], { onQueryMemories: () => d.promise });
+    h.select('n1'); h.open('memories');
+    const result = h.result(), done = h.submit('x');
+    Object.assign(node, { stats: { at: 2, steps: 5 } }, changes && { description: 'something new' });
+    h.select('n1');
+    d.resolve([{ id: 'late' }]);
+    await done;
+    assert.equal(result.querySelectorAll('article').length, changes ? 0 : 1);
+    if (changes) assert.equal(h.result().textContent, 'No memories');
+    else assert.equal(h.result(), result);
+  }
 });
 
 test('race: a rejection after render() generation bump is ignored', async () => {

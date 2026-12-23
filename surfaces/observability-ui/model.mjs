@@ -153,7 +153,7 @@ export function normalizeSnapshot(raw) {
       status: typeof n.status === 'string' ? n.status : 'unknown',
       subtitle: typeof n.subtitle === 'string' ? n.subtitle : '',
       description: typeof n.description === 'string' ? n.description : '',
-      note: text(n.note),
+      note: typeof n.note === 'string' ? n.note : null,
       load,
       stats: normalizeStats(n.stats),
       cogletType: text(n.cogletType),

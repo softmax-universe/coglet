@@ -7,7 +7,7 @@ const MINUTE = 60_000;
 const KEPT_MS = 5 * MINUTE; // how far back the trend goes
 const APART_MS = 4_000; // samples closer than this replace each other
 const BUCKETS = 20;
-const WHOLE = ['steps', 'failed', 'sent']; // counters that only shrink when they began again
+const WHOLE = ['steps', 'failed', 'sent', 'busySeconds']; // counters that only shrink when they began again
 
 /** Samples of each node's counters, for rates over the last minute. */
 export class Rates {
@@ -19,7 +19,7 @@ export class Rates {
     if (!list) this.#seen.set(id, list = []);
     const last = list.at(-1);
     if (last && stats.at <= last.at) return;
-    if (last && WHOLE.some(k => (stats[k] ?? 0) < (last[k] ?? 0))) list.length = 0;
+    if (last && (stats.pid !== last.pid || WHOLE.some(k => (stats[k] ?? 0) < (last[k] ?? 0)))) list.length = 0;
     if (list.length > 1 && stats.at - list.at(-2).at < APART_MS) list.pop();
     list.push(stats);
     while (list.length > 2 && list[1].at <= stats.at - KEPT_MS) list.shift();
@@ -69,13 +69,13 @@ export const stateOf = status => (Object.hasOwn(STATES, status) ? STATES[status]
 
 // ----------------------------------------------------------------------- rows
 
-const SUMMED = ['busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time'];
+const SUMMED = ['busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time', 'stepBusy', 'stepTime'];
 const add = (a, b) => (a === null ? b : b === null ? a : a + b);
 
 /** Time per step: of the last minute, or since the counters began if there was no step in it. */
 function stepMs(v) {
-  if (v.busy > 0 && v.rate > 0) return (v.busy * MINUTE) / v.rate;
-  return v.time > 0 && v.steps + v.failed > 0 ? (v.time * 1000) / (v.steps + v.failed) : null;
+  if (v.stepBusy > 0 && v.rate > 0) return (v.stepBusy * MINUTE) / v.rate;
+  return v.stepTime > 0 && v.steps + v.failed > 0 ? (v.stepTime * 1000) / (v.steps + v.failed) : null;
 }
 
 function valuesOf(n, rates) {
@@ -89,6 +89,9 @@ function valuesOf(n, rates) {
     waiting: s?.waiting ?? null, tokens: s?.tokensPerMin ?? n.load?.tokensPerMin ?? null, rss: s?.rssBytes ?? null,
     sentTotal: s?.sent ?? null, steps: s?.steps ?? null, failed: s?.failed ?? null, time: s?.busySeconds ?? null,
   };
+  // Processor time is not time in steps, and must not be divided by the steps of others.
+  if (v.steps === null) v.stepBusy = v.stepTime = null;
+  else { v.stepBusy = v.busy; v.stepTime = v.time; }
   return { ...v, ms: stepMs(v) };
 }
 
@@ -104,18 +107,20 @@ export function rowsOf(model, rates) {
       parent: n.parentId,
       // It only holds others, so it is no process itself.
       container: kids.length > 0 && !n.stats && n.cogletType !== 'coglet' && ['cogent', 'group', 'location'].includes(n.kind),
-      type: n.cogletType || n.kind, note: n.note || n.subtitle, owner: n.stats?.owner || '', code: n.stats?.code || '',
+      type: n.cogletType || n.kind, note: n.note ?? n.subtitle, owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
     };
     rows.set(id, row);
     const inside = depth === 0 && id === model.rootId ? '' : `${prefix}${n.label}/`;
     if (kids.length) {
-      const sum = { ...own };
+      // What a container says of itself is about what it holds already.
+      const sum = row.container ? Object.fromEntries(SUMMED.map(k => [k, null])) : { ...own };
       for (const k of kids) {
         const kid = visit(k, depth + 1, inside);
         for (const key of SUMMED) sum[key] = add(sum[key], kid.sum[key]);
         row.below += kid.below + (kid.container ? 0 : 1);
       }
+      if (row.container) for (const key of SUMMED) sum[key] ??= own[key];
       row.sum = { ...sum, ms: stepMs(sum) };
     }
     return row;

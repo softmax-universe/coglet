@@ -38,6 +38,24 @@ test('one sample gives totals and no rates, and a restart begins again', () => {
   assert.equal(polled(at(5, 50), at(5, 60)).rows.get('a').own.rate, null, 'the same reading twice is one sample');
 });
 
+test('a program that began again has no rate until it was seen twice', () => {
+  const at = (s, pid, busySeconds) => [coglet('app', { at: s * 1000, pid, busySeconds })];
+  assert.equal(polled(at(0, 1, 500), at(30, 1, 510), at(40, 2, 1)).rows.get('app').own.busy, null);
+  assert.equal(polled(at(0, 1, 5), at(30, 1, 6), at(40, 2, 7)).rows.get('app').own.busy, null, 'also when it used more already');
+  assert.equal(polled(at(0, 1, 500), at(30, 2, 1), at(40, 2, 9)).rows.get('app').own.busy, 0.8);
+});
+
+test('a branch adds up what is in it, once', () => {
+  const load = tokensPerMin => ({ load: { tokensPerMin } });
+  const { rows } = polled([folder('device', [coglet('a', undefined, load(100)), coglet('b', undefined, load(100))], load(200))]);
+  assert.equal(rows.get('device').sum.tokens, 200);
+  assert.equal(rows.get('root').sum.tokens, 200);
+  assert.equal(polled([folder('d', [coglet('a')], load(200))]).rows.get('root').sum.tokens, 200, 'what only the container knows counts');
+
+  const mixed = s => [coglet('cloud', { at: s * 1000, steps: s * 10, failed: 0, busySeconds: s / 10 }), coglet('mac', { at: s * 1000, busySeconds: s })];
+  assert.equal(Math.round(polled(mixed(0), mixed(60)).rows.get('root').sum.ms), 10, 'processor time is not divided by the steps of others');
+});
+
 test('a coglet is never more than all of the time busy, a program may use more than one processor', () => {
   const { rows } = polled(...[0, 60_000].map(at => [
     coglet('long', { at, steps: at ? 1 : 0, busySeconds: at ? 300 : 0 }), coglet('program', { at, busySeconds: at / 500, rssBytes: 1 })]));
