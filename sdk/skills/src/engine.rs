@@ -6,14 +6,25 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use coglet_actors::parse_json_rejecting_duplicate_keys;
 use coglet_memory::influence::PPM;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+mod uri_dispatch;
+pub use uri_dispatch::{
+    ChildHelp, DelegatedCommand, MAX_HELP_CHILDREN, NodeHelp, RunPlan, UriReply,
+};
 
 pub use crate::docs::*;
-use crate::docs::{
-    load_dep_graph, load_redirects, ranked_score, read_json, relevance, tokens, write_json,
+use crate::docs::{load_dep_graph, load_redirects, ranked_score, read_json, write_json};
+use crate::model::{
+    HealthStatus, ModelError, ScopeProfile, SkillKind, SkillPath, SkillRecord, SkillStats,
+    SkillStatus,
 };
-use crate::model::{HealthStatus, ModelError, SkillPath, SkillRecord, SkillStats, SkillStatus};
 use crate::store::{ReadOnlySkillStore, SkillStore};
+use crate::uri::{CallerScope, MAX_COMMAND_HOPS, NodeCommand, NodePath, SkillUri, UriError};
+use crate::words::{query_tokens, relevance};
 
 // ---------------------------------------------------------------- engine
 
@@ -122,6 +133,18 @@ impl SkillsEngine {
         store: &mut S,
         req: &SearchRequest,
     ) -> Result<(Vec<SearchHit>, QueryTelemetryDelta), EngineError> {
+        self.search_in(store, req, false)
+            .map(|(hits, _, delta)| (hits, delta))
+    }
+
+    /// [`Self::search`], optionally over `local/` entries only. Also returns the match count
+    /// before the limit was applied.
+    fn search_in<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        req: &SearchRequest,
+        local_only: bool,
+    ) -> Result<(Vec<SearchHit>, u64, QueryTelemetryDelta), EngineError> {
         let limit = if req.limit == 0 {
             8
         } else {
@@ -142,7 +165,7 @@ impl SkillsEngine {
                 return Err(EngineError::Invalid(format!("bad prefix `{p}`")));
             }
         }
-        let query = tokens(&req.query);
+        let query = query_tokens(&req.query);
         // Route by the prefix's first segment to touch only one category index.
         let cats: Vec<String> = match &req.prefix {
             Some(p) => vec![
@@ -158,10 +181,10 @@ impl SkillsEngine {
         let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
         for cat in cats {
             for e in self.category_entries(store, &cat)? {
-                if !e.status.is_live() {
+                let is_local = e.path.starts_with("local/");
+                if !e.status.is_live() || (local_only && !is_local) {
                     continue;
                 }
-                let is_local = e.path.starts_with("local/");
                 match visible.get(&e.canonical_path) {
                     Some(prev) if prev.path.starts_with("local/") && !is_local => {}
                     _ => {
@@ -170,32 +193,18 @@ impl SkillsEngine {
                 }
             }
         }
+        let fits = |e: &CatalogEntry| {
+            req.prefix
+                .as_ref()
+                .is_none_or(|p| prefix_matches(p, &e.canonical_path))
+                && (req.adapter_kind.as_ref())
+                    .is_none_or(|k| e.adapter_kinds.is_empty() || e.adapter_kinds.contains(k))
+                && (e.required_capabilities.iter()).all(|c| req.advertised_ops.contains(c))
+                && !(e.negative_exclusions.iter()).any(|x| req.domain_tags.contains(x))
+        };
+        let fitting: Vec<_> = visible.into_values().filter(fits).collect();
         let mut hits = Vec::new();
-        for (canonical, e) in visible {
-            if let Some(p) = &req.prefix
-                && !prefix_matches(p, &canonical)
-            {
-                continue;
-            }
-            if let Some(kind) = &req.adapter_kind
-                && !e.adapter_kinds.is_empty()
-                && !e.adapter_kinds.contains(kind)
-            {
-                continue;
-            }
-            if e.required_capabilities
-                .iter()
-                .any(|c| !req.advertised_ops.contains(c))
-            {
-                continue;
-            }
-            if e.negative_exclusions
-                .iter()
-                .any(|x| req.domain_tags.contains(x))
-            {
-                continue;
-            }
-            let base = relevance(&query, &e);
+        for (base, e) in relevance(&query, &fitting).into_iter().zip(fitting) {
             if !query.is_empty() && base == 0 {
                 continue;
             }
@@ -213,6 +222,7 @@ impl SkillsEngine {
                 .cmp(&a.score)
                 .then_with(|| a.entry.canonical_path.cmp(&b.entry.canonical_path))
         });
+        let total = hits.len() as u64;
         hits.truncate(limit);
         let mut delta = QueryTelemetryDelta::default();
         if hits.is_empty() {
@@ -223,7 +233,7 @@ impl SkillsEngine {
                 .map(|h| h.entry.canonical_path.clone())
                 .collect();
         }
-        Ok((hits, delta))
+        Ok((hits, total, delta))
     }
 
     /// Single-hop alias resolution, then `local/` override, then stats.

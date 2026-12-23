@@ -2,7 +2,7 @@
 use super::*;
 
 /// Opaque owned runtime instance. Serialize calls on this handle and its links.
-/// Distinct instances may coexist; the native engine may serialize execution.
+/// Distinct instances may coexist and step in parallel on different threads.
 /// Neither invalid pointers nor aborts/signals are contained by this API.
 pub struct CogletRuntimeInstance {
     state: Arc<InstanceState>,

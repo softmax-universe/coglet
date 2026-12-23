@@ -286,21 +286,21 @@ fn native_dispatch_rechecks_clock_for_each_new_action() {
 #[cfg(unix)]
 const WAMR_WAIT: Duration = Duration::from_secs(10);
 
+/// Occupy the engine's own loaded module with a second step, held at its entry
+/// fence. Steps of one module take turns; other Coglets' modules never wait here.
 #[cfg(unix)]
-fn hold_wamr<'scope, 'env>(
+fn hold_module<'scope, 'env>(
     scope: &'scope std::thread::Scope<'scope, 'env>,
+    engine: &NativeEngine,
 ) -> (
     std::sync::mpsc::Sender<()>,
     std::thread::ScopedJoinHandle<'scope, coglet_engine::StepOutcome>,
 ) {
+    use coglet_engine::{GuestMemory, Host, StepBudget};
     use std::sync::mpsc;
 
-    struct BlockingImport {
-        entered: mpsc::Sender<()>,
-        release: mpsc::Receiver<()>,
-    }
-
-    impl Host for BlockingImport {
+    struct NoImports;
+    impl Host for NoImports {
         fn call(
             &mut self,
             _: &str,
@@ -309,56 +309,40 @@ fn hold_wamr<'scope, 'env>(
             _: &mut dyn GuestMemory,
             _: &mut StepBudget,
         ) -> coglet_engine::Result<u32> {
-            self.entered.send(()).unwrap();
-            self.release.recv_timeout(WAMR_WAIT).unwrap();
             Ok(0)
         }
     }
 
-    let wasm = wat::parse_str(
-        r#"(module
-            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
-            (memory (export "memory") 1 2)
-            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
-            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
-            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
-    )
-    .unwrap();
-    let wamr = Wamr::interpreter();
-    let limits = Limits {
-        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
-        compute: 100_000,
-        memory_pages: 2,
-        host_bytes: 1_000_000,
-        runtime_bytes: 8_388_608,
-        stack_bytes: 65_536,
-        deadline: Instant::now() + 2 * WAMR_WAIT,
-    };
-    let module = wamr.load(&wasm, &limits).unwrap();
-    let holder = wamr.instantiate(&module, limits).unwrap();
-    let (entered, in_guest) = mpsc::channel();
+    let mut limits = engine
+        .limits(&engine.admission_budgets, Instant::now())
+        .unwrap();
+    limits.deadline = Instant::now() + 2 * WAMR_WAIT;
+    let holder = Wamr::interpreter()
+        .instantiate(&engine.module, limits)
+        .unwrap();
+    let (entered, at_entry) = mpsc::channel();
     let (release, released) = mpsc::channel();
     let holder = scope.spawn(move || {
-        holder.handle(
-            StepInput {
-                events: vec![0x80],
-                step: 0,
-                logical_time: 0,
-                seed: 0,
-            },
-            &mut BlockingImport {
-                entered,
-                release: released,
-            },
-        )
+        let input = StepInput {
+            events: vec![0x80],
+            step: 0,
+            logical_time: 0,
+            seed: 0,
+        };
+        holder
+            .handle_at_entry(input, &mut NoImports, || {
+                entered.send(()).unwrap();
+                released.recv_timeout(WAMR_WAIT)
+            })
+            .unwrap()
     });
-    in_guest.recv_timeout(WAMR_WAIT).unwrap();
+    at_entry.recv_timeout(WAMR_WAIT).unwrap();
     (release, holder)
 }
 
 #[cfg(unix)]
 #[test]
-fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
+fn native_mcp_revocation_while_waiting_for_its_module_keeps_the_batch() {
     use crate::phase_evidence::Phase;
     use std::{sync::mpsc, thread};
 
@@ -387,7 +371,7 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
 
     let (starting, started) = mpsc::channel();
     let (result, fenced_while_blocked) = thread::scope(|scope| {
-        let (release, holder) = hold_wamr(scope);
+        let (release, holder) = hold_module(scope, &engine);
         let worker = scope.spawn(|| {
             starting.send(()).unwrap();
             RuntimeService::execute_detached_with_entry(
@@ -400,8 +384,8 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
             )
         });
         started.recv_timeout(WAIT).unwrap();
-        // A second real WAMR execution cannot reach the fence while the first
-        // one is inside a host import holding the process-wide runtime lock.
+        // A second execution of this module cannot reach the fence while the
+        // first one still has its turn.
         let fenced_while_blocked = fence_started
             .recv_timeout(Duration::from_millis(100))
             .is_ok();
@@ -417,7 +401,7 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
     });
     assert!(
         !fenced_while_blocked,
-        "entry fence ran before acquiring WAMR"
+        "entry fence ran before acquiring the module"
     );
     assert_eq!(result, Err("permission_denied".into()));
     let phases = phases.snapshot();
@@ -488,7 +472,8 @@ fn native_mcp_pre_entry_deadline_preserves_live_session_and_batch() {
     };
     let epoch = session.grant_epoch();
     thread::scope(|scope| {
-        let (release, holder) = hold_wamr(scope);
+        let (release, holder) =
+            hold_module(scope, &service.lock().unwrap().native.as_ref().unwrap().1);
         let pump = scope.spawn(|| session.pump_dispatch(0));
         let deadline =
             at_wamr.recv_timeout(WAMR_WAIT).unwrap() + Duration::from_micros(WALL_TIME_US);

@@ -134,8 +134,9 @@ export function createPanel(rootEl, callbacks, options = {}) {
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
   const descEl = el('p', { class: 'sp-sub' });
+  const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, descEl, actionsEl);
+  header.append(eyebrow, titleEl, descEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
@@ -351,7 +352,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     sec.append(el('h3', {}, 'Patches'));
     if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, 'No patches'));
     for (const p of telemetry.patches || []) {
-      const details = el('details');
+      const details = el('details', { 'data-key': JSON.stringify([p.id, p.ts, p.summary]) });
       details.append(el('summary', {}, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
         el('pre', { class: 'patch-diff' }, p.diff));
       sec.append(details);
@@ -458,8 +459,25 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
   }
 
+  // Drawing replaces every element of the panel. A reader of the same node keeps the
+  // patches they opened and the log filter they are typing in.
   function render(model, selectedIds) {
     const key = JSON.stringify([model?.scope, ...selectedIds]);
+    const same = key === state.selectionKey, tab = state.tab;
+    const filter = body.querySelector('.log-filter-input');
+    const caret = filter && filter === body.getRootNode?.().activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
+    const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
+    draw(model, selectedIds, key);
+    if (!same || tab !== state.tab || aside.hidden) return;
+    for (const d of body.querySelectorAll('details[data-key]')) d.open = opened.has(d.dataset.key);
+    if (caret) {
+      const next = body.querySelector('.log-filter-input');
+      next?.focus({ preventScroll: true });
+      next?.setSelectionRange(...caret);
+    }
+  }
+
+  function draw(model, selectedIds, key) {
     if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; }
     state.generation++;
     state.lastModel = model;
@@ -474,11 +492,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
     actionsEl.replaceChildren();
     body.replaceChildren();
     const isMulti = selNodes.length >= 2;
+    statusEl.hidden = isMulti;
+    statusEl.textContent = isMulti ? '' : `Status: ${selNodes[0].status || 'unknown'}`;
     if (!isMulti) {
       const n = selNodes[0];
       addrEl.textContent = n.address;
       titleEl.textContent = n.label;
-      descEl.textContent = n.description || n.subtitle || `${n.kind} · ${n.status}`;
+      descEl.textContent = n.description || n.subtitle || n.kind;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);

@@ -266,6 +266,50 @@ test('a scope change resets panel state; the same scope preserves it', () => {
   }
 });
 
+test('the host learns of each selection change once and can select a node itself', () => {
+  const seen = [];
+  const env = mount({ onSelectionChange: ids => seen.push(ids) });
+  try {
+    const { ui, rootEl } = env;
+    assert.equal(ui.select('alpha.rcv'), false, 'nothing to select before the first snapshot');
+    ui.update(createDemoSnapshot('scope/one'));
+    assert.deepEqual(seen, [], 'an empty selection is no news');
+
+    assert.equal(ui.select('alpha.rcv'), true);
+    ui.update(createDemoSnapshot('scope/one'));
+    assert.deepEqual(seen, [['alpha.rcv']], 'the same selection is reported once');
+    assert.equal(rootEl.querySelector('.obs-panel').hidden, false);
+
+    assert.equal(ui.select('no.such.node'), false);
+    assert.deepEqual(seen, [['alpha.rcv']]);
+
+    ui.update(createDemoSnapshot('scope/two'));
+    assert.deepEqual(seen, [['alpha.rcv'], []], 'a new scope clears the selection');
+
+    ui.select('alpha.rcv');
+    ui.update({ scope: 'scope/two' });
+    assert.deepEqual(seen.at(-1), [], 'so does an invalid snapshot');
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('an error in the host callback does not count as an invalid snapshot', (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const env = mount({ onSelectionChange() { throw new Error('host boom'); } });
+  try {
+    env.ui.update(createDemoSnapshot('scope/one'));
+    assert.equal(env.ui.select('alpha.rcv'), true);
+    env.ui.update(createDemoSnapshot('scope/two'));
+    assert.equal(env.rootEl.querySelector('.obs-error-banner'), null);
+    assert.equal(logged.mock.callCount(), 2);
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('Tree View toggle flips aria-pressed, label, tree visibility and root class', () => {
   const env = mount();
   try {

@@ -22,23 +22,9 @@ use std::time::Duration;
 
 const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 static NATIVE: Mutex<()> = Mutex::new(());
-struct ObserveGate {
-    inner: StoreEntryAuthority,
-    entered: std::sync::mpsc::Sender<()>,
-}
-impl RuntimeEntryAuthority for ObserveGate {
-    fn with_current(
-        &self,
-        target: &str,
-        apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
-    ) -> coglet_runtime::Result<()> {
-        self.entered.send(()).unwrap();
-        self.inner.with_current(target, apply)
-    }
-}
 
 #[test]
-fn native_store_authority_waiting_for_wamr_is_not_an_entry_lease() {
+fn native_step_commits_while_another_coglet_is_inside_its_guest() {
     use coglet_engine::{Engine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput};
     use coglet_engine_wamr::Wamr;
     use std::{sync::mpsc, thread, time::Instant};
@@ -61,77 +47,56 @@ fn native_store_authority_waiting_for_wamr_is_not_an_entry_lease() {
         }
     }
     let _serial = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
-    for revoke in [false, true] {
-        let f = Fixture::new();
-        let (entered, calls) = mpsc::channel();
-        let service = f.service(Arc::new(ObserveGate {
-            inner: f.provider(),
-            entered,
-        }));
-        let mut session = f.session(&service);
-        let wasm = wat::parse_str(
-            r#"(module
-            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
-            (memory (export "memory") 1 2)
-            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
-            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
-            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
-        )
-        .unwrap();
-        let wamr = Wamr::interpreter();
-        let limits = Limits {
-            compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
-            compute: 100_000,
-            memory_pages: 2,
-            host_bytes: 1_000_000,
-            runtime_bytes: 8_388_608,
-            stack_bytes: 65_536,
-            deadline: Instant::now() + Duration::from_secs(20),
-        };
-        let module = wamr.load(&wasm, &limits).unwrap();
-        let holder = wamr.instantiate(&module, limits).unwrap();
-        let (holding, held) = mpsc::channel();
-        let (release, released) = mpsc::channel();
-        thread::scope(|scope| {
-            let holder = scope.spawn(move || {
-                holder.handle(
-                    StepInput {
-                        events: vec![0x80],
-                        step: 0,
-                        logical_time: 0,
-                        seed: 0,
-                    },
-                    &mut Hold {
-                        entered: holding,
-                        release: released,
-                    },
-                )
-            });
-            held.recv_timeout(Duration::from_secs(5)).unwrap();
-            let worker = scope.spawn(|| session.pump_dispatch(0));
-            calls.recv_timeout(Duration::from_secs(5)).unwrap(); // timer preparation
-            let premature_entry = calls.recv_timeout(Duration::from_millis(100)).is_ok();
-            if revoke {
-                f.revoke();
-            }
-            release.send(()).unwrap();
-            assert_eq!(holder.join().unwrap().result, Ok(()));
-            worker.join().unwrap().unwrap();
-            assert!(
-                !premature_entry,
-                "SQL/WAL entry ran before WAMR acquisition"
-            );
+    let f = Fixture::new();
+    let service = f.service(Arc::new(f.provider()));
+    let mut session = f.session(&service);
+    let wasm = wat::parse_str(
+        r#"(module
+        (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+        (memory (export "memory") 1 2)
+        (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
+        (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
+        (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let wamr = Wamr::interpreter();
+    let limits = Limits {
+        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
+        compute: 100_000,
+        memory_pages: 2,
+        host_bytes: 1_000_000,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+        deadline: Instant::now() + Duration::from_secs(20),
+    };
+    let module = wamr.load(&wasm, &limits).unwrap();
+    let other = wamr.instantiate(&module, limits).unwrap();
+    let (entered, inside) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    thread::scope(|scope| {
+        let other = scope.spawn(move || {
+            other.handle(
+                StepInput {
+                    events: vec![0x80],
+                    step: 0,
+                    logical_time: 0,
+                    seed: 0,
+                },
+                &mut Hold {
+                    entered,
+                    release: released,
+                },
+            )
         });
+        inside.recv_timeout(Duration::from_secs(5)).unwrap();
+        session.pump_dispatch(0).unwrap();
+        assert!(!other.is_finished());
         let locked = service.lock().unwrap();
-        assert_eq!(locked.records().len(), usize::from(!revoke));
-        assert_eq!(locked.queued(), usize::from(revoke));
+        assert_eq!((locked.records().len(), locked.queued()), (1, 0));
         drop(locked);
-        drop(session);
-        drop(service);
-        let wal = DurableStore::open_completed(&f.dir.path().join("runtime.wal")).unwrap();
-        assert!(wal.state().unwrap()["runtime"]["unresolved_attempt"].is_null());
-        assert_eq!(wal.records().len(), usize::from(!revoke));
-    }
+        release.send(()).unwrap();
+        assert_eq!(other.join().unwrap().result, Ok(()));
+    });
 }
 
 struct Fixture {

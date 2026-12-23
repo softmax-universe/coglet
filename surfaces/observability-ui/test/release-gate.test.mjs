@@ -379,6 +379,28 @@ test('faulted, stopped and unknown cards are pairwise distinguishable, and stopp
   assert.equal(new Set([faulted, stopped, unknown].map(v => JSON.stringify(v))).size, 3);
 }));
 
+test('degraded, stopped and unknown are stated as text in the inspector, tree row and canvas name', () => withUi((env) => {
+  const { targets } = liveExport();
+  const stopped = liveSnapshot({
+    targets: targets.map(t => (t.coglet === C_PAUSE ? { ...t, status: { state: 'stopped' } } : t)),
+  });
+  env.ui.update(stopped);
+  const row = (id) => env.rootEl.querySelectorAll('.obs-tree-row').find(r => r.dataset.nodeId === id);
+  for (const [id, status] of [[C_FAULT, 'degraded'], [C_PAUSE, 'stopped'], [C_NOHEALTH, 'unknown']]) {
+    env.node(id).click();
+    assert.equal(env.text('.sp-status'), `Status: ${status}`);
+    assert.equal(env.sel('.sp-status').hidden, false);
+    assert.ok(env.text('.sp-sub'), 'description is kept');
+    assert.doesNotMatch(env.text('.sp-sub'), /Status:/);
+    assert.ok(row(id).textContent.endsWith(` · coglet · ${status}`), row(id).textContent);
+    assert.ok(env.node(id).getAttribute('aria-label').endsWith(`, status ${status}`));
+  }
+  // Multi-select has no single status to state.
+  row(C_FAULT).dispatch('click', { shiftKey: true });
+  assert.equal(env.sel('.sp-status').hidden, true);
+  assert.equal(env.text('.sp-status'), '');
+}));
+
 test('observed deliveries surface as payload-free signal events in the Events list', () => withUi((env) => {
   env.ui.update(liveSnapshot());
   env.node(C_RUN).click();

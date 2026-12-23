@@ -1,10 +1,6 @@
 
 // ------------------------------------------------- real native-engine guests
 
-/// WAMR serializes its whole lifetime globally; serialize every guest test here.
-#[cfg(feature = "native-engine")]
-static NATIVE: Mutex<()> = Mutex::new(());
-
 /// Real WAMR guest whose `handle` emits exactly `action` (host emit import).
 #[cfg(feature = "native-engine")]
 fn emitting_guest(action: &Value) -> Vec<u8> {
@@ -81,7 +77,6 @@ fn app_only_entry() -> Value {
 #[cfg(feature = "native-engine")]
 #[test]
 fn native_guest_selected_02_app_event_emits_action_persisted_and_replayed() {
-    let _g = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
     let raw = app_catalog();
     let guest = emitting_guest(&app_action());
     let s = native_setup(
@@ -168,7 +163,6 @@ fn native_guest_selected_02_app_event_emits_action_persisted_and_replayed() {
 #[cfg(feature = "native-engine")]
 #[test]
 fn native_downgraded_02_app_required_manifest_stays_unadmitted_but_builtin_guest_runs() {
-    let _g = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
     let raw = app_catalog();
     // App-required manifest, local 0.2 ceiling; old app event queued at 0.2 while the
     // navigate grant is withheld (guest cannot yet be admitted).

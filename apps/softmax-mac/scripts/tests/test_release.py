@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 SCRIPTS=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SCRIPTS))
 from release_policy import (
+    appcast_build, next_rc_tag,
     JIT, PUBLIC_KEY, SPARKLE, UPDATE_POLICY, configure_bundle, require_mode,
     signing_targets, validate_appcast, version_for_tag,
 )
@@ -106,8 +107,11 @@ class ReleasePolicyTests(unittest.TestCase):
             save()
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'1.0.0',5,prefix)
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'2.0.0',4,prefix)
+            self.assertEqual(appcast_build(xml),4)
             ET.SubElement(channel,'item'); save()
             with self.assertRaises(ValueError): validate_appcast(xml,dmg,'1.0.0',4,prefix)
+            enc.set(SPARKLE+'version','5'); save()
+            with self.assertRaises(ValueError): appcast_build(xml)
 
     def test_bundle_configuration_rejects_each_disabled_verification_control(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -320,11 +324,23 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertNotIn('SUFeedURL', updater)
         workflow = (app.parents[1] / '.github/workflows/softmax-mac-release.yml').read_text()
         self.assertIn("!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')", workflow)
+        stable, preview = (workflow.index(f'gh release upload {feed} ') for feed in ('softmax-mac-updates', 'softmax-mac-updates-preview'))
+        # A preview failure must never keep a stable release from its feed.
+        self.assertLess(stable, preview)
+        self.assertLess(workflow.index('appcast_build'), preview)
         doc = (app.parents[1] / 'docs/releasing-softmax-mac.md').read_text()
         self.assertIn('defaults write com.softmax.app SUFeedURL -string', doc)
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)
         self.assertIn('"$backup/previous"', doc)
         self.assertIn('"$backup/existed"', doc)
+
+    def test_next_rc_orders_numerically_and_follows_a_stable_release(self):
+        tag = 'refs/tags/softmax-mac-v'
+        self.assertEqual(next_rc_tag([tag+'0.0.1-rc9\n', tag+'0.0.1-rc29\n', tag+'0.0.1-beta40']),
+                         'softmax-mac-v0.0.1-rc30')
+        self.assertEqual(next_rc_tag([tag+'0.0.1-rc30', tag+'0.0.1']), 'softmax-mac-v0.0.2-rc1')
+        self.assertEqual(next_rc_tag([tag+'0.9.0-rc3', tag+'0.10.0-rc1']), 'softmax-mac-v0.10.0-rc2')
+        with self.assertRaises(ValueError): next_rc_tag(['refs/tags/v0.0.1-rc5'])
 
     def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
         with tempfile.TemporaryDirectory() as d:

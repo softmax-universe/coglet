@@ -1205,6 +1205,311 @@ func DecodeBrowserOpenedTab(raw []byte) (BrowserOpenedTab, error) {
 	return asBrowserOpenedTab(v)
 }
 
+// BrowserQueryArgs is CDDL rule 'browser-query-args'. Optional fields are pointers; nil means absent.
+type BrowserQueryArgs struct {
+	TabId    BrowserBrowserTabId
+	Xpath    BrowserBrowserXpath
+	Ref      *BrowserBrowserRef
+	Columns  *[]BrowserBrowserXpath
+	Depth    *uint64
+	MaxNodes uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserQueryArgs) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["tab_id"] = v.TabId
+	m["xpath"] = v.Xpath
+	if v.Ref != nil {
+		m["ref"] = *v.Ref
+	}
+	if v.Columns != nil {
+		m["columns"] = *v.Columns
+	}
+	if v.Depth != nil {
+		m["depth"] = *v.Depth
+	}
+	m["max_nodes"] = v.MaxNodes
+	return m
+}
+
+func asBrowserQueryArgs(x any) (BrowserQueryArgs, error) {
+	var out BrowserQueryArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Xpath, err = asBrowserBrowserXpath(m["xpath"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["ref"]; ok {
+		t, err := asBrowserBrowserRef(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ref = &t
+	}
+	if raw, ok := m["columns"]; ok {
+		t, err := (func(x any) ([]BrowserBrowserXpath, error) {
+			return codec.AsList(x, asBrowserBrowserXpath)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Columns = &t
+	}
+	if raw, ok := m["depth"]; ok {
+		t, err := codec.AsUint64(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Depth = &t
+	}
+	if out.MaxNodes, err = codec.AsUint64(m["max_nodes"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserQueryArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-query-args", v)
+}
+
+// DecodeBrowserQueryArgs strictly decodes and validates a browser-query-args item.
+func DecodeBrowserQueryArgs(raw []byte) (BrowserQueryArgs, error) {
+	var zero BrowserQueryArgs
+	v, err := schema.Decode("browser-query-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserQueryArgs(v)
+}
+
+// BrowserQueryAttr is CDDL rule 'browser-query-attr'. Optional fields are pointers; nil means absent.
+type BrowserQueryAttr struct {
+	Name  string
+	Value string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserQueryAttr) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["name"] = v.Name
+	m["value"] = v.Value
+	return m
+}
+
+func asBrowserQueryAttr(x any) (BrowserQueryAttr, error) {
+	var out BrowserQueryAttr
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Name, err = codec.AsString(m["name"]); err != nil {
+		return out, err
+	}
+	if out.Value, err = codec.AsString(m["value"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserQueryAttr) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-query-attr", v)
+}
+
+// DecodeBrowserQueryAttr strictly decodes and validates a browser-query-attr item.
+func DecodeBrowserQueryAttr(raw []byte) (BrowserQueryAttr, error) {
+	var zero BrowserQueryAttr
+	v, err := schema.Decode("browser-query-attr", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserQueryAttr(v)
+}
+
+// BrowserQueryNode is CDDL rule 'browser-query-node'. Optional fields are pointers; nil means absent.
+type BrowserQueryNode struct {
+	Ref   *BrowserBrowserRef
+	Tag   string
+	Depth uint64
+	Text  string
+	Attrs []BrowserBrowserQueryAttr
+	Cells *[]string
+	More  *uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserQueryNode) ToValue() map[string]any {
+	m := make(map[string]any, 7)
+	if v.Ref != nil {
+		m["ref"] = *v.Ref
+	}
+	m["tag"] = v.Tag
+	m["depth"] = v.Depth
+	m["text"] = v.Text
+	m["attrs"] = v.Attrs
+	if v.Cells != nil {
+		m["cells"] = *v.Cells
+	}
+	if v.More != nil {
+		m["more"] = *v.More
+	}
+	return m
+}
+
+func asBrowserQueryNode(x any) (BrowserQueryNode, error) {
+	var out BrowserQueryNode
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if raw, ok := m["ref"]; ok {
+		t, err := asBrowserBrowserRef(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ref = &t
+	}
+	if out.Tag, err = codec.AsString(m["tag"]); err != nil {
+		return out, err
+	}
+	if out.Depth, err = codec.AsUint64(m["depth"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	if out.Attrs, err = (func(x any) ([]BrowserBrowserQueryAttr, error) {
+		return codec.AsList(x, asBrowserBrowserQueryAttr)
+	})(m["attrs"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["cells"]; ok {
+		t, err := (func(x any) ([]string, error) {
+			return codec.AsList(x, codec.AsString)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Cells = &t
+	}
+	if raw, ok := m["more"]; ok {
+		t, err := codec.AsUint64(raw)
+		if err != nil {
+			return out, err
+		}
+		out.More = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserQueryNode) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-query-node", v)
+}
+
+// DecodeBrowserQueryNode strictly decodes and validates a browser-query-node item.
+func DecodeBrowserQueryNode(raw []byte) (BrowserQueryNode, error) {
+	var zero BrowserQueryNode
+	v, err := schema.Decode("browser-query-node", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserQueryNode(v)
+}
+
+// BrowserQueryResult is CDDL rule 'browser-query-result'. Optional fields are pointers; nil means absent.
+type BrowserQueryResult struct {
+	TabId     BrowserBrowserTabId
+	NavSeq    BrowserBrowserNavSeq
+	Url       BrowserBrowserUrl
+	Title     BrowserBrowserTitle
+	Value     *string
+	Matched   uint64
+	Nodes     []BrowserBrowserQueryNode
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserQueryResult) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["url"] = v.Url
+	m["title"] = v.Title
+	if v.Value != nil {
+		m["value"] = *v.Value
+	}
+	m["matched"] = v.Matched
+	m["nodes"] = v.Nodes
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserQueryResult(x any) (BrowserQueryResult, error) {
+	var out BrowserQueryResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["value"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Value = &t
+	}
+	if out.Matched, err = codec.AsUint64(m["matched"]); err != nil {
+		return out, err
+	}
+	if out.Nodes, err = (func(x any) ([]BrowserBrowserQueryNode, error) {
+		return codec.AsList(x, asBrowserBrowserQueryNode)
+	})(m["nodes"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserQueryResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-query-result", v)
+}
+
+// DecodeBrowserQueryResult strictly decodes and validates a browser-query-result item.
+func DecodeBrowserQueryResult(raw []byte) (BrowserQueryResult, error) {
+	var zero BrowserQueryResult
+	v, err := schema.Decode("browser-query-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserQueryResult(v)
+}
+
 // BrowserRef is CDDL rule 'browser-ref'; constraints are enforced by Encode/Decode.
 type BrowserRef = string
 
@@ -1950,6 +2255,62 @@ func DecodeBrowserStep9(raw []byte) (BrowserStep9, error) {
 	return asBrowserStep9(v)
 }
 
+// BrowserStep10 is branch 10 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep10 struct {
+	Kind string
+	Ref  *BrowserBrowserRef
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep10) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	if v.Ref != nil {
+		m["ref"] = *v.Ref
+	}
+	return m
+}
+
+func asBrowserStep10(x any) (BrowserStep10, error) {
+	var out BrowserStep10
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["ref"]; ok {
+		t, err := asBrowserBrowserRef(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ref = &t
+	}
+	return out, nil
+}
+
+func (BrowserStep10) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 10 of browser-step.
+func (v BrowserStep10) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 9, v)
+}
+
+// DecodeBrowserStep10 decodes an item that matches branch 10 of browser-step.
+func DecodeBrowserStep10(raw []byte) (BrowserStep10, error) {
+	var zero BrowserStep10
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 9, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep10(v)
+}
+
 func asBrowserStep(x any) (BrowserStep, error) {
 	if schema.ValidateVariant("browser-step", 0, x) == nil {
 		v, err := asBrowserStep1(x)
@@ -2009,6 +2370,13 @@ func asBrowserStep(x any) (BrowserStep, error) {
 	}
 	if schema.ValidateVariant("browser-step", 8, x) == nil {
 		v, err := asBrowserStep9(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 9, x) == nil {
+		v, err := asBrowserStep10(x)
 		if err != nil {
 			return nil, err
 		}
@@ -2307,6 +2675,13 @@ func DecodeBrowserVisit(raw []byte) (BrowserVisit, error) {
 	return asBrowserVisit(v)
 }
 
+// BrowserXpath is CDDL rule 'browser-xpath'; constraints are enforced by Encode/Decode.
+type BrowserXpath = string
+
+func asBrowserXpath(x any) (BrowserXpath, error) {
+	return codec.AsString(x)
+}
+
 // BrowserBrowser is CDDL rule 'browser::browser'; constraints are enforced by Encode/Decode.
 type BrowserBrowser = Browser
 
@@ -2489,6 +2864,34 @@ func asBrowserBrowserOpenedTab(x any) (BrowserBrowserOpenedTab, error) {
 	return asBrowserOpenedTab(x)
 }
 
+// BrowserBrowserQueryArgs is CDDL rule 'browser::browser-query-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserQueryArgs = BrowserQueryArgs
+
+func asBrowserBrowserQueryArgs(x any) (BrowserBrowserQueryArgs, error) {
+	return asBrowserQueryArgs(x)
+}
+
+// BrowserBrowserQueryAttr is CDDL rule 'browser::browser-query-attr'; constraints are enforced by Encode/Decode.
+type BrowserBrowserQueryAttr = BrowserQueryAttr
+
+func asBrowserBrowserQueryAttr(x any) (BrowserBrowserQueryAttr, error) {
+	return asBrowserQueryAttr(x)
+}
+
+// BrowserBrowserQueryNode is CDDL rule 'browser::browser-query-node'; constraints are enforced by Encode/Decode.
+type BrowserBrowserQueryNode = BrowserQueryNode
+
+func asBrowserBrowserQueryNode(x any) (BrowserBrowserQueryNode, error) {
+	return asBrowserQueryNode(x)
+}
+
+// BrowserBrowserQueryResult is CDDL rule 'browser::browser-query-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserQueryResult = BrowserQueryResult
+
+func asBrowserBrowserQueryResult(x any) (BrowserBrowserQueryResult, error) {
+	return asBrowserQueryResult(x)
+}
+
 // BrowserBrowserRef is CDDL rule 'browser::browser-ref'; constraints are enforced by Encode/Decode.
 type BrowserBrowserRef = BrowserRef
 
@@ -2599,4 +3002,11 @@ type BrowserBrowserVisit = BrowserVisit
 
 func asBrowserBrowserVisit(x any) (BrowserBrowserVisit, error) {
 	return asBrowserVisit(x)
+}
+
+// BrowserBrowserXpath is CDDL rule 'browser::browser-xpath'; constraints are enforced by Encode/Decode.
+type BrowserBrowserXpath = BrowserXpath
+
+func asBrowserBrowserXpath(x any) (BrowserBrowserXpath, error) {
+	return asBrowserXpath(x)
 }

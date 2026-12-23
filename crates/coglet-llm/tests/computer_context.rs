@@ -230,3 +230,44 @@ fn domain_updates_are_bounded_untrusted_json_before_current_question() {
         .unwrap();
     server.join().unwrap();
 }
+
+#[test]
+fn reply_language_is_pinned_for_speech_and_follows_typed_words() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let hello = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
+    for (language, modality, rule) in [
+        (Some("en-US"), TurnModality::Voice, "Always reply in it"),
+        (
+            Some("en-US"),
+            TurnModality::Text,
+            "Reply in it unless this typed message is in another language",
+        ),
+        (None, TurnModality::Voice, ""),
+    ] {
+        let (endpoint, server) = fixture(move |req| {
+            let messages = req["messages"].as_array().unwrap();
+            let system = messages[0]["content"].as_str().unwrap();
+            assert!(system.contains(rule));
+            assert_eq!(
+                system.contains("The person's language is en-US (BCP 47)."),
+                language.is_some()
+            );
+            assert_eq!(messages[2]["content"], hello);
+            assert_eq!(messages[3]["content"], "what time is it");
+        });
+        Planner::with_endpoint("fixture".into(), endpoint)
+            .unwrap()
+            .with_language(language.map(str::to_owned))
+            .run_while_with_modality(
+                "key",
+                "what time is it",
+                modality,
+                &[(hello.to_owned(), hello.to_owned())],
+                &[],
+                || true,
+                |_, _| unreachable!(),
+            )
+            .unwrap();
+        server.join().unwrap();
+    }
+}

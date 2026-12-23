@@ -69,6 +69,7 @@ BINDINGS = {
             'browser.open': ('browser.control', 'action', 'browser-open', 'browser-snapshot-result', []),
             'browser.snapshot': ('browser.control', 'action', 'browser-snapshot-args', 'browser-snapshot-result', []),
             'browser.extract': ('browser.control', 'action', 'browser-extract-args', 'browser-extract-result', []),
+            'browser.query': ('browser.control', 'action', 'browser-query-args', 'browser-query-result', []),
             'browser.batch': ('browser.control', 'action', 'browser-batch', 'browser-batch-result', []),
 
             'browser.screenshot': ('browser.control', 'action', 'browser-screenshot', 'browser-screenshot-result', []),
@@ -300,13 +301,15 @@ def fixtures(family, rules):
         over('overlay-dismissed', setp(['reason'], 'timeout'), 'dismissed-unknown-reason')
     if family == 'browser':
         steps = rules['browser-step']['items']
-        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * 11), 'batch-steps-max')
+        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * 10), 'batch-steps-max')
         over('browser-batch', setp(['steps'], [sample(rules, steps[0])] * 21), 'batch-steps-over')
         over('browser-batch', setp(['steps'], []), 'batch-steps-empty')
         over('browser-batch', setp(['steps'], [{'kind': 'submit', 'ref': 'e1'}]), 'batch-no-sensitive-submit')
         over('browser-batch', setp(['steps'], [{'kind': 'click_at', 'x_milli': 10001, 'y_milli': 0}]), 'click-at-over')
         over('browser-batch', setp(['steps'], [{'kind': 'click_at', 'x_milli': 0.5, 'y_milli': 0}]), 'click-at-float')
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
+        ok('browser-batch', setp(['steps'], [{'kind': 'hide'}]), 'batch-hide-ads')
+        over('browser-batch', setp(['steps'], [{'kind': 'hide', 'selector': '.ad'}]), 'batch-hide-no-selector')
         ok('browser-node', lambda v: v.pop('checked', None), 'node-not-a-toggle')
         ok('browser-node', setp(['checked'], 'mixed'), 'node-checked-mixed')
         over('browser-node', setp(['checked'], True), 'node-checked-bool')
@@ -347,6 +350,13 @@ def fixtures(family, rules):
         over('browser-open', setp(['url'], ''), 'open-url-empty')
         over('browser-snapshot-args', setp(['max_nodes'], 513), 'snapshot-nodes-over')
         over('browser-snapshot-args', setp(['max_nodes'], 31), 'snapshot-nodes-under')
+        ok('browser-query-args', lambda v: [v.pop(k, None) for k in ('ref', 'columns', 'depth')], 'query-args-short')
+        over('browser-query-args', setp(['xpath'], ''), 'query-xpath-empty')
+        over('browser-query-args', setp(['xpath'], 'x' * 1025), 'query-xpath-over')
+        over('browser-query-args', setp(['columns'], ['a'] * 13), 'query-columns-over')
+        over('browser-query-args', setp(['script'], '1'), 'query-no-script')
+        ok('browser-query-node', lambda v: v.pop('ref', None), 'query-node-read-only')
+        over('browser-query-result', setp(['nodes'], [sample(rules, rules['browser-query-node'])] * 513), 'query-nodes-over')
         over('browser-tabs-result', setp(['tabs'], [sample(rules, rules['browser-tab-info'])] * 129), 'tabs-over')
         over('browser-screenshot-result', setp(['png_base64'], 'iVBORw0KGgo='), 'screenshot-inline-base64')
         over('browser-tab', setp(['tab_id'], -1), 'tab-id-negative')

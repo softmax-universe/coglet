@@ -670,6 +670,7 @@ async fn consume_updates_barge_in_preserves_planner_memory_and_empty_click_finis
                 openai_scope: "openai.inference".into(),
                 model: "gpt-5.4".into(),
                 cleaner_model: "off".into(),
+                language: None,
                 tts_endpoint,
                 llm_endpoint: if llm_endpoint.is_empty() {
                     DEFAULT_LLM_ENDPOINT.into()

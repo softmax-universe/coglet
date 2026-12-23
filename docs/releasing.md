@@ -6,8 +6,9 @@ and source commit**, not `main`. Release versions do not change the frozen
 
 ## Build and publish
 
-`.github/workflows/release.yml` builds the same inventory on a pull request
-(changes to release tooling) or manual dispatch, without publishing. A push of a
+`.github/workflows/release.yml` builds the same inventory on a push to main
+(changes to release tooling) or manual dispatch, without publishing. Dispatch it on
+your branch before merging a release tooling change; pull requests do not run it. A push of a
 root `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-rcN` tag publishes it; `N` starts
 at 1. `v0.0.0-rc1` is the first dry-run prerelease, not a production endorsement.
 

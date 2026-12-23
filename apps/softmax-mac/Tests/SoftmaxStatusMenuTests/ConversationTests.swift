@@ -25,6 +25,7 @@ private final class ConversationTestLink: ConversationHubLink {
     var onConversation: ((HubConversationEvent) -> Void)?
     private var event: ((HubLinkEvent) -> Void)?
     private(set) var turns = 0
+    private(set) var texts: [String] = []
     private(set) var cancelledTurns: [String] = []
     private(set) var replyAudio: [Bool] = []
     private(set) var consumedUpdates: [(domain: String, turnID: String)] = []
@@ -38,7 +39,7 @@ private final class ConversationTestLink: ConversationHubLink {
     func stop() { event = nil }
     func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
         if failTurns { throw HubError.unavailable }
-        turns += 1
+        turns += 1; texts.append(text)
     }
     func conversationCancel(turnID: String) throws {
         cancelledTurns.append(turnID)
@@ -571,6 +572,45 @@ final class ConversationTests: XCTestCase {
         link.onConversation?(.presenceUpdate(revision: 2, activeApp: "computer", badge: nil, pendingUpdates: []))
         XCTAssertTrue(model.faceHost.pendingDomainUpdates.isEmpty)
         XCTAssertTrue(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testASecondToolbarClickRestartsTheStoppedChromeRequest() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 0, "nothing was stopped")
+
+        try await model.deliverConversation("find a lamp", source: .text, generation: model.runtime.generation)
+        let first = try XCTUnwrap(model.faceHost.hubConversation.turn)
+        // No extension is attached here, so mark the turn as a restarted one that is yet to reach Chrome.
+        model.browserTurnTools.remember(request: "find a lamp", turn: first, restarted: true)
+        model.browserToolbarClicked(.stop)
+        XCTAssertEqual(link.cancelledTurns, [first])
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 2)
+        XCTAssertNotEqual(model.faceHost.hubConversation.turn, first)
+        XCTAssertTrue(try XCTUnwrap(link.texts.last).contains("\"find a lamp\""))
+        // A restart that failed, or never got to Chrome, can be tried again.
+        link.failTurns = true
+        model.browserToolbarClicked(.restart)
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        link.failTurns = false
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 3)
+        // Stopping the restarted turn keeps the person's own words, not the wrapped ones.
+        model.browserToolbarClicked(.stop); model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.texts.last, ShellModel.restartText("find a lamp"))
+        let long = String(repeating: "x", count: 4096)
+        XCTAssertEqual(ShellModel.restartText(long), long, "the request itself is never dropped")
     }
 
     @MainActor

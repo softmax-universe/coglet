@@ -168,7 +168,9 @@ fn transcription_mint_keeps_key_in_host_and_uses_transcription_intent() {
         RealtimeProvider::OpenAiRealtime,
         RealtimeProvider::GeminiLive,
     ] {
-        for language in ["", "EN", "eng", "é", "e1"] {
+        for language in [
+            "", "EN", "eng", "é", "e1", "en-", "en-us", "en-US-x", "é-US",
+        ] {
             assert!(
                 RealtimeTokenMinter::new_transcription(
                     config(provider, "https://example.com".into()),

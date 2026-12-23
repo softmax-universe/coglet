@@ -18,8 +18,8 @@ import SoftmaxBrowserKit
 
 // Full digest keeps the control id bounded and stable as earlier rows disappear,
 // without exposing the raw origin in an identifier. Never use array positions.
-private func browserOriginRemovalID(_ origin: String) -> String {
-    "settings.connectedapps.origin.remove." + SHA256.hash(data: Data(origin.utf8))
+private func browserOriginRemovalID(_ list: String, _ origin: String) -> String {
+    "settings.connectedapps.\(list).remove." + SHA256.hash(data: Data(origin.utf8))
         .map { String(format: "%02x", $0) }.joined()
 }
 
@@ -29,7 +29,11 @@ struct BrowserSettingsView: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     @State private var origin = ""
+    @State private var blocking = ""
+    @State private var refused: String?
+    @State private var onlyChosen = false
     @State private var allowed: [String] = []
+    @State private var blocked: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -67,27 +71,7 @@ struct BrowserSettingsView: View {
                     }
                 }
             }
-            Text("Allowed sites (none by default)").modifier(SettingsRowText()).fontWeight(.semibold)
-            ForEach(allowed, id: \.self) { item in
-                HStack {
-                    Text(verbatim: item)
-                    Spacer()
-                    Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
-                        .nativeBrowserSetting(id: browserOriginRemovalID(item), registry: registry,
-                            role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
-                }
-            }
-            HStack {
-                TextField("Allowed site origin", text: $origin, prompt: Text(verbatim: "https://example.com"))
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Allowed site origin")
-                    .nativeBrowserSetting(id: "settings.connectedapps.origin", registry: registry,
-                        role: "text_field", label: "Allowed site origin", verbs: ["type_text"], failure: failure)
-                Button("Allow site") {
-                    if service.store.addAllowedOrigin(origin) { origin = ""; allowed = service.store.allowedOrigins }
-                }.nativeBrowserSetting(id: "settings.connectedapps.origin.add", registry: registry,
-                    role: "button", label: "Allow site", verbs: ["press"], failure: failure)
-            }
+            sites
             // Only offered while a browser is actually connected.
             if service.connectedBrowser != nil {
                 Button("Stop browser control now") { service.kill(reason: "user_toolbar_stop") }
@@ -101,7 +85,69 @@ struct BrowserSettingsView: View {
         // inherited hierarchical tint (both fail the native contrast audit).
         .softmaxFont(SoftmaxDesignTokens.fontBody)
         .foregroundStyle(.primary)
-        .onAppear { allowed = service.store.allowedOrigins }
+        .onAppear { reload() }
+    }
+
+    private func reload() {
+        onlyChosen = service.store.onlyChosenSites
+        allowed = service.store.allowedOrigins
+        blocked = service.store.blockedOrigins
+    }
+
+    /// Every site by default, so there is nothing to fill in (ADR-0060). Chrome's own site
+    /// permission still applies, and blocked sites are off in both modes.
+    @ViewBuilder private var sites: some View {
+        Text("Sites").modifier(SettingsRowText()).fontWeight(.semibold)
+        Text(onlyChosen ? "Softmax can use only the sites you add here."
+                : "Softmax can use every site you allow in Chrome. You don’t need to add them here.")
+            .modifier(SettingsBodyText())
+        Toggle(isOn: Binding(get: { onlyChosen },
+                             set: { service.store.onlyChosenSites = $0; reload() })) {
+            Text("Only use sites I choose").modifier(SettingsBodyText())
+        }
+        .nativeBrowserSetting(id: "settings.connectedapps.only_chosen", registry: registry,
+            role: "toggle", label: "Only use sites I choose", verbs: ["toggle"], failure: failure)
+        if onlyChosen {
+            rows(allowed, list: "origin", label: "Remove allowed site", remove: service.store.removeAllowedOrigin)
+            entry($origin, list: "origin", field: "Allowed site origin", button: "Allow site", add: service.store.addAllowedOrigin)
+        }
+        Text("Blocked sites").modifier(SettingsRowText()).fontWeight(.semibold)
+        Text("Softmax never uses these, or their subdomains.").modifier(SettingsBodyText())
+        rows(blocked, list: "blocked", label: "Remove blocked site", remove: service.store.removeBlockedOrigin)
+        entry($blocking, list: "blocked", field: "Blocked site", button: "Block site", add: service.store.addBlockedOrigin)
+        if let refused { Text(refused).modifier(SettingsBodyText()) }
+    }
+
+    private func rows(_ items: [String], list: String, label: String, remove: @escaping (String) -> Void) -> some View {
+        ForEach(items, id: \.self) { item in
+            HStack {
+                Text(verbatim: item)
+                Spacer()
+                Button("Remove") { remove(item); reload() }
+                    .nativeBrowserSetting(id: browserOriginRemovalID(list, item), registry: registry,
+                        role: "button", label: label, verbs: ["press"], failure: failure)
+            }
+        }
+    }
+
+    private func entry(_ text: Binding<String>, list: String, field: String, button: String,
+                       add: @escaping (String) -> Bool) -> some View {
+        HStack {
+            TextField(text: text, prompt: Text(verbatim: "https://example.com")) {
+                // A regular label at a half-point origin fails the 1× contrast audit.
+                Text(field).modifier(SettingsBodyText())
+            }
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(field)
+                .nativeBrowserSetting(id: "settings.connectedapps.\(list)", registry: registry,
+                    role: "text_field", label: field, verbs: ["type_text"], failure: failure)
+            Button(button) {
+                if add(text.wrappedValue) { text.wrappedValue = ""; refused = nil; reload() } else {
+                    refused = "Enter a web address, such as example.com. A list holds up to \(BrowserLimits.maxOriginsPerList) sites."
+                }
+            }.nativeBrowserSetting(id: "settings.connectedapps.\(list).add", registry: registry,
+                role: "button", label: button, verbs: ["press"], failure: failure)
+        }
     }
 
     /// What is left to do for a browser that is on.
@@ -109,7 +155,7 @@ struct BrowserSettingsView: View {
         switch service.setupState(kind) {
         case .off: EmptyView()
         case .connected:
-            Text(allowed.isEmpty ? "Connected. Allow a site below so Softmax can use it." : "Connected.")
+            Text(onlyChosen && allowed.isEmpty ? "Connected. Allow a site below so Softmax can use it." : "Connected.")
                 .modifier(SettingsBodyText())
         case .waitingForExtension:
             Text("Waiting for the Softmax extension. Make sure \(entry?.displayName ?? kind.rawValue) is open and the extension is installed. It connects by itself within a minute.")

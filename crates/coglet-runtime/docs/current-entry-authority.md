@@ -72,7 +72,8 @@ runtime_entry_authority` and the runtime library's `entry_authority` tests.
 | Exact target, current generation, exclusive expiry, rollback, revoke | `store_entry_exact_target_generations_expiry_and_sql_free_recheck` |
 | Refused timer leaves original WAL byte-identical; direct bypass refuses | `current_timer_retention_refuses_revoke_without_wal_or_source_sequence_change` |
 | Revoke after durable timer preparation, before native entry | `native_entry_rechecks_current_store_after_timer_preparation` |
-| No-MCP Store binding checked after a real WAMR lock wait, positive and revoke, reopened original WAL | `native_store_authority_waiting_for_wamr_is_not_an_entry_lease` |
+| Approval revoked while a step waits for its own loaded module refuses entry and keeps the batch | `native_mcp_revocation_while_waiting_for_its_module_keeps_the_batch` (runtime library) |
+| A step commits while another Coglet is still inside its guest | `native_step_commits_while_another_coglet_is_inside_its_guest` |
 | Actual compiled Wasm, nonzero compute, timer consumption and original-WAL reopen | `native_entry_current_store_positive_compiled_wasm_and_reopen` |
 | SQL and coordinator available inside the engine, independent writer succeeds | `entry_authority_releases_sql_and_wal_before_engine` (deterministic Engine probe) |
 | Expiry crossing WAL commit restores known-no-guest state | `entry_authority_expiry_during_wal_commit_restores_known_no_guest` (injected clock/commit seam) |
