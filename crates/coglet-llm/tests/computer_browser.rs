@@ -1050,7 +1050,7 @@ fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
         0 => {
             let system = request["messages"][0]["content"].as_str().unwrap();
-            assert!(system.contains(browser::CARD_INSTRUCTIONS));
+            assert!(system.contains(browser::prompt::CARD_INSTRUCTIONS));
             calls(vec![call("chrome_history", json!({}))])
         }
         1 => calls(vec![call("apps_launch", json!({"app":"Terminal"}))]),
@@ -1307,7 +1307,7 @@ fn the_model_sees_the_last_pictures_and_no_older_ones() {
     let last = messages.last().unwrap();
     assert_eq!(last["role"], "user");
     assert_eq!(
-        last["content"][1]["image_url"]["url"],
+        last["content"][2]["image_url"]["url"],
         "data:image/jpeg;base64,AAA3"
     );
     let all = serde_json::to_string(messages).unwrap();

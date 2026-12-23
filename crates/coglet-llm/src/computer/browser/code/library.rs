@@ -337,6 +337,11 @@ pub fn sheet(name: &str, rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> 
             }
             let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r'])
                 && cell.replace(',', "").parse::<f64>().is_err();
+            // Where a comma is the decimal mark, spreadsheets split at semicolons, and there
+            // the quotes below only count for the first cell of a row.
+            let cell = ["=", "+", "-", "@"].iter().fold(cell, |cell, sign| {
+                cell.replace(&format!(";{sign}"), &format!(";'{sign}"))
+            });
             let cell = if formula { format!("'{cell}") } else { cell };
             if cell.contains([',', ';', '\t', '"', '\n', '\r']) {
                 *out += &format!("\"{}\"", cell.replace('"', "\"\""));

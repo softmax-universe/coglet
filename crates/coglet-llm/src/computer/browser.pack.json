@@ -2895,6 +2895,59 @@
    "inline_payload": "1. Get the page. \"The video\" with no address is the one in front: `use_open_tab`. If they only want sound off in a tab that is not in front, mute that tab instead and leave the video alone.\n2. `media` with action look lists the players, the likeliest first. Use `player` to pick another one.\n3. Do it, then read the state in the answer. Say what it is now, such as \"Playing at double speed, from 12:40\".\n\n**Skip a part.** `skip` moves by seconds, and minus goes back. `seek` goes to a time. To find where a part starts or ends, read the chapters or the transcript on the page first. If the page has neither, skip 30 seconds and say so.\n\n**Subtitles.** captions_on, with a language as value if they asked for one. `languages` lists what there is, often in its own words, such as Deutsch.\n\n**Louder.** Volume goes to 100. If it is there already, say that the Mac's own volume is the next step.\n\n## If it does not work\n\n- needs_press: Chrome starts sound only after a person used the page. Keep the page as \"waiting\" and ask them to press play once.\n- loading: Chrome loads a video only once its tab has been in front. What you set is kept until then. Keep the tab and tell them to open it.\n- unconfirmed: the player's captions button was pressed, but the page does not say whether they are on now. Say that, and press again if they tell you it went the wrong way.\n- No players: it may be inside a frame, which can't be reached. Say so.\n\n## Rules\n\n- An advertisement often plays in the same player. Press its Skip button when there is one, then look again before you change anything.\n\n## Done when\n\nThe state in the last answer is what they asked for. A tab with a video that should play on is kept.\n"
   },
   {
+   "path": "browser/watch-page",
+   "canonical_path": "browser/watch-page",
+   "category": "browser",
+   "title": "Watch a page and tell the person",
+   "description": "Keep looking at a page and notify the person when a price drops, something is back in stock, tickets go on sale, or the page has something new.",
+   "tags": [
+    "watch",
+    "monitor",
+    "alert",
+    "notify",
+    "remind",
+    "track",
+    "price drop",
+    "back in stock",
+    "on sale",
+    "available",
+    "changes",
+    "new",
+    "every day"
+   ],
+   "kind": "Recipe",
+   "params_schema": {
+    "type": "object"
+   },
+   "scope": {
+    "adapter_kinds": [],
+    "required_capabilities": [
+     "browser.open",
+     "browser.query",
+     "browser.watch"
+    ],
+    "domain_tags": [
+     "browser"
+    ],
+    "negative_exclusions": []
+   },
+   "optional_ops": [
+    "browser.use_open_tab",
+    "browser.watches"
+   ],
+   "deps": [],
+   "origin": {
+    "Pack": {
+     "pack_id": "chromelet-browser"
+    }
+   },
+   "status": "Active",
+   "revision": 1,
+   "code_sha256": null,
+   "runtime_target": null,
+   "inline_payload": "1. Get the page. Watch the page of the one thing they mean, in the version they want (size, colour, date), not a list or a search.\n2. Find the part that will change with `query`, and give an XPath that will still fit when it does: an id, a label or a heading next to it, not a position or the text that is there now. Prefer `//*[@id=\"price\"]` over `//div[3]/span[2]`.\n3. `watch` with a short name that will make sense in a notification in a week, such as \"Nova lamp under 50 euros\".\n\n| They want | when | value | The part |\n|---|---|---|---|\n| Price drops below 50 | below | \"50\" | only the current price, not the old one next to it |\n| Back in stock | gone | \"Sold out\" | the stock line or the buy button |\n| Tickets go on sale | says | \"Buy tickets\" | the box that holds the button, or `//main` |\n| Anything new | changes | | the list of news, never the whole page |\n\n4. The answer has the text that is there now. Check that it is the right part. `already` means it is true now, so nothing is watched: tell them.\n5. Say what you watch, how often, and that Chrome must be open. It ends after 30 days.\n\n**How often.** Every 60 minutes unless they say otherwise. The least is 15 minutes, and 1440 is once a day.\n\n**What is being watched, or stop.** `watches` with action list, then stop with its id. The state says why one ended: done, lost (the part is gone), blocked or over.\n\n## Rules\n\n- You only tell them. Never offer to buy or book by yourself when it happens.\n- A page with advertisements, a clock or a counter changes all the time. Pick a smaller part.\n- A page behind a sign-in works only while they stay signed in.\n\n## Done when\n\nThe watch is set, the text there now is the right part, and they know how they will hear.\n"
+  },
+  {
    "path": "browser/work-through-list",
    "canonical_path": "browser/work-through-list",
    "category": "browser",

@@ -461,7 +461,7 @@ fn rows_are_saved_as_a_table_that_spreadsheets_read() {
         r##"save("a.tsv", [#{a: "x;=1+1", b: 2}], ["a", "b"])"##,
         shop,
     );
-    assert_eq!(seen[0].1["text"], "a\tb\n\"x;=1+1\"\t2\n");
+    assert_eq!(seen[0].1["text"], "a\tb\n\"x;'=1+1\"\t2\n");
     let (out, seen) = play(r##"save("a.json", [#{a: 1}], ["a"])"##, shop);
     assert!(seen.is_empty() && out["untrusted_error"].as_str().unwrap().contains(".tsv"));
     let (out, _) = play(r##"save("a.csv", [1], ["a"])"##, shop);

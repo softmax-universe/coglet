@@ -503,6 +503,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(fraction), "invalid_argument")
         _ = await tools.perform("browser.picture", ["tab_id": 7, "ref": "e4"], turn: "a")
         XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.picture"))
+        _ = await tools.perform("browser.watches", ["action": "list"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.watches"))
         chrome.unknown.mutate { $0 = ["task.media"] }
         let outdated = await tools.perform("browser.media", ["tab_id": 7, "action": "look"], turn: "a")
         XCTAssertEqual(code(outdated), "extension_outdated")
@@ -575,7 +577,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
-            "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
+            "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.watch", "browser.watches"
         ])
     }
 }

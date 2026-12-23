@@ -104,7 +104,8 @@ fn a_picture_travels_apart_from_what_is_said_about_it() {
     let raw = json!({"tab_id":7,"nav_seq":1,"ref":"e2","kind":"drawing","name":"Sales","width":600,"height":300,"data":"/9j/4AAQ",
         "others":[{"ref":"e5","kind":"script","name":"Logo","width":9,"height":9}]});
     let out = chrome.result("browser.picture", &raw);
-    assert_eq!(chrome.pictures, ["/9j/4AAQ"]);
+    assert_eq!(chrome.pictures[0].data, "/9j/4AAQ");
+    assert_eq!(chrome.pictures[0].label, "Picture e2 in tab 7:");
     assert!(chrome.read_page());
     assert!(!out.to_string().contains("9j"), "{out}");
     assert_eq!(

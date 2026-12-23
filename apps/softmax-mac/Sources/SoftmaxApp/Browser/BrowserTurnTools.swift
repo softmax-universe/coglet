@@ -24,6 +24,8 @@ public final class BrowserTurnTools {
         "browser.media": "Play, pause or adjust a video or sound in a task tab",
         "browser.picture": "Look at one picture on a task tab's page",
         "browser.save_text": "Save text as a new file in Downloads",
+        "browser.watch": "Look at a part of a page again later and notify the person",
+        "browser.watches": "List or stop what is being watched",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
         "browser.batch": "Run steps in a task tab",
@@ -50,7 +52,9 @@ public final class BrowserTurnTools {
         "browser.arrange_tabs": ("task.arrange_tabs", ["action", "tab_ids", "name", "color", "place"]),
         "browser.media": ("task.media", ["tab_id", "action", "player", "value"]),
         "browser.picture": ("task.picture", ["tab_id", "ref"]),
-        "browser.save_text": ("task.save_text", ["name", "text"])
+        "browser.save_text": ("task.save_text", ["name", "text"]),
+        "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
+        "browser.watches": ("task.watches", ["action", "id"])
     ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [
@@ -215,7 +219,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text")
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text" || operation == "browser.watches")
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
