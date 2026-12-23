@@ -96,16 +96,16 @@ jobs:
           cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
       # Without a cache this job can reach its limit, and rust-cache saves only
       # after success by default. Debug and release dependencies are built by now.
-      - name: Release C ABI smoke, then keep the cache on failure
+      - name: Build release C ABI smoke, then keep the cache on failure
+        run: |
+          cargo test --test native --release --locked -p coglet-runtime --features native-engine --no-run
+          echo "CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"
+      - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
         env:
           COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
         run: |
           cargo test --test native --release --locked -p coglet-runtime --features native-engine -- native_operational:: --test-threads=1
-          echo "CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"
-      - name: Socket production echo timer-wake smoke (no surface echo roundtrip)
-        env:
-          COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
-        run: bash tests/m1/native-echo.sh
+          bash tests/m1/native-echo.sh
       - name: Stop leftover builds before a timed-out job saves its cache
         if: cancelled()
         run: bash scripts/ci/stop_leftover_cargo.sh

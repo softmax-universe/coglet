@@ -58,7 +58,7 @@ def validate_workflow(workflow):
     # A cold run must save its built dependencies even if a later step fails or times out.
     for job, text, last_build, next_command in (
             ("apple-build", cross, "-p coglet-runtime --no-run", "-p coglet-runtime -- --test-threads=1"),
-            ("apple-runtime", commands, "-- native_operational::", "bash tests/m1/native-echo.sh")):
+            ("apple-runtime", commands, "--features native-engine --no-run", "-- native_operational::")):
         keep = text.find('"CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"')
         assert -1 < text.find(last_build) < keep < text.find(next_command)
         stop = jobs[job]["steps"][-1]
