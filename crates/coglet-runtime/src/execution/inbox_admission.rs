@@ -47,6 +47,18 @@ pub(super) fn step_host_growth(input: &Snapshot, host: &StepHost) -> Result<usiz
 // manifest/router/service metadata is counted separately, not hidden here.
 const ENVELOPE: usize = 64 * 1024;
 
+impl RuntimeService {
+    /// Staged inbox rows, each with a wake, that the next step will consume.
+    pub(crate) fn has_staged_inbox(&self) -> bool {
+        self.state.staged_boundary.as_ref().is_some_and(|staged| {
+            staged
+                .changes
+                .iter()
+                .any(|change| change["path"] == "/data/inbox.jsonl")
+        })
+    }
+}
+
 pub(super) fn check(state: &ServiceState, method: &str) -> Result<()> {
     let Some(staged) = &state.staged_boundary else {
         return Ok(());
