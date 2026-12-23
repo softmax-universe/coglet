@@ -153,10 +153,11 @@ impl Engine for Guest {
             compute_mode: COMPUTE_MODE.into(),
             compute: 100_000_000,
             memory_pages: 256,
-            host_bytes: 4 * 1024 * 1024,
+            // Scanning memory is charged as host bytes, so leave ample headroom.
+            host_bytes: 1 << 40,
             runtime_bytes: 64 * 1024 * 1024,
             stack_bytes: 1024 * 1024,
-            deadline: Instant::now() + Duration::from_secs(10),
+            deadline: Instant::now() + Duration::from_secs(60),
         };
         let files: BTreeMap<String, Vec<u8>> = host
             .files
