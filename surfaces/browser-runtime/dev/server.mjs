@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { caller, demos, store as storeAt } from "./store.mjs";
+import { caller, demos, store as storeAt, storeConnect } from "./store.mjs";
 
 const root = new URL("../", import.meta.url);
 export const USER = "dev";
@@ -22,9 +22,11 @@ const freePort = () => new Promise((resolve) => {
 });
 
 /** `chat` starts the chat adapter: `{ adapter, key, url }`, its program, the file with
- *  the key, and the address of the model if it is not OpenRouter's. */
-export async function serve({ cogorad, chat, port, log = "warn" }) {
+ *  the key, and the address of the model if it is not OpenRouter's. `accounts` is what
+ *  stands in for softmax.com, and turns Softmax Connect on, at `publicUrl`. */
+export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
   port ??= await freePort();
+  const publicPort = accounts && await freePort(), publicUrl = accounts && `http://127.0.0.1:${publicPort}`;
   const url = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(`${tmpdir()}/coglet-cogora-`);
   writeFileSync(`${dir}/key`, "5".repeat(64));
@@ -32,6 +34,10 @@ export async function serve({ cogorad, chat, port, log = "warn" }) {
     "--bind", `127.0.0.1:${port}`, "--dev-insecure-local-user", USER,
     "--caos-repo", `${dir}/caos.git`, "--auth-db", `${dir}/auth.db`, "--auth-db-key-file", `${dir}/key`,
     "--runtime-web-dir", fileURLToPath(new URL("build/web", root)),
+    ...(accounts ? [
+      "--connect-bind", `127.0.0.1:${publicPort}`, "--connect-url", publicUrl,
+      "--connect-accounts-url", accounts, "--connect-templates", `/user/${USER}/connect`,
+    ] : []),
   ];
   let daemon;
   async function start() {
@@ -69,12 +75,13 @@ export async function serve({ cogorad, chat, port, log = "warn" }) {
     ], { stdio: "inherit", env: { ...process.env, RUST_LOG: log } });
   }
   for (const [name, { wasm, ...manifest }] of Object.entries(demos)) await store(name, wasm, manifest);
+  if (accounts) await storeConnect(call, `/user/${USER}/connect`, "chat-model");
   // Those that Cogora runs itself.
   for (const name of ["echo", "cogent"]) {
     const started = await call("POST", `/v1/coglets/user/${USER}/demo/${name}:start`);
     if (started.status >= 300) throw new Error(`starting ${name}: ${JSON.stringify(started)}`);
   }
-  return { url, call, store, start, stop, close };
+  return { url, publicUrl, call, store, start, stop, close };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

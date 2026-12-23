@@ -86,7 +86,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 };
                 let shown = match answer(&outcome) {
-                    _ if open.cogent.is_some() => {
+                    _ if open.cogent.is_some()
+                        && outcome["error"]["code"] != "resource_exhausted" =>
+                    {
                         json!({"trouble": "I cannot reach your cogent. It may be stopped."})
                     }
                     Ok(text) => {
