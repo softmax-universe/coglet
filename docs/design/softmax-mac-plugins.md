@@ -344,4 +344,5 @@ A built-in plugin, enabled by default, for timers and one-time reminders. It nee
   third-party plugin code. Third-party plugins install as signed external
   adapters, run out of process, and are verified as described in
   [external-adapters.md](../external-adapters.md).
-- No change to the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+- No new operations in the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+  It only knows the route of the Plugins page, so that the page's controls can register.

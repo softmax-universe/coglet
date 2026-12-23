@@ -28,6 +28,17 @@ final class SettingsPolicyTests: XCTestCase {
         XCTAssertNil(SettingsTab(route: "Privacy"))
     }
 
+    func testDiscoveredComputersHaveOneControlEachWithoutTheirHost() {
+        func found(_ name: String, _ host: String) -> DiscoveredComputer { .init(name: name, host: host, origin: .bonjour) }
+        let suggestions = screenSharingSuggestions(
+            [found("Mac mini", "mac-mini.local"), found("Mac-mini", "Mac-Mini.local"), found("Saved", "Saved.local"), found("Other", "other.local")],
+            saved: [RemoteComputer(name: "Mine", host: "saved.local")])
+        XCTAssertEqual(suggestions.map(\.name), ["Mac mini", "Other"])
+        let long = discoveredComputerControlID(String(repeating: "h", count: 253))
+        XCTAssertLessThanOrEqual(long.utf8.count, 128)
+        XCTAssertFalse(discoveredComputerControlID("mac-mini.local").contains("mac-mini"))
+    }
+
     @MainActor
     func testPrivacyDispatcherRequestsInputMonitoringBeforeOpeningOnlyWhenNeeded() {
         for granted in [false, true] {

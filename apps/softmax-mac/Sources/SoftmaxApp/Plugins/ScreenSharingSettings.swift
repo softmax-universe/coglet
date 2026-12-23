@@ -7,6 +7,13 @@ func discoveredComputerControlID(_ id: String) -> String {
     "settings.plugins.screen-sharing.add." + SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
 }
 
+/// What was found, without saved computers and with each host once. Two names can give the same
+/// host ("Mac mini" and "Mac-mini"), and two controls can't share an ID.
+func screenSharingSuggestions(_ found: [DiscoveredComputer], saved: [RemoteComputer]) -> [DiscoveredComputer] {
+    var seen = Set(saved.map { $0.host.lowercased() })
+    return found.filter { seen.insert($0.id).inserted }
+}
+
 /// Settings -> Plugins -> Screen Sharing: saved computers (voice-addressable) and discovered
 /// suggestions. Every control is `.localOnlySetting`, so none is guest-invokable.
 struct ScreenSharingSettings: View {
@@ -35,9 +42,7 @@ struct ScreenSharingSettings: View {
         }
         .onDisappear { discoverer.stopBrowsing() }
         Section("Discovered") {
-            let suggestions = discoverer.discovered.filter { found in
-                !computers.contains { $0.host.lowercased() == found.host.lowercased() }
-            }
+            let suggestions = screenSharingSuggestions(discoverer.discovered, saved: computers)
             if suggestions.isEmpty { Text("Nothing new found on this network.").foregroundStyle(.secondary) }
             ForEach(suggestions) { found in
                 SettingsRow(title: found.name, subtitle: found.host) {
