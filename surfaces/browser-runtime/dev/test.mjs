@@ -223,7 +223,7 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await until(() => release, "the model is asked"); release();
   await says("Hi, I am Babybear."); await looks("speaking");
   const [first] = model.asked;
-  assert.equal(first.model, "gpt-5.4");
+  assert.equal(first.model, "openai/gpt-5.4");
   assert.match(first.messages[0].content, /^You are Babybear.*wall-clock time: \w+day, .*The user typed this turn/);
   assert.deepEqual(first.messages.slice(1), [{ role: "user", content: "Hello, my name is Kim" }]);
   await field.press("Escape"); await looks("idle");
