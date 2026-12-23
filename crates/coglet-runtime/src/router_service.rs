@@ -91,6 +91,9 @@ struct FileConfig {
     /// ADR-0054 opt-in dynamic coglet target provisioning policy; absent = disabled.
     #[serde(default)]
     dynamic_targets: Option<DynamicTargetPolicy>,
+    /// Operator's cogent namespace file (`spec/cogent-namespace.md`); absent = none.
+    #[serde(default)]
+    cogent_namespace: Option<PathBuf>,
 }
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
