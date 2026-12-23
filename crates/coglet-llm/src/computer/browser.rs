@@ -58,6 +58,7 @@ You can also do tasks in the person's Chrome browser with the chrome_ tools. Use
 - completed_steps and stopped_because tell you what ran. If a step failed, look at the page and try a different way. Never repeat the same failed call.
 - [x], [ ] or [-] after a checkbox, radio button or switch means ticked, not ticked or partly ticked. check flips a checkbox or switch, so send it only when the state is wrong.
 - opened_tabs lists new tabs that your steps opened. Take a chrome_snapshot of one to use it.
+- To remove an ad, banner or pop-up, use dismiss_banner, which presses its close button. If that fails or it is still there, use hide with the ref of any text or button in it. hide without a ref hides the ads that the page marks as ads. Hidden parts come back when the page reloads. For "this tab" or "this page", start with chrome_use_open_tab.
 - When the person means the page they have open ("this page", "my open tab"), call chrome_use_open_tab before any other chrome_ tool. Never use it to look around: that page may be private, so the request itself must be about it. If it is not clear which page they mean, ask.
 - When the request goes on from an earlier one in Chrome ("now sort those by price", "I've signed in"), call chrome_continue_tab first. Do not open the page again unless that fails.
 - When the person should see a page, or may well ask for more on it, call chrome_keep with why "result" before you answer. Other tabs you opened close when you finish. A tab from chrome_continue_tab stays open without it.
@@ -90,8 +91,8 @@ fn step_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": {"type": "string", "enum": ["click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for", "dismiss_banner"]},
-            "ref": {"type": "string", "description": "Control ref such as e12. For click, hover, check, type and select; optional for scroll."},
+            "kind": {"type": "string", "enum": ["click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for", "dismiss_banner", "hide"]},
+            "ref": {"type": "string", "description": "Control ref such as e12. For click, hover, check, type and select; optional for scroll and hide."},
             "text": {"type": "string", "description": "Text for type (replaces what the field or editor holds), or text to wait for."},
             "option": {"type": "string", "description": "Option value for select."},
             "dy_px": {"type": "integer", "description": "Pixels for scroll; positive is down."},

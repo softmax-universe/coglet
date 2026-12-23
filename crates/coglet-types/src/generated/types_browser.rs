@@ -586,6 +586,23 @@ impl BrowserStep9 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserStep10 {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_: Option<BrowserBrowserRef>,
+}
+impl BrowserStep10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserStep {
     Variant1(BrowserStep1),
@@ -597,6 +614,7 @@ pub enum BrowserStep {
     Variant7(BrowserStep7),
     Variant8(BrowserStep8),
     Variant9(BrowserStep9),
+    Variant10(BrowserStep10),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1269,6 +1287,23 @@ impl BrowserBrowserStep9 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserStep10 {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_: Option<BrowserBrowserRef>,
+}
+impl BrowserBrowserStep10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserBrowserStep {
     Variant1(BrowserBrowserStep1),
@@ -1280,6 +1315,7 @@ pub enum BrowserBrowserStep {
     Variant7(BrowserBrowserStep7),
     Variant8(BrowserBrowserStep8),
     Variant9(BrowserBrowserStep9),
+    Variant10(BrowserBrowserStep10),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

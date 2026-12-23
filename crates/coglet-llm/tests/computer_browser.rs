@@ -145,6 +145,7 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
     assert!(names.contains(&"chrome_act") && !names.iter().any(|n| n.contains("commit")));
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("You cannot submit, send, buy"));
+    assert!(system.contains("remove an ad, banner or pop-up"));
     let opened = &results(&requests[1])[0];
     // Page text can't forge a second control line.
     assert_eq!(
@@ -260,6 +261,45 @@ fn a_second_call_in_one_reply_stays_bound_to_the_page_the_model_saw() {
         .unwrap();
     server.join().unwrap();
     assert_eq!(bound, [5, 5]);
+}
+
+#[test]
+fn a_banner_in_the_open_tab_can_be_hidden() {
+    let steps = json!([{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
+    let act = json!({"tab_id":7,"steps":steps});
+    let (planner, requests, server) = provider(3, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_act", act.clone())]),
+        _ => say("The banner is gone."),
+    });
+    let mut sent = Value::Null;
+    planner
+        .run(
+            "k",
+            "remove the ads from this tab",
+            &catalog(),
+            |cap, args| {
+                let page = page(7, 3, "Please give");
+                if cap == "browser.batch" {
+                    sent = args["steps"].clone();
+                    return Ok(json!({"completed":2,"stop":"done","snapshot":page}));
+                }
+                Ok(page)
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(sent, steps);
+    let requests = requests.lock().unwrap();
+    let act = requests[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["function"]["name"] == "chrome_act")
+        .unwrap();
+    let kinds =
+        &act["function"]["parameters"]["properties"]["steps"]["items"]["properties"]["kind"];
+    assert!(kinds["enum"].as_array().unwrap().contains(&json!("hide")));
 }
 
 #[test]

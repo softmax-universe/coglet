@@ -1679,6 +1679,27 @@
             }
           ],
           "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "hide"
+              }
+            },
+            {
+              "name": "ref",
+              "optional": true,
+              "type": {
+                "name": "browser-ref",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
         }
       ],
       "op": "union"
