@@ -100,7 +100,7 @@ jobs:
         run: |
           cargo test --test native --release --locked -p coglet-runtime --features native-engine -- native_operational:: --test-threads=1
           bash tests/m1/native-echo.sh
-  # Cold hosted Macs take about 17 minutes for the default suite and six for cross-builds.
+  # Cold hosted Macs take about 18 minutes for the default suite and six for cross-builds.
   apple-build:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -119,12 +119,16 @@ jobs:
           rustup target add aarch64-apple-ios x86_64-apple-darwin wasm32-wasip1
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
-          cargo check --locked -p coglet-proto --target aarch64-apple-darwin
           cargo test --test integration --locked -p coglet-proto bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
-      - name: Build and test default engine/runtime (no ignored tests)
+      # GitHub evicts unused caches. A cold run can fail or reach the job
+      # limit, so let rust-cache save the slow builds once they are complete.
+      - name: Build default engine/runtime tests, then keep the cache on failure
         run: |
           cargo build --locked -p coglet-engine-wamr -p coglet-runtime
-          cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1
+          cargo test --locked -p coglet-engine-wamr -p coglet-runtime --no-run
+          echo "CACHE_ON_FAILURE=true" >>"$GITHUB_ENV"
+      - name: Test default engine/runtime (no ignored tests)
+        run: cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1
       - name: Cross-build x86_64 Darwin (not an execution claim)
         run: cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin
       - name: iOS interpreter archive and SDK link probe (not a device run)
