@@ -43,8 +43,8 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
     if (!/^\/(?!\/)/.test(url) || /[\\]|\/\//.test(url.split("?")[0])) return false;
     const { port } = server.address();
     const host = [`127.0.0.1:${port}`, `localhost:${port}`].find((name) => name === headers.host);
-    // A link elsewhere may open the page, in a tab of its own.
-    const opened = headers["sec-fetch-dest"] === "document" && !new URL(url, "http://localhost").pathname.startsWith("/v1/");
+    // A link elsewhere may open the home page, in a tab of its own.
+    const opened = headers["sec-fetch-dest"] === "document" && ["/", "/home"].includes(url);
     return host && (headers.origin ?? `http://${host}`) === `http://${host}`
       && (opened || !["cross-site", "same-site"].includes(headers["sec-fetch-site"]));
   };
@@ -81,7 +81,7 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
     });
     if (back.status >= 300 && back.status < 400) {
       const to = new URL(back.headers.get("location") ?? "/", new URL(pathname, site));
-      if (to.origin !== new URL(site).origin) return response.writeHead(502).end();
+      if (to.origin !== new URL(site).origin || to.pathname.startsWith("//")) return response.writeHead(502).end();
       return response.writeHead(back.status, { location: to.pathname + to.search }).end();
     }
     const type = back.headers.get("content-type") ?? "application/octet-stream";

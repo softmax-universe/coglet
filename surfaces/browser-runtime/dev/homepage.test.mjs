@@ -18,6 +18,7 @@ const counting = `http://127.0.0.1:${await listen(counter)}/count.js`;
 // Its script draws the page anew, as a framework may.
 const site = createServer(({ url }, response) => {
   if (url === "/away") return response.writeHead(302, { location: counting }).end();
+  if (url === "/astray") return response.writeHead(302, { location: `/.${new URL(counting).href.slice("http:".length)}` }).end();
   if (url === "/check.js") {
     response.writeHead(200, { "content-type": "text/javascript" });
     return response.end("window.scripts = document.scripts.length;");
@@ -65,9 +66,9 @@ try {
   const evil = new URL(counting).host, link = { host, "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" };
   for (const path of [
     `//${evil}/v1/x`, `/x//${evil}/page`, `/.//${evil}/page`, `/x/..//${evil}/page`, `/\\${evil}/v1/x`, `/%2e//${evil}/v1/x`,
-    `http://${evil}/v1/x`, "/x/../v1/runtimes", "/%2e/v1/runtimes",
+    `http://${evil}/v1/x`, "/x/../v1/runtimes", "/%2e/v1/runtimes", "/other",
   ]) assert.equal(await status(path, link), 403, path);
-  assert.equal(await status("/away", link), 502, "a redirect to another host");
+  for (const path of ["/away", "/astray"]) assert.equal(await status(path, { host }), 502, "a redirect to another host");
   assert.equal(counted, 0, "a link reached another host");
   assert.equal(await status(socket, { ...upgrade, origin: `http://${host}` }), 101);
   assert.equal(await status(socket, { ...upgrade, origin: elsewhere }), 403);

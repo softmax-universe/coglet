@@ -51,7 +51,6 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
-  #held; // the timer of Option, from when it goes down until it is let go
 
   connectedCallback() {
     if (this.#button) return;
@@ -148,31 +147,37 @@ class Babybear extends HTMLElement {
     });
     this.#mic.setAttribute("aria-pressed", "true");
     this.#show("listening");
+    return mine;
   }
 
   /** Any other key or a click means that Option was not meant for Babybear. It listens
    *  only once the key was held for a moment, so that no slip reaches the microphone. */
   #holdToTalk() {
+    let hold; // {timer, listening} from when Option goes down until it is let go
     const drop = () => {
-      if (this.#held === undefined) return;
-      clearTimeout(this.#held);
-      this.#held = undefined;
-      this.#listening?.cancel();
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold.listening?.cancel();
+      hold = undefined;
     };
     addEventListener("keydown", (event) => {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) return drop();
-      if (event.repeat || this.#held !== undefined || this.hidden || !this.isConnected) return;
-      const held = this.#held = setTimeout(async () => {
-        if (await canListen(this.hasAttribute("on-device")) && this.#held === held) this.#listen(true);
+      if (event.repeat || hold) return;
+      const mine = hold = {};
+      mine.timer = setTimeout(async () => {
+        const can = await canListen(this.hasAttribute("on-device"));
+        if (can && hold === mine && this.isConnected && !this.hidden) mine.listening = this.#listen(true);
       }, HOLD);
     }, true);
     addEventListener("keyup", (event) => {
-      if (event.key !== "Alt" || this.#held === undefined) return;
-      if (!this.#listening) return drop();
+      if (event.key !== "Alt" || !hold) return;
+      const { listening } = hold;
+      if (!listening) return drop();
+      hold = undefined;
       event.preventDefault(); // Elsewhere than on a Mac it would open the browser's menu.
-      this.#held = undefined;
+      if (this.#listening !== listening) return;
       this.#show("thinking");
-      this.#listening.finish();
+      listening.finish();
     }, true);
     addEventListener("pointerdown", drop, true);
     addEventListener("blur", drop);

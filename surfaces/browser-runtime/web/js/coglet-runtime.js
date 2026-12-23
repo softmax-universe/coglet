@@ -34,7 +34,7 @@ function restart(detail) {
 function notify(event) {
   if (event.event === "connected") connected = event;
   else if (event.event === "disconnected" || event.event === "terminated") connected = undefined;
-  for (const listener of listeners) listener(event);
+  for (const listener of [...listeners]) listener(event);
 }
 
 function render({ target, text }) {

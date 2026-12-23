@@ -247,6 +247,15 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   assert.match(second[0].content, /The user spoke aloud/);
   assert.deepEqual(second.slice(1).map((m) => m.content), ["Hello, my name is Kim", "Hi, I am Babybear.", "Who am I?"]);
 
+  // Option leaves alone what the button started.
+  const alone = model.asked.length;
+  await mic.click(); await looks("listening");
+  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "half a" }]] }));
+  await page.keyboard.press("Alt"); await page.keyboard.press("Alt+e");
+  assert.equal(await face.getAttribute("aria-label"), "Babybear, listening");
+  assert.equal(model.asked.length, alone);
+  await field.press("Escape"); await looks("idle");
+
   // Escape drops what was half said.
   const before = model.asked.length;
   await mic.click(); await looks("listening");
