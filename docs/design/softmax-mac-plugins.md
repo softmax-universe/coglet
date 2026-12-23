@@ -185,8 +185,9 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   credentials or over 8 KB are rejected, as are `javascript:`, `data:`, `blob:`
   and custom schemes.
 - Views (`Sources/SoftmaxApp/Plugins/DisplaySurfaces/`): `ImageSurfaceView`
-  (aspect-fit, zoom), `MovieSurfaceView` (`AVKit.VideoPlayer`; the player is
-  stopped and released on close through `MoviePlayerHandle`), `WebSurfaceView`
+  (aspect-fit, zoom), `MovieSurfaceView` (`AVPlayerView` in an
+  `NSViewRepresentable`; the player is stopped and released on close through
+  `MoviePlayerHandle`), `WebSurfaceView`
   (`WKWebView`, non-persistent data store, every navigation re-checked against
   `DisplayURLPolicy`, popups load in the same surface or are refused, downloads
   and file pickers refused). The Console's own navigation policy is unchanged.
@@ -201,6 +202,11 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   re-validated.
 - Manual exercise: Settings → Connections & Advanced → Advanced & Developer →
   “Open URL in Surface…” / “Open File in Surface…”.
+- **Live verification:** signed `softmax-mac-v0.0.1-rc30` aborted on opening a
+  movie surface (web and image surfaces worked): it used SwiftUI `VideoPlayer`
+  and did not link `AVKit.framework`. `release.py` and the deep CI Release build
+  now fail if AVKit is not linked. A signed, notarized build containing the fix
+  has not yet been re-exercised live.
 
 ### Follow-ups
 

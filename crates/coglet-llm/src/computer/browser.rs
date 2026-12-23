@@ -106,7 +106,7 @@ fn step_schema() -> Value {
             "text": {"type": "string", "description": "Text for type (replaces what the field or editor holds), or text to wait for."},
             "option": {"type": "string", "description": "Option value for select."},
             "dy_px": {"type": "integer", "description": "Pixels for scroll; positive is down."},
-            "key": {"type": "string", "description": "Tab, Escape or an arrow key such as ArrowDown."},
+            "key": {"type": "string", "description": "Tab, Escape or an arrow key such as ArrowDown. Also Enter, right after typing in a search box."},
             "timeout_ms": {"type": "integer", "description": "For wait_for, 0 to 10000. All waits in one call must total under 20000."}
         },
         "required": ["kind"],
@@ -459,6 +459,7 @@ impl Session {
                 if !opened.is_empty() {
                     out["opened_tabs"] = json!(opened);
                 }
+                prompt::go_on(&mut out);
                 out
             }
             TASK => {
@@ -774,6 +775,15 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("conflict", capability) if CARD_EACH_TIME.contains(&capability) => {
             "The tab has moved on. Take a snapshot, then try once more."
+        }
+        ("unavailable", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page can't be read right now. It may not have loaded. Try once more now, without asking. If it fails again, say so and suggest reloading the page."
+        }
+        ("unsupported", "browser.use_open_tab" | "browser.continue_tab") => {
+            "This page is in a window without tabs, such as a pop-up or an installed web app, and Softmax works only in normal Chrome windows. Tell the person to open it in one, then ask again."
+        }
+        ("internal" | "failed", "browser.use_open_tab" | "browser.continue_tab") => {
+            "Reading the tab failed. Try once more now, without asking. If it fails again, say that you could not read the page."
         }
         ("partly_deleted", _) => {
             "Chrome kept at least one of these cookies. Any others were deleted."

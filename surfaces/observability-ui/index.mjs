@@ -112,6 +112,7 @@ export function createObservabilityUI(container, options = {}) {
   }, options);
 
   const canvas = createCanvas(rootEl, instId, {
+    overview: options.overview === true,
     renderCardBadges: (node) => renderDescriptors(viewDescriptors(options, node, 'cardBadges'), node, options),
     onZoomChange: (pct) => { zoomOut.textContent = `${pct}%`; },
     onSelectionChange: (selIds, wireCount) => {
@@ -125,16 +126,17 @@ export function createObservabilityUI(container, options = {}) {
       }
     },
   });
-  const tree = createTree(rootEl, (id, multi) => multi ? canvas.toggleMulti(id) : canvas.selectSingle(id));
+  const tree = createTree(rootEl, (id, multi) => multi ? canvas.toggleMulti(id) : canvas.selectSingle(id),
+    { subtitles: options.overview === true });
   const treeBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'obs-tree-toggle btn-outline', textContent: 'Tree View' });
-  treeBtn.setAttribute('aria-pressed', 'false');
-  treeBtn.addEventListener('click', () => {
-    const show = tree.element.hidden;
+  const showTree = (show) => {
     tree.element.hidden = !show;
     rootEl.classList.toggle('tree-view', show);
     treeBtn.textContent = show ? 'Canvas View' : 'Tree View';
     treeBtn.setAttribute('aria-pressed', String(show));
-  });
+  };
+  showTree(options.overview === true);
+  treeBtn.addEventListener('click', () => showTree(tree.element.hidden));
   rootEl.querySelector('.obs-hud-top').append(treeBtn);
   rootEl.append(statusbar);
 

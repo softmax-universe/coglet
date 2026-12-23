@@ -1,4 +1,6 @@
+import AVKit
 import SoftmaxCore
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Softmax
@@ -16,6 +18,24 @@ final class DisplaySurfaceViewsTests: XCTestCase {
         XCTAssertTrue(session.released)
         session.stopAndRelease() // idempotent
         XCTAssertNil(session.player)
+    }
+
+    func testMovieSurfaceInstantiatesPlayerView() throws {
+        let session = MoviePlayerSession(url: URL(fileURLWithPath: "/tmp/softmax-missing.mp4"))
+        defer { session.stopAndRelease() }
+        let host = NSHostingView(rootView: MovieSurfaceView(session: session))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+
+        func playerView(in view: NSView) -> AVPlayerView? {
+            (view as? AVPlayerView) ?? view.subviews.lazy.compactMap { playerView(in: $0) }.first
+        }
+        XCTAssertTrue(try XCTUnwrap(playerView(in: host)).player === session.player)
     }
 
     func testWebNavigationPolicy() {

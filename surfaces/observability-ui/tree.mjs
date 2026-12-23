@@ -8,7 +8,7 @@
  *   Home / End           first / last visible row
  *   Enter / Space        select (native button click)
  */
-export function createTree(rootEl, onSelect) {
+export function createTree(rootEl, onSelect, { subtitles = false } = {}) {
   const pane = document.createElement('section');
   pane.className = 'obs-tree';
   pane.setAttribute('aria-label', 'Tree View');
@@ -98,7 +98,10 @@ export function createTree(rootEl, onSelect) {
         button.setAttribute('aria-level', String(level));
         button.tabIndex = -1;
         button.dataset.nodeId = id;
-        button.textContent = `${n.label} · ${n.kind} · ${n.status || 'unknown'}`;
+        const status = n.status || 'unknown';
+        // A subtitle often begins with the status: say it once.
+        button.textContent = (!subtitles ? [n.label, n.kind, status]
+          : [n.label, n.subtitle.startsWith(status) ? '' : status, n.subtitle]).filter(Boolean).join(' · ');
         button.title = n.address;
         button.addEventListener('click', e => onSelect(id, e.shiftKey || e.metaKey || e.ctrlKey));
         row.append(button);

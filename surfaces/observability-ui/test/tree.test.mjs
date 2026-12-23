@@ -203,3 +203,11 @@ test('demoCogletViews producers return data-only descriptors', () => {
   const table = demoCogletViews['llm-worker'].inspectorSections(worker).find(s => s.type === 'table');
   assert.deepEqual(table.rows, [['alpha-session-1', 'fixture-model', 'running']]);
 });
+
+test('with subtitles a row says its status once', () => withDom(() => {
+  const tree = createTree(new StubElement('div'), () => {}, { subtitles: true });
+  tree.render(normalizeSnapshot({ scope: 's', edges: [], root: { id: 'r', label: 'Root', status: 'healthy', subtitle: '2 coglets', children: [
+    { id: 'a', label: 'A', status: 'running', subtitle: 'running · 0 waiting' }, { id: 'b', label: 'B', status: 'idle' }] } }));
+  assert.deepEqual(rows(tree.element).map(r => r.textContent),
+    ['Root · healthy · 2 coglets', 'A · running · 0 waiting', 'B · idle']);
+}));

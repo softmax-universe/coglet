@@ -8,7 +8,7 @@
 //
 // Whoever may use this server acts as that user. So it binds to loopback, and refuses
 // what other web pages open on this computer send to it.
-import { exec } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer, request as http } from "node:http";
 import { request as https } from "node:https";
@@ -22,7 +22,13 @@ const POLICY = "default-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' data: blob
 /** Leaves the page as its own scripts expect it, and puts the bear outside the body. */
 const BEAR = `<script>document.currentScript.remove(); (async () => {
   const bear = document.createElement("coglet-babybear");
-  for (const [name, value] of [["always", ""], ["floating", ""], ["hidden", ""], ["cogent", "cogent"]]) bear.setAttribute(name, value);
+  // The Softmax extension does not talk to this address, so this server says whether the app runs.
+  const port = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
+    const ask = () => fetch("/softmax-app").then((r) => r.json()).then(tell).catch(() => {});
+    ask(); setInterval(ask, 2000);
+  } } });
+  Object.defineProperty(globalThis.chrome ??= {}, "runtime", { value: { connect: port }, configurable: true });
+  for (const [name, value] of [["floating", ""], ["hidden", ""], ["cogent", "cogent"]]) bear.setAttribute(name, value);
   const show = () => { if (!bear.isConnected) document.documentElement.append(bear); };
   if (document.readyState !== "complete") await new Promise((done) => addEventListener("load", done, { once: true }));
   await import("/runtime/js/babybear.js");
@@ -30,8 +36,11 @@ const BEAR = `<script>document.currentScript.remove(); (async () => {
   new MutationObserver(show).observe(document, { childList: true, subtree: true });
 })();</script>`;
 
+/** Whether the Softmax app runs on this Mac. */
+const softmaxApp = () => promisify(execFile)("pgrep", ["-x", "Softmax"]).then(() => true, () => false);
+
 /** `token` returns a token for `cogora`. */
-export function homepage({ cogora, token, site = "https://softmax.com", web = new URL("../build/web/", import.meta.url) }) {
+export function homepage({ cogora, token, appRuns = softmaxApp, site = "https://softmax.com", web = new URL("../build/web/", import.meta.url) }) {
   const server = createServer();
   /** A path here is one path there. One with `//` in front would name another host. */
   const target = (path, base) => {
@@ -64,6 +73,10 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
       outgoing.on("error", () => response.destroy());
       return void incoming.pipe(outgoing);
     }
+    if (pathname === "/softmax-app") {
+      return response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+        .end(JSON.stringify({ running: await appRuns() }));
+    }
     // What the site says to a visitor without an account.
     if (pathname === "/api/auth/session") {
       return response.writeHead(401, { "content-type": "application/json" }).end('{"error":"unauthorized"}');
@@ -75,7 +88,9 @@ export function homepage({ cogora, token, site = "https://softmax.com", web = ne
       if (!body) return response.writeHead(404).end();
       return response.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(body);
     }
-    const back = await fetch(target((pathname === "/" ? "/home" : pathname) + search, site), {
+    // As the site does. The page is built for this path.
+    if (pathname === "/") return response.writeHead(302, { location: `/home${search}` }).end();
+    const back = await fetch(target(pathname + search, site), {
       redirect: "manual", // It could lead to another host, whose page would act as ours.
       headers: { accept: incoming.headers.accept ?? "*/*" },
     });

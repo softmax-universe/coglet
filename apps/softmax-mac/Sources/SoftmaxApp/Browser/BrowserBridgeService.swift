@@ -50,10 +50,10 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
             }
         }
     }
-    /// On by default: the router's coglets do whole tasks in Chrome and may send, buy or delete
-    /// after a card for each time (ADR-0069). Off, its planner uses Chrome and can't do that.
+    /// Off by default: the router's planner uses Chrome and can't send, buy or delete. On, its
+    /// coglets do whole tasks and may do that after a card for each time (ADR-0069).
     public var wholeTasks: Bool {
-        get { lock.withLock { defaults.object(forKey: "browser.wholeTasks") == nil || defaults.bool(forKey: "browser.wholeTasks") } }
+        get { lock.withLock { defaults.bool(forKey: "browser.wholeTasks") } }
         set { lock.withLock { defaults.set(newValue, forKey: "browser.wholeTasks") } }
     }
     /// On by default: a request may say where the person is looking (ADR-0063).
