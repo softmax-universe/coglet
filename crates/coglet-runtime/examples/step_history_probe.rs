@@ -206,6 +206,8 @@ mod history {
                 ) == 0,
                 "fixture adapter heartbeat refused"
             );
+            // Drain health replies: the adapter's output queue holds 128 frames.
+            while adapter.pop().is_some() {}
             let context = json!({"trace_id":"55555555555555555555555555555555","seed":7,
                 "logical_time":logical_time,"budgets":setup["manifest"]["budgets"],
                 "grants":["expression.set_expression"],"boundary":[]});
