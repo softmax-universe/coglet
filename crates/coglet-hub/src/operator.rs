@@ -24,22 +24,8 @@ pub struct PeerIdentity {
 pub struct Request(Value);
 impl Request {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() || bytes.len() > 1_048_576 {
-            return Err(Error::Invalid);
-        }
-        let mut decoder = serde_json::Deserializer::from_slice(bytes);
-        let value = <StrictValue as serde::Deserialize>::deserialize(&mut decoder)?.0;
-        decoder.end()?;
-        closed(
-            &value,
-            &["version", "operation_id", "op", "timeout_ms", "params"],
-        )?;
-        if !matches!(value["version"].as_str(), Some("local-1" | "local-2"))
-            || !valid("correlation-id", &value["operation_id"])
-            || !value["timeout_ms"]
-                .as_u64()
-                .is_some_and(|n| (1..=300000).contains(&n))
-        {
+        let value = envelope(bytes)?;
+        if !matches!(value["version"].as_str(), Some("local-1" | "local-2")) {
             return Err(Error::Invalid);
         }
         let op = value["op"].as_str().ok_or(Error::Invalid)?;
@@ -48,6 +34,38 @@ impl Request {
             validate_attach_params(op, &value["params"])?;
         } else {
             validate_params(op, &value["params"])?;
+        }
+        Ok(Self(value))
+    }
+    /// ADR-0058 `local-3`, accepted only by the installed Work host socket.
+    /// [`Request::parse`], and so the hub daemon, refuses it.
+    #[cfg(all(
+        unix,
+        feature = "installed-work-host",
+        feature = "private-ownership-foundation"
+    ))]
+    pub(crate) fn parse_conversation(bytes: &[u8]) -> Result<Self> {
+        let value = envelope(bytes)?;
+        let p = &value["params"];
+        match value["op"].as_str() {
+            _ if value["version"] != "local-3" => return Err(Error::Invalid),
+            Some("conversation.send") => {
+                closed(p, &["kind", "payload"])?;
+                if !matches!(
+                    p["kind"].as_str(),
+                    Some("messaging.chat_message" | "messaging.chat_send")
+                ) || !p["payload"].is_object()
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            Some("conversation.reply.get") => {
+                closed(p, &["request_id"])?;
+                if !valid("correlation-id", &p["request_id"]) {
+                    return Err(Error::Invalid);
+                }
+            }
+            _ => return Err(Error::Invalid),
         }
         Ok(Self(value))
     }
@@ -66,6 +84,28 @@ impl Request {
             .remove("timeout_ms");
         coglet_proto::wire::encode(&intent).map_err(|_| Error::Invalid)
     }
+}
+
+/// The closed envelope shared by every local version.
+fn envelope(bytes: &[u8]) -> Result<Value> {
+    if bytes.is_empty() || bytes.len() > 1_048_576 {
+        return Err(Error::Invalid);
+    }
+    let mut decoder = serde_json::Deserializer::from_slice(bytes);
+    let value = <StrictValue as serde::Deserialize>::deserialize(&mut decoder)?.0;
+    decoder.end()?;
+    closed(
+        &value,
+        &["version", "operation_id", "op", "timeout_ms", "params"],
+    )?;
+    if !valid("correlation-id", &value["operation_id"])
+        || !value["timeout_ms"]
+            .as_u64()
+            .is_some_and(|n| (1..=300000).contains(&n))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(value)
 }
 
 /// ADR-0047 `local-2` params: exactly device, target and `read` xor `tail`.
