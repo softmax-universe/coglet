@@ -279,6 +279,12 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         }
         let click = obj(["kind": .string("click"), "ref": .string("e1")])
         XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([click])))
+        let hide: [String: BrowserJSON] = ["kind": .string("hide")]
+        let hideOne = hide.merging(["ref": .string("e1")]) { $1 }
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([.object(hide), .object(hideOne)])))
+        let hideBySelector = hide.merging(["selector": .string(".ad")]) { $1 }
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([.object(hideBySelector)])))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateStep(.object(hide), sensitive: true))
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch(Array(repeating: click, count: 21))))
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([])))
         let outOfRange = obj(["kind": .string("click_at"), "x_milli": .int(10_001), "y_milli": .int(0)])

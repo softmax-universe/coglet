@@ -214,7 +214,7 @@ public enum BrowserOperationPolicy {
 
     public static let batchStepKinds: Set<String> = [
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
-        "dismiss_banner", "click_at", "drag_at"
+        "dismiss_banner", "hide", "click_at", "drag_at"
     ]
     public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark", "delete_cookies"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
@@ -325,6 +325,11 @@ public enum BrowserOperationPolicy {
             _ = try range(fields, "timeout_ms", 0...10_000)
         case "dismiss_banner":
             try closed(fields, required: ["kind"], optional: [])
+        case "hide":
+            // Changes only what the page shows, so there is nothing for the person to approve.
+            guard !sensitive else { throw BrowserBridgeError.invalidArgument("hide runs in a batch") }
+            try closed(fields, required: ["kind"], optional: ["ref"])
+            if fields["ref"] != nil { _ = try ref(fields["ref"]) }
         case "click_at":
             try closed(fields, required: ["kind", "x_milli", "y_milli"], optional: [])
             _ = try range(fields, "x_milli", milli); _ = try range(fields, "y_milli", milli)

@@ -1212,6 +1212,21 @@
             "to_y_milli"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "hide"
+            },
+            "ref": {
+              "$ref": "#/$defs/browser-ref"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         }
       ]
     },
