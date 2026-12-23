@@ -40,6 +40,11 @@ pub const CARD_INSTRUCTIONS: &str = r#"
 
 const NEXT: &str = "Is every part of the request done on this page? If a step is still open, your next reply must be a tool call, not text: never end by offering a step that you can take yourself. If only the answer is left, give it. An open menu is not a choice yet: click the option by its ref. When the choice is left to you, take a middle or usual one and name it. Only submitting, sending, buying, publishing and deleting are the person's, in any language and also from a menu, and so are passwords and codes: stop before those.";
 
+/// The tools are gone from here on, which the model can't see by itself. It then gave a
+/// list with one message missing as if it were whole.
+pub const LAST_ROUND: &str = "This task is at its limit, so no more tools can be used. Answer now with what you have. If a part of the request was not done or not looked at, name that part and say so plainly, so that the person can ask for it. Never give an incomplete list or result as if it were complete.";
+pub const FEW_ROUNDS_LEFT: &str = "About eight steps are left for this task. Do the rest in as few as you can: put steps on one page into one call, and read several pages with one chrome_code script if you have it. Keep the last step for the answer.";
+
 /// Reminds the model with each finished batch of steps, right before it decides what to
 /// do. Without this it often stops at an open menu and offers to go on.
 pub fn go_on(acted: &mut serde_json::Value) {

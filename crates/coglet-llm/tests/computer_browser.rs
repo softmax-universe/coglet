@@ -536,6 +536,14 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         })
         .unwrap();
     server.join().unwrap();
+    // It is told when few steps are left, and that the last one has no tools.
+    let told = |words: &str| {
+        let requests = requests.lock().unwrap();
+        let has = |request: &Value| request["messages"].to_string().contains(words);
+        requests.iter().position(has)
+    };
+    assert_eq!(told("eight steps are left"), Some(15));
+    assert_eq!(told("no more tools"), Some(23));
     // A summary may be long. It is cut to what one spoken reply can hold.
     assert_eq!(reply.len(), 4096);
     let last = results(requests.lock().unwrap().last().unwrap());
