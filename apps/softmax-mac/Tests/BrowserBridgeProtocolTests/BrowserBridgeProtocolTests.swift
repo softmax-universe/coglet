@@ -306,6 +306,30 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         ] { XCTAssertFalse(valid(extra), "\(extra)") }
     }
 
+    func testEditsAreClosedAndNameTheirPartsOneWay() {
+        func valid(_ edit: [String: BrowserJSON]) -> Bool {
+            let args: [String: BrowserJSON] = ["tab_id": .int(7), "nav_seq": .int(1), "edits": .array([.object(edit)])]
+            return (try? BrowserOperationPolicy.validateGuest(operation: "browser.edit", args: .object(args))) != nil
+        }
+        let refs = BrowserJSON.array([.string("e1")])
+        for edit: [String: BrowserJSON] in [
+            ["kind": .string("look"), "look": .string("dark")], ["kind": .string("css"), "css": .string("p{color:red}")],
+            ["kind": .string("style"), "refs": refs, "css": .string("color:red")], ["kind": .string("remove"), "xpath": .string("//aside")],
+            ["kind": .string("text"), "items": .array([.object(["ref": .string("e1"), "text": .string("")])])],
+            ["kind": .string("replace"), "find": .string("a"), "with": .string("")],
+            ["kind": .string("insert"), "ref": .string("e1"), "where": .string("instead"), "html": .string("<p>x</p>")],
+            ["kind": .string("move"), "refs": refs, "to": .string("e2"), "where": .string("end")],
+            ["kind": .string("undo")], ["kind": .string("undo"), "steps": .int(1)]
+        ] { XCTAssertTrue(valid(edit), "\(edit)") }
+        for edit: [String: BrowserJSON] in [
+            ["kind": .string("script"), "code": .string("1")], ["kind": .string("look"), "look": .string("odd")],
+            ["kind": .string("remove")], ["kind": .string("remove"), "refs": refs, "xpath": .string("//a")], ["kind": .string("remove"), "refs": .array([])],
+            ["kind": .string("move"), "refs": refs, "to": .string("e2"), "where": .string("instead")],
+            ["kind": .string("css"), "css": .string("p{}"), "url": .string("x")], ["kind": .string("undo"), "steps": .int(0)],
+            ["kind": .string("insert"), "ref": .string("e1"), "where": .string("end"), "html": .string(String(repeating: "a", count: 32_769))]
+        ] { XCTAssertFalse(valid(edit), "\(edit)") }
+    }
+
     func testOpenRejectsNonHTTPAndCredentialedURLs() {
         for url in ["chrome://settings", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "https://user:pw@example.com/"] {
             XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.open", args: obj(["url": .string(url)])), url)

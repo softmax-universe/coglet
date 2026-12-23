@@ -5,7 +5,7 @@
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
 //! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
-//! here. Current copy: chromelet a71d26875d1555c2731238a99a3d1e933681bc03.
+//! here. Current copy: chromelet 13bf83fc05ff9fe508ce158109e21b5a52bea4c6.
 use coglet_skills::{MemStore, SearchRequest, SkillRecord, SkillsEngine};
 use serde_json::{Value, json};
 
