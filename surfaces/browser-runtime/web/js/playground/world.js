@@ -16,10 +16,13 @@ const THINGS = { ...TOYS, ...PICTURES };
 const START = {
   place: "field", hour: 18.7, weather: "clear", lamp: false, tune: "off", hat: null,
   things: Object.fromEntries(Object.entries(THINGS).map(([id, { at }]) => [id, at])),
-  text: "bees", own: "", marks: [], notes: [], name: "", deeds: [],
+  text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
 };
-const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 8 };
+const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 1500, copy: 11_000 };
+const PLACES = "Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float.";
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,23}$/u;
+/** Where words can be replaced: a sign of the page, or a part of a text. */
+const SPOT = /^((ours|theirs|home) (sign|intro)|page reading|(bees|octopus|voyager) title|(bees|octopus|voyager|own) \d{1,2})$/;
 const within = (value, low, high) => Math.min(high, Math.max(low, value));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (id) => document.getElementById(id);
@@ -39,6 +42,9 @@ function sound(saved) {
   state.own = text(s.own, MOST.own) ?? "";
   if (Object.hasOwn(TEXTS, s.text ?? "") || (s.text === "own" && state.own)) state.text = s.text;
   if (NAME.test(s.name ?? "")) state.name = s.name;
+  for (const [spot, words] of Object.entries(s.words ?? {}).slice(0, 60)) {
+    if (SPOT.test(spot) && text(words, MOST.words)?.trim()) state.words[spot] = text(words, MOST.words);
+  }
   for (const [list, most] of [["marks", MOST.note], ["notes", MOST.note], ["deeds", 60]]) {
     if (Array.isArray(s[list])) state[list] = s[list].map((v) => text(v, most)).filter(Boolean).slice(0, MOST[list]);
   }
@@ -50,8 +56,9 @@ function sound(saved) {
 export class World extends EventTarget {
   state = sound();
   home = false; // whether the Cogent has been adopted
+  #alone = false;
   #world = $("world"); #things = {}; #log = []; #weather; #paw = new Paw(); #turn = Promise.resolve();
-  #bear;
+  #bear; #signs = new Map(); // each element that has words of its own, and those
 
   constructor(bear) {
     super();
@@ -63,6 +70,7 @@ export class World extends EventTarget {
     $("box").insertAdjacentHTML("afterbegin", BOX);
     this.#weather = new Weather($("weather-over"));
     for (const [id, thing] of Object.entries(THINGS)) this.#place(id, thing);
+    for (const sign of document.querySelectorAll("[data-words]")) this.#signs.set(sign, sign.textContent);
     this.#controls();
     this.#reading();
     this.load();
@@ -75,6 +83,14 @@ export class World extends EventTarget {
     if (this.home) this.state.place = saved?.place === "field" ? "field" : "den";
     this.#show();
     this.#tune(false);
+  }
+
+  /** Whether the Cogent is not here, because the person's own bear is. Then nobody wears
+   *  anything, and there is no paw. */
+  set alone(alone) {
+    this.#alone = alone;
+    this.#say();
+    if (alone && this.state.hat) { this.#wear(null); this.dispatchEvent(new Event("change")); }
   }
 
   // ------------------------------------------------------------------ what it looks like
@@ -94,7 +110,7 @@ export class World extends EventTarget {
       if (event.button) return;
       element.setPointerCapture(event.pointerId);
       const [x, y] = this.#point(event), [ax, ay] = this.#at(id);
-      grip = { dx: ax - x, dy: ay - y, moved: false };
+      grip = { dx: ax - x, dy: ay - y, from: [ax, ay], moved: false };
       element.classList.add("held");
     });
     element.addEventListener("pointermove", (event) => {
@@ -110,13 +126,13 @@ export class World extends EventTarget {
     });
     const drop = (event) => {
       if (!grip) return;
-      const { moved } = grip;
+      const { moved, from } = grip;
       grip = undefined;
       element.classList.remove("held");
       $("box").classList.remove("over");
       if (event.type === "pointercancel") return;
       if (!moved) return this.#do("you", { what: "hop", thing: id });
-      this.#do("you", this.#onBear(event) ? { what: "wear", thing: id } : { what: "move", thing: id });
+      this.#do("you", this.#onBear(event) ? { what: "wear", thing: id } : { what: "move", thing: id, from });
     };
     element.addEventListener("pointerup", drop);
     element.addEventListener("pointercancel", drop);
@@ -180,7 +196,7 @@ export class World extends EventTarget {
     for (const id of Object.keys(THINGS)) this.#lay(id);
     this.#wear(state.hat);
     this.#sky(); this.#air(); this.#light();
-    this.#read(); this.#notes(); this.papers();
+    this.#read(); this.#say(); this.#notes(); this.papers();
   }
   #sky() {
     const { hour } = this.state;
@@ -235,19 +251,45 @@ export class World extends EventTarget {
     };
     for (const [id, { title }] of Object.entries(TEXTS)) tab(id, title);
     tab("own", "Something of yours");
+    for (const each of document.querySelectorAll(".original")) each.addEventListener("click", () => this.#do("you", { what: "restore" }));
     $("own").addEventListener("input", () => {
       this.state.own = $("own").value.slice(0, MOST.own);
       this.state.marks = [];
+      this.#forget("own ");
+      this.#read();
       this.dispatchEvent(new Event("change"));
     });
   }
-  get #text() { return this.state.text === "own" ? this.state.own : TEXTS[this.state.text].text; }
+  /** A text as it reads now, in paragraphs. */
+  #paragraphs(id = this.state.text) {
+    return (id === "own" ? this.state.own : TEXTS[id].text).split(/\n\s*\n/).map((words, i) => this.state.words[`${id} ${i + 1}`] ?? words);
+  }
+  get #text() { return this.#paragraphs().join("\n\n"); }
+  #title(id) { return this.state.words[`${id} title`] ?? TEXTS[id].title; }
+  #forget(start) {
+    for (const spot of Object.keys(this.state.words)) if (spot.startsWith(start)) delete this.state.words[spot];
+  }
+  /** The signs of the page that show now, by name. */
+  get #shown() {
+    const kinds = ["page", this.home ? this.#alone ? "" : "home" : this.#alone ? "theirs" : "ours"];
+    return new Map([...this.#signs.keys()].map((sign) => [sign.dataset.words.split(" "), sign]).filter(([[kind]]) => kinds.includes(kind)).map(([[, name], sign]) => [name, sign]));
+  }
+  #say() {
+    const { words } = this.state;
+    for (const [sign, own] of this.#signs) sign.textContent = words[sign.dataset.words] ?? own;
+    const signs = [...this.#shown.values()].some((sign) => words[sign.dataset.words]);
+    for (const each of document.querySelectorAll(".original")) each.hidden = each.dataset.of === "world" ? !signs : !Object.keys(words).length;
+  }
   #read() {
     const { text, marks, own } = this.state;
-    for (const each of $("titles").children) each.setAttribute("aria-pressed", each.value === text);
+    const changed = Object.keys(this.state.words).some((spot) => spot.startsWith("own "));
+    for (const each of $("titles").children) {
+      each.setAttribute("aria-pressed", each.value === text);
+      if (each.value !== "own") each.textContent = this.#title(each.value);
+    }
     $("own").hidden = text !== "own";
     if ($("own").value !== own) $("own").value = own;
-    $("text").hidden = text === "own" && !marks.length;
+    $("text").hidden = text === "own" && !marks.length && !changed;
     const body = this.#text, found = marks.map((m) => body.indexOf(m)).flatMap((at, i) => at < 0 ? [] : [[at, at + marks[i].length]]).sort(([a], [b]) => a - b);
     const nodes = [];
     let at = 0;
@@ -296,19 +338,24 @@ export class World extends EventTarget {
 
   // ------------------------------------------------------------------- what happens
 
+  /** Remembers what somebody did, for the next question. */
+  saw(told, who = "the person") {
+    this.#log.push({ at: Date.now(), text: `${who} ${told}` });
+    this.#log.splice(0, this.#log.length - MOST.log);
+  }
   /** Carries out one step, whoever does it, and tells about it. */
-  #do(who, { what, thing, to }) {
+  #do(who, { what, thing, to, from }) {
     const { state } = this, element = this.#things[thing], cap = (s) => s[0].toUpperCase() + s.slice(1);
     let told, deed;
     switch (what) {
       case "move":
         if (to) { if (state.hat === thing) this.#wear(null); state.things[thing] = to; this.#lay(thing); }
-        told = `moved ${thing} to ${state.things[thing].map(Math.round).join(" ")}`;
+        told = `${from ? `dragged ${thing} from ${from.map(Math.round).join(" ")}` : `moved ${thing}`} to ${state.things[thing].map(Math.round).join(" ")}`;
         deed = state.things[thing][1] < 45 && Object.hasOwn(TOYS, thing) ? `Hung the ${thing} in the sky` : "Rearranged the world";
         break;
       case "hop":
         element.classList.remove("hops"); void element.offsetWidth; element.classList.add("hops");
-        told = `made ${thing} hop`;
+        told = who === "you" ? `clicked on ${thing}, and it hopped` : `made ${thing} hop`;
         break;
       case "wear":
         this.#wear(thing);
@@ -350,6 +397,17 @@ export class World extends EventTarget {
         told = "pinned a note";
         deed = "Took notes";
         break;
+      case "write": {
+        const text = Boolean(thing.match(/title$|\d$/));
+        state.words[thing] = to; this.#read(); this.#say();
+        told = text ? `rewrote ${thing.endsWith("title") ? "the title" : "a paragraph"} of the text` : `rewrote the ${thing.split(" ")[1]}`;
+        deed = "Rewrote this page";
+        break;
+      }
+      case "restore":
+        state.words = {}; state.marks = []; this.#read(); this.#say();
+        told = "put the original words back";
+        break;
       case "name":
         this.call(to);
         told = `wrote the name ${to} on the papers`;
@@ -363,9 +421,8 @@ export class World extends EventTarget {
         told = `went to the ${to}`;
         break;
     }
-    if (deed) this.#deed(deed);
-    this.#log.push({ at: Date.now(), text: `${who === "you" ? "the person" : "you"} ${told}` });
-    this.#log.splice(0, this.#log.length - MOST.log);
+    if (deed && !this.#alone) this.#deed(deed);
+    this.saw(told, who === "you" ? "the person" : "you");
     this.dispatchEvent(new CustomEvent("did", { detail: { who, what, thing, to, told: cap(told) } }));
     this.dispatchEvent(new Event("change"));
   }
@@ -391,35 +448,48 @@ export class World extends EventTarget {
       return at >= 0 && words.length <= MOST.note && { what: "mark", to: this.#text.slice(at, at + words.length) };
     } },
     note: { how: "note WORDS (pins a note of yours next to the text, for summaries; at most 280 characters)", at: "notes", step: (_, rest) => rest && { what: "note", to: rest.slice(0, MOST.note).toWellFormed() } },
+    write: { how: "write WHERE WORDS (replaces words that are on the page, to translate or rewrite them; WHERE is a sign's name, or for the text that is open: title, or the number of a paragraph from 1. One action for each, with all its words on that line. For a whole text write its title and every paragraph)", step: ([where], rest) => {
+      const { text } = this.state, sign = this.#shown.get(where), to = rest.replace(/^\S+\s*/, "").slice(0, MOST.words).toWellFormed();
+      const spot = sign ? sign.dataset.words : where === "title" ? text !== "own" && `${text} title` : /^[1-9]\d?$/.test(where ?? "") && +where <= this.#paragraphs().length && `${text} ${where}`;
+      return spot && to && { what: "write", thing: spot, to };
+    } },
+    restore: { how: "restore (puts all the original words back)", step: () => ({ what: "restore" }) },
     name: { how: "name NAME (writes your name on the papers; only one that the person chose)", at: "name", step: (_, rest) => !this.home && NAME.test(rest) && { what: "name", to: rest } },
     look: { how: "look world | look text | look papers | look homes (scrolls there)", step: ([to]) => (["world", "text"].includes(to) || to === (this.home ? "homes" : "papers")) && { what: "look", to } },
     go: { how: "go den | go field", step: ([to]) => this.home && ["den", "field"].includes(to) && { what: "go", to } },
     feel: { how: `feel ${FEELINGS.join("|")} (your face)`, step: ([to]) => FEELINGS.includes(to) && { what: "feel", to } },
   };
+  #offered(word) { return word !== (this.home ? "name" : "go") && !(this.#alone && ["wear", "feel", "name"].includes(word)); }
+  get #actions() { return Object.entries(this.#offers).filter(([word]) => this.#offered(word)).map(([, { how }]) => `- ${how}`).join("\n"); }
+  get #thingsNow() {
+    return Object.entries(THINGS).map(([id, { about }]) =>
+      `- ${id}: ${about}, ${this.state.hat === id ? "on your head" : `at ${this.state.things[id].map(Math.round).join(" ")}`}`).join("\n");
+  }
+  /** What another bear, or a person, has to know to write actions. */
+  guide() { return `${PLACES}\n\nThings:\n${this.#thingsNow}\n\nActions:\n${this.#actions}`; }
   #isThing(id) { return Object.hasOwn(THINGS, id ?? ""); }
 
   /** One line of the Cogent as a step, or undefined. */
   #parse(line) {
     const [, word, rest] = /^([a-z]+)\s*(.*)$/s.exec(line.trim()) ?? [];
-    if (!Object.hasOwn(this.#offers, word ?? "")) return undefined;
+    if (!Object.hasOwn(this.#offers, word ?? "") || !this.#offered(word)) return undefined;
     return this.#offers[word].step(rest.toLowerCase().split(/\s+/).filter(Boolean), rest.trim()) || undefined;
   }
 
   /** Carries out what the Cogent wrote, one step after the other, with its paw. Each line
    *  is read when its turn comes, as it may be about what the one before it changed.
-   *  Resolves to how many lines made sense. */
+   *  Resolves to the lines that made no sense. */
   act(lines) {
     const pace = lines.length > 5 ? 0.5 : lines.length > 2 ? 0.75 : 1;
     const all = this.#turn.then(async () => {
-      let made = 0;
+      const missed = [];
       for (const line of lines) {
         const step = this.#parse(line);
-        if (!step) continue;
-        made += 1;
+        if (!step) { missed.push(line); continue; }
         await this.#perform(step, pace).catch((error) => console.warn("the Cogent's step failed:", error));
       }
       await this.#paw.rest();
-      return made;
+      return missed;
     });
     this.#turn = all.catch(() => {});
     return all;
@@ -429,6 +499,14 @@ export class World extends EventTarget {
     if (what === "feel") return this.#bear.feel(to);
     if (what === "look" || what === "go") return this.#do("cogent", step);
     const paw = this.#paw, element = this.#things[thing ?? this.state.hat];
+    if (this.#alone && what === "move") {
+      element.style.setProperty("--slide", `${0.8 * pace}s`);
+      element.classList.add("carried");
+      this.#do("cogent", step);
+      if (!calm.matches) await new Promise((resolve) => setTimeout(resolve, 800 * pace));
+      element.classList.remove("carried");
+      return;
+    }
     if (thing && ["move", "wear"].includes(what)) {
       await paw.reach(this.#bear, element, pace);
       const box = this.#world.getBoundingClientRect(), head = this.#bear.head();
@@ -444,12 +522,14 @@ export class World extends EventTarget {
       if (what === "wear") this.#do("cogent", step);
       return;
     }
+    if (what === "write") return this.#rewrite(step, pace);
     const { at } = this.#offers[what];
     const control = at && ({ weather: `#weather [value=${to}]`, music: to === "off" ? "#player" : `#tunes [value=${to}]`, read: `#titles [value=${to}]` }[what] ?? `#${at}`);
     const target = control ? document.querySelector(control) : element;
+    if (["titles", "reading", "notes"].includes(at)) await this.#reveal(target);
     const { top, bottom } = target?.getBoundingClientRect() ?? {};
     // What is off the screen changes without the paw.
-    if (target && bottom > 0 && top < innerHeight) { await paw.reach(this.#bear, target, pace); await paw.press(); }
+    if (!this.#alone && target && bottom > 0 && top < innerHeight) { await paw.reach(this.#bear, target, pace); await paw.press(); }
     if (what !== "sky") return this.#do("cogent", step);
     const from = this.state.hour, frames = calm.matches ? 1 : 45;
     for (let i = 1; i <= frames; i++) {
@@ -460,18 +540,42 @@ export class World extends EventTarget {
     this.#do("cogent", step);
   }
 
+  /** Scrolls to where something happens that would not be seen otherwise. */
+  async #reveal(target) {
+    const { top, bottom } = target.getBoundingClientRect();
+    if (bottom > 80 && top < innerHeight - 80) return;
+    $("reading").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
+    if (!calm.matches) await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  async #rewrite(step, pace) {
+    const sign = [...this.#shown.values()].find((each) => each.dataset.words === step.thing);
+    const target = sign ?? (step.thing.endsWith("title") ? document.querySelector(`#titles [value=${this.state.text}]`) : $("text"));
+    if (sign && sign.closest("#world")) this.#world.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
+    else await this.#reveal(target);
+    if (!this.#alone) { await this.#paw.reach(this.#bear, target, pace); await this.#paw.press(); }
+    this.#do("cogent", step);
+    if (!calm.matches) target.animate([{ opacity: 0.2 }, { opacity: 1 }], 500);
+  }
+
+  /** What the Cogent keeps, for other browsers. What the person pasted stays in this one,
+   *  and so does what was made of it. */
+  copy(at) {
+    const words = Object.fromEntries(Object.entries(this.state.words).filter(([spot]) => !spot.startsWith("own ")));
+    const made = (words) => JSON.stringify({ ...this.state, at, own: "", marks: [], text: "bees", words });
+    return new TextEncoder().encode(made(words)).length > MOST.copy ? made({}) : made(words);
+  }
+
   /** What the Cogent gets to know about the page with every question. Without `own` it
    *  does not get the text that the person pasted. The texts come last, because the Cogent
    *  reads only the beginning of a very long page. It gets them all, so that it can open
    *  one and mark something in it in the same answer. */
   describe(more = "", own = true) {
     const { state } = this, mine = state.text === "own", hidden = mine && !own, now = Date.now(), ago = (at) => `${Math.round((now - at) / 1000)} s ago`;
-    const things = Object.entries(THINGS).map(([id, { about }]) =>
-      `- ${id}: ${about}, ${state.hat === id ? "on your head" : `at ${state.things[id].map(Math.round).join(" ")}`}`);
     const parts = [
-      `You are in ${state.place === "den" ? "your den, the warm room you got when you were adopted" : "a field, a small toy world on Softmax's page"}. Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float. X above 80 with Y above 60 is behind you.`,
-      `Things:\n${things.join("\n")}`,
+      `You are in ${state.place === "den" ? "your den, the warm room you got when you were adopted" : "a field, a small toy world on Softmax's page"}. ${PLACES} X above 75 with Y above 45 is behind you and your words.`,
+      `Things:\n${this.#thingsNow}`,
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
+      `Signs on the page: ${[...this.#shown].map(([name, sign]) => `${name} “${sign.textContent}”`).join(", ")}.${Object.keys(state.words).length ? " Some words on the page are rewritten." : ""}`,
       state.marks.length && !hidden ? `Marked in it: ${state.marks.map((m) => `“${m}”`).join(", ")}` : "",
       state.notes.length ? `Your notes: ${state.notes.map((n) => `“${n}”`).join(", ")}` : "",
       this.home ? `The person adopted you${state.name ? ` and calls you ${state.name}` : ""}.`
@@ -479,9 +583,9 @@ export class World extends EventTarget {
       state.deeds.length ? `You did together: ${state.deeds.join(", ")}.` : "",
       more,
       this.#log.length ? `Lately: ${this.#log.map(({ at, text }) => `${text} (${ago(at)})`).join("; ")}.` : "The person has not touched anything yet.",
-      `Actions you can write:\n${Object.entries(this.#offers).filter(([word]) => word !== (this.home ? "name" : "go")).map(([, { how }]) => `- ${how}`).join("\n")}`,
-      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${TEXTS[state.text].title}”`}${hidden ? "" : `\n${this.#text}`}`,
-      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id, { title, text }]) => `Text that is not open, to open it write: read ${id}. “${title}”\n${text}`),
+      `Actions you can write:\n${this.#actions}`,
+      `Text that is open: ${mine ? `the person's own${!state.own ? ", still empty" : hidden ? ", which you read once they talk to you" : ""}` : `“${this.#title(state.text)}”`}${hidden ? "" : `\n${this.#text}`}`,
+      ...Object.entries(TEXTS).filter(([id]) => id !== state.text).map(([id]) => `Text that is not open, to open it write: read ${id}. “${this.#title(id)}”\n${this.#paragraphs(id).join("\n\n")}`),
     ];
     return parts.filter(Boolean).join("\n\n");
   }

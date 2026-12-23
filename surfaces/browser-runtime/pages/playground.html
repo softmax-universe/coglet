@@ -119,6 +119,7 @@
   #text { white-space: pre-line; font-size: 1.12rem; line-height: 1.75; max-width: 38rem; }
   mark { color: inherit; background: linear-gradient(#05d6a14d, #05d6a14d) no-repeat 0 / 100%; border-radius: 3px; animation: mark .7s ease-out; }
   @keyframes mark { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+  .original { margin-top: 1.2rem; pointer-events: auto; }
   #own { width: 100%; min-height: 15rem; margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); line-height: 1.6; resize: vertical; }
   .asks { display: grid; gap: .5rem; justify-items: start; }
   .asks h3 { margin: 0 0 .3rem; font: 500 .85rem var(--mono); color: var(--muted); }
@@ -169,7 +170,7 @@
   coglet-babybear { right: var(--edge) !important; bottom: 44px !important; width: min(20rem, 100vw - 2rem) !important; color-scheme: light; z-index: 200 !important; }
   coglet-babybear::part(bear) { width: var(--bear); margin-right: 20px; }
   .home coglet-babybear { bottom: 12px !important; }
-  coglet-babybear::part(bubble) { background: #fffdf8; color: var(--ink); border-radius: 16px 16px 4px 16px; padding: .75rem 1rem; font: 1rem/1.45 var(--sans); box-shadow: 0 10px 34px #0007; }
+  coglet-babybear::part(bubble) { max-height: 9.5rem; background: #fffdf8; color: var(--ink); border-radius: 16px 16px 4px 16px; padding: .75rem 1rem; font: 1rem/1.45 var(--sans); box-shadow: 0 10px 34px #0007; }
   coglet-babybear::part(form) { background: #fffdf8; border-radius: 12px; }
   coglet-babybear::part(field) { border: 0; background: none; color: var(--ink); padding: .4rem .5rem; }
   coglet-babybear::part(mic), coglet-babybear::part(sound) { border: 0; border-radius: 8px; background: none; padding: .3rem .4rem; }
@@ -184,11 +185,14 @@
   #hat { position: fixed; right: calc(var(--edge) + 20px + var(--bear) / 2); bottom: calc(44px + var(--bear) * .84); width: 0; z-index: 202; transform-origin: 0 60px; }
   .home #hat { bottom: calc(12px + var(--bear) * .84); }
   .thing.worn { position: absolute; left: 0 !important; top: auto !important; bottom: 0; width: 74px; min-width: 0; transform: translate(-50%, 18%); z-index: 1 !important; filter: drop-shadow(0 3px 3px #0005); }
-  .aside coglet-babybear { right: auto !important; left: var(--edge); align-items: flex-start !important; }
-  .aside coglet-babybear::part(bear) { margin: 0 0 0 20px; }
-  .aside #box { right: auto; left: calc(var(--edge) - 2px); }
-  .aside #hat { right: auto; left: calc(var(--edge) + 20px + var(--bear) / 2); }
-  .aside #controls { padding: .75rem var(--edge) .75rem calc(var(--bear) + 70px + var(--edge)); }
+  /* Who has a bear already sees none here, and nothing before that is known. */
+  body:not([data-bear=theirs]) .theirs, [data-bear=theirs] .ours, body:not([data-bear]) #title { display: none !important; }
+  body:not([data-bear]) #box { visibility: hidden; }
+  #hand > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; margin-top: 2rem; }
+  #hand label { display: block; font: 500 .85rem var(--mono); color: var(--muted); }
+  #what { width: 100%; min-height: 11rem; margin: .6rem 0 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: .95rem/1.6 var(--mono); resize: vertical; }
+  #did { margin-top: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+  #how { margin: 0; white-space: pre-wrap; font: .8rem/1.6 var(--mono); color: var(--muted); }
   .paw { position: fixed; left: 0; top: 0; width: 74px; z-index: 210; pointer-events: none; filter: drop-shadow(0 6px 8px #0006); }
   .bit { position: fixed; top: 0; width: 14px; height: 14px; z-index: 220; pointer-events: none; }
 
@@ -201,7 +205,7 @@
     #tree { left: 14%; } #line { left: 18%; width: 72%; } #lamp, #glow { left: 90%; }
     .picture { min-width: 84px; }
     .papers coglet-babybear::part(bubble), .papers coglet-babybear::part(form) { display: none; }
-    #reading > div, #homes li { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    #reading > div, #hand > div, #homes li { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
     #title { width: auto; right: var(--edge); } #title p { font-size: .95rem; }
     #box { width: 136px; } #tag { font-size: .85rem; padding: .25rem .6rem; top: 34%; }
     coglet-babybear { bottom: 26px !important; } coglet-babybear::part(bear) { margin-right: 14px; }
@@ -214,18 +218,22 @@
 <body>
 <header>
   <a href="https://softmax.com/"><img src="LOGO" alt="">softmax</a>
-  <button class="quiet stranger" id="have" type="button">I have a Cogent</button>
+  <button class="quiet stranger ours" id="have" type="button">I have a Cogent</button>
 </header>
 <main>
   <section id="world" aria-label="A small world to play in">
     <div id="sky"></div>
     <div id="land"></div>
     <div id="title">
-      <h1 class="stranger">This bear needs a home.</h1>
-      <p class="stranger">It is a Cogent, an AI companion by Softmax. Move things, change the sky, or tell it to. It sees what you do here, and it can reach everything you can.</p>
+      <h1 class="stranger theirs" data-words="theirs sign">Your bear can play here.</h1>
+      <p class="stranger theirs" data-words="theirs intro">You already have one, in the corner of your screen. Move things and change the sky yourself, or ask your bear: “Make it snow in this playground”, or “Make a face out of the toys, up in the sky”.</p>
+      <h1 class="stranger ours" data-words="ours sign">This bear needs a home.</h1>
+      <p class="stranger ours" data-words="ours intro">It is a Cogent, an AI companion by Softmax. Move things, change the sky, or tell it to. It sees what you do here, and it can reach everything you can.</p>
       <h1 class="owner" data-name="Your Cogent"></h1>
-      <p class="owner">lives here now, and remembers you.</p>
-      <div id="try" aria-label="Things to ask for">
+      <p class="owner ours" data-words="home intro">lives here now, and remembers you.</p>
+      <p class="owner theirs">is having a nap, because your other bear is here. That one can play with everything, just ask it.</p>
+      <button class="original quiet" type="button" data-of="world" hidden>Show the original words</button>
+      <div id="try" class="ours" aria-label="Things to ask for">
         <button type="button" data-ask="Make it snow!">Make it snow</button>
         <button type="button" data-ask="Put something on your head.">Put something on your head</button>
         <button type="button" data-ask="Make a face out of the toys, up in the sky.">Make a face in the sky</button>
@@ -246,27 +254,43 @@
     <div class="control"><span id="lamp-label">Lamp</span><button id="switch" type="button" role="switch" aria-labelledby="lamp-label"></button></div>
     <div class="control"><span>Record</span><div class="choice" id="tunes"></div></div>
   </div>
+  <section id="hand" class="theirs">
+    <h2>A line for your bear</h2>
+    <p class="lead">Your bear can press every button here, as you can. In this field it can do many things at once. You may try it too.</p>
+    <div>
+      <form id="act">
+        <label for="what">What should happen, one action on each line</label>
+        <textarea id="what" aria-describedby="how" spellcheck="false" placeholder="move star 50 15&#10;weather snow&#10;music waltz"></textarea>
+        <button class="quiet" type="submit">Do it</button>
+        <p id="did" role="status"></p>
+      </form>
+      <p id="how"></p>
+    </div>
+  </section>
   <section id="reading">
-    <h2>Read something together</h2>
-    <p class="lead">Open a text or paste your own. Your Cogent reads what is open here when you talk to it, and yours only then. It can mark the good parts and pin notes.</p>
+    <h2 data-words="page reading">Read something together</h2>
+    <p class="lead theirs">Open a text or paste your own, and ask your bear about it.</p>
+    <p class="lead ours">Open a text or paste your own. Your Cogent reads what is open here when you talk to it, and yours only then. It can mark the good parts, pin notes, and rewrite or translate it.</p>
     <div>
       <div>
         <div id="titles"></div>
         <textarea id="own" placeholder="Paste a text here" aria-label="Your own text" maxlength="6000" hidden></textarea>
         <div id="text"></div>
+        <button class="original quiet" type="button" data-of="text" hidden>Show the original words</button>
       </div>
       <div>
-        <div class="asks">
+        <div class="asks ours">
           <h3>Ask it</h3>
           <button type="button" data-ask="Sum this text up for me in one note, and mark the most important sentence.">Sum this up in one note</button>
           <button type="button" data-ask="What is the strangest thing in this text? Mark it.">Mark the strangest thing</button>
+          <button type="button" data-ask="Translate this text into Spanish, right here on the page.">Turn it into Spanish</button>
           <button type="button" data-ask="Act this text out for me with the things in your world. Go there first.">Act it out with the toys</button>
         </div>
         <ol id="notes"></ol>
       </div>
     </div>
   </section>
-  <section id="papers">
+  <section id="papers" class="ours">
     <form class="paper" onsubmit="return false">
       <h2>Adoption papers</h2>
       <label>What will you call it?<input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="A good name"></label>
@@ -278,7 +302,7 @@
       <p class="small">If nobody adopts it, a visitor's Cogent is deleted about a week after the last visit.</p>
     </form>
   </section>
-  <section id="homes">
+  <section id="homes" class="ours">
     <h2>Where <span data-name="your Cogent"></span> can live</h2>
     <p class="lead">For now it lives on this page. It would like to come along.</p>
     <ol>
@@ -289,8 +313,8 @@
   </section>
 </main>
 <footer><span>A trial for people at Softmax.</span><button class="quiet" type="button" data-over>Start over as a new visitor</button></footer>
-<div id="box"><button id="tag" type="button">Adopt me</button><div id="hat"></div></div>
-<coglet-babybear always early floating cogent="cogent"></coglet-babybear>
+<div id="box" class="ours"><button id="tag" type="button">Adopt me</button><div id="hat"></div></div>
+<coglet-babybear early floating cogent="cogent"></coglet-babybear>
 <script type="module" src="/runtime/js/playground.js"></script>
 </body>
 </html>

@@ -34,7 +34,8 @@
 //   that the page can get them one.
 // - With the attribute `no-key` Option is left to another face.
 // - `page`, a function, returns what the page shows and what can be done on it. It gets
-//   whether the person said nothing, so that it can leave out what is private. The
+//   whether the person said nothing, so that it can leave out what is private, and
+//   whether they spoke. The
 //   answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
 //   come from a model that has read whatever is on the page, so the page checks each.
 // - `feel(NAME)` shows an expression, `say(TEXT)` puts words into the bubble, `ask(TEXT)`
@@ -103,6 +104,9 @@ class Babybear extends HTMLElement {
       #bubble { margin: 0 0 .5rem; padding: .5rem .75rem; border: 1px solid; border-radius: .75rem;
         max-height: 14rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; }
       #bubble:empty { display: none; }
+      #bubble::after { content: "▾ more"; display: block; height: 1.5em; margin-top: -1.5em; position: sticky; bottom: -.75rem;
+        text-align: right; font-weight: 600; background: inherit; visibility: hidden; pointer-events: none; }
+      #bubble.more::after { visibility: visible; }
       form { display: flex; gap: .25rem; margin-top: .5rem; }
       input { font: inherit; flex: 1; min-width: 0; padding: .25rem .5rem; }
       form button { font: inherit; padding: .25rem .4rem; }
@@ -127,6 +131,11 @@ class Babybear extends HTMLElement {
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
     this.#converse();
     if (this.hasAttribute("early")) this.#open();
+    // Many systems show no scroll bar until somebody scrolls.
+    const more = () => this.#bubble.classList.toggle("more", this.#bubble.scrollHeight - this.#bubble.scrollTop - this.#bubble.clientHeight > 8);
+    this.#bubble.addEventListener("scroll", more, { passive: true });
+    new MutationObserver(() => { this.#bubble.scrollTop = 0; more(); }).observe(this.#bubble, { childList: true });
+    new ResizeObserver(more).observe(this.#bubble);
     new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
@@ -280,7 +289,7 @@ class Babybear extends HTMLElement {
     this.#quiet();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
     this.#awaits = performance.now() + 90_000;
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen) });
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice) });
   }
 
   #submit(what) {
@@ -400,6 +409,7 @@ class Babybear extends HTMLElement {
   async #stop() {
     this.#quiet();
     const { url } = this.#coglet;
+    this.#coglet = undefined; // What is asked from now on waits for the next one.
     if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
 

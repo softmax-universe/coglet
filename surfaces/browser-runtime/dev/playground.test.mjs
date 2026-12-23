@@ -74,7 +74,11 @@ const browser = await chromium.launch();
 async function person(options = {}, runs = false) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
   await context.addInitScript((runs) => {
-    const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) { setTimeout(tell, 0, { running: runs }); } } });
+    const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
+      (window.apps ??= []).push(tell);
+      window.tellApp = (running) => { for (const each of window.apps) each({ running }); };
+      setTimeout(tell, 0, { running: runs });
+    } } });
     Object.defineProperty(window.chrome ??= {}, "runtime", { value: { connect } });
     window.heard = 0;
     window.webkitSpeechRecognition = window.SpeechRecognition = class extends EventTarget {
@@ -88,6 +92,7 @@ async function person(options = {}, runs = false) {
   page.on("pageerror", (e) => { failed = true; console.error("page error:", e.stack); });
   await page.goto(`${cogora.publicUrl}/`);
   await page.locator("body.ready").waitFor();
+  await page.locator("body[data-bear]").waitFor();
   const bubble = page.locator("coglet-babybear #bubble"), field = page.locator("coglet-babybear input");
   return {
     context, page, bubble, field, thing: (id) => page.locator(`[data-thing=${id}]`),
@@ -144,6 +149,35 @@ await check("it moves things, wears them, and leaves out what the page does not 
   assert.equal(ann.context.pages().length, 1);
   await ann.picture("2-wild");
 });
+await check("it knows what they point at, also while they speak", async () => {
+  const { page } = ann, over = async (id) => {
+    const box = await ann.thing(id).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(400);
+  };
+  await over("cup");
+  await over("mushroom");
+  await page.locator("coglet-babybear input").click();
+  await ann.say("What is this?", "A mushroom.");
+  assert.match(last(), /pointer is on mushroom \(a mushroom with a spotted cap\) \(\d+ s ago\)\. Before that it was on .*cup/);
+  await over("cup");
+  await page.keyboard.down("Alt");
+  await page.waitForTimeout(350);
+  await over("honey");
+  await page.keyboard.up("Alt");
+  await over("snail");
+  const spoken = await page.evaluate(() => document.querySelector("coglet-babybear").page(false, true));
+  assert.match(spoken, /While the person spoke, their pointer was on cup \([^)]*\), then on honey \([^)]*\)\./);
+  const honey = await ann.thing("honey").boundingBox();
+  await page.mouse.move(honey.x + 20, honey.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(honey.x + 160, honey.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.click(700, 160);
+  await ann.say("What did I do?", "You dragged the honey.");
+  assert.match(last(), /the person dragged honey from \d+ \d+ to \d+ \d+/);
+  assert.match(last(), /the person clicked on the (sky|grass), where nothing is, at \d+ \d+/);
+});
 await check("it reads with them, and what it writes is only text", async () => {
   await ann.say("Sum it up.", "Pinned.\n> read voyager\n> mark they sent it ANYWAY.\n> mark words that are not there\n> note A mixtape <img src=x onerror=alert(1)> for nobody.");
   await until(async () => await ann.page.locator("#notes li").count() === 1, "the note is there");
@@ -155,6 +189,35 @@ await check("it reads with them, and what it writes is only text", async () => {
   assert.match(last(), /The meeting is at noon/);
   assert.match(asked.at(-1)[0].content, /young cogent/);
   assert.ok(!asked.at(-1)[0].content.includes("noon"), "page text is no instruction");
+});
+await check("it rewrites the page in place, and the original comes back", async () => {
+  const text = ann.page.locator("#text"), before = await text.innerText();
+  await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title Как пчёлы показывают дорогу\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.");
+  await until(async () => (await ann.page.locator("#title h1.ours").first().innerText()).includes("Этому"), "the sign is rewritten");
+  assert.match(await text.innerText(), /^Когда пчела находит цветы, <b>она<\/b> танцует\.\n\nThe dance is a map/);
+  assert.equal(await ann.page.locator("#titles [value=bees]").innerText(), "Как пчёлы показывают дорогу");
+  await text.scrollIntoViewIfNeeded();
+  await ann.picture("3-russian");
+  await ann.say("Mark the bee.", "Here.\n> mark пчела находит");
+  await until(async () => (await ann.page.locator("mark").allTextContents()).join() === "пчела находит", "the new words can be marked");
+  assert.match(last(), /Text that is open: “Как пчёлы показывают дорогу”\nКогда пчела/);
+  await ann.page.reload();
+  await ann.page.locator("body.ready").waitFor();
+  assert.match(await text.innerText(), /^Когда/);
+  await ann.page.locator(".original[data-of=text]").click();
+  assert.match(await text.innerText(), /^When a honeybee/);
+  assert.equal(await ann.page.locator("#title h1.stranger.ours").innerText(), "This bear needs a home.");
+  assert.ok(!await ann.page.locator(".original[data-of=world]").isVisible());
+  assert.notEqual(before, "");
+});
+await check("a long answer says that there is more", async () => {
+  const more = () => ann.page.locator("coglet-babybear #bubble").evaluate((b) => b.classList.contains("more"));
+  await ann.say("Tell me a story.", "Once upon a time. ".repeat(60).trim());
+  await until(more, "it says so");
+  await ann.page.evaluate(() => scrollTo(0, 0));
+  await ann.picture("3-long");
+  await ann.bubble.evaluate((b) => { b.scrollTop = b.scrollHeight; });
+  await until(async () => !await more(), "the end is the end");
 });
 await check("the papers take a name, and refuse what is none", async () => {
   await ann.page.locator("#name").fill("<Pip>");
@@ -297,6 +360,43 @@ await check("it remarks by itself without what they pasted, and never over a que
   assert.equal(asked.length, before + 5);
   await dan.context.close();
 });
+await check("who has the app's or the extension's bear sees no other, and that one can play", async () => {
+  const before = asked.length, bob = await person({}, true), { page } = bob;
+  assert.equal(await page.evaluate(() => document.body.dataset.bear), "theirs");
+  for (const gone of ["coglet-babybear", "#tag", "#papers", "#have", "#try", ".asks"]) assert.ok(!await page.locator(gone).isVisible(), gone);
+  assert.match(await page.locator("#title").innerText(), /^Your bear can play here\./);
+  await page.locator("#weather [value=rain]").click();
+  await page.keyboard.down("Alt");
+  await page.waitForTimeout(500);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => window.heard), 0, "Option is the other bear's");
+  const guide = await page.locator("#how").innerText();
+  assert.match(guide, /- star: .* at 57 74/);
+  assert.match(guide, /- move THING X Y/);
+  assert.doesNotMatch(guide, /wear|feel|name NAME/);
+  await page.locator("#what").fill("move star 50 15\n> weather snow\nwear crown\nfly ball");
+  await page.locator("#act button").click();
+  await until(async () => (await page.locator("#did").textContent()).startsWith("Did 2 of 4. Not understood: wear crown; fly ball"), "it says what it did");
+  assert.deepEqual(await bob.at("star"), [50, 15]);
+  assert.equal(await page.locator("#world").getAttribute("data-weather"), "snow");
+  assert.match(await page.locator("#how").innerText(), /- star: .* at 50 15/);
+  await page.evaluate(() => scrollTo(0, 0));
+  await bob.picture("5-theirs");
+  assert.equal(asked.length, before);
+  assert.deepEqual(await bob.context.cookies(), []);
+  // The app quits, starts again while the bear wears something, and quits.
+  await page.evaluate(() => tellApp(false));
+  await bob.reads("Oh, a visitor!");
+  assert.ok(!await page.locator("#hand").isVisible());
+  await bob.say("Put it on.", "A hat!\n> wear crown");
+  await until(async () => await page.locator("#hat [data-thing=crown]").count(), "it wears the crown");
+  await page.evaluate(() => tellApp(true));
+  await page.locator("coglet-babybear").waitFor({ state: "hidden" });
+  assert.ok(await bob.thing("crown").isVisible(), "the crown is back in the world");
+  await page.evaluate(() => tellApp(false));
+  await bob.say("Still there?", "Always.");
+  await bob.context.close();
+});
 await check("two quick questions make one Cogent, without room for one the page still plays, and one that fails to start is started again", async () => {
   const eva = await person();
   const made = [];
@@ -329,16 +429,18 @@ await check("two quick questions make one Cogent, without room for one the page 
   await back.page.locator("body.ready").waitFor();
   await back.page.locator("[data-ask]").first().click();
   await back.reads("I cannot find my words");
-  await back.context.close();
-  const slow = await person();
-  await slow.page.route("**/core.wasm", async (route) => { await new Promise((resolve) => setTimeout(resolve, 9500)); await route.continue(); });
+  await back.page.unroute("**/v1/runtimes/*/coglets");
+  // Not somebody new: Cogora takes ten new visitors an hour from one address.
+  await back.page.route("**/core.wasm", async (route) => { await new Promise((resolve) => setTimeout(resolve, 9500)); await route.continue(); });
   answer = "Worth the wait.";
+  await back.page.reload();
+  await back.page.locator("body.ready").waitFor();
   const asks = asked.length;
-  await slow.page.locator("[data-ask]").first().click();
-  await until(async () => (await slow.bubble.textContent()).includes("still fetching"), "it asks for patience", 12);
-  await slow.reads(answer);
+  await back.page.locator("[data-ask]").first().click();
+  await until(async () => (await back.bubble.textContent()).includes("still fetching"), "it asks for patience", 12);
+  await back.reads(answer);
   assert.equal(asked.length, asks + 1);
-  await slow.context.close();
+  await back.context.close();
 });
 await check("a click before the page knows its visitor does not replace what they had", async () => {
   const kim = await person();
@@ -361,20 +463,6 @@ await check("starting over makes them a stranger again", async () => {
   await ann.reads("Oh, a visitor!");
   assert.equal(await ann.page.locator("#name").inputValue(), "");
   await ann.context.close();
-});
-await check("while the app has a face, this one is on the left and leaves Option alone", async () => {
-  for (const runs of [true, false]) {
-    const bob = await person({}, runs);
-    await until(async () => await bob.page.evaluate(() => document.body.dataset.app) === (runs ? "yes" : "no"), "it knows");
-    const { x } = await bob.page.locator("coglet-babybear #bear").boundingBox();
-    assert.equal(x < 720, runs);
-    await bob.page.keyboard.down("Alt");
-    await bob.page.waitForTimeout(500);
-    await bob.page.keyboard.up("Alt");
-    assert.equal(await bob.page.evaluate(() => window.heard), runs ? 0 : 1);
-    await bob.picture(`5-app-${runs}`);
-    await bob.context.close();
-  }
 });
 await check("on another site it is only the small bear, with its button to put it away", async () => {
   const context = await browser.newContext(), page = await context.newPage();

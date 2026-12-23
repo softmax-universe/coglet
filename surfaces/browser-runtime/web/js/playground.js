@@ -4,6 +4,7 @@
 import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
+import { Pointer } from "./playground/pointer.js";
 import { World } from "./playground/world.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
@@ -17,18 +18,24 @@ const bear = document.querySelector("coglet-babybear");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const connect = (method, path = "") => fetch(`/v1/connect${path}`, { method, headers: { "content-type": "application/json" } });
 const world = new World(bear);
+const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
 
 // ------------------------------------------------------------------------- the bear
 
-// Another face on this computer has the corner and the Option key (ADR-0072). This bear is
-// what the page is about, so it stays, on the other side, and only clicks make it listen.
-watchSoftmaxApp((runs) => {
-  document.body.classList.toggle("aside", Boolean(runs));
-  bear.toggleAttribute("no-key", Boolean(runs));
-  document.body.dataset.app = runs === null ? "unknown" : runs ? "yes" : "no";
+// Who has the Softmax app or its Chrome extension has a bear already, and this one is not
+// drawn (ADR-0072). It has nothing to adopt then, and the page is a place for their bear to
+// play. That one uses the page as a person does, and writes actions into a field.
+let away; // whether that is so, undefined until known
+$("act").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const lines = $("what").value.split("\n").map((line) => line.replace(/^[\s>-]+/, "").trim()).filter(Boolean).slice(0, 40);
+  $("did").textContent = "";
+  const missed = await world.act(lines);
+  $("did").textContent = `Did ${lines.length - missed.length} of ${lines.length}.${missed.length ? ` Not understood: ${missed.join("; ")}` : ""}`;
 });
+world.addEventListener("change", () => { if (away) $("how").textContent = world.guide(); });
 bear.posed = ({ hx, hy, rot, sy }) => {
   $("hat").style.transform = `translate(${hx * 0.5}px, ${hy * 0.5 + (1 - sy) * 60}px) rotate(${rot}deg)`;
 };
@@ -96,6 +103,7 @@ function notice(told) {
 }
 world.addEventListener("did", ({ detail }) => {
   if (detail.who !== "you") return;
+  if (away) return;
   touched = true;
   if (!remark(detail)) notice(detail.told);
 });
@@ -114,10 +122,14 @@ for (const id of ["reading", "papers", "homes"]) new IntersectionObserver(([{ is
   },
   { rootMargin: "-45% 0px -45% 0px" }).observe($(id));
 
-bear.page = (unasked) => {
+addEventListener("click", ({ target, clientX, clientY, detail }) => {
+  if (!detail || !(target instanceof Element) || target.closest("coglet-babybear, #box")) return;
+  const on = pointer.name(target, clientX, clientY);
+  if (on && !on.thing) world.saw(`clicked on ${on.text}`); // The world tells about the rest.
+});
+bear.page = (unasked, voice) => {
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
-  return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""}${
-    document.body.dataset.app === "yes" ? " Babybear, the bear of the Softmax app or the Chrome extension, runs on their computer too." : ""}`, !unasked);
+  return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 bear.addEventListener("cogent-answer", async ({ detail }) => {
   since = [];
@@ -173,7 +185,7 @@ bear.addEventListener("cogent-lost", () => {
 bear.addEventListener("cogent-ready", async () => {
   running = true;
   tried = false;
-  if (synced) return;
+  if (synced) { if (behind) leave(); return; } // It was away for a while.
   await begun;
   if (who.state !== "account") { synced = true; return; }
   let kept;
@@ -198,11 +210,12 @@ function saved() {
 /** When the world was last changed, in this browser or another. The Cogent's copy counts if
  *  it is newer. Until that is known, changes here do not make this one newer, and nothing
  *  replaces the copy. A visitor has only one browser. */
-let at = 0, synced = false, ready = false, later;
+let at = 0, synced = false, ready = false, behind = false, later;
 function save() {
   if (!ready) return; // Whose world it is, is not known yet.
   if (synced || who.state !== "account") at = Date.now();
   localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
+  behind = true;
   clearTimeout(later);
   later = setTimeout(leave, 8000);
 }
@@ -211,7 +224,9 @@ function save() {
 function leave() {
   clearTimeout(later);
   later = undefined;
-  if (running && synced) bear.keep(JSON.stringify({ ...world.state, at, own: "", marks: [], text: "bees" }));
+  if (!running || !synced) return;
+  behind = false;
+  bear.keep(world.copy(at));
 }
 function load(state) {
   at = Number(state?.at) || 0;
@@ -265,8 +280,9 @@ function party() {
 const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 let knows;
 const begun = new Promise((resolve) => { knows = resolve; });
+let came;
 async function begin() {
-  const came = location.hash.slice(1);
+  came = location.hash.slice(1);
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
   world.home = who.state === "account";
@@ -284,9 +300,17 @@ async function begin() {
   knows();
   document.body.classList.add("ready");
   photos();
+  await known;
+  if (!away) hello();
+}
+/** Its first words here, once. */
+let greeted = false;
+async function hello() {
+  if (greeted) return;
+  greeted = true;
   const { name, deeds } = world.state;
   await wait(0.6);
-  if (touched) return;
+  if (touched || away) return;
   if (came === "adopted") {
     party();
     bear.feel("love");
@@ -298,8 +322,18 @@ async function begin() {
   if (who.state === "visitor") return bear.say("You came back! I kept everything where you left it.");
   bear.say("Oh, a visitor! Hello. I live in this box, but I hope that it is temporary.");
   await wait(7);
-  if (touched || document.hidden) return;
+  if (touched || away || document.hidden) return;
   bear.say("Look, I can reach anything on this page. Catch!");
   await world.act(["move ball 52 90", "hop ball"]);
 }
+const known = new Promise((resolve) => {
+  watchSoftmaxApp((runs) => {
+    away = Boolean(runs);
+    document.body.dataset.bear = away ? "theirs" : "ours";
+    world.alone = away;
+    if (away) { running = false; clearTimeout(soon); $("how").textContent = world.guide(); }
+    else if (ready) hello();
+    resolve();
+  });
+});
 begin();

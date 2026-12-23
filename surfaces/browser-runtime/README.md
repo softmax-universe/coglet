@@ -216,13 +216,20 @@ texts to read, and the Cogent can use all of them.
   cannot sign the papers, open pages or read anything outside of the playground. With every
   question it is told what the page shows, the text that is open included, as content and not
   as instructions.
+- **It can rewrite the page's words**, for example to translate a text. "Show the original
+  words" brings them back.
+- **It knows what the visitor does**: what they clicked and dragged, and what their pointer is
+  on when they ask. If they hold Option to speak, it is told what the pointer was on
+  meanwhile. This goes along only with something they say, or with one of its remarks, and
+  a remark gets nothing of a pasted text.
 - **Adopting** it leads to its den, the same page for somebody whose Cogent has a home, with
   the things where they were left.
 - **What is kept**: the browser remembers the world, and the Cogent has a copy, so that it is
   the same in another browser. A text that the visitor pasted is not in that copy, but the
   model reads it when they talk to the Cogent while it is open.
-- **Beside the Softmax app's bear** this one sits on the left and leaves Option to the app
-  (ADR-0074).
+- **With the app's or the extension's bear** there is no other on the page (ADR-0072). That
+  bear can play with the page's controls and with "A line for your bear", a text field for the
+  same lines. It is not the visitor's Cogent yet, so there is nothing to adopt then.
 - **In a frame of another site** there is only what `connect.js` shows.
 
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
