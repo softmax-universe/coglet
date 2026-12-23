@@ -7,9 +7,13 @@
 // This draws it, and a click opens a field to talk to it. `coglet` is the path of
 // the stored coglet, below the user's own path unless it starts with a slash.
 //
+// With `cogent="PATH"`, a coglet that Cogora runs answers and holds the conversation
+// (guests/cogent.rs). PATH is resolved as for `coglet`.
+//
 // Babybear shows in one place: in the Softmax app while that runs on this computer,
 // else in the window that the Softmax extension opens, whose element has the
-// attribute `window`, else here. Anywhere else the coglet is stopped and nothing drawn.
+// attribute `window`, else here. Anywhere else the coglet is stopped and nothing drawn. An element
+// with the attribute `always` is for trying things out: it shows in any case.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
@@ -66,6 +70,7 @@ class Babybear extends HTMLElement {
     new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
+    if (this.hasAttribute("always")) return;
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
     else watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
     watchSoftmaxApp((runs) => { this.#appRuns = runs; this.#settle(); });
@@ -113,7 +118,7 @@ class Babybear extends HTMLElement {
     if (!text.trim() || !this.#coglet?.id) return;
     this.#quiet();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
-    emit("page.submit", { target: "babybear", text: JSON.stringify({ text, voice, time }) });
+    emit("page.submit", { target: "babybear", text: JSON.stringify({ text, voice, time, cogent: this.#cogent }) });
   }
 
   /** Stop talking and listening. */
@@ -162,15 +167,21 @@ class Babybear extends HTMLElement {
     } finally { this.#busy = false; }
   }
 
-  async #launch({ runtime, path }) {
-    const named = this.getAttribute("coglet") ?? "demo/babybear";
-    const source = named.startsWith("/") ? named : `${path.split("/").slice(0, 3).join("/")}/${named}`;
+  /** `named` below the path of the tab's user, unless it starts with a slash. */
+  #resolve(named) {
+    return named?.startsWith("/") === false ? `${this.#tab.path.split("/").slice(0, 3).join("/")}/${named}` : named;
+  }
+
+  get #cogent() { return this.#resolve(this.getAttribute("cogent") ?? undefined); }
+
+  async #launch({ runtime }) {
+    const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear"), cogent = this.#cogent;
     const coglets = `/v1/runtimes/${runtime}/coglets`;
     try {
       const response = await fetch(coglets, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ source, name: "babybear" }),
+        body: JSON.stringify({ source, name: "babybear", route_targets: cogent ? [cogent] : [] }),
       });
       const made = await response.json();
       this.#show("idle");
@@ -187,7 +198,10 @@ class Babybear extends HTMLElement {
     if (url) await fetch(url, { method: "DELETE" }).catch(() => {});
   }
 
-  #mayShow() { return this.#appRuns !== undefined && !this.#appRuns && this.#inWindow === false; }
+  #mayShow() {
+    if (this.hasAttribute("always")) return true;
+    return this.#appRuns !== undefined && !this.#appRuns && this.#inWindow === false;
+  }
 
   #reveal() {
     this.hidden = !this.#coglet?.id || !this.#mayShow();

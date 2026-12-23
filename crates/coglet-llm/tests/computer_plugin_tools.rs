@@ -53,7 +53,7 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 26);
+    assert_eq!(CAPABILITIES.len(), 27);
     for name in [
         "display.show",
         "display.close",
@@ -82,9 +82,11 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .iter()
                 .map(|t| t["function"]["name"].as_str().unwrap())
                 .collect();
-            // The app's own, and the planner's read_skill and chrome_code.
-            assert_eq!(names.len(), CAPABILITIES.len() + 2);
+            // The app's own without context.now, which the host asks for, and the
+            // planner's read_skill and chrome_code.
+            assert_eq!(names.len(), CAPABILITIES.len() + 1);
             assert!(names.contains(&"read_skill") && names.contains(&"chrome_code"));
+            assert!(!names.contains(&"context_now"));
             assert!(names.contains(&"display_show"));
             assert!(names.contains(&"screen_share_connect"));
             let system = req["messages"][0]["content"].as_str().unwrap();

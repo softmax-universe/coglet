@@ -69,9 +69,11 @@ export async function serve({ cogorad, chat, port, log = "warn" }) {
     ], { stdio: "inherit", env: { ...process.env, RUST_LOG: log } });
   }
   for (const [name, { wasm, ...manifest }] of Object.entries(demos)) await store(name, wasm, manifest);
-  // The one that Cogora runs itself.
-  const started = await call("POST", `/v1/coglets/user/${USER}/demo/echo:start`);
-  if (started.status >= 300) throw new Error(`starting echo: ${JSON.stringify(started)}`);
+  // Those that Cogora runs itself.
+  for (const name of ["echo", "cogent"]) {
+    const started = await call("POST", `/v1/coglets/user/${USER}/demo/${name}:start`);
+    if (started.status >= 300) throw new Error(`starting ${name}: ${JSON.stringify(started)}`);
+  }
   return { url, call, store, start, stop, close };
 }
 
@@ -81,5 +83,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.on("SIGINT", () => close().then(() => process.exit()));
   console.log(`Open ${url}/runtime/ in two tabs. Launch /user/${USER}/demo/page-counter or page-chat there.`);
   if (!adapter) console.log("Babybear has no model, so it only makes faces.");
+  console.log(`Babybear with a cogent: ${url}/runtime/test.html?cogent=demo/cogent`);
   console.log(`Cogora itself runs /user/${USER}/demo/echo.`);
 }

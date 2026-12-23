@@ -224,7 +224,7 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await says("Hi, I am Babybear."); await looks("speaking");
   const [first] = model.asked;
   assert.equal(first.model, "openai/gpt-5.4");
-  assert.match(first.messages[0].content, /^You are Babybear.*wall-clock time: \w+day, .*The user typed this turn/);
+  assert.match(first.messages[0].content, /^You are Babybear, a warm.*wall-clock time: \w+day, .*The user typed this turn/);
   assert.deepEqual(first.messages.slice(1), [{ role: "user", content: "Hello, my name is Kim" }]);
   await field.press("Escape"); await looks("idle");
 
@@ -263,6 +263,41 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   assert.equal(await page.evaluate(() => window.spoken.length), 0, "it was told to be silent");
   await page.close();
   await until(async () => (await runtimes()).length === 1, "the page is gone");
+});
+await check("Babybear on the test page talks to a cogent, which remembers across tabs", async () => {
+  const visit = async (cogent) => {
+    const page = await newPage();
+    await page.goto(`${cogora.url}/runtime/test.html?cogent=${cogent}`); // The app runs.
+    const bear = page.locator("coglet-babybear");
+    await until(() => bear.isVisible(), "it shows while the app runs");
+    await bear.locator("#bear").click();
+    return Object.assign(page, {
+      ask: async (text) => { await bear.locator("input").fill(text); await bear.locator("input").press("Enter"); },
+      says: (text) => until(async () => await bear.locator("#bubble").textContent() === text, text),
+    });
+  };
+  const first = await visit("demo/cogent");
+  model.answer = () => "Hello Kim.";
+  await first.ask("I am Kim"); await first.says("Hello Kim.");
+  assert.match(model.asked.at(-1).messages[0].content, /^You are Babybear, the cogent .*The user typed this turn/);
+  await first.close();
+  const [second, third] = [await visit("demo/cogent"), await visit("demo/cogent")];
+  model.answer = (text) => `You said: ${text}`;
+  await second.ask("Who am I?"); await second.says("You said: Who am I?");
+  assert.deepEqual(model.asked.at(-1).messages.slice(1).map((m) => m.content), ["I am Kim", "Hello Kim.", "Who am I?"]);
+  // Each hears its own answer, however long the other's takes.
+  let release;
+  model.answer = (text) => text === "slow" ? new Promise((resolve) => { release = () => resolve("late"); }) : "quick";
+  await second.ask("slow"); await until(() => release, "the first question is asked");
+  await third.ask("fast"); await third.says("quick");
+  release(); await second.says("late"); await third.says("quick");
+  model.answer = () => null;
+  await third.ask("and now?"); await third.says("My model did not accept the key that the chat adapter has.");
+  for (const page of [second, third]) await page.close();
+  const lost = await visit("demo/nobody");
+  await lost.ask("Anyone?"); await lost.says("I cannot reach your cogent. It may be stopped.");
+  await lost.close();
+  await until(async () => (await runtimes()).length === 1, "the pages are gone");
 });
 await check("the extension's window goes before the tabs, and the app before both", async () => {
   const context = await browser.newContext(); // The two share what one browser shares.

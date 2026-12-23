@@ -4,7 +4,7 @@
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
 //! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
-//! here. Current copy: chromelet 1246471bd955cfcee8e1dff6a571f08af463354e.
+//! here. Current copy: chromelet 59fbd03ee9ebd49fd8c9da74cf3134b81b8fb0da.
 use serde_json::{Value, json};
 
 pub const PACK: &str = include_str!("browser.pack.json");
