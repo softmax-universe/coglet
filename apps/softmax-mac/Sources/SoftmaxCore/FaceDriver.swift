@@ -25,7 +25,10 @@ public enum FaceError: Error { case invalidArgument }
     private var expiry: TimeInterval?
     private let now: () -> TimeInterval
     public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
-    public func setState(_ state: FaceState) { self.state = state; onChange?() }
+    public func setState(_ state: FaceState) {
+        guard state != self.state else { return }
+        self.state = state; onChange?()
+    }
     public func setExpression(_ name: String, intensity: Int, durationMS: Int) throws {
         guard let expression = FaceExpression(rawValue: name), (0...1000).contains(intensity),
               (0...60000).contains(durationMS) else { throw FaceError.invalidArgument }

@@ -52,7 +52,7 @@ final class FaceClockTests: XCTestCase {
 
         // Reduce Motion paces the face at 4 fps instead of 20, so watch it for longer.
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let window = reduced ? 3.0 : 1.0
+        let window = reduced ? 4.0 : 2.0
         print("FaceClockTests: Reduce Motion \(reduced)")
         let settled = FaceStats.shared.cpuDraws
         spin(window)
@@ -64,6 +64,38 @@ final class FaceClockTests: XCTestCase {
         let hidden = FaceStats.shared.cpuDraws
         spin(window)
         XCTAssertLessThanOrEqual(FaceStats.shared.cpuDraws - hidden, 1, "a hidden face must not tick")
+    }
+
+    /// Follows the live clock: draw only when the pose has visibly moved since the last one drawn.
+    private func drawsPerSecond(_ expression: String, seconds: Int = 60) -> Double {
+        let player = BearFacePlayer()
+        var drawn = player.frame(expression, now: 100, level: nil), draws = 0
+        for tick in 1...(seconds * 20) {
+            let pose = player.frame(expression, now: 100 + Double(tick) / 20, level: nil)
+            if BearShot.visiblyDiffer(pose, drawn) { drawn = pose; draws += 1 }
+        }
+        return Double(draws) / Double(seconds)
+    }
+
+    func testIdleFaceSkipsRedrawsNobodyCouldSee() {
+        let rate = drawsPerSecond("idle")
+        print("FaceClockTests: idle redraws per second \(rate)")
+        XCTAssertLessThan(rate, 14)
+        XCTAssertGreaterThan(rate, 5, "breathing must stay smooth")
+    }
+
+    func testVisibleChangesAlwaysRedraw() {
+        let base = BearFaceRig.pose(BearLibrary.shared.resolve("idle"), 0, nil)
+        XCTAssertFalse(BearShot.visiblyDiffer(base, base))
+        let changes: [(inout BearPose) -> Void] = [
+            { $0.eyeL = "happy" }, { $0.mouth = "wavy" }, { $0.ringHex = "#010203" }, { $0.ringOp += 0.2 },
+            { $0.fx = ["tear"] }, { $0.hx += 1 }, { $0.hy = .nan }, { $0.openL = 0 },
+        ]
+        for (index, change) in changes.enumerated() {
+            var pose = base
+            change(&pose)
+            XCTAssertTrue(BearShot.visiblyDiffer(pose, base), "change \(index)")
+        }
     }
 
     func testPausedFaceShowsTheSettledExpression() {

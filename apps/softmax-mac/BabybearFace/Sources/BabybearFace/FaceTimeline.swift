@@ -7,12 +7,15 @@ import SwiftUI
 /// do get through, so the Mac clock is a display link that sets state. It stops when the window leaves the screen.
 struct FaceTimeline<Content: View>: View {
     let policy: FacePolicy
+    /// Whether the picture at this time differs visibly from the last one drawn. A redraw costs a whole SwiftUI
+    /// pass, so the Mac clock skips it when the answer is no.
+    var moved: ((Double) -> Bool)? = nil
     @ViewBuilder let content: (Double) -> Content
 
     #if os(macOS)
     @State private var now = Date().timeIntervalSinceReferenceDate
     var body: some View {
-        content(now).background(FaceTicker(policy: policy) { now = $0 })
+        content(now).background(FaceTicker(policy: policy) { if moved?($0) ?? true { now = $0 } })
     }
     #else
     var body: some View {
@@ -28,7 +31,7 @@ private struct FaceTicker: NSViewRepresentable {
     let policy: FacePolicy
     let tick: (Double) -> Void
     func makeNSView(context: Context) -> FaceTickerView { FaceTickerView() }
-    func updateNSView(_ view: FaceTickerView, context: Context) { view.policy = policy; view.tick = tick }
+    func updateNSView(_ view: FaceTickerView, context: Context) { view.policy = policy; view.tick = tick; view.pace() }
     static func dismantleNSView(_ view: FaceTickerView, coordinator: ()) { view.stop() }
 }
 
@@ -37,6 +40,7 @@ private final class FaceTickerView: NSView {
     var tick: ((Double) -> Void)?
     private var link: CADisplayLink?
     private var due = 0.0
+    private var rate: Float = 0
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -50,6 +54,17 @@ private final class FaceTickerView: NSView {
         link.isPaused = !window.occlusionState.contains(.visible)
         link.add(to: .main, forMode: .common)
         self.link = link
+        rate = 0
+        pace()
+    }
+
+    /// Asks for no more refreshes than the policy will use; an uncapped link wakes the app at up to 120 Hz.
+    func pace() {
+        guard let link, let policy else { return }
+        let wanted = Float(1 / policy.interval(at: Date().timeIntervalSinceReferenceDate))
+        guard wanted != rate else { return }
+        rate = wanted
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: wanted / 2, maximum: wanted, preferred: wanted)
     }
 
     func stop() {
@@ -63,10 +78,12 @@ private final class FaceTickerView: NSView {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        let now = Date().timeIntervalSinceReferenceDate
+        pace()
+        // The link's own timestamps: a tick handled late must not push the next one past its refresh.
         // Half a refresh of slack, so a tick due just after this refresh does not wait for the next one.
-        guard let policy, now >= due - link.duration / 2 || due - now > 1 else { return }
-        due = now + policy.interval(at: now)
+        let now = Date().timeIntervalSinceReferenceDate
+        guard let policy, link.timestamp >= due - link.duration / 2 else { return }
+        due = link.timestamp + policy.interval(at: now)
         tick?(now)
     }
 }
