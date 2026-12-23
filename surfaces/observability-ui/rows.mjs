@@ -19,7 +19,9 @@ export class Rates {
     if (!list) this.#seen.set(id, list = []);
     const last = list.at(-1);
     if (last && stats.at <= last.at) return;
-    if (last && (stats.pid !== last.pid || WHOLE.some(k => (stats[k] ?? 0) < (last[k] ?? 0)))) list.length = 0;
+    // A counter shrank against the last reading that had it; one that is missing says nothing.
+    const shrank = k => stats[k] !== null && stats[k] < list.findLast(s => s[k] !== null)?.[k];
+    if (last && (stats.pid !== last.pid || WHOLE.some(shrank))) list.length = 0;
     if (list.length > 1 && stats.at - list.at(-2).at < APART_MS) list.pop();
     list.push(stats);
     while (list.length > 2 && list[1].at <= stats.at - KEPT_MS) list.shift();
