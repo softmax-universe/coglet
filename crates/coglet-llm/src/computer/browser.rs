@@ -481,7 +481,7 @@ impl Session {
                     "untrusted_text": text,
                     "truncated": raw["truncated"] == true,
                 });
-                if let Some(note) = hints::rows(text).filter(|_| self.queries) {
+                if let Some(note) = self.hints.read(text).filter(|_| self.queries) {
                     out["note"] = json!(note);
                 }
                 out

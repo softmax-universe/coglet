@@ -64,6 +64,12 @@ fn many_rows_are_for_a_script() {
     let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":rows}));
     assert!(out["note"].as_str().unwrap().contains("chrome_code"));
     let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":"a\t1\n"}));
+    assert!(out["note"].as_str().unwrap().contains("chrome_load_more"));
+    // By the third page it has looked further than the first.
+    for n in 1..=3 {
+        chrome.result("browser.open", &page(n, &format!("Page {n}")));
+    }
+    let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":"a\t1\n"}));
     assert!(out.get("note").is_none());
 }
 

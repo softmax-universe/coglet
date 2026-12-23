@@ -12,6 +12,7 @@ const COMES_BACK: &str = "This tab closes when you finish. The edits come back w
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
 const STOPPED: &str = "Not every step worked. completed_steps says how many ran. If that is all of them, a file that they would have saved was refused. Steps that send, buy or delete are always refused here; a search is not. Look at the page, then do what is left without the refused step.";
 const UNCHANGED: &str = "The page reads the same as before these steps. It may still be changing, so take one chrome_snapshot before you press anything else. A panel that you closed can still have its text here. If the page is still the same, compare its own words with the request: the button may lead the other way, so try the one for the other direction. Do not press the same one again just to be sure. If you can't see the result, say what you pressed and that you could not see it.";
+const ONE_PAGE: &str = "This is one page, as far as it has loaded. If what was asked for is in it, answer. If not, do not say yet that it is missing: for a list or feed call chrome_load_more and read again. Otherwise open the page's own links that may lead there, one after the other, and links on the pages behind them. If the question is when something began, read the older entries too.";
 const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
@@ -133,6 +134,11 @@ impl Hints {
         }
     }
 
+    /// For the text of a page. Live runs ended with "it is not on this page" after one.
+    pub fn read(&self, text: &str) -> Option<&'static str> {
+        rows(text).or_else(|| (self.pages.len() < 3).then_some(ONE_PAGE))
+    }
+
     pub fn kept(&mut self) {
         if let Some(tab) = self.tab {
             self.closing.remove(&tab);
@@ -229,7 +235,7 @@ pub fn table(page: &Value) -> Option<&'static str> {
 
 /// `text` is an extract: tables have cells between tabs, and lists of links an address.
 /// Even three rows were added up wrongly without a script.
-pub fn rows(text: &str) -> Option<&'static str> {
+fn rows(text: &str) -> Option<&'static str> {
     (text
         .lines()
         .filter(|line| line.contains('\t') && !line.contains("\thttp"))
