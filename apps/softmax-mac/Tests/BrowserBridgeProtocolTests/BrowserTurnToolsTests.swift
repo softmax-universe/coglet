@@ -486,6 +486,30 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(outdated), "extension_outdated")
     }
 
+    func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.save_text", ["name": "Notes.md", "text": "# Notes"], turn: "a")
+        // Saving text shows nothing of a page, so the tab in front may still be used.
+        let front = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertNil(code(front))
+        _ = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 150], turn: "a")
+        let path = await tools.perform("browser.save_text", ["name": "a.md", "text": "x", "path": "/tmp"], turn: "a")
+        XCTAssertEqual(code(path), "invalid_argument")
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.join_active", "task.media"])
+        XCTAssertEqual(chrome.sent.value.last?["args"]?["value"], .int(150))
+        // The bridge takes whole numbers only, so the planner and the extension send no others.
+        let fraction = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 1.5], turn: "a")
+        XCTAssertEqual(code(fraction), "invalid_argument")
+        _ = await tools.perform("browser.picture", ["tab_id": 7, "ref": "e4"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.picture"))
+        _ = await tools.perform("browser.watches", ["action": "list"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.watches"))
+        chrome.unknown.mutate { $0 = ["task.media"] }
+        let outdated = await tools.perform("browser.media", ["tab_id": 7, "action": "look"], turn: "a")
+        XCTAssertEqual(code(outdated), "extension_outdated")
+    }
+
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
@@ -553,7 +577,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
-            "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
+            "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.watch", "browser.watches"
         ])
     }
 }

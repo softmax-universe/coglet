@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 30] = [
+pub const CAPABILITIES: [&str; 35] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -22,6 +22,11 @@ pub const CAPABILITIES: [&str; 30] = [
     "browser.continue_tab",
     "browser.list_tabs",
     "browser.arrange_tabs",
+    "browser.media",
+    "browser.picture",
+    "browser.save_text",
+    "browser.watch",
+    "browser.watches",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -365,15 +370,21 @@ impl Planner {
             chrome += context::INSTRUCTIONS;
         }
         if names.values().any(|cap| browser::is_browser(cap)) {
-            chrome += browser::INSTRUCTIONS;
+            chrome += browser::prompt::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
-                chrome += browser::CARD_INSTRUCTIONS;
+                chrome += browser::prompt::CARD_INSTRUCTIONS;
             }
             if names.values().any(|cap| cap == "browser.list_tabs") {
                 chrome += browser::tabs::INSTRUCTIONS;
             }
+            if names.values().any(|cap| cap == "browser.picture") {
+                chrome += browser::media::INSTRUCTIONS;
+            }
+            if names.values().any(|cap| cap == "browser.watch") {
+                chrome += browser::watch::INSTRUCTIONS;
+            }
             if codes {
-                chrome += browser::CODE_INSTRUCTIONS;
+                chrome += browser::prompt::CODE_INSTRUCTIONS;
                 tools.push(browser::code::tool());
             }
             if edits {
@@ -425,6 +436,8 @@ impl Planner {
         session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        // Set by a call that was cut off, which then gets room.
+        let mut writing = false;
         // The last long reply must leave time for the answer after it.
         let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let mut code_calls = browser::code::CALLS;
@@ -440,7 +453,7 @@ impl Planner {
             let wrap_up =
                 session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
             // A browser task needs room for long steps and a written-out answer.
-            let long = session.used() || skills.used();
+            let long = session.used() || skills.used() || writing;
             // Edits hold the text or the parts of a page, written out.
             let most = match (long, edits) {
                 (true, true) => LONG_REPLY,
@@ -560,14 +573,15 @@ impl Planner {
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or("invalid tool arguments")?;
-                let edit = cap == "browser.edit";
-                if raw.len() > if edit { 65_536 } else { 16_384 } {
+                let long = matches!(cap, "browser.edit" | "browser.save_text");
+                if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err("tool arguments too large".into());
                 }
                 let args = match serde_json::from_str::<Value>(raw) {
                     Ok(args) => args,
-                    // Cut off in the middle of a long edit. Nothing was sent, so it can be split.
-                    Err(_) if edit => {
+                    // Cut off in the middle of a long text. Nothing was sent, so it can be split.
+                    Err(_) if long => {
+                        writing = true;
                         let last = messages.iter_mut().rfind(|m| m["role"] == "assistant");
                         let calls = last.and_then(|m| m["tool_calls"].as_array_mut());
                         for cut in calls
@@ -577,8 +591,13 @@ impl Planner {
                         {
                             cut["function"]["arguments"] = json!("{}");
                         }
+                        let note = if cap == "browser.edit" {
+                            "That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."
+                        } else {
+                            "That was cut off, so nothing was saved. Send it whole once more: there is more room now. If that is cut off too, shorten it, or for rows and text from pages use save in chrome_code. Each call makes a file of its own."
+                        };
                         messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":
-                            json!({"error":"cut_off","note":"That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."}).to_string()}));
+                            json!({"error":"cut_off","note":note}).to_string()}));
                         continue;
                     }
                     Err(_) => return Err("invalid tool arguments".into()),
@@ -642,6 +661,7 @@ impl Planner {
                 }
                 messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":encoded}));
             }
+            browser::media::show(&mut messages, std::mem::take(&mut session.pictures));
             browser::trim(&mut messages, &mut pages);
         }
         Err("planner step budget exceeded".into())

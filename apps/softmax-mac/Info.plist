@@ -31,7 +31,7 @@
     </array>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>SUFeedURL</key><string>https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml</string>
     <key>SUPublicEDKey</key><string>wqqPlN6h4M2gm0N8cRpfGkUQe/bBns+xvxuqgVkyJjo=</string>
     <key>SURequireSignedFeed</key><true/>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>
