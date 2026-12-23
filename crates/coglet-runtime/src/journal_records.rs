@@ -212,6 +212,15 @@ impl super::DurableStore {
     pub(crate) fn record(&self, index: usize) -> Option<Value> {
         self.journal.record(index)
     }
+    /// Entries `range` of `records()`, each rebuilt when it is asked for. A record
+    /// holds the whole file tree twice, code included, so a long journal must not
+    /// be held in this form.
+    pub(crate) fn each_record(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = Value> + '_ {
+        range.map(|index| self.journal.record(index).expect("index is in range"))
+    }
     /// Entries `offset..` of `records()`, rebuilt alone and not retained.
     pub(crate) fn records_from(&self, offset: usize) -> Vec<Value> {
         let rows = self.journal.rows(offset);

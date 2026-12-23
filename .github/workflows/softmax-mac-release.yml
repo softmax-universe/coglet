@@ -115,35 +115,10 @@ jobs:
             --notes 'Notarized Developer ID release. See verification.json and the workflow log for checks.' "${args[@]}"
       - name: Advance stable appcast (never RC/beta)
         if: "!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')"
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view softmax-mac-updates >/dev/null 2>&1; then
-            gh release create softmax-mac-updates --target "$GITHUB_SHA" --title 'Softmax Mac updates' --notes 'Stable Sparkle feed; do not delete.' --prerelease
-          fi
-          gh release upload softmax-mac-updates "$RUNNER_TEMP/softmax-output/appcast.xml" --clobber
-          gh release download softmax-mac-updates --pattern appcast.xml --dir "$RUNNER_TEMP/feed-readback"
-          cmp "$RUNNER_TEMP/softmax-output/appcast.xml" "$RUNNER_TEMP/feed-readback/appcast.xml"
+        run: bash apps/softmax-mac/scripts/publish-feed.sh stable "$RUNNER_TEMP/softmax-output/appcast.xml"
       # Opt-in feed for Macs that should follow every build, not just stable ones.
       - name: Advance preview appcast (every release)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view softmax-mac-updates-preview >/dev/null 2>&1; then
-            gh release create softmax-mac-updates-preview --target "$GITHUB_SHA" --title 'Softmax Mac preview updates' --notes 'Opt-in Sparkle feed for release candidates; do not delete.' --prerelease
-          fi
-          # Re-running an older failed release must not move the feed back. Only a
-          # missing asset means there is no feed yet; a failed download stops here.
-          assets="$(gh release view softmax-mac-updates-preview --json assets --jq '.assets[].name')"
-          if grep -qx appcast.xml <<<"$assets"; then
-            gh release download softmax-mac-updates-preview --pattern appcast.xml --dir "$RUNNER_TEMP/preview-current"
-            newest="$(PYTHONPATH=apps/softmax-mac/scripts python3 -c 'import sys; from release_policy import appcast_build as b; print(b(sys.argv[1]) > b(sys.argv[2]))' \
-              "$RUNNER_TEMP/preview-current/appcast.xml" "$RUNNER_TEMP/softmax-output/appcast.xml")"
-            if [[ "$newest" == True ]]; then echo 'The preview feed already offers a newer build.'; exit 0; fi
-          fi
-          gh release upload softmax-mac-updates-preview "$RUNNER_TEMP/softmax-output/appcast.xml" --clobber
-          gh release download softmax-mac-updates-preview --pattern appcast.xml --dir "$RUNNER_TEMP/preview-readback"
-          cmp "$RUNNER_TEMP/softmax-output/appcast.xml" "$RUNNER_TEMP/preview-readback/appcast.xml"
+        run: bash apps/softmax-mac/scripts/publish-feed.sh preview "$RUNNER_TEMP/softmax-output/appcast.xml"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
