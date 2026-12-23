@@ -149,6 +149,25 @@ fn invalid_files_stop_startup() {
     }
     let error = start(&valid);
     assert!(!error.starts_with("cogent namespace: "), "{error}");
+
+    // Only startup sees the configured extension catalogs.
+    let raw = include_str!("../../coglet-runtime/examples/trusted-extension-catalog.json");
+    let catalog = json!({"json": raw, "sha256": coglet_runtime::digest(raw.as_bytes())});
+    let extension = changed("messages", json!(["task.submit", "game.move"]));
+    let refused = "cogent namespace: message name \"game.move\" is an adapter operation";
+    let pinned = |config: &mut Value| {
+        config["targets"][id(5)]["trusted_extension_catalog"] = catalog.clone();
+    };
+    let dynamic = |config: &mut Value| {
+        config["dynamic_targets"] = json!({
+            "max_targets": 1, "provision_grant_generation": 1,
+            "allowed_methods": ["hub.poll"], "trusted_extension_catalogs": [catalog],
+        });
+    };
+    assert_eq!(start_with(&extension, pinned), refused);
+    assert_eq!(start_with(&extension, dynamic), refused);
+    let error = start_with(&valid, pinned);
+    assert!(!error.starts_with("cogent namespace: "), "{error}");
 }
 
 #[test]
