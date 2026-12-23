@@ -443,12 +443,19 @@ fn receipt_waits_for_drain(accepted: bool) {
     let result = service
         .lock()
         .unwrap()
-        .run_next(&context, &mut MockEngine::new(setup["guest_script"].clone()))
+        .run_next(
+            &context,
+            &mut MockEngine::new(setup["guest_script"].clone()),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(result["journal"]["status"], "committed");
     assert_eq!(session.send(&raw, 1000), 0);
-    assert!(service.lock().unwrap().state.dispatches[&id].terminal_at.is_some());
+    assert!(
+        service.lock().unwrap().state.dispatches[&id]
+            .terminal_at
+            .is_some()
+    );
 }
 
 #[test]
