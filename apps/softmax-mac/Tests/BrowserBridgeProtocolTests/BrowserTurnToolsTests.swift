@@ -497,17 +497,33 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(kept), "extension_outdated")
     }
 
+    func testACancelledTurnDoesNotPrint() async throws {
+        let (tools, _, chrome) = await rig()
+        for cancelled in [false, true] {
+            turn = "\(cancelled)"
+            _ = await tools.perform("browser.open", lamp, turn: turn)
+            _ = await tools.perform("browser.print", ["tab_id": 7], turn: turn)
+            if cancelled { tools.turnCancelled() }
+            turn = nil
+            tools.turnChanged()
+            try await wait(for: chrome) { $0.last == "task.end" }
+            XCTAssertEqual(chrome.log.value.contains("kill"), cancelled)
+            chrome.log.mutate { $0 = [] }
+        }
+    }
+
     func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
         _ = await tools.perform("browser.save_text", ["name": "Notes.md", "text": "# Notes"], turn: "a")
-        // Saving text shows nothing of a page, so the tab in front may still be used.
+        _ = await tools.perform("browser.aloud", ["action": "stop"], turn: "a")
+        // Neither shows anything of a page, so the tab in front may still be used.
         let front = await tools.perform("browser.use_open_tab", [:], turn: "a")
         XCTAssertNil(code(front))
         _ = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 150], turn: "a")
         let path = await tools.perform("browser.save_text", ["name": "a.md", "text": "x", "path": "/tmp"], turn: "a")
         XCTAssertEqual(code(path), "invalid_argument")
-        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.join_active", "task.media"])
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.aloud", "task.join_active", "task.media"])
         XCTAssertEqual(chrome.sent.value.last?["args"]?["value"], .int(150))
         // The bridge takes whole numbers only, so the planner and the extension send no others.
         let fraction = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 1.5], turn: "a")
@@ -684,9 +700,9 @@ final class BrowserTurnToolsTests: XCTestCase {
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog(wholeTasks: false).compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.add_script", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
+            "browser.add_bookmark", "browser.add_script", "browser.aloud", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.kept", "browser.list_tabs",
-            "browser.media", "browser.open", "browser.picture", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.load_more", "browser.media", "browser.open", "browser.picture", "browser.print", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
             "browser.watch", "browser.watches"
         ])
         let whole = BrowserTurnTools.catalog(wholeTasks: true).compactMap { $0["name"] as? String }

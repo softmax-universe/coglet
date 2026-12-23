@@ -236,6 +236,7 @@ fn a_step_that_failed_brings_no_reminder_to_go_on() {
         let acted = results(&requests.lock().unwrap()[2])[1].clone();
         assert_eq!(acted["stopped_because"], stop);
         assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+        assert_eq!(acted.get("note").is_some(), stop == "error", "{stop}");
     }
 }
 

@@ -13,7 +13,9 @@ mod act;
 mod attention;
 pub mod code;
 mod hints;
+mod matches;
 pub mod media;
+pub mod output;
 pub mod prompt;
 pub mod script;
 pub mod tabs;
@@ -24,7 +26,7 @@ pub use task::{INSTRUCTIONS as TASK_INSTRUCTIONS, MAY_HAVE_ACTED, ONE_TASK, TASK
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the four in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 26] = [
+pub const OPERATIONS: [&str; 29] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -35,6 +37,9 @@ pub const OPERATIONS: [&str; 26] = [
     "browser.save_text",
     "browser.watch",
     "browser.watches",
+    "browser.print",
+    "browser.load_more",
+    "browser.aloud",
     "browser.snapshot",
     "browser.extract",
     "browser.query",
@@ -220,6 +225,8 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
             .or_else(|| media::tool(capability))
             .or_else(|| watch::tool(capability))
             .or_else(|| edit::tool(capability))
+            .or_else(|| output::tool(capability))
+            .or_else(|| hints::tool(capability))
             .or_else(|| script::tool(capability))?,
     };
     Some((
@@ -285,6 +292,9 @@ impl Session {
             return Err("only the arguments in the tool's schema are allowed");
         }
         self.hints.asked(capability, &args);
+        if self.hints.cut_address(&args) {
+            return Err(hints::CUT);
+        }
         let tabless = matches!(
             capability,
             TASK | "browser.open"
@@ -293,6 +303,7 @@ impl Session {
                 | "browser.arrange_tabs"
                 | "browser.save_text"
                 | "browser.watches"
+                | "browser.aloud"
                 | "browser.downloads"
                 | "browser.kept"
                 | "browser.bookmarks"
@@ -407,7 +418,7 @@ impl Session {
         match capability {
             "browser.open" => {
                 let mut out = self.page(raw);
-                self.hints.opened(&mut out);
+                self.hints.opened(&mut out, raw);
                 out
             }
             "browser.snapshot" => self.page(raw),
@@ -455,6 +466,7 @@ impl Session {
                     out["opened_tabs"] = json!(opened);
                 }
                 prompt::go_on(&mut out);
+                hints::stopped(&mut out);
                 out
             }
             TASK => {
@@ -484,7 +496,7 @@ impl Session {
                     out["untrusted_value"] = json!(clip(value, 4096));
                     return out;
                 }
-                let (text, cut) = render_matches(&rows, !self.columns.is_empty());
+                let (text, cut) = matches::render(&rows, !self.columns.is_empty());
                 out["matched"] = json!(raw["matched"].as_u64());
                 out["untrusted_matches"] = json!(text);
                 out["truncated"] = json!(cut || raw["truncated"] == true);
@@ -494,17 +506,17 @@ impl Session {
                 out
             }
             "browser.kept" => self.list(raw, "kept", true, edit::kept_row),
-            "browser.list_tabs" | "browser.arrange_tabs" => {
+            "browser.list_tabs"
+            | "browser.arrange_tabs"
+            | "browser.media"
+            | "browser.watch"
+            | "browser.watches" => {
                 self.read_page = true;
-                tabs::result(capability, raw)
-            }
-            "browser.media" => {
-                self.read_page = true;
-                media::result(raw)
-            }
-            "browser.watch" | "browser.watches" => {
-                self.read_page = true;
-                watch::result(capability, raw)
+                match capability {
+                    "browser.media" => media::result(raw),
+                    "browser.watch" | "browser.watches" => watch::result(capability, raw),
+                    _ => tabs::result(capability, raw),
+                }
             }
             "browser.picture" => {
                 self.read_page = true;
@@ -513,6 +525,13 @@ impl Session {
                 about
             }
             "browser.save_text" => media::saved(raw),
+            "browser.load_more" => hints::loaded(raw),
+            "browser.print" | "browser.aloud" => {
+                if capability == "browser.print" {
+                    self.hints.kept(); // The extension leaves that tab open.
+                }
+                output::result(capability, raw)
+            }
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -642,6 +661,12 @@ impl Session {
     }
 }
 
+fn extra_advice(capability: &str, code: &str) -> Option<&'static str> {
+    media::advice(capability, code)
+        .or_else(|| watch::advice(capability, code))
+        .or_else(|| output::advice(capability, code))
+}
+
 fn listed(tab: &Value) -> Option<Value> {
     Some(json!({
         "tab_id": tab["tab_id"].as_u64()?,
@@ -721,15 +746,8 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
         }
-        (code, "browser.watch" | "browser.watches")
-            if watch::advice(capability, code).is_some() =>
-        {
-            watch::advice(capability, code).unwrap_or_default()
-        }
-        (code, "browser.media" | "browser.picture" | "browser.save_text")
-            if media::advice(capability, code).is_some() =>
-        {
-            media::advice(capability, code).unwrap_or_default()
+        (code, _) if extra_advice(capability, code).is_some() => {
+            extra_advice(capability, code).unwrap_or_default()
         }
         (code, "browser.list_tabs" | "browser.arrange_tabs") if tabs::advice(code).is_some() => {
             tabs::advice(code).unwrap_or_default()
@@ -773,7 +791,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "origin must be the site alone with no slash at the end. Give 1 to 8 names, exactly as chrome_cookies lists them. Long names may need separate calls."
         }
         ("invalid_argument", "browser.query") => {
-            "The XPath is not valid. This is XPath 1.0: no matches(), ends-with(), regular expressions or CSS selectors. Put text in quotes. columns takes 1 to 12, depth is 0 to 8."
+            "The XPath is not valid, or longer than 1024 bytes. This is XPath 1.0: no matches(), ends-with(), current(), regular expressions or CSS selectors. For several facts, send several short ones. Put text in quotes. columns takes 1 to 12, depth is 0 to 8."
         }
         ("resource_exhausted", "browser.query") => {
             "That expression would take too long on this page. Search once with //, then narrow it with plain steps, or start from a ref."
@@ -873,56 +891,6 @@ fn render(page: &Value, queries: bool) -> String {
         };
     }
     out
-}
-
-/// One line per match: a JSON row, or a tag with its attributes and text,
-/// indented by its depth in the outline.
-fn render_matches(rows: &[Value], columns: bool) -> (String, bool) {
-    // Names go in as they are only if they can't be taken for anything else.
-    fn name(text: &str) -> String {
-        let plain = |c: char| c.is_alphanumeric() || "-_:.@".contains(c);
-        if text.chars().all(plain) {
-            text.to_owned()
-        } else {
-            json!(text).to_string()
-        }
-    }
-    let mut out = String::new();
-    for row in rows {
-        let mut line = if columns {
-            row.to_string()
-        } else {
-            let depth = row["depth"].as_u64().unwrap_or(0).min(8) as usize;
-            let mut line = "  ".repeat(depth);
-            if let Some(at) = row["ref"].as_str() {
-                line += &format!("[{at}] ");
-            }
-            line += &format!("<{}", name(row["tag"].as_str().unwrap_or("")));
-            for (key, value) in row["attrs"].as_object().into_iter().flatten() {
-                line += &format!(" {}", name(key));
-                if value != "" {
-                    line += &format!("={value}");
-                }
-            }
-            line.push('>');
-            if row["text"] != "" {
-                line += &format!(" {}", row["text"]);
-            }
-            if let Some(more) = row["more"].as_u64() {
-                line += &format!(" (and {more} more like this)");
-            }
-            line
-        };
-        line.push('\n');
-        if out.len() + line.len() > MAX_PAGE_BYTES {
-            if out.is_empty() {
-                out = clip(&line, MAX_PAGE_BYTES).to_owned();
-            }
-            return (out, true);
-        }
-        out += &line;
-    }
-    (out, false)
 }
 
 /// Replace all but the newest page views, so a long task stays within budget.

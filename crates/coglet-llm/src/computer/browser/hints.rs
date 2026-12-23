@@ -1,15 +1,17 @@
 //! Reminders that come with a result, at the moment they matter. The same rules in the
 //! prompt were read and forgotten in live runs.
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may load more when you scroll down with chrome_act, and other pages of it, such as Next, were not searched. Parts in another site's frame can't be seen.";
-const SAME_PAGE: &str = "This shows the same as a page you have already read. If you made up this address, it does not work here: press the page's own link instead, such as Next, with chrome_act.";
+pub const NO_MATCH: &str = "Nothing matched in what the page has loaded. Try a looser expression, such as contains(., 'word'), or outline the page with //body and depth 3. Before you say that something is not there: a list may be longer than what has loaded, so call chrome_load_more and look again. Other pages of it, such as Next, were not searched either. Parts in another site's frame can't be seen.";
+const SAME_PAGE: &str = "This is the same page that you have already read, not a new one. The address was a guess that this site ignores, so nothing past the first page has been read yet. Go back to chrome_act and click the page's own link, such as Next.";
+const TOO_OFTEN: &str = "You have opened this address three times or more, and it says the same each time. For the next page of a list, click the page's own link, such as Next, with chrome_act in this tab. Otherwise answer from what you have.";
+pub const CUT: &str = "that address is not complete: the part after ? is left out of lists of links. Press the link itself with chrome_act";
 const NOT_KEPT: &str = "This tab closes when you finish, and edits that are not kept go with it. If the person should see it, call chrome_keep with why \"result\".";
 const COMES_BACK: &str = "This tab closes when you finish. The edits come back when the person opens that page. If they should see it now, call chrome_keep with why \"result\".";
 const SCRIPT_GOES: &str = "This tab closes when you finish, and what the script added goes with it. So call chrome_keep with why \"result\", and take a chrome_snapshot to see what the page shows now.";
-const COUNT: &str =
-    "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head.";
+const STOPPED: &str = "The step after the completed ones failed, and none behind it ran. A step that submits, sends or deletes is always refused here. If other steps are left, look at the page and do them now without that one.";
+const COUNT: &str = "To add up, compare, sort or count these rows, run chrome_code. Do not do it in your head. Pick the rows by what they mean, not by a word that they contain, and name them in your answer.";
 
 #[derive(Default)]
 pub struct Hints {
@@ -18,9 +20,10 @@ pub struct Hints {
     closing: BTreeSet<u64>,
     /// What the running call is about.
     tab: Option<u64>,
-    /// Addresses that were asked for, to tell a second look from a guess.
-    asked: HashSet<String>,
-    again: bool,
+    /// The address that is being opened, and how often each one has been, to tell a second
+    /// look from a guess.
+    asked: String,
+    loads: HashMap<String, u32>,
     /// The running edit also has them come back on later visits.
     stored: bool,
 }
@@ -39,18 +42,42 @@ impl Hints {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            self.again = !self.asked.insert(url);
+            self.asked = url;
         }
     }
 
-    pub fn opened(&mut self, out: &mut Value) {
+    /// Links whose address goes on after a question mark are listed without that part.
+    pub fn cut_address(&self, args: &Map<String, Value>) -> bool {
+        let url = args.get("url").and_then(Value::as_str);
+        url.is_some_and(|url| url.ends_with("?\u{2026}"))
+    }
+
+    pub fn opened(&mut self, out: &mut Value, raw: &Value) {
         // Another address in a tab that was kept leaves it kept.
         if self.tab.is_none() {
             self.closing.extend(out["tab_id"].as_u64());
         }
         let page = out["untrusted_page"].as_str().unwrap_or("");
-        if !page.is_empty() && !self.pages.insert(page.to_owned()) && !self.again {
-            out["note"] = json!(SAME_PAGE);
+        let fresh = page.is_empty() || self.pages.insert(page.to_owned());
+        let times = self.loads.entry(self.asked.clone()).or_default();
+        *times += 1;
+        let note = match *times {
+            _ if fresh => "",
+            0 | 1 => SAME_PAGE,
+            2 => "",
+            _ => TOO_OFTEN,
+        };
+        let read = self.pages.len();
+        let many = (fresh && read >= 5).then(|| format!("You have opened {read} different pages. Before you answer about them, decide for each one, by name, whether it fits the request, and leave out none that does."));
+        let next = next_link(raw).map(|at| format!("The link to the next page of this list is {at}. If the answer may be further on, click it with chrome_act in this tab, and again on each page after it. Addresses that you make up do not work."));
+        let note = [
+            note,
+            many.as_deref().unwrap_or(""),
+            next.as_deref().unwrap_or(""),
+        ]
+        .join(" ");
+        if !note.trim().is_empty() {
+            out["note"] = json!(note.trim());
         }
     }
 
@@ -80,12 +107,74 @@ impl Hints {
     }
 }
 
+/// The ref of the page's own link to the next page. Only the ref goes into the note,
+/// never a word of the page.
+fn next_link(raw: &Value) -> Option<&str> {
+    const NAMES: [&str; 8] = [
+        "next",
+        "next page",
+        "next \u{203a}",
+        "next \u{2192}",
+        "next \u{bb}",
+        "older posts",
+        "more results",
+        "older",
+    ];
+    raw["nodes"].as_array()?.iter().find_map(|node| {
+        let name = node["name"].as_str()?.trim().to_lowercase();
+        let at = node["ref"].as_str()?;
+        let usable = node["interactive"] == true && node["disabled"] != true;
+        let plain = at.len() < 12 && at.chars().all(|c| c.is_ascii_alphanumeric());
+        (usable && node["role"] == "link" && plain && NAMES.contains(&name.as_str())).then_some(at)
+    })
+}
+
+pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Value)> {
+    (capability == "browser.load_more").then(|| {
+        (
+            "chrome_load_more",
+            "Scroll a page to its end again and again until its list has stopped growing. Use it before you say that something is not in a list or feed, or how many there are.",
+            json!({"tab_id": {"type": "integer"}}),
+            json!(["tab_id"]),
+        )
+    })
+}
+
+pub(super) fn loaded(raw: &Value) -> Value {
+    let grew = raw["grew"].as_u64().unwrap_or(0) > 0;
+    let note = match (grew, raw["more"] == true, raw["background"] == true) {
+        _ if raw["swaps"] == true => {
+            "This list keeps only the rows in view, so earlier ones are gone from the page. Go through it with small scroll steps of chrome_act, reading each time, or use the page's own search."
+        }
+        (_, true, _) => {
+            "It was still growing after 12 seconds. Look in what there is, and call this again for more."
+        }
+        (true, ..) => {
+            "More has loaded, and then nothing new for 5 seconds. Look again with chrome_query or chrome_snapshot. If the page names a larger number of items, or says that it is loading, call this again."
+        }
+        (false, _, true) => {
+            "Nothing more loaded. The tab is in the background, where some lists do not grow. Say so if the person expects more."
+        }
+        (false, ..) => {
+            "Scrolling brought nothing new in 5 seconds. The page may still have a link such as Next or a button such as Show more."
+        }
+    };
+    json!({"tab_id": raw["tab_id"].as_u64(), "grew": grew, "note": note})
+}
+
+pub fn stopped(out: &mut Value) {
+    if out["stopped_because"] == "error" {
+        out["note"] = json!(STOPPED);
+    }
+}
+
 /// `text` is an extract: tables have cells between tabs, and lists of links an address.
+/// Even three rows were added up wrongly without a script.
 pub fn rows(text: &str) -> Option<&'static str> {
     (text
         .lines()
         .filter(|line| line.contains('\t') && !line.contains("\thttp"))
         .count()
-        > 5)
+        > 3)
     .then_some(COUNT)
 }

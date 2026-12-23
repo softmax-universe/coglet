@@ -26,6 +26,9 @@ public final class BrowserTurnTools {
         "browser.save_text": "Save text as a new file in Downloads",
         "browser.watch": "Look at a part of a page again later and notify the person",
         "browser.watches": "List or stop what is being watched",
+        "browser.print": "Open Chrome's print window for a task tab after the task",
+        "browser.load_more": "Scroll a task tab until its list has stopped growing",
+        "browser.aloud": "Read a page or a text aloud",
         "browser.query": "Look up parts of a task tab's page by XPath",
         "browser.edit": "Change what a task tab's page shows",
         "browser.kept": "List, switch off or remove the person's kept page edits",
@@ -61,7 +64,10 @@ public final class BrowserTurnTools {
         "browser.picture": ("task.picture", ["tab_id", "ref"]),
         "browser.save_text": ("task.save_text", ["name", "text"]),
         "browser.watch": ("task.watch", ["tab_id", "name", "xpath", "when", "value", "every_min"]),
-        "browser.watches": ("task.watches", ["action", "id"])
+        "browser.watches": ("task.watches", ["action", "id"]),
+        "browser.print": ("task.print", ["tab_id"]),
+        "browser.load_more": ("task.load_more", ["tab_id"]),
+        "browser.aloud": ("task.aloud", ["action", "tab_id", "text", "lang", "speed"])
     ]
     /// The argument that names a site the person may still have to allow.
     private nonisolated static let siteArgument = [
@@ -97,6 +103,10 @@ public final class BrowserTurnTools {
         /// Set once that was more than the list of the person's tabs.
         var hasReadPage = false
         var hasListed = false
+        /// Set once the extension is to open the print window when the task ends.
+        var prints = false
+        /// Set when the person cut the turn short.
+        var isCancelled = false
         init(turn: String) { self.turn = turn }
     }
 
@@ -143,13 +153,17 @@ public final class BrowserTurnTools {
         return true
     }
 
+    /// Call when the person cancels a turn or starts another before it is over, ahead of
+    /// `turnChanged`. What was to happen at the end then doesn't.
+    public func turnCancelled() { active?.isCancelled = true }
+
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
     public func turnChanged() {
         guard let task = active, task.turn != currentTurn() else { return }
         active = nil
         task.fence.close()
         if task.generation != nil { earlier = Array((earlier + [task.id]).suffix(Self.maxEarlier)) }
-        let adapter = adapter(), interrupted = task.callsInFlight > 0, previous = closing
+        let adapter = adapter(), interrupted = task.callsInFlight > 0 || task.isCancelled && task.prints, previous = closing
         closing = Task {
             await previous?.value
             if interrupted { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
@@ -217,6 +231,7 @@ public final class BrowserTurnTools {
                 result = try await adapter.hostOnly(hostOnly.operation, args: args, cogletID: Self.owner, taskLabel: "Softmax",
                                                     taskID: task.id, unlessStoppedSince: generation, authorized: { fence.isOpen })
                 if operation == "browser.list_tabs" { task.hasListed = true }
+                if operation == "browser.print" { task.prints = true }
             } else if operation == "browser.add_script" {
                 result = try await adapter.addScript(args, cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                      unlessStoppedSince: generation, authorized: { fence.isOpen })
@@ -226,7 +241,8 @@ public final class BrowserTurnTools {
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             }
-            if !["browser.keep", "browser.close", "browser.save_text"].contains(operation) {
+            // These answer without any words of a page.
+            if !["browser.keep", "browser.close", "browser.save_text", "browser.print", "browser.aloud", "browser.load_more"].contains(operation) {
                 task.hasRead = true
                 if !tidies { task.hasReadPage = true }
             }

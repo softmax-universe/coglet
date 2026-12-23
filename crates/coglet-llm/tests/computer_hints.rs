@@ -20,7 +20,21 @@ fn a_page_that_was_read_before_says_so() {
     // The same address again is a second look.
     let again = open(&mut chrome, 3, "https://s.example/parts");
     assert!(again.get("note").is_none());
+    let third = open(&mut chrome, 4, "https://s.example/parts");
+    assert!(third["note"].as_str().unwrap().contains("three times"));
     assert!(guessed["note"].as_str().unwrap().contains("own link"));
+}
+
+#[test]
+fn many_pages_are_judged_one_by_one() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    for n in 1..=6 {
+        let url = format!("https://s.example/mail/{n}");
+        chrome.request("browser.open", json!({"url":url})).unwrap();
+        let out = chrome.result("browser.open", &page(n, &format!("Message {n}")));
+        let note = out["note"].as_str().unwrap_or("");
+        assert_eq!(note.contains("each one"), n >= 5, "{n}: {note}");
+    }
 }
 
 #[test]
@@ -51,4 +65,40 @@ fn many_rows_are_for_a_script() {
     assert!(out["note"].as_str().unwrap().contains("chrome_code"));
     let out = chrome.result("browser.extract", &json!({"tab_id":1,"text":"a\t1\n"}));
     assert!(out.get("note").is_none());
+}
+
+#[test]
+fn a_list_that_grows_says_whether_it_is_complete() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    let mut note = |raw: Value| chrome.result("browser.load_more", &raw)["note"].to_string();
+    assert!(note(json!({"tab_id":1,"grew":4,"more":false})).contains("then nothing new"));
+    assert!(note(json!({"tab_id":1,"grew":9,"more":true})).contains("still growing"));
+    assert!(
+        note(json!({"tab_id":1,"grew":0,"more":false,"background":true})).contains("background")
+    );
+    assert!(note(json!({"tab_id":1,"grew":0,"swaps":true})).contains("only the rows in view"));
+    let cut = json!({"url":"https://s.example/parts?\u{2026}"});
+    assert!(
+        chrome
+            .request("browser.open", cut)
+            .unwrap_err()
+            .contains("Press the link")
+    );
+    let asked = json!({"url":"https://s.example/find?q=wait\u{2026}"});
+    assert!(chrome.request("browser.open", asked).is_ok());
+}
+
+#[test]
+fn a_page_with_a_next_link_says_which_one_it_is() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    let mut raw = page(1, "Page 1 of 5");
+    let mut part = |role: &str, name: &str, interactive: bool| {
+        raw["nodes"] = json!([{"ref":"e9","role":role,"name":name,"interactive":interactive,"disabled":false}]);
+        chrome.result("browser.open", &raw)["note"].to_string()
+    };
+    assert!(part("link", "Next page", true).contains("is e9."));
+    assert!(!part("link", "Next", false).contains("e9"));
+    // The button of a form with several steps.
+    assert!(!part("button", "Next", true).contains("e9"));
+    assert!(!part("link", "Next to the station", true).contains("e9"));
 }
