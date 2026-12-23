@@ -31,3 +31,6 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$CC
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-Wl,--dynamic-linker=$LD -C link-arg=-Wl,-rpath,$GCCLIB"
 rustc -vV; cargo -V; $CC --version | head -1; cmake --version | head -1
 cd "$SRC"
+cargo build --release --locked -p coglet-runtime --features native-engine --example step_history_probe
+sha256sum /tmp/target/release/examples/step_history_probe
+git status --porcelain
