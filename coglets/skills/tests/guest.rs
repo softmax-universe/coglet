@@ -410,7 +410,7 @@ fn a_forgetting_checkpoint_restarts_the_cursor() {
 #[test]
 fn a_maximum_length_sender_keeps_the_cursor() {
     // The longest `source-id` the schema allows.
-    let sender = format!("coglet:{}", "f".repeat(64));
+    let sender = format!("surface:{}", "f".repeat(64));
     let widen = |files: &mut Files| {
         let mut wide = Vec::new();
         for row in files[INBOX]
