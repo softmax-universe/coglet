@@ -348,3 +348,74 @@ fn an_overdue_timer_runs_before_a_command_in_its_batch() {
     assert!(out.ok);
     assert!(output(&replies(&out.files)[0], "GapDetected").is_object());
 }
+
+/// What a checkpoint with `forget` does: drops the first `gone` rows and renumbers the rest.
+fn forget(files: &mut Files, gone: usize) {
+    let mut kept = Vec::new();
+    let rows = files[INBOX].split(|b| *b == b'\n').filter(|r| !r.is_empty());
+    for (index, row) in rows.skip(gone).enumerate() {
+        let mut row: Value = serde_json::from_slice(row).unwrap();
+        row["index"] = json!(index);
+        kept.extend(serde_json::to_vec(&row).unwrap());
+        kept.push(b'\n');
+    }
+    files.insert(INBOX.into(), kept);
+}
+
+#[test]
+fn a_forgetting_checkpoint_restarts_the_cursor() {
+    // Rows left after the trim: none (the old offset is past the end), fewer than were read, or
+    // enough that a row ends exactly at the old offset.
+    for unread in [0, 1, 3] {
+        let mut files = initial_files();
+        let read: Vec<Value> = (0..2)
+            .map(|n| inbox_row(&mut files, n, summary()))
+            .collect();
+        let first = native_step(files, &read, 0, 1_000_000);
+        assert!(first.ok);
+        let mut files = first.files;
+        let mut wakes: Vec<Value> = (2..2 + unread)
+            .map(|n| inbox_row(&mut files, n, summary()))
+            .collect();
+        forget(&mut files, 2);
+        for (index, wake) in wakes.iter_mut().enumerate() {
+            wake["payload"]["index"] = json!(index);
+        }
+        let tick = native_step(files, &[timer_wake("stale", 2_000_000)], 1, 2_000_000);
+        assert!(tick.ok, "{unread}");
+        let mut files = tick.files;
+        // With nothing queued, the next command is the first row of the rewritten inbox.
+        if wakes.is_empty() {
+            let mut wake = inbox_row(&mut files, 2, summary());
+            forget(&mut files, 0);
+            wake["payload"]["index"] = json!(0);
+            wakes.push(wake);
+        }
+        let out = native_step(files, &wakes, 2, 3_000_000);
+        assert!(out.ok, "{unread}");
+        let replied = replies(&out.files);
+        assert_eq!(replied.len(), wakes.len(), "{replied:?}");
+        for (reply, wake) in replied.iter().zip(&wakes) {
+            assert_eq!(reply["inbox_id"], wake["payload"]["id"]);
+            assert!(output(reply, "Summary").is_object());
+        }
+        let after = cursor(&out.files);
+        assert_eq!(after.next_index, wakes.len() as u64);
+        assert_eq!(after.byte_cursor, out.files[INBOX].len() as u64);
+    }
+}
+
+#[test]
+fn an_oversized_last_row_keeps_the_cursor() {
+    let mut files = initial_files();
+    let big = json!({"version":1,"command":"x".repeat(70 * 1024)});
+    let wake = inbox_row(&mut files, 0, big);
+    let first = native_step(files, &[wake], 0, 1_000_000);
+    assert!(first.ok);
+    let mut files = first.files;
+    let wake = inbox_row(&mut files, 1, summary());
+    let second = native_step(files, &[wake], 1, 2_000_000);
+    assert!(second.ok);
+    assert_eq!(replies(&second.files).len(), 1);
+    assert!(output(&replies(&second.files)[0], "Summary").is_object());
+}

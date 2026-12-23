@@ -9,6 +9,9 @@
 //! next inbox wake then steps over the rows left unread and reports them as `Rejected`, reading at
 //! most [`MAX_SKIPPED_BYTES`] per step. A wake whose row is still out of reach is `Rejected` too.
 //!
+//! A checkpoint with `forget` removes read rows and numbers the rest from zero again. The cursor
+//! notices by the id of the last row read, and starts over.
+//!
 //! `skills-replies.json` holds only the latest step that had replies: read it after every step, or
 //! its alarms and one-time proposals are gone. A reply too large for it loses re-readable outputs
 //! first and is marked `truncated`.
@@ -42,13 +45,17 @@ pub const MAX_REPLIES_BYTES: usize = 256 * 1024;
 /// Room kept for every reply's ids when a large one is truncated.
 const REPLY_RESERVE: usize = 512;
 const US_PER_MS: u64 = 1000;
+/// Enough of a row's end to hold its `id`: in canonical JSON only `index` and `sender` follow it.
+const ROW_TAIL_BYTES: u64 = 512;
 
 /// Position of the first uncommitted inbox row.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cursor {
     pub next_index: u64,
     pub byte_cursor: u64,
+    /// Id of the row ending at `byte_cursor`; empty at the start.
+    pub last_id: String,
 }
 
 #[derive(Deserialize)]
@@ -95,12 +102,37 @@ fn load_cursor<H: Host>(ctx: &mut Context<'_, H>) -> Result<Cursor, HostError> {
     };
     let cursor: Cursor = serde_json::from_slice(&bytes).map_err(invalid)?;
     let at = cursor.byte_cursor;
-    if (at == 0) != (cursor.next_index == 0)
-        || (at > 0 && ctx.read_file_range(INBOX, at - 1, 1)?.as_deref() != Some(b"\n"))
-    {
+    if (at == 0) != (cursor.next_index == 0) {
         return Err(HostError::InvalidArgument);
     }
+    // The row read last is gone from where it was: the inbox was rewritten by a checkpoint.
+    if at > 0 && last_row_id(ctx, at)?.as_ref() != Some(&cursor.last_id) {
+        return Ok(Cursor::default());
+    }
     Ok(cursor)
+}
+
+/// The id of the row ending at `end`, if a row ends there. Reads only the row's end, so it also
+/// serves rows too large to parse.
+fn last_row_id<H: Host>(ctx: &mut Context<'_, H>, end: u64) -> Result<Option<String>, HostError> {
+    const KEY: &[u8] = b"\"id\":\"";
+    let from = end.saturating_sub(ROW_TAIL_BYTES);
+    let len = (end - from) as usize;
+    let Some(tail) = ctx.read_file_range(INBOX, from, len)? else {
+        return Ok(None);
+    };
+    if tail.len() != len {
+        return Ok(None);
+    }
+    let Some(tail) = tail.strip_suffix(b"\n") else {
+        return Ok(None);
+    };
+    let row = tail.rsplit(|b| *b == b'\n').next().unwrap_or_default();
+    let Some(at) = row.windows(KEY.len()).rposition(|w| w == KEY) else {
+        return Ok(None);
+    };
+    let id = row[at + KEY.len()..].split(|b| *b == b'"').next();
+    Ok(id.and_then(|id| String::from_utf8(id.to_vec()).ok()))
 }
 
 /// The row starting at `offset`, without its newline and only if within [`MAX_ROW_BYTES`], and the
@@ -362,7 +394,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     let coglet = SkillsCoglet::new(config());
     let start = load_cursor(ctx)?;
-    let mut cursor = start;
+    let mut cursor = start.clone();
     let mut replies = Vec::new();
     let mut skipped = Skipped::default();
     // Timers first: an overdue one must run before a command in the same batch replaces it as lost.
@@ -432,6 +464,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         replies.push(rejected(None, &reason));
     }
     if cursor != start {
+        cursor.last_id = last_row_id(ctx, cursor.byte_cursor)?.unwrap_or_default();
         let bytes = serde_json::to_vec(&cursor).map_err(invalid)?;
         ctx.write_file(CURSOR, &bytes)?;
     }
