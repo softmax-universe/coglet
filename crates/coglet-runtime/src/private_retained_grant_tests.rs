@@ -61,7 +61,6 @@ fn retained_grant_does_not_survive_a_boot_change() {
     {
         let mut guard = node.lock();
         assert_eq!(guard.queued(), 2);
-        guard.test_clock_sample = Some(Arc::new(|| Ok(("boot-a".into(), 0))));
         guard.supervised_now().unwrap();
         guard.test_clock_sample = Some(Arc::new(|| Ok(("boot-b".into(), 5))));
         assert!(guard.fence_changed_boot_for_local_restart().unwrap());
