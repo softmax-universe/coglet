@@ -27,11 +27,6 @@ pub(super) struct EventLease {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) provenance: Option<PrivateProvenance>,
 }
-impl EventLease {
-    pub(super) fn expires(&self) -> u64 {
-        self.expires
-    }
-}
 impl RuntimeService {
     pub(super) fn validate_private_events(state: &ServiceState) -> Result<()> {
         for (ordinal, lease) in &state.private_events {

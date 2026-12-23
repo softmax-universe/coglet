@@ -10,20 +10,23 @@ fn sample(service: &mut RuntimeService, boot: &str, now: u64) {
 }
 fn session(owner: &str, now: u64) -> SurfaceSession {
     let surface = format!("surface:{}", "b".repeat(64));
-    let mut s = SurfaceSession::new(
-        crate::SurfaceBinding::new(surface.clone(), vec![owner.into()]).unwrap(),
-    );
-    for frame in [
+    let mut s =
+        SurfaceSession::new(crate::SurfaceBinding::new(surface, vec![owner.into()]).unwrap());
+    for frame in handshake(owner, now, now + 1_000_000_000) {
+        assert_eq!(s.send(&cbor(&frame).unwrap(), now), 0);
+    }
+    s
+}
+fn handshake(owner: &str, now: u64, expires: u64) -> [Value; 3] {
+    let surface = format!("surface:{}", "b".repeat(64));
+    [
         json!({"type":"hello","body":{"surface":surface,"offer":{"versions":["0.1"]},"clock":now,"correlation_id":"1".repeat(32)}}),
         json!({"type":"capabilities","body":{"revision":1,"clock":now,"entries":[
             {"name":"speech.control","events":[],"reads":[],"actions":[],"exclusive":["audio.mic","audio.speaker"],"schemas":{}},
             {"name":"speech.work","events":[],"reads":[],"actions":["speech.work_result"],"exclusive":[],"schemas":{"speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}
         ],"correlation_id":"2".repeat(32)}}),
-        json!({"type":"grants","body":{"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":now+1_000_000_000}],"correlation_id":"3".repeat(32)}}),
-    ] {
-        assert_eq!(s.send(&cbor(&frame).unwrap(), now), 0);
-    }
-    s
+        json!({"type":"grants","body":{"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":expires}],"correlation_id":"3".repeat(32)}}),
+    ]
 }
 fn fixture() -> (tempfile::TempDir, Value, RuntimeService, SurfaceSession) {
     let dir = tempfile::tempdir().unwrap();
@@ -387,7 +390,13 @@ fn reboot_expires_retained_authority_and_preserves_history() {
         assert_eq!(error, "runtime clock continuity unavailable after reboot");
     }
     assert_eq!(std::fs::read(&wal).unwrap(), prefix);
+    let (seq, old_clock) = service.state.surface_sequences.values().next().unwrap();
+    assert_eq!((*seq, *old_clock), (9, PREPARED + 1));
     assert!(service.fence_changed_boot_for_local_restart().unwrap());
+    // Killed between the two commits: the next launch still retires.
+    drop(service);
+    let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    sample(&mut service, "boot-b", 5);
     assert!(!service.fence_changed_boot_for_local_restart().unwrap());
     assert_eq!(
         service
@@ -418,18 +427,82 @@ fn reboot_expires_retained_authority_and_preserves_history() {
         .unwrap()
         .remove("retention_retired_at");
     after["clock_anchor"] = before["clock_anchor"].clone();
+    assert_eq!(after["surface_sequences"][s.surface()], json!([9, 0]));
+    after["surface_sequences"] = before["surface_sequences"].clone();
     assert_eq!(
         after, before,
-        "only the anchor and the retransmission fence change"
+        "only the anchor, adapter clocks and the retransmission fence change"
     );
-    // A real late receipt is still accepted, never invented.
+    // A real late receipt is still accepted, never invented. The adapter's clock
+    // restarted with the boot, but its sequence cannot be replayed.
+    let now = now + 1_000_000;
+    assert!(
+        service
+            .record_surface_outcome(&s, &outcome(&s, &id, 9, 5_000), now)
+            .unwrap_err()
+            .contains("rollback")
+    );
     service
-        .record_surface_outcome(&s, &outcome(&s, &id, 10, now + 1_000_000), now + 1_000_000)
+        .record_surface_outcome(&s, &outcome(&s, &id, 10, 5_000), now)
         .unwrap();
+    assert!(
+        service
+            .record_surface_outcome(&s, &outcome(&s, &id, 11, 4_999), now)
+            .is_err(),
+        "the new boot's adapter clock is monotonic again"
+    );
     sample(&mut service, "boot-c", 0);
     assert!(service.supervised_now().is_err());
     assert!(service.fence_changed_boot_for_local_restart().unwrap());
     assert!(service.supervised_now().unwrap() > now);
+}
+
+/// The complete wire path the app uses at its first launch after a reboot.
+#[test]
+fn reboot_accepts_app_frames_with_a_restarted_adapter_clock() {
+    let (dir, setup, service, _) = fixture();
+    drop(service);
+    let mut service = RuntimeService::open(&dir.path().join("wal"), &setup, 128).unwrap();
+    sample(&mut service, "boot-b", 5);
+    assert!(service.fence_changed_boot_for_local_restart().unwrap());
+    service
+        .retire_expired_dispatches_for_local_restart()
+        .unwrap();
+    let now = service.supervised_now().unwrap();
+    let owner = setup["manifest"]["id"].as_str().unwrap();
+    let id = format!("{:032x}", 10);
+    let service = Arc::new(std::sync::Mutex::new(service));
+    let epoch = service
+        .lock()
+        .unwrap()
+        .state
+        .surface_epochs
+        .values()
+        .next()
+        .map_or(1, |e| e + 1);
+    let mut s = SurfaceSession::with_service(
+        crate::SurfaceBinding::new(format!("surface:{}", "b".repeat(64)), vec![owner.into()])
+            .unwrap(),
+        service.clone(),
+    )
+    .unwrap();
+    let uptime = 5_000;
+    assert!(uptime < PREPARED);
+    let event = outcome(&s, &id, 10, uptime);
+    for mut frame in handshake(owner, uptime, now + 1_000_000_000) {
+        if frame["type"] == "grants" {
+            frame["body"]["epoch"] = json!(epoch);
+        }
+        assert_eq!(s.send(&cbor(&frame).unwrap(), now), 0, "{frame}");
+    }
+    let frame = json!({"type":"event","body":event});
+    assert_eq!(s.send(&cbor(&frame).unwrap(), now), 0);
+    assert!(!s.is_closed());
+    assert!(
+        service.lock().unwrap().state.dispatches[&id]
+            .outcome
+            .is_some()
+    );
 }
 
 #[test]
@@ -451,20 +524,41 @@ fn reboot_horizon_covers_timers_and_refuses_unsafe_state_without_writes() {
     sample(&mut service, "boot-a", 10);
     assert!(!service.fence_changed_boot_for_local_restart().unwrap());
     sample(&mut service, "boot-b", 10);
-    // A timer at the end of time must refuse, never wrap or clamp.
+    // A guest may set a timer for the end of time. It stays pending; it must
+    // neither block recovery nor drag the clock.
     service
         .state
         .runtime
         .pending_timers
         .get_mut(&"7".repeat(32))
         .unwrap()["at"] = json!(u64::MAX);
+    assert_eq!(service.retained_horizon().unwrap(), floor);
+    service.state.runtime.pending_timers.clear();
+    // An action deadline is authority: refuse, never wrap or clamp.
+    let action = json!({"deadline":u64::MAX});
+    service
+        .state
+        .runtime
+        .pending_actions
+        .insert("8".repeat(32), action);
     assert!(
         service
             .fence_changed_boot_for_local_restart()
             .unwrap_err()
             .contains("overflow")
     );
-    service.state.runtime.pending_timers.clear();
+    service
+        .state
+        .runtime
+        .pending_actions
+        .remove(&"8".repeat(32));
+    // Work staged for the next boundary counts as well.
+    let staged = &mut service.state.staged_boundary.as_mut().unwrap().runtime;
+    let action = json!({"deadline":late + 1});
+    staged.pending_actions.insert("8".repeat(32), action);
+    assert_eq!(service.retained_horizon().unwrap(), late + 1);
+    let staged = &mut service.state.staged_boundary.as_mut().unwrap().runtime;
+    staged.pending_actions.remove(&"8".repeat(32));
     service.state.runtime.unresolved_attempt = Some(json!({}));
     assert!(
         service

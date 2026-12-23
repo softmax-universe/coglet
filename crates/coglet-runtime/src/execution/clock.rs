@@ -435,8 +435,8 @@ impl RuntimeService {
         }
     }
 
-    /// Anchor a CHANGED boot past a horizon proved by the caller. Time since
-    /// this boot is added as well, so the result also exceeds known downtime.
+    /// Anchor a CHANGED boot past a horizon proved by the caller, plus time since
+    /// this boot. Time before this boot is unknown and never estimated.
     pub(super) fn fenced_boot_anchor(&self, horizon: u64) -> Result<ClockAnchor> {
         let old = self
             .state

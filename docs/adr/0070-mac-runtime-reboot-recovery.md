@@ -24,15 +24,20 @@ listener or guest runs, `softmax-runtime` handles a changed boot identity by
 expiring retained authority instead of estimating downtime:
 
 1. Compute the latest instant at which any retained state could be live: action
-   deadlines, dispatch retention, timers, guest reads, private event leases and
-   heard barriers, and at least 24 hours past the last committed time.
+   deadlines, dispatch retention and guest reads, and at least 24 hours past the
+   last committed time. Opening the WAL has already revoked private event leases
+   and heard barriers. Timers up to 30 days out count too; a later one carries no
+   authority and stays pending.
 2. Append one WAL frame whose new anchor maps the new boot to that instant plus
-   the time since boot. Overflow refuses.
+   the time since boot. Overflow refuses. The same frame resets each surface's
+   last event clock, because adapter clocks also restart with the boot. Source
+   sequences stay, so an old event still cannot be replayed.
 3. Run the existing retirement step. It stops retransmission of unresolved
    dispatches and keeps their intent, envelope, receipts and unknown outcome.
 
-Managed, browser and mail-routing runtimes and unresolved guest attempts still
-refuse, without a write. iOS, the hub policy clock, `cogletd` and the library
+Managed, contained-browser and mail-routing runtimes and unresolved guest
+attempts still refuse, without a write. Opening the WAL already stops ordinary
+browser work for good, so it does not block recovery. iOS, the hub policy clock, `cogletd` and the library
 default (`ClockMode::Device`) are unchanged. No wire, ABI or schema change.
 
 ## Alternatives
@@ -51,7 +56,9 @@ default (`ClockMode::Device`) are unchanged. No wire, ABI or schema change.
 Expiry safety holds: runtime time may run ahead of real time, never behind it
 for any retained deadline. The costs are:
 
-- Timers that were not due fire at the first launch after a reboot.
+- Timers due within the jump fire at the first launch after a reboot, even if
+  they were not due yet.
+- A guest action with a deadline near the end of the clock range still refuses.
 - An outcome the surface recorded but had not delivered stays unknown to the
   runtime. A real late receipt is still accepted.
 - `retention_retired_at` after a reboot is a conservative bound, not proof that
@@ -66,6 +73,7 @@ for any retained deadline. The costs are:
 
 - `reboot_expires_retained_authority_and_preserves_history`
 - `reboot_horizon_covers_timers_and_refuses_unsafe_state_without_writes`
+- `reboot_accepts_app_frames_with_a_restarted_adapter_clock`
 - `startup_recovers_wal_from_an_earlier_boot_only_for_the_app`
 - Existing `default_mode_still_refuses_reboot_and_keeps_anchor_bytes`
 
