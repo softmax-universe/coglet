@@ -7,7 +7,10 @@ use coglet_runtime::{
     cogent_namespace::{Address, AddressError, CogentNamespace},
     router_service,
 };
-use coglet_types::task_scope::{TaskBudget, TaskScopeRouter};
+use coglet_types::{
+    mail_routing::ErlangMailTable,
+    task_scope::{TaskBudget, TaskScopeRouter},
+};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex},
@@ -278,19 +281,24 @@ fn base() -> Value {
     case["steps"][0]["send"].clone()
 }
 
+/// The factory, coglet 2, is the one owner and may change its routes.
+fn operations(n: u32) -> Vec<&'static str> {
+    let mut all = vec!["task.submit", "build.run"];
+    all.extend((n == 2).then_some("hub.routing"));
+    all
+}
+
 fn coglet_setup(n: u32, subscriptions: &[&str]) -> Value {
     let mut setup = base();
     setup["manifest"]["id"] = json!(id(n));
     setup["manifest"]["subscriptions"] = json!(subscriptions);
-    setup["manifest"]["required_capabilities"] =
-        json!(["task.submit", "build.run", "hub.routing"]);
+    setup["manifest"]["required_capabilities"] = json!(operations(n));
     setup["manifest"]["exclusive_outputs"] = json!([]);
     setup
 }
 
 fn grants(n: u32) -> Value {
-    let operations = ["task.submit", "build.run", "hub.routing"];
-    json!({"coglet": id(n), "operations": operations, "resources": []})
+    json!({"coglet": id(n), "operations": operations(n), "resources": []})
 }
 
 fn hex32(n: u32) -> String {
@@ -550,10 +558,7 @@ impl MessageStore for Failing {
     }
     fn set_table(&self, owner: &str, source: &str, action: Option<&str>) -> Result<(), String> {
         self.inner.set_table(owner, source, action)?;
-        match self.commit {
-            true => Err("unavailable".into()),
-            false => Ok(()),
-        }
+        Err("unavailable".into())
     }
 }
 
@@ -829,6 +834,8 @@ fn addressed_and_routed_messages_have_identical_inbox_rows() {
 #[test]
 fn owner_rewires_its_children_and_recovers_from_conflict() {
     let mut world = team(&table("task", "factory"));
+    let catalog = json!([world.messages().catalog_entry()]);
+    admit_manifest(&coglet_setup(2, &[])["manifest"], &catalog, &grants(2)).unwrap();
     let (builder, tester) = (table("task", "builder"), table("task", "tester"));
     // The change takes its place in emit order among the owner's messages.
     let own = |n| send(n, "task.submit", "/factory", n);

@@ -275,10 +275,11 @@ impl CogentMessages {
             return refused(AddressError::NotFound.code());
         };
         let receiver = self.descend(member, kind, &payload)?;
-        if receiver == sender {
-            return refused(AddressError::PermissionDenied.code());
-        }
-        Ok((Ok(receiver), member == sender))
+        let resolved = match receiver == sender {
+            true => Err(AddressError::PermissionDenied.code()),
+            false => Ok(receiver),
+        };
+        Ok((resolved, member == sender))
     }
 
     /// `from` sent this coglet a message with the action's `correlation_id`.
