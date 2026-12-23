@@ -469,7 +469,10 @@ fn router_requests_stay_bounded_and_replay_exactly_over_two_hours() {
     for (now, source, kind, payload, correlation) in live.trace.clone() {
         replay.input(now, &source, &kind, payload, Some(correlation));
     }
-    assert_eq!(replay.requests, live.requests);
+    assert_eq!(
+        format!("{:?}", replay.requests),
+        format!("{:?}", live.requests)
+    );
 }
 
 #[test]
