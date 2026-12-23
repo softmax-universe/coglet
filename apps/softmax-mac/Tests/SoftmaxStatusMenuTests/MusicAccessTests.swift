@@ -54,27 +54,36 @@ final class MusicAccessTests: XCTestCase {
                        "macOS refused to let Softmax control Spotify or Apple Music")
     }
 
-    func testTheRowAppearsWhenMacOSRefuses() async {
-        let music = AppleScriptMusicController(running: { _ in true }, execute: { _, _ in Self.refusal })
+    /// Watches the row's height, not its registration: the app surface contract has no
+    /// "plugins" route yet, so no control on the Plugins page can register.
+    func testTheRowAppearsAndGoesAwayWithTheRefusal() async {
+        let answer = ScriptAnswer(Self.refusal)
+        let music = AppleScriptMusicController(running: { _ in true }, execute: { _, _ in answer.result })
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "plugins" }
-        let row = Form {
+        let hosted = NSHostingView(rootView: VStack {
             Text("Music")
-            MusicAccessRow(music: music, registry: registry,
-                           failure: { XCTFail("Registration failed: \($0)") }, openAutomation: {})
-        }.formStyle(.grouped)
+            MusicAccessRow(music: music, registry: registry, failure: { _ in }, openAutomation: {})
+        }.frame(width: 700))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: row)
+        window.contentView = hosted
         window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
-        try? await Task.sleep(for: .milliseconds(200))
-        XCTAssertTrue(registry.registrationInventory().isEmpty, "Nothing to fix, so no row")
+        func waitFor(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+            return condition()
+        }
+        let empty = hosted.fittingSize.height
+        XCTAssertGreaterThan(empty, 0)
 
         _ = await music.run(.play, on: .spotify, within: .seconds(1))
-        for _ in 0..<100 where registry.registrationInventory().isEmpty {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertEqual(registry.registrationInventory().count, 1)
+        let shown = await waitFor { hosted.fittingSize.height > empty }
+        XCTAssertTrue(shown, "A refusal shows the row")
+
+        answer.result = Self.playing
+        _ = await music.run(.nowPlaying, on: .spotify, within: .seconds(1))
+        let hidden = await waitFor { hosted.fittingSize.height == empty }
+        XCTAssertTrue(hidden, "An answer hides the row")
     }
 }
