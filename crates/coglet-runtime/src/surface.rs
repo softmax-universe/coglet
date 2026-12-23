@@ -802,7 +802,7 @@ impl SurfaceSession {
             return -2;
         }
         if let Err(error) = self.receive(raw, now) {
-            if error == OBSERVATION_BACKPRESSURE {
+            if error == OBSERVATION_BACKPRESSURE || self.awaits_inbox_drain(&error) {
                 return 1;
             }
             self.disconnect();
