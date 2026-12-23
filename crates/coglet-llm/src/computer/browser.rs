@@ -557,7 +557,9 @@ impl Session {
             }
             "browser.add_script" => {
                 self.read_page = true;
-                script::result(raw)
+                let mut out = script::result(raw);
+                self.hints.scripted(&mut out);
+                out
             }
             "browser.delete_cookies" => {
                 json!({"ok": true, "note": "Chrome does not say whether each name existed."})
@@ -785,6 +787,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("not_found" | "invalid_argument", "browser.kept") => {
             "Take the id from chrome_kept with action list."
+        }
+        ("permission_denied", "browser.kept") => {
+            "That site is marked sensitive or blocked, so its edits stay off. Say so."
         }
         (_, "browser.edit") => {
             "Some edits may have been made. Take a snapshot before you try again."

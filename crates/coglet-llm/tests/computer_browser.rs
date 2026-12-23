@@ -1378,6 +1378,43 @@ fn edits_can_be_kept_and_the_kept_ones_removed_later() {
 }
 
 #[test]
+fn a_tab_that_closes_takes_a_script_but_not_kept_edits_with_it() {
+    let edit = |edits: Value| call("chrome_edit", json!({"tab_id":7,"edits":edits}));
+    let (planner, requests, server) = provider(5, move |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://x.example/"}),
+        )]),
+        1 => calls(vec![edit(json!([{"kind":"look","look":"dark"}]))]),
+        2 => calls(vec![edit(
+            json!([{"kind":"keep","for":"site","name":"Dark"}]),
+        )]),
+        3 => calls(vec![call(
+            "chrome_add_script",
+            json!({"tab_id":7,"code":"return 1","summary":"Adds a button"}),
+        )]),
+        _ => say("Done."),
+    });
+    planner
+        .run("k", "make x.example dark", &catalog(), |cap, _| {
+            let page = page(7, 3, "Come join us");
+            Ok(match cap {
+                "browser.edit" => json!({"completed":1,"changed":1,"undoable":1,"stop":"done","snapshot":page}),
+                "browser.add_script" => json!({"tab_id":7,"nav_seq":3,"url":"https://x.example/","script":{"ok":true,"text":"1"}}),
+                _ => page,
+            })
+        })
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let told = results(&requests[4]);
+    let note = |i: usize| told[i]["note"].as_str().unwrap().to_owned();
+    assert!(note(1).contains("the edits with it"));
+    assert!(note(2).contains("The edits come back"));
+    assert!(note(3).contains("what the script added goes with it"));
+}
+
+#[test]
 fn a_file_that_was_cut_off_as_the_first_step_gets_more_room() {
     let (planner, requests, server) = provider(3, |turn, _| match turn {
         0 => {

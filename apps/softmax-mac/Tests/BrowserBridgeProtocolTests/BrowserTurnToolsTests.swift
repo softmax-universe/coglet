@@ -487,6 +487,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.refused.mutate { $0 = ["task.list_tabs": "tab is not part of this task"] }
         let outdated = await tools.perform("browser.list_tabs", [:], turn: "b")
         XCTAssertEqual(code(outdated), "extension_outdated")
+        chrome.refused.mutate { $0 = ["browser.kept": "tab is not part of this task"] }
+        let kept = await tools.perform("browser.kept", ["action": "list"], turn: "b")
+        XCTAssertEqual(code(kept), "extension_outdated")
     }
 
     func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {

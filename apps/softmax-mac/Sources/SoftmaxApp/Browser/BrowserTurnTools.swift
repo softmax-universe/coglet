@@ -224,7 +224,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || operation == "browser.save_text" || operation == "browser.watches")
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || ["browser.save_text", "browser.watches", "browser.kept"].contains(operation))
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {

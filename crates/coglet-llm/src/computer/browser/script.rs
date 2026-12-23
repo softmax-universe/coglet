@@ -16,7 +16,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Valu
         "Run JavaScript that you write in the page last shown for tab_id, once, after the person approves the code. Returns what it returned. What it adds is gone when the page reloads.",
         json!({
             "tab_id": {"type": "integer"},
-            "code": {"type": "string", "description": "The body of an async function, at most 16384 bytes, beginning with a comment that says what it does. It sees the page's elements, not the page's own variables. Return a short text that shows it found the right parts. No network, no eval, no script tags or frames, no on... attributes: use addEventListener. It can't send a form or press what sends, buys or deletes."},
+            "code": {"type": "string", "description": "The body of an async function, at most 16384 bytes, beginning with a comment that says what it does. It sees the page's elements, not the page's own variables. Return a short text that shows it found the right parts. No network, no eval, no script tags or frames, no on... attributes: use addEventListener. It can't send a form, press a key, or press what sends, buys or deletes, so call your own function instead of pressing your own button."},
             "summary": {"type": "string", "description": "One short sentence for the card: what this adds to the page."}
         }),
         json!(["tab_id", "code", "summary"]),
