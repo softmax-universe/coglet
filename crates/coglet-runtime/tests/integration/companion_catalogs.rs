@@ -15,7 +15,7 @@ const FAMILIES: [(&str, usize); 5] = [
 ];
 
 fn dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/softmax-mac/Resources/Catalogs")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/catalogs")
 }
 
 fn artifact(family: &str) -> (Vec<u8>, String) {

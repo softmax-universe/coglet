@@ -25,7 +25,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
     }
     private func catalog(legacy: Bool) throws -> String {
         let path = legacy ? surface.appendingPathComponent("Tests/SoftmaxAppSurfaceTests/Fixtures/overlay.rc9.catalog.v1.json")
-            : surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/overlay.catalog.v1.json")
+            : surface.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs/overlay.catalog.v1.json")
         return try String(contentsOf: path, encoding: .utf8)
     }
     private func record(legacy: Bool) throws -> [String: String] {
@@ -69,7 +69,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         }
         let macPins = [AppSurfaceProvisioning.legacyMacOSCatalogPin, AppSurfaceProvisioning.macOSCatalogPin]
         let macJSON = [try fixture("macos.legacy.catalog.v1.json"),
-                       try String(contentsOf: surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/macos.catalog.v1.json"), encoding: .utf8)]
+                       try String(contentsOf: surface.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs/macos.catalog.v1.json"), encoding: .utf8)]
         for (pin, json) in zip(macPins, macJSON) {
             let p = try AppSurfaceProvisioning(configuration: config([["json": json, "sha256": pin]], names: ["macos.apps"]))
             XCTAssertEqual(p.catalog?.pin, pin)

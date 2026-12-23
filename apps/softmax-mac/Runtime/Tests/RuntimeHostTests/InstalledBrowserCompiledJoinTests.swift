@@ -91,7 +91,7 @@ final class InstalledBrowserCompiledJoinTests: XCTestCase {
         let clock: @Sendable () -> UInt64 = { base + (DispatchTime.now().uptimeNanoseconds - started) / 1_000 }
         let mailbox = BrowserSurfaceMailbox(clock: clock)
         let catalogs = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         let catalog = try TrustedExtensionCatalog(json: Array(Data(contentsOf: catalogs.appendingPathComponent("browser.catalog.v1.json"))),
                                                   sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
         let store = try FileSurfaceLedger(directory: root.appendingPathComponent("sdk"), newIdentity: true)

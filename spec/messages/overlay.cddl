@@ -1,5 +1,5 @@
 ; ADR-0049 product extension (overlay); provisioned only through an ADR-0022 trusted
-; catalog (apps/softmax-mac/Resources/Catalogs/overlay.catalog.v1.json). Self-contained
+; catalog (spec/catalogs/overlay.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
 overlay = overlay-empty / overlay-state-result / overlay-point / overlay-highlight / overlay-card / overlay-image / overlay-sketch / overlay-figure / overlay-parts-result / overlay-edit / overlay-target / overlay-action / overlay-dismissed

@@ -66,7 +66,7 @@ fn browser_proof_each_independent_grant_and_current_epoch_is_mandatory() {
     let mut browser = session(
         &b.browser_adapter,
         &b.browser_executor,
-        include_bytes!("../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json"),
+        include_bytes!("../../../spec/catalogs/browser.catalog.v1.json"),
         BROWSER_PIN,
         &[
             ("browser.open", "action"),

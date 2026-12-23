@@ -84,7 +84,7 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         setup["initial_actions"] = [["id": actionID, "coglet": owner, "capability": "browser.keep",
             "args": ["tab_id": 1, "why": "result"], "deadline": 60_000_000, "correlation_id": actionID]]
         let catalogs = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         configuration["trusted_extension_catalog"] = ["json": try String(contentsOf: catalogs.appendingPathComponent("browser.catalog.v1.json"), encoding: .utf8),
             "sha256": BrowserSurfaceProvisioning.catalogPin]
         configuration["setup"] = setup; configuration["wal"] = root.appendingPathComponent("state.wal").path
