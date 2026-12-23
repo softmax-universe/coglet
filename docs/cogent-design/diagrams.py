@@ -675,7 +675,6 @@ def softmax_app() -> Svg:
         ("sep",), ("Settings\u2026", "\u2318,", False, False), ("Quit Softmax", "\u2318Q", False, False),
     ]
     y = my + 49
-    apps_y = 0
     for row in rows:
         if row[0] == "sep":
             svg.add(f'<path d="M{mx + 15} {y + 5.5}H{mx + mw - 15}" stroke="#000" stroke-opacity="0.12"/>')
@@ -685,7 +684,6 @@ def softmax_app() -> Svg:
         ink = "#FFFFFF" if hot else "#1D1D1F"
         if hot:
             svg.add(f'<rect x="{mx + 5}" y="{y}" width="{mw - 10}" height="22" rx="5" fill="#0A6CFF"/>')
-            apps_y = y
         if ticked:
             check(mx + 13, y + 12)
         t(mx + 29, y + 15, label, fill=ink)

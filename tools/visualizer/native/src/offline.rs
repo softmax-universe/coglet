@@ -113,10 +113,6 @@ pub(crate) fn replay(trace: &Value) -> Result<Value> {
 pub(crate) fn fork(trace: &Value, request: &Value, baseline: &Value) -> Result<Value> {
     fork_result(trace, request, baseline).map(|(report, _)| report)
 }
-pub(crate) fn fork_archive(trace: &Value, request: &Value) -> Result<Value> {
-    let baseline = replay(trace)?;
-    fork_result(trace, request, &baseline).map(|(_, archive)| archive)
-}
 fn fork_result(trace: &Value, request: &Value, baseline: &Value) -> Result<(Value, Value)> {
     let object = request
         .as_object()

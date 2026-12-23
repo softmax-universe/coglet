@@ -1,5 +1,4 @@
 """Common deterministic CBOR profile and bounded transport framing (no dependencies)."""
-import asyncio
 import struct
 
 MAX_FRAME = 4 * 1024 * 1024

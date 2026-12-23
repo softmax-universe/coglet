@@ -12,7 +12,6 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_LIMIT: u8 = 4;
-pub const MAX_LIMIT: u8 = 255;
 pub const DEFAULT_HOLD_CAP: usize = 64;
 pub const MAX_HOLD_CAP: usize = 64;
 pub const MAX_HELD_RECORD_BYTES: usize = 524_288;
