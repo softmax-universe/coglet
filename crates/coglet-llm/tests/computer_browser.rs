@@ -916,7 +916,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
     });
     let answer = json!({
         "app_in_front": "Google Chrome",
-        "chrome": {"tab": "open", "site": "www.wikipedia.org", "title": "Say hello",
+        "chrome": {"in_front": true, "tab": "open", "site": "www.wikipedia.org", "title": "Say hello",
             "page": {"covers": [{"kind": "banner", "where": "bottom right", "percent": 22}],
                 "selection": {"chars": 15, "in_cover": true}}},
         "clicks": [{"seconds_ago": 9, "site": "www.wikipedia.org", "kind": "text", "name": "Say hello"}],

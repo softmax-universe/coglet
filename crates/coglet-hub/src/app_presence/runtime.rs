@@ -10,7 +10,7 @@ use crate::{
 };
 use coglet_llm::computer::TurnModality;
 use coglet_proto::conversation::{OFFER_V4, Source, valid_companion_domain};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::VecDeque,

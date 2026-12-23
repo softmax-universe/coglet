@@ -93,6 +93,8 @@ public final class ScreenContextObserver {
             .map { ["seconds_ago": ago($0.at), "app": $0.app] }
         if var browser {
             rows += browser.removeValue(forKey: "clicks") as? [[String: Any]] ?? []
+            // Behind another app, the page is not what the person is looking at.
+            if let front, front.bundleID == browserBundleID { browser["in_front"] = true } else { browser.removeValue(forKey: "page") }
             result["chrome"] = browser
         }
         if !rows.isEmpty { result["clicks"] = rows }
@@ -115,16 +117,24 @@ public final class ScreenContextObserver {
         guard let name = app.localizedName, !name.isEmpty else { return nil }
         return App(bundleID: app.bundleIdentifier ?? "", name: String(name.prefix(64)))
     }
-    /// The owner of the topmost normal window there. Owners and bounds need no Screen
-    /// Recording permission; titles would, and are not read.
     private static func app(at point: CGPoint, excluding own: pid_t) -> App? {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var display = CGMainDisplayID(), count: UInt32 = 0
+        CGGetDisplaysWithPoint(point, 1, &display, &count)
+        return owner(at: point, in: windows, display: CGDisplayBounds(display), excluding: own)
+            .flatMap { NSRunningApplication(processIdentifier: $0) }.flatMap { app($0) }
+    }
+    /// The owner of the topmost window there, the menu bar and floating panels included. The
+    /// system keeps clear windows over a whole display, which are nothing to look at. Owners
+    /// and bounds need no Screen Recording permission; titles would, and are not read.
+    public nonisolated static func owner(at point: CGPoint, in windows: [[String: Any]], display: CGRect, excluding own: pid_t) -> pid_t? {
         for window in windows {
             guard let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != own,
-                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point) else { continue }
-            return NSRunningApplication(processIdentifier: pid).flatMap { app($0) }
+            if (window[kCGWindowLayer as String] as? NSNumber)?.intValue != 0, rect.contains(display) { continue }
+            return pid
         }
         return nil
     }

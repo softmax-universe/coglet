@@ -1488,11 +1488,14 @@ final class ScreenContextTests: XCTestCase {
             return clicks.recent(now: now)[0]
         }
         let clicks = [click(chrome), click(vault), click(.init(bundleID: "com.apple.finder", name: "Finder"))]
-        let browser: [String: Any] = ["tab": "open", "site": "www.wikipedia.org", "clicks": [["seconds_ago": 2, "site": "www.wikipedia.org", "kind": "link"]]]
+        let browser: [String: Any] = ["tab": "open", "site": "www.wikipedia.org", "page": ["scrolled_percent": 0], "clicks": [["seconds_ago": 2, "site": "www.wikipedia.org", "kind": "link"]]]
         let facts = ScreenContextObserver.facts(front: chrome, mouse: (chrome, now), clicks: clicks,
                                                 browser: browser, browserBundleID: chrome.bundleID, now: now)
         XCTAssertEqual(facts["app_in_front"] as? String, "Google Chrome")
-        XCTAssertEqual((facts["chrome"] as? [String: Any])?.keys.sorted(), ["site", "tab"])
+        XCTAssertEqual((facts["chrome"] as? [String: Any])?.keys.sorted(), ["in_front", "page", "site", "tab"])
+        let behind = ScreenContextObserver.facts(front: .init(bundleID: "com.apple.finder", name: "Finder"), mouse: nil, clicks: [],
+                                                 browser: browser, browserBundleID: chrome.bundleID, now: now)
+        XCTAssertEqual((behind["chrome"] as? [String: Any])?.keys.sorted(), ["site", "tab"])
         let rows = try XCTUnwrap(facts["clicks"] as? [[String: Any]])
         XCTAssertEqual(rows.map { $0["app"] as? String ?? $0["site"] as? String }, ["Finder", "www.wikipedia.org"])
         // Without the extension, the app's own note about Chrome is all there is.
@@ -1501,5 +1504,22 @@ final class ScreenContextTests: XCTestCase {
         XCTAssertEqual(plain.keys.sorted(), ["clicks"])
         XCTAssertEqual((plain["clicks"] as? [[String: Any]])?.count, 2)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(facts))
+    }
+
+    func testTheTopmostWindowOwnsThePointer() {
+        let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        func window(_ pid: Int, layer: Int, _ rect: CGRect) -> [String: Any] {
+            [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1,
+             kCGWindowBounds as String: rect.dictionaryRepresentation]
+        }
+        let windows = [window(1, layer: 25, display), window(9, layer: 3, CGRect(x: 0, y: 0, width: 300, height: 300)),
+                       window(2, layer: 24, CGRect(x: 0, y: 0, width: 1000, height: 30)), window(3, layer: 0, display)]
+        func owner(_ x: Double, _ y: Double) -> pid_t? {
+            ScreenContextObserver.owner(at: CGPoint(x: x, y: y), in: windows, display: display, excluding: 9)
+        }
+        XCTAssertEqual(owner(500, 10), 2, "the menu bar is not the window under it")
+        XCTAssertEqual(owner(500, 400), 3, "a clear system window over the display is not in the way")
+        XCTAssertEqual(owner(100, 100), 3, "Softmax's own panel is not either")
+        XCTAssertNil(owner(2000, 10))
     }
 }

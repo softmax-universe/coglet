@@ -33,14 +33,16 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   the mouse, the text of what covers the page, and what was clicked on that same tab and
   site. The rule that a turn which has read a page loses its other Mac tools applies as before.
 - The planner no longer waits for the person to say "this tab". It takes the open tab when
-  the facts show one and the request makes sense for a page. The ban on using it for any
+  the facts show that the browser is in front and the request makes sense for a page. With
+  another app in front, the facts leave out the page, and only a request that can only mean
+  a web page takes the tab. The ban on using it for any
   other request stays.
 - Clicks are kept in memory only, at most 20 for at most 10 minutes. They are never written
   to disk. Settings has one switch, "Know what I'm looking at". Off forgets them and stops
   the noting, in Chrome too. It is on by default, because the person asked for it.
 - Left out: Softmax's own windows, password managers, private browser windows, blocked sites
-  and sites that Chrome does not permit, password, payment and code fields, and what any
-  field holds. The Mac part uses no Accessibility or Screen Recording permission.
+  and sites that Chrome does not permit, password, payment and code fields, and what a
+  form field holds. Text selected in a rich editor comes with the page, as in a snapshot. The Mac part uses no Accessibility or Screen Recording permission.
 - The request to the extension is the fixed `browser.tabs` read with a host-only field in its
   private context. It starts no task and undoes no Stop, and an older extension ignores it.
 
@@ -56,6 +58,10 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
 
 - The model provider learns the app and site in front, and where recent clicks were, with
   each Computer request.
+- A site's owner chooses its host name, which is in the facts. The router keeps only the end
+  of a long one, so a name can still carry a few words, in a message marked as data.
+- If Chrome does not let the extension run in private windows, a private window in front may
+  not be seen by it. The facts can then name the site of the normal window behind.
 - A page can choose its own layout, so it can make itself look covered. That can only make
   the planner look at the page that the person already has open.
 - Outside the connected browser Softmax knows the app, not what is selected or under the
