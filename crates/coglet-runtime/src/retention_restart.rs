@@ -52,6 +52,42 @@ impl RuntimeService {
     }
 }
 
+impl RuntimeService {
+    /// PROTOTYPE: explicit restart across a boot change. The true downtime is
+    /// unknowable, so assume the worst: move past every persisted horizon.
+    pub fn fence_changed_boot_for_local_restart(&mut self) -> Result<bool> {
+        if self.state.managed.is_some() || self.state.browser_custody.contained {
+            return Err("local reboot recovery requires an unmanaged app runtime".into());
+        }
+        if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
+            return Err("local reboot recovery requires a reconciled runtime".into());
+        }
+        let mut next = self.state.clone();
+        let mut horizon = next.runtime.time;
+        for saved in next.dispatches.values() {
+            horizon = horizon.max(saved.retained_until());
+        }
+        for (values, key) in [
+            (&next.runtime.pending_actions, "deadline"),
+            (&next.runtime.pending_timers, "at"),
+        ] {
+            for value in values.values() {
+                horizon = horizon.max(value[key].as_u64().ok_or("missing persisted horizon")?);
+            }
+        }
+        let Some(anchor) = self.fenced_boot_anchor(horizon)? else {
+            return Ok(false);
+        };
+        next.clock_anchor = Some(anchor);
+        self.store.commit(
+            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+            None,
+        )?;
+        self.state = next;
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 #[path = "retention_restart_tests.rs"]
 mod tests;

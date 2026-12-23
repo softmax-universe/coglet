@@ -427,6 +427,26 @@ impl RuntimeService {
         }
     }
 
+    /// PROTOTYPE: anchor for a CHANGED boot at a caller-proved expiry horizon.
+    pub(super) fn fenced_boot_anchor(&self, horizon: u64) -> Result<Option<ClockAnchor>> {
+        let Some(old) = &self.state.clock_anchor else {
+            return Ok(None);
+        };
+        let (boot, micros) = self.clock_sample()?;
+        if boot == old.boot {
+            return Ok(None);
+        }
+        Ok(Some(ClockAnchor {
+            boot,
+            boot_micros: micros,
+            runtime_micros: horizon
+                .max(old.runtime_micros)
+                .checked_add(micros)
+                .ok_or("runtime clock overflow")?,
+            wall_micros: None,
+        }))
+    }
+
     fn clock_sample(&self) -> Result<(String, u64)> {
         #[cfg(any(test, feature = "integration-test-support"))]
         if let Some(sample) = &self.test_clock_sample {

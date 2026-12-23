@@ -367,3 +367,67 @@ fn retention_restart_requires_existing_epoch_and_preserves_browser_boundary() {
     );
     assert_eq!(std::fs::read(&wal).unwrap(), prefix);
 }
+
+#[test]
+fn reboot_prototype_fences_and_preserves_history() {
+    let (dir, setup, service, _) = fixture();
+    let wal = dir.path().join("wal");
+    let prefix = std::fs::read(&wal).unwrap();
+    let before = serde_json::to_value(&service.state).unwrap();
+    drop(service);
+    let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    // Reproduction: a new boot whose uptime is shorter than the old one.
+    sample(&mut service, "boot-b", 5);
+    for error in [
+        service
+            .retire_expired_dispatches_for_local_restart()
+            .unwrap_err(),
+        service.supervised_now().unwrap_err(),
+    ] {
+        assert_eq!(error, "runtime clock continuity unavailable after reboot");
+    }
+    assert_eq!(std::fs::read(&wal).unwrap(), prefix);
+    assert!(service.fence_changed_boot_for_local_restart().unwrap());
+    assert!(!service.fence_changed_boot_for_local_restart().unwrap());
+    assert_eq!(
+        service
+            .retire_expired_dispatches_for_local_restart()
+            .unwrap(),
+        1
+    );
+    let now = service.supervised_now().unwrap();
+    assert!(now >= DEADLINE + 86_400_000_000);
+    let owner = setup["manifest"]["id"].as_str().unwrap();
+    let s = session(owner, now);
+    assert!(
+        service
+            .next_dispatch(&s, &Default::default(), now)
+            .unwrap()
+            .is_none()
+    );
+    assert!(std::fs::read(&wal).unwrap().starts_with(&prefix));
+    drop(service);
+    let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    sample(&mut service, "boot-b", 1_000_005);
+    assert_eq!(service.supervised_now().unwrap(), now + 1_000_000);
+    let mut after = serde_json::to_value(&service.state).unwrap();
+    let id = format!("{:032x}", 10);
+    after["dispatches"][&id]["stopped"] = json!(false);
+    after["dispatches"][&id]
+        .as_object_mut()
+        .unwrap()
+        .remove("retention_retired_at");
+    after["clock_anchor"] = before["clock_anchor"].clone();
+    assert_eq!(
+        after, before,
+        "only the anchor and the retransmission fence change"
+    );
+    // A real late receipt is still accepted, never invented.
+    service
+        .record_surface_outcome(&s, &outcome(&s, &id, 10, now + 1_000_000), now + 1_000_000)
+        .unwrap();
+    sample(&mut service, "boot-c", 0);
+    assert!(service.supervised_now().is_err());
+    assert!(service.fence_changed_boot_for_local_restart().unwrap());
+    assert!(service.supervised_now().unwrap() > now);
+}
