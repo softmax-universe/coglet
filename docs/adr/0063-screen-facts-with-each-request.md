@@ -17,8 +17,9 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
 
 ## Decision
 
-- Before it plans a request, the router asks the app for `context.now`. It waits at most
-  1.5 seconds and goes on without an answer. This is a capability that the app registers,
+- The router asks the app for `context.now` as a request arrives, since the request may then
+  wait for an earlier one or for the voice clean-up while the person moves on. Planning
+  waits at most 1.5 seconds for the answer and goes on without it. This is a capability that the app registers,
   but the planner never offers it to the model as a tool.
 - The answer holds facts, and no words written by a page or a document:
   - the app in front, and the app under the mouse;
@@ -37,6 +38,13 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
   another app in front, the facts leave out the page, and only a request that can only mean
   a web page takes the tab. The ban on using it for any
   other request stays.
+- With a page in front, the message with the facts also says to take the open tab. A reply
+  that still asks which tab or page is meant, or for certain words, before any tool was
+  used is sent back to the model once. It costs one more model call, only for such replies.
+- If the tab taken is on another site than the one the request was made from, the planner
+  is told that the person has moved on.
+- The conversation keeps, with each of its last 8 requests, the site or app that the person
+  was looking at then, so that a follow-up can mean it. It ends with the conversation.
 - Clicks are kept in memory only, at most 20 for at most 10 minutes. They are never written
   to disk. Settings has one switch, "Know what I'm looking at". Off forgets them and stops
   the noting, in Chrome too. It is on by default, because the person asked for it.
