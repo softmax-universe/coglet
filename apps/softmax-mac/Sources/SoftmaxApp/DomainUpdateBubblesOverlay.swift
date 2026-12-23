@@ -3,84 +3,21 @@ import QuartzCore
 import SwiftUI
 import SoftmaxCore
 
-struct DomainUpdateCrownBubble: Equatable, Identifiable, Sendable {
-    let id: String
-    let domain: String
-    let badge: HubPresenceBadge
-    let domainTotalCount: Int
-    let slotIndex: Int
-    let overflowCount: Int?
-    let arcYOffset: CGFloat
-
-    var accessibilityLabel: String {
-        "\(badge.label) update (\(domainTotalCount) unread), click to open"
-    }
-}
-
 enum DomainUpdateBubblesLayout {
-    static let maxBubblesPerDomain = 3
-    static let maxTotalBubbles = 5
-    static let bubbleDiameter: CGFloat = 32
-    static let bubbleSpacing: CGFloat = 8
-    static let arcFlankDrop: CGFloat = 6
     static let maxBobAmplitude: CGFloat = 2
-    static let glowAndShadowBleed: CGFloat = 14
-    static let horizontalPadding: CGFloat = 18
-    static let panelHeight: CGFloat = 76
     static let overheadGap: CGFloat = 0
-    /// Bubbles tuck toward the icons; both rows carry transparent glow padding.
-    static let rowOverlap: CGFloat = 18
 
-    static func expand(_ updates: [HubPendingDomainUpdate]) -> [DomainUpdateCrownBubble] {
-        let eligible = updates.filter { $0.count > 0 }
-        guard !eligible.isEmpty else { return [] }
-        let selected = Array(eligible.prefix(maxTotalBubbles))
-        var allocations = Array(repeating: 1, count: selected.count)
-        var remaining = maxTotalBubbles - selected.count
-        for index in selected.indices where remaining > 0 {
-            let cap = min(selected[index].count, maxBubblesPerDomain)
-            let extra = min(max(0, cap - allocations[index]), remaining)
-            allocations[index] += extra
-            remaining -= extra
-        }
-        var raw: [(domain: String, badge: HubPresenceBadge, total: Int, slot: Int, overflow: Int?)] = []
-        for (index, item) in selected.enumerated() {
-            let slots = allocations[index]
-            for slot in 0..<slots {
-                let overflow = (slot == slots - 1 && item.count > slots) ? (item.count - slots) : nil
-                raw.append((item.domain, item.badge, item.count, slot, overflow))
-            }
-        }
-        let count = raw.count
-        let mid = Double(count - 1) / 2.0
-        return raw.enumerated().map { index, entry in
-            let arcY: CGFloat
-            if count >= 3 && mid > 0 {
-                let norm = abs(Double(index) - mid) / mid
-                arcY = CGFloat(norm * norm) * arcFlankDrop
-            } else {
-                arcY = 0
-            }
-            return DomainUpdateCrownBubble(
-                id: "\(entry.domain)#\(entry.slot)",
-                domain: entry.domain,
-                badge: entry.badge,
-                domainTotalCount: entry.total,
-                slotIndex: entry.slot,
-                overflowCount: entry.overflow,
-                arcYOffset: arcY
-            )
-        }
+    static func panelSize(icons: [CompanionAppIcon], bubblesHeight: CGFloat) -> CGSize {
+        let iconWidth = CompanionIconLayout.rowWidth(icons)
+        guard bubblesHeight > 0 else { return CGSize(width: iconWidth, height: CompanionIconLayout.rowHeight) }
+        return CGSize(width: max(UnreadBubblesView.width + UnreadBubblesView.margin * 2, iconWidth),
+                      height: CompanionIconLayout.rowHeight + min(bubblesHeight, UnreadBubblesView.maxHeight))
     }
 
-    static func panelSize(icons: [CompanionAppIcon], bubbleCount count: Int) -> CGSize {
-        let iconWidth = CompanionIconLayout.rowWidth(icons)
-        guard count > 0 else { return CGSize(width: iconWidth, height: CompanionIconLayout.rowHeight) }
-        let width = CGFloat(count) * bubbleDiameter
-            + CGFloat(max(0, count - 1)) * bubbleSpacing
-            + horizontalPadding * 2
-        return CGSize(width: max(width, iconWidth),
-                      height: CompanionIconLayout.rowHeight + panelHeight - rowOverlap)
+    /// Keeps the icons over the head when a screen edge pushes the wider bubbles aside.
+    static func iconOffset(anchor: CGRect, frame: CGRect, icons: [CompanionAppIcon]) -> CGFloat {
+        let slack = max(0, (frame.width - CompanionIconLayout.rowWidth(icons)) / 2)
+        return min(max(anchor.midX - frame.midX, -slack), slack)
     }
 }
 
@@ -101,16 +38,19 @@ final class DomainUpdateBubblesState: ObservableObject {
     @Published var icons: [CompanionAppIcon] = []
     /// Native app icons by `CompanionAppIcon.id`; missing entries draw a fallback tile.
     @Published var images: [String: NSImage] = [:]
-    /// Bubbles for the expanded app only; empty while collapsed.
-    @Published var bubbles: [DomainUpdateCrownBubble] = []
-    @Published var expandedID: String?
+    /// Bubbles for one app: the one in front, or the one whose icon was clicked.
+    @Published var unread: UnreadBubbles?
+    @Published var bubblesHeight: CGFloat = 0
+    @Published var iconOffset: CGFloat = 0
     /// No room above the head: rows are mirrored so icons stay nearest to it.
     @Published var isBelowHead = false
 }
 
-/// Icons for the apps the cogent is using; clicking one brings its app forward.
-/// Floating app icons above Babybear, foreground app largest and in front. A dot marks unread
-/// updates; clicking that icon expands them as bubbles, and clicking a bubble opens them as a reply.
+/// Floating icons above Babybear for the apps the cogent is using, foreground app largest and in
+/// front; clicking one brings its app forward. The foreground app shows its unread updates as
+/// dismissible bubbles. Another app has a dot instead, and clicking its icon shows its bubbles.
+/// Clicking the icon again hides them until something new arrives; clicking a bubble opens the
+/// app's updates as a reply.
 /// The panel is excluded from `SoftmaxApp.appWindows` and screen capture.
 @MainActor
 final class DomainUpdateBubblesOverlay {
@@ -120,6 +60,13 @@ final class DomainUpdateBubblesOverlay {
     private var reduceMotionObserver: NSObjectProtocol?
     private var lastInput: (apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?)?
     private var imagePIDs: [String: Int32] = [:]
+    /// App whose icon was clicked to show its bubbles, until another app comes to the front.
+    private var pickedDomain: String?
+    /// App whose stack is open.
+    private var openStack: String?
+    /// Updates as they were when the user hid their bubbles.
+    private var hidden: [String: HubPendingDomainUpdate] = [:]
+    private var measured: (unread: UnreadBubbles, scale: Double)?
     /// Expanding or collapsing changes the space the chat bubble must clear.
     var onLayoutChange: (() -> Void)?
     var bringToFront: @MainActor (RunningCompanionApp) -> Void = DomainUpdateBubblesOverlay.activate
@@ -159,7 +106,8 @@ final class DomainUpdateBubblesOverlay {
     }
 
     private func syncFloatAnimation() {
-        guard isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        // Text and close buttons hold still.
+        guard isVisible, state.unread == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             floatingView?.layer?.removeAnimation(forKey: Self.floatKey)
             return
         }
@@ -167,16 +115,15 @@ final class DomainUpdateBubblesOverlay {
     }
 
     func sync(apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?) {
+        if let lastInput, lastInput.apps.foreground != apps.foreground { pickedDomain = nil }
         lastInput = (apps, updates, anchor)
         let icons = CompanionApps.icons(context: apps, pending: updates)
         syncImages(icons)
         if state.icons != icons { state.icons = icons }
         syncReadoutEscapeMonitor()
         let shown = !icons.isEmpty && (model.faceHost.visible || model.orbEnabled) && anchor != nil
-        let expandedUpdate = shown ? icons.first { $0.id == state.expandedID }?.pending : nil
-        if expandedUpdate == nil, state.expandedID != nil { state.expandedID = nil }
-        let bubbles = DomainUpdateBubblesLayout.expand(expandedUpdate.map { [$0] } ?? [])
-        if state.bubbles != bubbles { state.bubbles = bubbles }
+        hidden = hidden.filter { domain, _ in updates.contains { $0.domain == domain } }
+        syncBubbles(shown ? bubbleUpdate(icons) : nil)
         guard shown, let anchor else {
             panel?.orderOut(nil)
             syncFloatAnimation()
@@ -184,7 +131,7 @@ final class DomainUpdateBubblesOverlay {
         }
         let target = ensurePanel()
         syncPanelAppearance(target)
-        let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubbleCount: bubbles.count)
+        let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubblesHeight: state.bubblesHeight)
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
         if let visibleFrame = screen?.visibleFrame {
@@ -196,18 +143,68 @@ final class DomainUpdateBubblesOverlay {
             )
             let below = frame.midY < anchor.midY
             if state.isBelowHead != below { state.isBelowHead = below }
+            let offset = DomainUpdateBubblesLayout.iconOffset(anchor: anchor, frame: frame, icons: icons)
+            if state.iconOffset != offset { state.iconOffset = offset }
             if target.frame != frame { target.setFrame(frame, display: true) }
         }
         if !target.isVisible { target.orderFrontRegardless() }
         syncFloatAnimation()
     }
 
-    /// Brings the app forward, and expands or collapses its unread updates. Icons without any
-    /// only collapse.
+    private func bubbleUpdate(_ icons: [CompanionAppIcon]) -> HubPendingDomainUpdate? {
+        if let picked = icons.first(where: { $0.pending != nil && $0.pending?.domain == pickedDomain }) { return picked.pending }
+        guard let update = icons.first(where: \.isForeground)?.pending, update.count > 0 else { return nil }
+        if let earlier = hidden[update.domain], !update.hasNews(since: earlier) { return nil }
+        return update
+    }
+
+    private func syncBubbles(_ update: HubPendingDomainUpdate?) {
+        if openStack != nil, openStack != update?.domain { openStack = nil }
+        let unread = update.map { UnreadBubbles($0, expanded: openStack == $0.domain) }
+        if unread?.isExpanded != true { openStack = nil }
+        if state.unread != unread { state.unread = unread }
+        guard let unread else {
+            measured = nil
+            if state.bubblesHeight != 0 { state.bubblesHeight = 0 }
+            return
+        }
+        // Measuring lays the text out, so do it only when the text or its size changed.
+        let scale = UserDefaults.standard.double(forKey: "textScale")
+        guard measured?.unread != unread || measured?.scale != scale else { return }
+        measured = (unread, scale)
+        state.bubblesHeight = UnreadBubblesView.naturalHeight(unread)
+    }
+
+    /// Brings the app forward, and shows or hides its unread updates.
     func selectIcon(_ id: String) {
-        if let app = state.icons.first(where: { $0.id == id })?.app { bringToFront(app) }
-        let hasUnread = state.icons.contains { $0.id == id && $0.unread > 0 }
-        state.expandedID = hasUnread && state.expandedID != id ? id : nil
+        let icon = state.icons.first { $0.id == id }
+        if let app = icon?.app { bringToFront(app) }
+        pickedDomain = nil
+        if let update = icon?.pending {
+            if state.unread?.domain == update.domain {
+                hidden[update.domain] = update
+            } else {
+                hidden[update.domain] = nil
+                pickedDomain = update.domain
+            }
+        }
+        resync()
+    }
+
+    func setStackExpanded(_ expanded: Bool) {
+        openStack = expanded ? state.unread?.domain : nil
+        resync()
+    }
+
+    /// An older router cannot drop single updates, so its summary only hides.
+    func dismiss(_ id: String) {
+        guard let domain = state.unread?.domain else { return }
+        guard id.isEmpty else {
+            model.dismissDomainUpdates(domain: domain, ids: [id])
+            return
+        }
+        hidden[domain] = lastInput?.updates.first { $0.domain == domain }
+        pickedDomain = nil
         resync()
     }
 
@@ -226,7 +223,7 @@ final class DomainUpdateBubblesOverlay {
     }
 
     func selectDomain(_ domain: String) {
-        state.expandedID = nil
+        pickedDomain = nil
         model.consumeDomainUpdates(domain: domain)
         resync()
     }
@@ -270,8 +267,8 @@ final class DomainUpdateBubblesOverlay {
 
     func shutdown() {
         disarmReadoutEscapeMonitor()
-        state.icons = []; state.images = [:]; state.bubbles = []; state.expandedID = nil
-        lastInput = nil; imagePIDs = [:]
+        state.icons = []; state.images = [:]; state.unread = nil; state.bubblesHeight = 0
+        lastInput = nil; imagePIDs = [:]; pickedDomain = nil; openStack = nil; hidden = [:]; measured = nil
         if let panel {
             panel.orderOut(nil)
             SoftmaxWindowExclusionRegistry.shared.unregister(panel)
@@ -300,10 +297,18 @@ final class DomainUpdateBubblesOverlay {
         created.isReleasedWhenClosed = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let hosting = FirstMouseHostingView(
-            rootView: DomainUpdateBubblesView(
-                state: state,
-                onSelectIcon: { [weak self] in self?.selectIcon($0) },
-                onSelectDomain: { [weak self] in self?.selectDomain($0) })
+            rootView: SoftmaxWindowRoot {
+                DomainUpdateBubblesView(
+                    state: state,
+                    onSelectIcon: { [weak self] in self?.selectIcon($0) },
+                    actions: .init(
+                        dismiss: { [weak self] in self?.dismiss($0) },
+                        open: { [weak self] in
+                            guard let self, let domain = self.state.unread?.domain else { return }
+                            self.selectDomain(domain)
+                        },
+                        setExpanded: { [weak self] in self?.setStackExpanded($0) }))
+            }
         )
         hosting.sizingOptions = []
         hosting.wantsLayer = true
@@ -380,7 +385,7 @@ final class DomainUpdateBubblesOverlay {
 struct DomainUpdateBubblesView: View {
     @ObservedObject var state: DomainUpdateBubblesState
     let onSelectIcon: (String) -> Void
-    let onSelectDomain: (String) -> Void
+    let actions: UnreadBubblesActions
     @AppStorage("appearance") private var appearance = "System"
     @Environment(\.colorScheme) private var systemScheme
 
@@ -393,12 +398,12 @@ struct DomainUpdateBubblesView: View {
     }
 
     var body: some View {
-        VStack(spacing: -DomainUpdateBubblesLayout.rowOverlap) {
+        VStack(spacing: 0) {
             if state.isBelowHead {
                 iconRow
-                if !state.bubbles.isEmpty { bubbleRow }
+                bubbles
             } else {
-                if !state.bubbles.isEmpty { bubbleRow }
+                bubbles
                 iconRow
             }
         }
@@ -412,7 +417,7 @@ struct DomainUpdateBubblesView: View {
             ForEach(Array(zip(state.icons, slots).enumerated()), id: \.element.0.id) { index, item in
                 let (icon, slot) = item
                 CompanionAppIconButton(icon: icon, image: state.images[icon.id], diameter: slot.diameter,
-                                       isExpanded: state.expandedID == icon.id, isDark: effectiveDark,
+                                       isExpanded: icon.pending != nil && state.unread?.domain == icon.pending?.domain, isDark: effectiveDark,
                                        action: { onSelectIcon(icon.id) })
                     // SwiftUI's y grows downward from the row's middle.
                     .offset(x: slot.center.x, y: CompanionIconLayout.rowHeight / 2 - slot.center.y)
@@ -420,21 +425,15 @@ struct DomainUpdateBubblesView: View {
             }
         }
         .frame(width: CompanionIconLayout.rowWidth(state.icons), height: CompanionIconLayout.rowHeight)
+        .offset(x: state.iconOffset)
         .zIndex(1)
     }
 
-    private var bubbleRow: some View {
-        HStack(spacing: DomainUpdateBubblesLayout.bubbleSpacing) {
-            ForEach(state.bubbles) { bubble in
-                DomainUpdateBubbleButton(
-                    bubble: bubble,
-                    isDark: effectiveDark,
-                    action: { onSelectDomain(bubble.domain) }
-                )
-                .offset(y: bubble.arcYOffset)
-            }
+    @ViewBuilder private var bubbles: some View {
+        if let unread = state.unread {
+            UnreadBubblesView(unread: unread, isBelowHead: state.isBelowHead,
+                              contentHeight: state.bubblesHeight, actions: actions)
         }
-        .frame(height: DomainUpdateBubblesLayout.panelHeight)
     }
 }
 
@@ -453,7 +452,7 @@ private struct CompanionAppIconButton: View {
                 .frame(width: diameter, height: diameter)
                 .shadow(color: .black.opacity(isDark ? 0.5 : 0.28), radius: 2.5, x: 0, y: 1.5)
                 .overlay(alignment: .topTrailing) {
-                    if icon.unread > 0 {
+                    if icon.unread > 0, !isExpanded {
                         let dot = max(9, diameter * 0.3)
                         Circle().fill(Color(red: 1.0, green: 0.23, blue: 0.19))
                             .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
@@ -524,93 +523,5 @@ private struct BlockTile: View {
             .clipShape(RoundedRectangle(cornerRadius: proxy.size.width * 0.2, style: .continuous))
             .padding(inset)
         }
-    }
-}
-
-private struct DomainUpdateBubbleButton: View {
-    let bubble: DomainUpdateCrownBubble
-    let isDark: Bool
-    let action: () -> Void
-
-    private static let symbolInk = Color(red: 0.14, green: 0.08, blue: 0.02)
-    private static let coreCenter = Color(red: 1.0, green: 0.91, blue: 0.52)
-    private static let coreEdge = Color(red: 0.96, green: 0.62, blue: 0.13)
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 1.0, green: 0.78, blue: 0.24).opacity(isDark ? 0.46 : 0.34),
-                                Color(red: 1.0, green: 0.68, blue: 0.12).opacity(0.0)
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 22
-                        )
-                    )
-                    .frame(width: 42, height: 42)
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Self.coreCenter, Self.coreEdge],
-                            center: UnitPoint(x: 0.38, y: 0.32),
-                            startRadius: 2,
-                            endRadius: 18
-                        )
-                    )
-                    .frame(
-                        width: DomainUpdateBubblesLayout.bubbleDiameter,
-                        height: DomainUpdateBubblesLayout.bubbleDiameter
-                    )
-                    .overlay(
-                        Circle().strokeBorder(
-                            isDark
-                                ? Color.white.opacity(0.88)
-                                : Color(red: 0.48, green: 0.26, blue: 0.02).opacity(0.88),
-                            lineWidth: 1.5
-                        )
-                    )
-                    .shadow(
-                        color: isDark
-                            ? Color(red: 1.0, green: 0.73, blue: 0.18).opacity(0.65)
-                            : Color(red: 0.72, green: 0.40, blue: 0.04).opacity(0.42),
-                        radius: 5,
-                        x: 0,
-                        y: isDark ? 0 : 1.5
-                    )
-                Text(bubble.badge.symbol)
-                    .font(.system(size: bubble.badge.symbol.count > 1 ? 12 : 15, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Self.symbolInk)
-            }
-            .frame(
-                width: DomainUpdateBubblesLayout.bubbleDiameter,
-                height: DomainUpdateBubblesLayout.bubbleDiameter
-            )
-            .overlay(alignment: .topTrailing) {
-                if let overflow = bubble.overflowCount {
-                    Text("+\(overflow)")
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 4.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color(red: 0.16, green: 0.10, blue: 0.03))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(Self.coreCenter, lineWidth: 1)
-                        )
-                        .offset(x: 6, y: -5)
-                }
-            }
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(bubble.accessibilityLabel)
-        .accessibilityIdentifier("update_bubble.\(bubble.domain).\(bubble.slotIndex)")
     }
 }

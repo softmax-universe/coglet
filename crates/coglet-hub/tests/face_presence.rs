@@ -517,6 +517,7 @@ async fn v4_pending_updates_strip_for_v3_and_replay_intact_for_v4() {
                 label: "Minecraft".into(),
             },
             count,
+            items: vec![],
         }]
     };
 
@@ -541,6 +542,7 @@ async fn v4_pending_updates_strip_for_v3_and_replay_intact_for_v4() {
                         label: "Computer".into(),
                     },
                     count: 1,
+                    items: vec![],
                 }],
             )
             .await
@@ -632,6 +634,86 @@ async fn v4_pending_updates_strip_for_v3_and_replay_intact_for_v4() {
             domain: "minecraft".into(),
             turn_id: "consume-turn-1".into(),
             generation: handle.generation(),
+        }
+    );
+    host.close().await;
+}
+
+#[tokio::test]
+async fn v6_carries_unread_text_and_accepts_dismissals_that_v5_may_not() {
+    use coglet_proto::conversation::{OFFER_V5, OFFER_V6, PendingDomainUpdate, UnreadUpdate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (dev, _) = device().await;
+    let mut host = FacePresenceHost::bind_with_versions(
+        FacePresenceConfig {
+            secret_key: load_or_create_identity(&dir.path().join("identity")).unwrap(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            paired_device: dev.id(),
+            store_path: dir.path().join("presence.db"),
+            face_coglet: DEFAULT_FACE_COGLET_ID.to_owned(),
+            tts: None,
+        },
+        &OFFER_V6,
+    )
+    .await
+    .unwrap();
+    let handle = host.handle();
+    let mut inbound = host.take_inbound().unwrap();
+    let pending = |items: Vec<UnreadUpdate>| {
+        vec![PendingDomainUpdate {
+            domain: "minecraft".into(),
+            badge: PresenceBadge {
+                symbol: "M".into(),
+                label: "Minecraft".into(),
+            },
+            count: 1,
+            items,
+        }]
+    };
+    let full = pending(vec![UnreadUpdate {
+        id: "a1".into(),
+        text: "Creeper nearby".into(),
+    }]);
+    handle
+        .send_presence_update_with_pending(1, "computer", None, full.clone())
+        .await
+        .unwrap();
+    async fn replayed(c: &mut Conversation) -> Vec<PendingDomainUpdate> {
+        match tokio::time::timeout(Duration::from_secs(5), c.next())
+            .await
+            .unwrap()
+        {
+            Some(Message::PresenceUpdate {
+                pending_updates, ..
+            }) => pending_updates,
+            other => panic!("{other:?}"),
+        }
+    }
+    let dismiss = Message::DismissDomainUpdates {
+        domain: "minecraft".into(),
+        ids: vec!["a1".into()],
+    };
+
+    let mut v5 = connect(&dev, &host, &OFFER_V5).await;
+    wait_present(&handle, true).await;
+    assert_eq!(replayed(&mut v5).await, pending(vec![]));
+    conversation::write(&mut v5.send, &dismiss).await.unwrap();
+    wait_present(&handle, false).await;
+    drop(v5);
+
+    let mut v6 = connect(&dev, &host, &OFFER_V6).await;
+    wait_present(&handle, true).await;
+    assert_eq!(replayed(&mut v6).await, full);
+    conversation::write(&mut v6.send, &dismiss).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), inbound.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        FaceInbound::DismissUpdates {
+            domain: "minecraft".into(),
+            ids: vec!["a1".into()],
         }
     );
     host.close().await;

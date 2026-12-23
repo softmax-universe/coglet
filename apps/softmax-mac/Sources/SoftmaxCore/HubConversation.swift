@@ -7,12 +7,19 @@ public struct HubPresenceBadge: Equatable, Sendable {
     public let label: String
     public init(symbol: String, label: String) { self.symbol = symbol; self.label = label }
 }
+public struct HubUnreadUpdate: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let text: String
+    public init(id: String, text: String) { self.id = id; self.text = text }
+}
 public struct HubPendingDomainUpdate: Equatable, Sendable {
     public let domain: String
     public let badge: HubPresenceBadge
     public let count: Int
-    public init(domain: String, badge: HubPresenceBadge, count: Int) {
-        self.domain = domain; self.badge = badge; self.count = count
+    /// Conversation v6: newest first, possibly fewer than `count`. Empty from an older router.
+    public let items: [HubUnreadUpdate]
+    public init(domain: String, badge: HubPresenceBadge, count: Int, items: [HubUnreadUpdate] = []) {
+        self.domain = domain; self.badge = badge; self.count = count; self.items = items
     }
 }
 public enum HubConversationEvent: Sendable {
@@ -35,6 +42,8 @@ public enum HubConversationEvent: Sendable {
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws
     func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws
     func consumeDomainUpdates(domain: String, turnID: String) throws
+    /// Conversation v6: drop unread updates the user closed, without a reply.
+    func dismissDomainUpdates(domain: String, ids: [String]) throws
     /// Whether replies should arrive as audio; a v5 router sends text alone otherwise.
     func replyModeChanged(audio: Bool) throws
 }
@@ -48,6 +57,7 @@ public extension ConversationHubLink {
     func consumeDomainUpdates(domain: String, turnID: String) throws {
         throw HubError.unavailable
     }
+    func dismissDomainUpdates(domain: String, ids: [String]) throws { throw HubError.unavailable }
 }
 public struct ForegroundSnapshot: Equatable, Sendable {
     public let seq: UInt64

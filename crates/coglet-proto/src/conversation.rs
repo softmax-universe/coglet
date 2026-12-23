@@ -10,6 +10,8 @@
 //! `ConsumeDomainUpdates`.
 //! v5 lets the device show replies as text: `SpeechCaption` carries the words of
 //! the audio chunk that follows, and `ReplyMode` says whether audio is wanted.
+//! v6 lets the device show unread updates themselves: `pending_updates` entries
+//! carry `items`, and `DismissDomainUpdates` clears single ones without speech.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -26,6 +28,7 @@ pub const VERSION_V2: u32 = 2;
 pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
+pub const VERSION_V6: u32 = 6;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -36,7 +39,15 @@ pub const OFFER_V3: [u32; 3] = [VERSION_V1, VERSION_V2, VERSION_V3];
 pub const OFFER_V4: [u32; 4] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4];
 /// Versions a v5-capable peer offers, lowest first.
 pub const OFFER_V5: [u32; 5] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5];
+/// Versions a v6-capable peer offers, lowest first.
+pub const OFFER_V6: [u32; 6] = [
+    VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
+];
 pub const MAX_FRAME: usize = 16 * 1024;
+/// Most `UnreadUpdate`s one domain lists, and one `DismissDomainUpdates` names.
+pub const MAX_UNREAD_ITEMS: usize = 16;
+/// Maximum UTF-8 bytes in `UnreadUpdate.text`.
+pub const MAX_UNREAD_TEXT: usize = 512;
 /// Maximum raw PCM bytes per `SpeechAudio` frame (100 ms @ 24 kHz s16le mono).
 pub const MAX_AUDIO_BYTES: usize = 4800;
 
@@ -124,6 +135,12 @@ pub enum Message {
     ReplyMode {
         audio: bool,
     },
+    /// v6, device -> hub: the user has seen and closed these unread updates. The hub
+    /// drops them without speaking and answers with a `PresenceUpdate`.
+    DismissDomainUpdates {
+        domain: String,
+        ids: Vec<String>,
+    },
 }
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,12 +179,45 @@ pub struct PendingDomainUpdate {
     pub domain: String,
     pub badge: PresenceBadge,
     pub count: u32,
+    /// v6: newest first. Fewer than `count` when the frame has no room for all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<UnreadUpdate>,
+}
+/// One unread update, as text to show and an id to dismiss it by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnreadUpdate {
+    pub id: String,
+    pub text: String,
+}
+impl UnreadUpdate {
+    pub fn valid(&self) -> bool {
+        valid_id(&self.id)
+            && !self.text.trim().is_empty()
+            && self.text.len() <= MAX_UNREAD_TEXT
+            && !self.text.chars().any(char::is_control)
+    }
+}
+/// Unique, valid and at most `MAX_UNREAD_ITEMS`.
+fn valid_unread_ids<'a>(ids: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut ids = ids;
+    ids.all(|id| valid_id(id) && seen.insert(id)) && seen.len() <= MAX_UNREAD_ITEMS
+}
+fn valid_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 impl PendingDomainUpdate {
     pub fn valid(&self) -> bool {
         valid_companion_domain(&self.domain)
             && self.badge.valid()
             && (1..=256).contains(&self.count)
+            && self.items.len() <= self.count as usize
+            && self.items.iter().all(UnreadUpdate::valid)
+            && valid_unread_ids(self.items.iter().map(|i| i.id.as_str()))
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -186,15 +236,10 @@ pub struct Mood {
 
 impl Message {
     pub fn valid(&self) -> bool {
-        let id = |s: &str| {
-            !s.is_empty()
-                && s.len() <= 128
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        };
+        let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V5).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V6).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -229,6 +274,11 @@ impl Message {
             }
             Self::ConsumeDomainUpdates { domain, turn_id } => {
                 valid_companion_domain(domain) && id(turn_id)
+            }
+            Self::DismissDomainUpdates { domain, ids } => {
+                valid_companion_domain(domain)
+                    && !ids.is_empty()
+                    && valid_unread_ids(ids.iter().map(String::as_str))
             }
             Self::ConversationTurn {
                 text,
@@ -411,7 +461,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=5).
+    /// Negotiated version (1..=6).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -576,11 +626,71 @@ mod tests {
         assert!(Message::Selected { version: 3 }.valid());
         assert!(Message::Selected { version: 4 }.valid());
         assert!(Message::Selected { version: 5 }.valid());
-        assert!(!Message::Selected { version: 6 }.valid());
+        assert!(Message::Selected { version: 6 }.valid());
+        assert!(!Message::Selected { version: 7 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
         assert_eq!(OFFER_V5[..4], OFFER_V4);
+        assert_eq!(OFFER_V6[..5], OFFER_V5);
+    }
+
+    #[test]
+    fn unread_items_and_dismiss_validation() {
+        let item = |id: &str, text: &str| UnreadUpdate {
+            id: id.into(),
+            text: text.into(),
+        };
+        let pending = |count, items: Vec<UnreadUpdate>| PendingDomainUpdate {
+            domain: "minecraft".into(),
+            badge: PresenceBadge {
+                symbol: "M".into(),
+                label: "Minecraft".into(),
+            },
+            count,
+            items,
+        };
+        let two = pending(5, vec![item("b", "Newer"), item("a", "Older")]);
+        assert!(two.valid());
+        let json = serde_json::to_string(&two).unwrap();
+        assert!(
+            json.ends_with(r#""items":[{"id":"b","text":"Newer"},{"id":"a","text":"Older"}]}"#)
+        );
+        assert_eq!(
+            serde_json::from_str::<PendingDomainUpdate>(&json).unwrap(),
+            two
+        );
+        assert!(
+            !serde_json::to_string(&pending(1, vec![]))
+                .unwrap()
+                .contains("items")
+        );
+        assert!(!pending(1, two.items.clone()).valid(), "more than count");
+        assert!(!pending(2, vec![item("a", "x"), item("a", "y")]).valid());
+        assert!(pending(1, vec![item("a", &"x".repeat(512))]).valid());
+        for bad in [
+            item("a", &"x".repeat(513)),
+            item("a", " "),
+            item("a", "two\nlines"),
+            item("a b", "x"),
+            item("", "x"),
+        ] {
+            assert!(!pending(1, vec![bad]).valid());
+        }
+        let ids = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
+        let dismiss = |domain: &str, ids: Vec<String>| Message::DismissDomainUpdates {
+            domain: domain.into(),
+            ids,
+        };
+        assert!(dismiss("minecraft", ids(16)).valid());
+        assert!(!dismiss("minecraft", ids(17)).valid());
+        assert!(!dismiss("minecraft", vec![]).valid());
+        assert!(!dismiss("minecraft", vec!["a".into(), "a".into()]).valid());
+        assert!(!dismiss("computer", ids(1)).valid());
+        assert_eq!(
+            serde_json::to_string(&dismiss("minecraft", ids(1))).unwrap(),
+            r#"{"type":"dismiss_domain_updates","domain":"minecraft","ids":["0"]}"#
+        );
     }
 
     #[test]
@@ -712,6 +822,7 @@ mod tests {
                 label: "Minecraft".into(),
             },
             count,
+            items: vec![],
         };
         let with_pending = |pending_updates: Vec<PendingDomainUpdate>| Message::PresenceUpdate {
             revision: 4,

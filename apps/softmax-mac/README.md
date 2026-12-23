@@ -441,6 +441,17 @@ the first `speech_audio` frame of its chunk. `reply_mode` (`audio` boolean, app 
 router, default true, per connection) makes the router send `speech_reply` alone and
 skip speech synthesis while false. It takes effect at the next chunk.
 
+Version 6 adds the unread updates themselves. Each `presence_update.pending_updates` entry
+may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 bytes);
+`count` can be higher when a frame has no room for all of them. `dismiss_domain_updates`
+(`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
+router answers with a new `presence_update`.
+
+The app in front shows its unread updates as text bubbles above Babybear: the newest three,
+each with a close button, and the rest in a stack that opens on click. Other apps show a dot
+until their icon is clicked. Clicking a bubble opens the app's updates as a reply. An older
+router sends no text, so one bubble gives the number of updates, and closing it only hides it.
+
 Replies are text unless voice is switched on. Clicking Babybear offers two independent
 switches, saved as `voiceReplies` (default off) and `textReplies` (default on). While
 the default output device is muted or at zero volume, voice replies show as text even
