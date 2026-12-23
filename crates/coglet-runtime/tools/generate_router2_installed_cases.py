@@ -24,7 +24,6 @@ import hashlib
 import importlib.util
 import json
 import subprocess
-import sys
 import tempfile
 from typing import Any
 

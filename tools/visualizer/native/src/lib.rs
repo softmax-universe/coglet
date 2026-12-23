@@ -99,8 +99,3 @@ pub fn record(trace: &Value) -> Result<Value, String> {
     }
     runtime.export_trace(&trace["records"][0]["trace_id"])
 }
-
-/// Reexecute a receipt-edited continuation through the visualizer's exact oracle.
-pub fn fork_trace(trace: &Value, request: &Value) -> Result<Value, String> {
-    native::fork_archive(trace, request)
-}

@@ -315,11 +315,6 @@ impl CogletMailRouter {
         Ok(())
     }
 
-    pub fn revoke_worker_self_routing(&mut self, worker_id: &str) {
-        self.worker_policies.remove(worker_id);
-        self.worker_subtables.remove(worker_id);
-    }
-
     pub fn apply_local_update(
         &mut self,
         caller: &LocalCaller,

@@ -19,8 +19,6 @@ const UNAVAILABLE: &str = "broker secret unavailable";
 const MAX_SECRET: usize = 16_384;
 /// Broker scope that vends the subscription pool token (`COGLET_POOL_LLM_TOKEN`).
 pub const POOL_LLM_SCOPE: &str = "user/coglet-pool-llm-token";
-/// Environment variable the broker injects for [`POOL_LLM_SCOPE`].
-pub const POOL_LLM_ENV: &str = "COGLET_POOL_LLM_TOKEN";
 /// Broker scope that vends the coglet Gemini API key (`GEMINI_API_KEY`).
 pub const GEMINI_SCOPE: &str = "user/coglet-gemini-api-key";
 /// Environment variable the broker injects for [`GEMINI_SCOPE`].

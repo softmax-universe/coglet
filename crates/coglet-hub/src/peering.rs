@@ -27,7 +27,6 @@ use std::{
 pub const DEFAULT_MAX_PENDING_INBOX: usize = 256;
 pub const DEFAULT_MAX_RECEIPT_TOMBSTONES: usize = 4096;
 pub const DEFAULT_MAX_INBOX_BYTES: usize = 4 * 1024 * 1024;
-pub const DEFAULT_MAX_CONCURRENT_ROUTES: usize = 16;
 
 /// Capabilities forbidden from cross-router export under ADR-0046.
 const FORBIDDEN_EXPORT_CAPABILITIES: &[&str] = &[
