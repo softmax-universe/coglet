@@ -97,6 +97,7 @@ pub struct Runtime {
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    logs: Logs,
 }
 impl Runtime {
     pub async fn start(
@@ -152,6 +153,7 @@ impl Runtime {
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
         let logs = Logs::start(root.to_path_buf())?;
+        let turn_logs = logs.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -394,7 +396,13 @@ impl Runtime {
             face,
             stop: Some(stop),
             tasks: vec![domain_task, host],
+            logs: turn_logs,
         })
+    }
+    /// Keeps what is known of the requests that this stop cuts short. Call it first:
+    /// the app that started the hub may already be gone.
+    pub fn log_interrupted(&self) {
+        self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
         if let Some(stop) = self.stop.take() {
