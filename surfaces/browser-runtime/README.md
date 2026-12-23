@@ -286,7 +286,7 @@ texts to read, and the Cogent can use all of them.
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
 
 That test has a stand-in for the model. To try the Cogent's character with the real one,
-`dev/character.mjs` writes down what it is asked in three made-up visits,
+`dev/character.mjs` writes down what it is asked in five made-up visits,
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 

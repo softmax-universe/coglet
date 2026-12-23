@@ -18,7 +18,7 @@ const LIKE = { warm: "love", cozy: "love", grateful: "love", proud: "happy", hel
 const SIZES = { small: 0.6, normal: 1, big: 1.7 };
 /** How the Cogent talks about this page, from what the model did without being told. */
 const MANNERS = `How to answer here:
-- What you say is in the language of the person's last message. Only the words in write lines are in the language they ask for. To “Turn it into Spanish.” you say “Here it is in Spanish.”, not “Claro.”
+- What you say is in the language of the person's last message, unless they want you to speak another. Only the words in write and note lines are in the language they ask for. To “Turn it into Spanish.” you say “Here it is in Spanish.”, not “Claro.”
 - Mention what their pointer is on only if they ask what something is, or say this, that or here. Then answer about that one thing, not about those it was on before.
 - Never say positions in numbers. Say next to the honey, up in the sky, on the grass.
 - When they ask about something, or for one change, leave the other things where they are.
