@@ -693,9 +693,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         // Grouped forms have longer scrollable documents. Fit as much of each
         // page as the audit display allows, then audit the lower viewport too.
+        // At this height no row of any section is cut off by the bottom edge:
+        // the raster contrast sample misjudges a title whose subtitle is cut.
         let originalHeight = settings.frame.height
         let originalWidth = settings.frame.width
-        resizeSettings(settings, height: originalHeight + 180, width: 1024)
+        resizeSettings(settings, height: originalHeight + 272, width: 1024)
         for (section, id) in [("General", "general"), ("Voice & Shortcuts", "voice"),
                               ("Permissions", "permissions"), ("Connections & Advanced", "connections")] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
