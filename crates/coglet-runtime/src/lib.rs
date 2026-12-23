@@ -9,6 +9,7 @@ pub mod intercept;
 pub mod intercept_chain;
 
 mod catalog;
+pub mod cogent_namespace;
 mod contract_profile;
 mod trusted_catalog;
 pub use contract_profile::ContractProfile;
