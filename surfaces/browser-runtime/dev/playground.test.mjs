@@ -242,6 +242,24 @@ await check("somebody who never talked keeps the name and the world too, until t
   await cat.context.close();
   account = "ann";
 });
+await check("a new account brings along what somebody only played with", async () => {
+  account = "eli";
+  const eli = await person();
+  await eli.thing("ball").focus();
+  await eli.page.keyboard.press("ArrowRight");
+  const ball = await eli.at("ball");
+  await eli.page.locator("#have").click();
+  await eli.page.waitForURL("**/adopt?**");
+  await eli.page.locator("button").click({ timeout: 30000 });
+  await eli.page.locator("body.home.ready").waitFor();
+  await eli.reads("You signed it!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.page.reload();
+  await eli.reads("You came back!");
+  assert.deepEqual(await eli.at("ball"), ball);
+  await eli.context.close();
+  account = "ann";
+});
 await check("it remarks by itself without what they pasted, and never over a question", async () => {
   const dan = await person();
   await dan.say("Hi", "Hey!");

@@ -233,7 +233,7 @@ $("sign").addEventListener("click", async () => {
   leave();
   try { await adopt({ name: world.state.name }); } catch (error) { bear.feel("oops"); bear.say(error.message); }
 });
-$("have").addEventListener("click", () => signIn().catch((error) => bear.say(error.message)));
+$("have").addEventListener("click", () => { save(); signIn().catch((error) => bear.say(error.message)); });
 $("tag").addEventListener("click", () => {
   $("papers").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" });
   $("name").focus({ preventScroll: true });
@@ -268,6 +268,11 @@ async function begin() {
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
   world.home = who.state === "account";
+  if (came === "adopted" && !saved()) {
+    // They had only played before they signed in, and their Cogent is as new as the account.
+    localStorage.setItem(key(), localStorage.getItem("playground nobody"));
+    localStorage.removeItem("playground nobody");
+  }
   const before = saved();
   // Who just adopted it, or came to find it, meets it in its den.
   load(before && came ? { ...before, place: "den" } : before);
