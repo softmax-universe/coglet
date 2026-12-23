@@ -321,8 +321,8 @@ class ReleasePolicyTests(unittest.TestCase):
         workflow = (app.parents[1] / '.github/workflows/softmax-mac-release.yml').read_text()
         self.assertIn("!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')", workflow)
         stable, preview = (workflow.index(f'gh release upload {feed} ') for feed in ('softmax-mac-updates', 'softmax-mac-updates-preview'))
-        self.assertLess(preview, workflow.index('Advance stable appcast'))
-        self.assertGreater(stable, workflow.index('Advance stable appcast'))
+        # A preview failure must never keep a stable release from its feed.
+        self.assertLess(stable, preview)
         doc = (app.parents[1] / 'docs/releasing-softmax-mac.md').read_text()
         self.assertIn('defaults write com.softmax.app SUFeedURL -string', doc)
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)

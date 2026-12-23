@@ -102,19 +102,20 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
         let use = Use()
         let gate = UpdateAudioDeferral()
         gate.audioIsActive = { use.active }
-        gate.postponeUntilQuiet(for: .milliseconds(400), poll: .milliseconds(10)) { use.resumed = true }
-        XCTAssertFalse(use.resumed, "an idle app must still wait out the quiet period")
-        try await Task.sleep(for: .milliseconds(100))
-        // New activity restarts the wait.
+        let quiet = Duration.seconds(1)
+        gate.postponeUntilQuiet(for: quiet, poll: .milliseconds(10)) { use.resumed = true }
+        // Part of the quiet period passes, then new activity must restart all of it.
+        try await Task.sleep(for: .milliseconds(300))
         use.active = true
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(use.resumed)
         use.active = false
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !use.resumed && ContinuousClock.now < deadline {
+        let stopped = ContinuousClock.now
+        while !use.resumed && ContinuousClock.now < stopped + .seconds(10) {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(use.resumed)
+        XCTAssertGreaterThan(ContinuousClock.now - stopped, quiet - .milliseconds(50))
         XCTAssertFalse(gate.resumeIfIdle(), "the handoff runs once")
     }
 
@@ -128,5 +129,19 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
             immediateInstallationBlock: { XCTFail("dropped installation resumed") }), true)
         sparkleDelegate.updater?(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
         XCTAssertFalse(delegate.automaticInstallation.resumeIfIdle())
+    }
+
+    @MainActor
+    func testExplicitRequestInstallsAWaitingUpdateWhileInUse() {
+        var installs = 0
+        let gate = UpdateAudioDeferral()
+        gate.audioIsActive = { true }
+        XCTAssertFalse(gate.resumeNow())
+        gate.postponeUntilQuiet(for: .seconds(60)) { installs += 1 }
+        XCTAssertTrue(gate.isWaiting)
+        XCTAssertFalse(gate.resumeIfIdle())
+        XCTAssertTrue(gate.resumeNow())
+        XCTAssertFalse(gate.resumeNow())
+        XCTAssertEqual(installs, 1)
     }
 }

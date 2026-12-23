@@ -27,10 +27,8 @@ final class UpdateAudioDeferral {
 
     @discardableResult
     func resumeIfIdle() -> Bool {
-        guard let resume = continuation, !audioIsActive() else { return false }
-        reset()
-        resume()
-        return true
+        guard !audioIsActive() else { return false }
+        return resumeNow()
     }
 
     /// Always takes the handoff, then resumes once nothing has been active for `quiet`.
@@ -47,6 +45,17 @@ final class UpdateAudioDeferral {
                 else if clock.now - quietSince >= quiet, self.resumeIfIdle() { return }
             }
         }
+    }
+
+    var isWaiting: Bool { continuation != nil }
+
+    /// The person asked for it: skip the wait. The caller's later gates still apply.
+    @discardableResult
+    func resumeNow() -> Bool {
+        guard let resume = continuation else { return false }
+        reset()
+        resume()
+        return true
     }
 
     func reset() {
@@ -170,6 +179,8 @@ final class UpdateController: ObservableObject {
     /// A local menu press may foreground Sparkle's already-running update UI.
     /// Unlike adapter commands this does not claim completion of a fresh cycle.
     func showAvailableUpdate() {
+        // Sparkle has no window for an update that is waiting for a quiet moment.
+        if availability.automaticInstallation.resumeNow() { return }
         Self.presentAvailableUpdate(enabled: enabled, available: updateAvailable) {
             controller.checkForUpdates(nil)
         }
@@ -184,6 +195,8 @@ final class UpdateController: ObservableObject {
         // Sparkle may transfer control to an OS-owned updater and terminate us.
         // Do not report adapter success without native completion/recovery proof.
         guard context == nil else { throw ControlRegistryFailure.unsupported }
+        // Already found and downloaded; the menu offers it as Update Available.
+        if availability.automaticInstallation.isWaiting { return }
         try await availability.command.run(context: context, available: {
             // canCheckForUpdates alone permits existing sessions. Never attach
             // this command's completion to a pre-existing/background cycle.

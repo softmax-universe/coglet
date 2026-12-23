@@ -357,8 +357,10 @@ final class ShellModel: ObservableObject {
             || cues.isPlaying || drawingCues.isPlaying
     }
     /// A restart now would interrupt the person: a turn, a send, or a focused Softmax window.
+    /// The router's turn outlives `sendingText` and voice; a panel can hold focus while the app is inactive.
     var isInUse: Bool {
-        updateAudioIsActive || [.listening, .thinking, .speaking].contains(state) || sendingText || NSApp.isActive
+        updateAudioIsActive || [.listening, .thinking, .speaking].contains(state) || sendingText
+            || faceHost.hubConversation.turn != nil || NSApp.isActive || NSApp.keyWindow != nil
     }
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
