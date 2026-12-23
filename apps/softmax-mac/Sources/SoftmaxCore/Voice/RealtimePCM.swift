@@ -64,7 +64,9 @@ public struct RealtimePCMEncoder {
             }
         } catch { scheduled -= Int64(frame.samples.count); throw error }
     }
-    public func stop() {
-        sample(); generation = UUID(); device.stop(); scheduled = 0; completed = 0
+    public func stop() { reset { device.stop() } }
+    public func flush() { reset { device.flush() } }
+    private func reset(_ halt: () -> Void) {
+        sample(); generation = UUID(); halt(); scheduled = 0; completed = 0
     }
 }
