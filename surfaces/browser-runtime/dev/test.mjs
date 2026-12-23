@@ -32,7 +32,7 @@ writeFileSync(`${keys}/key`, "test-key\n");
 const cogora = await serve({
   cogorad, chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${provider.address().port}` },
 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const DEMO = `/user/${USER}/demo`;
 const HOSTILE = { subscriptions: ["page.click"], required_capabilities: ["page.click", "page.render"] };
 
@@ -61,6 +61,7 @@ function extension() {
     static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
     start() { window.heard = this; }
     stop() { this.onend(); }
+    abort() { this.onend(); }
   };
   window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
   (window.chrome ??= {}).runtime = {
@@ -122,6 +123,9 @@ await check("a page with the include registers as a runtime of its user", async 
   a = await open();
   const [runtime] = await runtimes();
   assert.ok(runtime.path.startsWith(`/user/${USER}/runtimes/`));
+  const late = await a.evaluate(() => import("/runtime/js/coglet-runtime.js")
+    .then((m) => new Promise((resolve) => { m.watch(resolve); })));
+  assert.equal(late.path, runtime.path, "who watches later is told as well");
   assert.equal(runtime.compute_mode, "browser-block-fuel-v1");
   assert.match(await a.locator("#where").textContent(), new RegExp(runtime.path));
   return runtime.path;
@@ -231,6 +235,9 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   // By voice. It remembers what was said, and speaking to it interrupts it.
   model.answer = () => "You are Kim.";
   const mic = bear.locator("#mic");
+  // The first time the browser asks for the microphone. Nobody can hold a key meanwhile.
+  await page.keyboard.down("Alt"); await says("I can hear you now. Hold Option again and talk.");
+  await page.keyboard.up("Alt"); await looks("idle");
   await mic.click(); await looks("listening");
   await until(() => page.evaluate(() => window.heard?.processLocally), "it listens on this computer");
   await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "Who am I?" }]] }));
@@ -240,6 +247,15 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   assert.match(second[0].content, /The user spoke aloud/);
   assert.deepEqual(second.slice(1).map((m) => m.content), ["Hello, my name is Kim", "Hi, I am Babybear.", "Who am I?"]);
 
+  // Option leaves alone what the button started.
+  const alone = model.asked.length;
+  await mic.click(); await looks("listening");
+  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "half a" }]] }));
+  await page.keyboard.press("Alt"); await page.keyboard.press("Alt+e");
+  assert.equal(await face.getAttribute("aria-label"), "Babybear, listening");
+  assert.equal(model.asked.length, alone);
+  await field.press("Escape"); await looks("idle");
+
   // Escape drops what was half said.
   const before = model.asked.length;
   await mic.click(); await looks("listening");
@@ -247,12 +263,47 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await field.press("Escape"); await looks("idle");
   assert.equal(await mic.getAttribute("aria-pressed"), "false");
 
+  // Holding Option talks, anywhere on the page. With another key or for a moment it does not.
+  const heard = (text) => page.evaluate((text) => window.heard.onresult({ results: [[{ transcript: text }]] }), text);
+  const { down, up } = page.keyboard, option = [down, up].map((press) => () => press.call(page.keyboard, "Alt"));
+  model.answer = () => "Still Kim.";
+  await page.locator("#log").click();
+  await option[0](); await looks("listening");
+  await until(() => page.evaluate(() => window.heard.continuous), "it listens until the key is let go");
+  await heard("And now?");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await option[1]();
+  await says("Still Kim."); await looks("speaking");
+  assert.match(model.asked.at(-1).messages[0].content, /The user spoke aloud/);
+  const held = model.asked.length;
+  await page.evaluate(() => { window.heard = undefined; });
+  await option[0](); await new Promise((resolve) => setTimeout(resolve, 50)); await option[1]();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(await page.evaluate(() => window.heard), undefined, "a slip does not reach the microphone");
+  await option[0](); await looks("listening"); await heard("a shortcut");
+  await page.keyboard.press("a"); await looks("idle");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await option[1]();
+
+  // Without recognition on the computer the browser's own is used, unless the page forbids it.
+  await page.evaluate(() => { window.SpeechRecognition.available = async () => "unavailable"; });
+  await option[0](); await looks("listening");
+  await until(() => page.evaluate(() => !window.heard.processLocally), "the browser may send the sound away");
+  await page.keyboard.press("a"); await looks("idle"); await option[1]();
+  await bear.evaluate((element) => element.setAttribute("on-device", ""));
+  await page.evaluate(() => { window.heard = undefined; });
+  await option[0]();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await option[1]();
+  assert.equal(await page.evaluate(() => window.heard), undefined, "the sound stays on this computer");
+  assert.equal(model.asked.length, held, "nothing else was asked");
+
   // An answer that comes after the next question is not shown.
   const late = {};
   model.answer = (text) => new Promise((resolve) => { late[text] = resolve; });
   await ask("one"); await until(() => late.one, "one is asked");
   await ask("two"); await until(() => late.two, "two is asked");
-  assert.equal(model.asked.length, before + 2, "what was dropped was not asked");
+  assert.equal(model.asked.length, before + 3, "what was dropped was not asked");
   late.one("first"); late.two("second");
   await says("second");
   assert.equal(await page.evaluate(() => window.spoken.map((u) => u.text).join()), "second");
