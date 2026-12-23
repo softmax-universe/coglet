@@ -218,7 +218,6 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
     ([built-ins](../evidence/softmax-mac-rc32/plugins-built-in.png),
     [adapters](../evidence/softmax-mac-rc32/plugins-adapters.png),
     [connections](../evidence/softmax-mac-rc32/connections-advanced.png)).
-  - **Unverified:** a plugin toggle persists across relaunch (same permission).
   - **Pass:** Screen Sharing shows the seeded "Mac Mini One" → `daveey-mini-1`
     ([computers](../evidence/softmax-mac-rc32/screen-sharing-computers.png)).
   - **Defect seen:** Baby Bear Room showed "Unable to start — retrying" while an
