@@ -103,19 +103,28 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
-     `button[type="submit"]`, a `button` without a known type (unless it has no
-     form, sits in a banner that is not about a step that is hard to undo, and says
-     only that it closes something),
+     `button[type="submit"]`, a `button` without a type that belongs to a form, a `button` without a
+     type and without a form whose name does not say that it only chooses, opens,
+     filters, moves on or closes,
      `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
-     controls whose accessible name or host-classified origin rule matches
-     sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
+     controls whose accessible name is an order, or that a host-classified origin
+     rule marks, with sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
      `pay`, `purchase`, `checkout`, `place order`, `book`, `transfer`, `delete`,
      `remove`, `archive`, `authorize`, `grant`, `sign in`), or any action
      control on a host-marked sensitive origin (checkout, banking, email send,
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
+     Steps that can be changed back are not final steps and MUST NOT need a
+     commit: choosing an option, tab, menu item or row, ticking, sorting,
+     filtering, opening and closing. A link that opens a page is judged by its
+     whole name, so a headline with such a verb in it can be opened. One submit is
+     allowed: the search of the site itself, which is a `GET` form to the page's own
+     origin with a single search field that the same task filled, and no field that
+     holds a secret. It does no more than opening the address it leads to.
+     A `role="dialog"` is redacted and refused only if it asks for or shows a
+     password, code or payment.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
      with `permission_denied` on origins that are not allowed or that the host
      marked sensitive. On allowed origins, before dispatching pointer events, the
