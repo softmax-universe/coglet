@@ -24,6 +24,22 @@ const PLACES = "Positions are X Y: X from 0 left to 100 right, Y from 0 at the t
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,23}$/u;
 /** Where words can be replaced: a sign of the page, or a part of a text. */
 const SPOT = /^((ours|theirs|home) (sign|intro)|page reading|(bees|octopus|voyager) title|(bees|octopus|voyager|own) \d{1,2})$/;
+/** A text in paragraphs. Of what somebody pasted, a long one is several, at the ends of
+ *  sentences, because the Cogent rewrites one with each action. */
+const LONG = 800;
+function parts(text, pasted) {
+  const all = text.split(/\n\s*\n/);
+  if (!pasted) return all;
+  return all.flatMap((each) => {
+    const made = [""];
+    for (const piece of each.match(/[^.!?。！？\n]*[.!?。！？\n]*\s*/g)) for (let i = 0, signs = [...piece]; i < signs.length; i += LONG) {
+      const some = signs.slice(i, i + LONG).join("");
+      if (made.at(-1) && made.at(-1).length + some.length > LONG) made.push("");
+      made[made.length - 1] += some;
+    }
+    return made.map((one) => one.trim());
+  });
+}
 const within = (value, low, high) => Math.min(high, Math.max(low, value));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (id) => document.getElementById(id);
@@ -267,7 +283,7 @@ export class World extends EventTarget {
   }
   /** A text as it reads now, in paragraphs. */
   #paragraphs(id = this.state.text, words = this.state.words) {
-    return (id === "own" ? this.state.own : TEXTS[id].text).split(/\n\s*\n/).map((own, i) => words[`${id} ${i + 1}`] ?? own);
+    return parts(id === "own" ? this.state.own : TEXTS[id].text, id === "own").map((own, i) => words[`${id} ${i + 1}`] ?? own);
   }
   get #text() { return this.#paragraphs().join("\n\n"); }
   #title(id, words = this.state.words) { return words[`${id} title`] ?? TEXTS[id].title; }
@@ -467,7 +483,7 @@ export class World extends EventTarget {
       return at >= 0 && words.length <= MOST.note && { what: "mark", to: this.#text.slice(at, at + words.length) };
     } },
     note: { how: "note WORDS (pins a note of yours next to the text, for summaries; at most 280 characters)", at: "notes", step: (_, rest) => rest && { what: "note", to: rest.slice(0, MOST.note).toWellFormed() } },
-    write: { how: "write WHERE WORDS (replaces words that are on the page, to translate or rewrite them; WHERE is a sign's name, or for the text that is open: title, or the number of a paragraph from 1. One action for each, with all its words on that line. For a whole text write its title and every paragraph)", step: ([where], rest) => {
+    write: { how: "write WHERE WORDS (replaces words that are on the page, to translate or rewrite them; WHERE is a sign's name, or for the text that is open: title, or the number of a paragraph from 1. One action for each, with all its words on that line. For a whole text write its title and every paragraph. If it is longer than three paragraphs, do the next three only, say so, and offer to go on)", step: ([where], rest) => {
       const { text } = this.state, sign = this.#shown.get(where), to = rest.replace(/^\S+\s*/, "").slice(0, sign ? MOST.sign : MOST.words).toWellFormed();
       const spot = sign ? sign.dataset.words : where === "title" ? text !== "own" && `${text} title` : /^[1-9]\d?$/.test(where ?? "") && +where <= this.#paragraphs().length && `${text} ${where}`;
       return spot && to && { what: "write", thing: spot, to };
