@@ -38,6 +38,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
+        let attention = LockedBox<[String: BrowserJSON]?>(nil)
         /// `permission_denied` with this text, by operation.
         let refused = LockedBox<[String: String]>([:])
         func send(_ data: Data) throws {
@@ -67,6 +68,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         }
         private func result(_ operation: String, _ message: BrowserJSON) -> [String: BrowserJSON]? {
             switch operation {
+            case "browser.tabs":
+                let notes = attention.value.map { ["attention": BrowserJSON.object($0)] } ?? [:]
+                return notes.merging(["connected": .bool(true), "browser": .string("Chromium"), "tabs": .array([])]) { $1 }
             case "browser.prepare_commit":
                 return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
@@ -119,6 +123,22 @@ final class BrowserTurnToolsTests: XCTestCase {
         let late = await tools.perform("browser.open", lamp, turn: "a")
         XCTAssertEqual(code(late), "cancelled")
         XCTAssertEqual(chrome.log.value.count, 4)
+    }
+
+    /// ADR-0063: asking where the person is looking starts no task and tolerates old extensions.
+    func testAttentionIsAFixedReadThatOnlyTheHostCanAskFor() async throws {
+        let (_, adapter, chrome) = await rig()
+        chrome.attention.mutate { $0 = ["site": .string("shop.example")] }
+        let seen = try await adapter.attention(true)
+        XCTAssertEqual(seen?["site"]?.stringValue, "shop.example")
+        let off = try await adapter.attention(false)
+        XCTAssertNil(off)
+        _ = try await adapter.perform("browser.tabs", args: .object([:]), cogletID: "guest")
+        XCTAssertEqual(chrome.log.value, ["browser.tabs", "browser.tabs", "browser.tabs"])
+        XCTAssertEqual(chrome.sent.value.map { $0["context"]?["attention"] }, [.bool(true), .bool(false), nil])
+        chrome.attention.mutate { $0 = nil }
+        let old = try await adapter.attention(true)
+        XCTAssertNil(old)
     }
 
     func testRefusesWithoutReachingChrome() async {

@@ -282,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.computerBridge?.stop()
         model.localHubSupervisor?.stop()
         model.foregroundObserver.stop()
+        model.screenContext.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
         updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()

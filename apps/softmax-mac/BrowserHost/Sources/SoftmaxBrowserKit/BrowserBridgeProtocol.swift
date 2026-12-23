@@ -162,6 +162,9 @@ public struct BrowserTaskContext: Sendable, Equatable {
     public var sensitiveOrigins: [String]
     /// Native-only mailbox identity; never a guest field or control grant.
     public var observationScope: String?
+    /// Native-only (ADR-0063): whether the extension notes where the person is looking, and
+    /// answers with it. Older extensions ignore it.
+    public var attention: Bool?
     /// Tells the extension that a second toolbar click can restart this task after a Stop.
     /// Without it the extension must not send `restart`: an older app would drop the connection.
     public var canRestart = false
@@ -188,6 +191,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
         if canRestart { fields["can_restart"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
+        if let attention { fields["attention"] = .bool(attention) }
         return .object(fields)
     }
 }
