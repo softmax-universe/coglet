@@ -16,6 +16,15 @@ fn manifest<H: Host>(ctx: &mut Context<'_, H>) -> Result<Value, HostError> {
     serde_json::from_slice(&bytes.unwrap_or_default()).map_err(|_| HostError::InvalidArgument)
 }
 
+#[cfg(any(feature = "babybear", feature = "chat"))]
+/// The payload of the `action.outcome` at line `index` of the inbox.
+fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
+    let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
+    let line = index.and_then(|i| lines.split(|b| *b == b'\n').nth(i as usize));
+    let entry: Value = serde_json::from_slice(line.unwrap_or_default()).unwrap_or_default();
+    Ok(entry["event"]["payload"].clone())
+}
+
 /// Ask for `capability` because of `cause`. Returns the action's id.
 fn act<H: Host>(
     ctx: &mut Context<'_, H>,

@@ -1,19 +1,37 @@
 // End to end in Chromium, against a real cogorad:
 //
-//   node dev/test.mjs COGORAD [native_parity]
+//   node dev/test.mjs COGORAD COGORA_ADAPTER [native_parity]
 //
 // Run build.sh first. Given the native_parity binary, it also replays one script
 // on native WAMR.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { serve, USER } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const [cogorad, parity] = process.argv.slice(2);
-const cogora = await serve({ cogorad });
+const [cogorad, adapter, parity] = process.argv.slice(2);
+/** Stands in for the model. `answer` gets each request, and may take its time. */
+const model = { asked: [], answer: () => "Hello!" };
+const provider = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  assert.equal(request.headers.authorization, "Bearer test-key");
+  model.asked.push(JSON.parse(body));
+  const content = await model.answer(model.asked.at(-1).messages.at(-1).content);
+  if (content === null) return response.writeHead(401).end("{}");
+  response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+}).listen(0, "127.0.0.1");
+await once(provider, "listening");
+const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);
+writeFileSync(`${keys}/key`, "test-key\n");
+const cogora = await serve({
+  cogorad, chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${provider.address().port}` },
+});
 const browser = await chromium.launch();
 const DEMO = `/user/${USER}/demo`;
 const HOSTILE = { subscriptions: ["page.click"], required_capabilities: ["page.click", "page.render"] };
@@ -35,6 +53,17 @@ async function newPage() {
   await page.addInitScript(() => {
     const ports = [];
     let running = true;
+    // Headless Chromium has neither a voice nor on-device recognition.
+    window.spoken = [];
+    Object.defineProperty(window, "speechSynthesis", { value: {
+      speak(utterance) { window.spoken.push(utterance); utterance.onstart(); },
+      cancel() { window.spoken.splice(0).forEach((u) => u.onend()); },
+    } });
+    window.SpeechRecognition = class {
+      static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
+      start() { window.heard = this; }
+      stop() { this.onend(); }
+    };
     window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
     (window.chrome ??= {}).runtime = {
       connect: () => ({
@@ -141,7 +170,7 @@ await check("Cogora stops a coglet in the tab", async () => {
   assert.deepEqual((await on(a)).map((c) => c.path), [`${a.path}/page-counter`]);
 });
 await check("Babybear runs and shows only while the Softmax app does not run", async () => {
-  const bear = a.locator("coglet-babybear"), face = bear.getByRole("button");
+  const bear = a.locator("coglet-babybear"), face = bear.locator("#bear");
   const names = async () => (await on(a)).map((c) => c.path.split("/").at(-1));
   const app = (running) => a.evaluate((running) => window.softmaxApp(running), running);
   const looks = (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name);
@@ -173,6 +202,56 @@ await check("another coglet changes Babybear's expression through Cogora", async
   await say(page, `${page.path}/babybear`, "no-such-face");
   await say(page, `${page.path}/babybear`, "happy");
   await until(async () => await page.getByRole("button", { name: "Babybear, happy" }).isVisible(), "happy");
+  await page.close();
+  await until(async () => (await runtimes()).length === 1, "the page is gone");
+});
+await check("Babybear holds a conversation, typed and spoken", async () => {
+  const page = await open();
+  await page.evaluate(() => window.softmaxApp(false));
+  const bear = page.locator("coglet-babybear"), face = bear.locator("#bear"), field = bear.locator("input");
+  const looks = (name) => until(async () => await face.getAttribute("aria-label") === `Babybear, ${name}`, name);
+  const says = (text) => until(async () => await bear.locator("#bubble").textContent() === text, text);
+  const ask = async (text) => { await field.fill(text); await field.press("Enter"); };
+  await until(() => bear.isVisible(), "Babybear shows");
+  await face.click(); await looks("idle");
+
+  let release;
+  model.answer = () => new Promise((resolve) => { release = () => resolve("Hi, I am Babybear."); });
+  await ask("Hello, my name is Kim");
+  await looks("thinking");
+  await until(() => release, "the model is asked"); release();
+  await says("Hi, I am Babybear."); await looks("speaking");
+  const [first] = model.asked;
+  assert.equal(first.model, "gpt-5.4");
+  assert.match(first.messages[0].content, /^You are Babybear.*wall-clock time: \w+day, .*The user typed this turn/);
+  assert.deepEqual(first.messages.slice(1), [{ role: "user", content: "Hello, my name is Kim" }]);
+  await field.press("Escape"); await looks("idle");
+
+  // By voice. It remembers what was said, and speaking to it interrupts it.
+  model.answer = () => "You are Kim.";
+  const mic = bear.locator("#mic");
+  await mic.click(); await looks("listening");
+  await until(() => page.evaluate(() => window.heard?.processLocally), "it listens on this computer");
+  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "Who am I?" }]] }));
+  await mic.click();
+  await says("You are Kim."); await looks("speaking");
+  const second = model.asked.at(-1).messages;
+  assert.match(second[0].content, /The user spoke aloud/);
+  assert.deepEqual(second.slice(1).map((m) => m.content), ["Hello, my name is Kim", "Hi, I am Babybear.", "Who am I?"]);
+
+  // An answer that comes after the next question is not shown.
+  const late = {};
+  model.answer = (text) => new Promise((resolve) => { late[text] = resolve; });
+  await ask("one"); await until(() => late.one, "one is asked");
+  await ask("two"); await until(() => late.two, "two is asked");
+  late.one("first"); late.two("second");
+  await says("second");
+  assert.equal(await page.evaluate(() => window.spoken.map((u) => u.text).join()), "second");
+
+  await bear.getByRole("button", { name: "Answers aloud" }).click(); await looks("idle");
+  model.answer = () => null;
+  await ask("three"); await says("My model did not accept the key that the chat adapter has."); await looks("idle");
+  assert.equal(await page.evaluate(() => window.spoken.length), 0, "it was told to be silent");
   await page.close();
   await until(async () => (await runtimes()).length === 1, "the page is gone");
 });
@@ -280,4 +359,6 @@ await check("a tab reconnects when Cogora comes back", async () => {
 });
 await browser.close();
 await cogora.close();
+provider.close();
+rmSync(keys, { recursive: true });
 process.exit(failed ? 1 : 0);

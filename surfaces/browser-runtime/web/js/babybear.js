@@ -3,14 +3,15 @@
 //   <script type="module" src="/runtime/js/babybear.js"></script>
 //   <coglet-babybear coglet="demo/babybear"></coglet-babybear>
 //
-// The coglet runs in this tab and picks the expression. This draws it. `coglet`
-// is the path of the stored coglet, below the user's own path unless it starts
+// The coglet runs in this tab, holds the conversation and picks the expression.
+// This draws it, and a click opens a field to talk to it. `coglet` is the path of the stored coglet, below the user's own path unless it starts
 // with a slash. While the Softmax app runs on this computer it shows Babybear
 // itself, so the coglet is stopped and nothing is drawn.
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
-import { watch } from "./coglet-runtime.js";
+import { canListen, canSpeak, hush, listen, speak } from "./babybear/voice.js";
+import { emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
@@ -23,6 +24,8 @@ class Babybear extends HTMLElement {
   #tab; // {runtime, path} while connected
   #coglet; // {id, url} while it runs here
   #busy = false;
+  #bubble; #form; #field; #mic; #sound;
+  #listening; // ends the listening
 
   connectedCallback() {
     if (this.#button) return;
@@ -31,18 +34,100 @@ class Babybear extends HTMLElement {
     // what the coglet renders in its text.
     this.dataset.cogletClick = this.dataset.cogletOutput = "babybear";
     this.attachShadow({ mode: "open" }).innerHTML = `<style>
-      :host { display: inline-block; width: 12rem; aspect-ratio: 1; }
-      :host([hidden]) { display: none; }
-      button { all: unset; display: block; width: 100%; height: 100%; cursor: pointer; border-radius: 50%; }
-      button:focus-visible { outline: 2px solid; }
+      :host { display: inline-block; width: 12rem; font: 1rem/1.4 system-ui, sans-serif; }
+      [hidden], :host([hidden]) { display: none !important; }
+      #bear { all: unset; display: block; width: 100%; aspect-ratio: 1; cursor: pointer; border-radius: 50%; }
+      :focus-visible { outline: 2px solid; }
       canvas { display: block; width: 100%; height: 100%; }
-    </style><button type="button"><canvas></canvas></button>`;
-    this.#button = this.shadowRoot.querySelector("button");
-    this.#canvas = this.shadowRoot.querySelector("canvas");
-    new MutationObserver(() => this.#show(this.textContent.trim())).observe(this, { childList: true });
+      #bubble { margin: 0 0 .5rem; padding: .5rem .75rem; border: 1px solid; border-radius: .75rem;
+        max-height: 14rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; }
+      #bubble:empty { display: none; }
+      form { display: flex; gap: .25rem; margin-top: .5rem; }
+      input { font: inherit; flex: 1; min-width: 0; padding: .25rem .5rem; }
+      form button { font: inherit; padding: .25rem .4rem; }
+    </style>
+    <p id="bubble" aria-live="polite"></p>
+    <button id="bear" type="button"><canvas></canvas></button>
+    <form hidden>
+      <input aria-label="Say something to Babybear" placeholder="Talk to me" maxlength="4000" autocomplete="off">
+      <button id="mic" type="button" aria-label="Speak" aria-pressed="false" hidden>🎤</button>
+      <button id="sound" type="button" aria-label="Answers aloud">🔊</button>
+    </form>`;
+    const find = (selector) => this.shadowRoot.querySelector(selector);
+    [this.#button, this.#canvas, this.#bubble] = [find("#bear"), find("canvas"), find("#bubble")];
+    [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
+    this.#converse();
+    new MutationObserver(() => this.#told(this.textContent)).observe(this, { childList: true });
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
     watchSoftmaxApp((runs) => { this.#appRuns = runs; this.#settle(); });
+  }
+
+  #converse() {
+    this.#button.addEventListener("click", async () => {
+      this.#form.hidden = !this.#form.hidden;
+      if (this.#form.hidden) return this.#quiet();
+      this.#field.focus();
+      this.#mic.hidden = !await canListen();
+    });
+    // The rest of the page takes a click in here for one on the bear.
+    this.#form.addEventListener("click", (event) => event.stopPropagation());
+    this.#form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.#ask(this.#field.value, false);
+      this.#field.value = "";
+    });
+    this.shadowRoot.addEventListener("keydown", (event) => { if (event.key === "Escape") this.#quiet(); });
+    this.#mic.addEventListener("click", () => {
+      if (this.#listening) return this.#listening();
+      this.#quiet();
+      this.#listening = listen((text) => {
+        this.#listening = undefined;
+        this.#mic.setAttribute("aria-pressed", "false");
+        this.#show("idle");
+        this.#ask(text, true);
+      });
+      this.#mic.setAttribute("aria-pressed", "true");
+      this.#show("listening");
+    });
+    this.#sound.hidden = !canSpeak;
+    const aloud = (now) => {
+      localStorage.setItem("babybear-aloud", now);
+      this.#sound.setAttribute("aria-pressed", now);
+      this.#sound.textContent = now ? "🔊" : "🔇";
+      if (!now) this.#quiet();
+    };
+    aloud(localStorage.getItem("babybear-aloud") !== "false");
+    this.#sound.addEventListener("click", () => aloud(this.#sound.ariaPressed !== "true"));
+  }
+
+  #ask(text, voice) {
+    if (!text.trim() || !this.#coglet?.id) return;
+    this.#quiet();
+    const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
+    emit("page.submit", { target: "babybear", text: JSON.stringify({ text, voice, time }) });
+  }
+
+  /** Stop talking and listening. */
+  #quiet() {
+    hush();
+    this.#listening?.();
+  }
+
+  /** What the coglet rendered. */
+  #told(json) {
+    let told;
+    try { told = JSON.parse(json); } catch { return; }
+    if (typeof told?.show === "string") return this.#show(told.show);
+    const text = told?.say ?? told?.trouble;
+    if (typeof text !== "string") return;
+    this.#bubble.textContent = text;
+    if (this.#listening) return; // The person has the word.
+    this.#show("idle");
+    if (told.say === undefined) this.#show("oops");
+    else if (canSpeak && this.#sound.ariaPressed === "true") {
+      speak(text, (now) => this.#show(now ? "speaking" : "idle"));
+    }
   }
 
   #runtime({ event, runtime, path, coglet }) {
@@ -80,6 +165,8 @@ class Babybear extends HTMLElement {
         body: JSON.stringify({ source, name: "babybear" }),
       });
       const made = await response.json();
+      this.#show("idle");
+      this.#bubble.textContent = "";
       if (response.ok) return { id: made.coglet_id, url: `${coglets}/babybear` };
       console.warn(`Babybear cannot run ${source}: ${made.error}`);
     } catch (error) { console.warn(`Babybear cannot run ${source}: ${error}`); }
@@ -87,6 +174,7 @@ class Babybear extends HTMLElement {
   }
 
   async #stop() {
+    this.#quiet();
     const { url } = this.#coglet;
     if (url) await fetch(url, { method: "DELETE" }).catch(() => {});
   }

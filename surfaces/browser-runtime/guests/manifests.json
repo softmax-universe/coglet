@@ -1,8 +1,10 @@
 {
   "babybear": {
     "wasm": "babybear.wasm",
-    "subscriptions": ["page.click", "router.message"],
-    "required_capabilities": ["page.click", "page.render", "router.message"]
+    "files": {"catalogs/chat.json": "guests/chat.catalog.json"},
+    "adapter_bindings": {"chat.complete": "chat-model"},
+    "subscriptions": ["page.click", "page.submit", "router.message"],
+    "required_capabilities": ["chat.complete", "page.click", "page.submit", "page.render", "router.message"]
   },
   "page-counter": {
     "wasm": "counter.wasm",

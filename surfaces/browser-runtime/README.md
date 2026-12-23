@@ -40,7 +40,7 @@ again registers as a new, empty runtime.
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
-| `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, as the element `<coglet-babybear>` |
+| `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
 | `guests/` | Demo and hostile coglets |
 | `dev/` | Runs a local Cogora, and the browser test |
@@ -63,9 +63,19 @@ The Softmax app for Mac draws Babybear itself, so the page shows it only while
 that app does not run on this computer. While it runs, the element is hidden and
 its coglet is stopped.
 
-- **The coglet** is `guests/babybear.rs`. It names an expression with
-  `page.render` on the target `babybear`, when the bear is clicked or another
-  coglet sends it a line. The page ignores a name it does not know.
+- **The coglet** is `guests/babybear.rs`. A click on the bear opens a field. The
+  coglet keeps the conversation, has a model answer through Cogora's `chat`
+  adapter, and tells the page what to show with `page.render` on the target
+  `babybear`. Another coglet can send it a line with the name of an expression.
+  The conversation ends with the tab.
+- **The same as in the app**: the prompt, the model, and the last eight exchanges
+  as context. The app's own assistant is part of the app and not a coglet, so
+  this one is written for the tab. It has none of the app's tools: it cannot see
+  the screen, open apps or control Chrome.
+- **Voice**: the browser reads the answers aloud with a system voice, not the
+  app's. The microphone button shows only if the browser recognizes speech on
+  this computer, because otherwise it would send the sound to its maker.
+  Submitting, the microphone and Escape interrupt an answer.
 - **The face** is the app's flat bear drawn on a canvas. `build.sh` copies the
   expressions from `apps/softmax-mac`. The app's 3D bear, props and scenes are
   not here.
@@ -84,7 +94,18 @@ This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
 node dev/server.mjs PATH/TO/cogorad     # then open the address it prints
 ```
 
-A deployed Cogora serves the same files with `--runtime-web-dir build/web`.
+For answers, also pass the `cogora-adapter` binary and the path of a file with an
+OpenAI API key.
+
+A deployed Cogora serves the same files with `--runtime-web-dir build/web`. For
+Babybear there:
+
+1. Set up the `chat` adapter, as Cogora's `deploy/README.md` §7 says.
+2. As the same user, store the coglet:
+   `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs babybear /user/ME/demo/babybear`.
+   Run it again after a change, or if the adapter came later.
+
+Each user needs an adapter and a stored coglet of their own.
 
 ## Test it
 
@@ -94,7 +115,7 @@ replays one script on the native WAMR interpreter and compares every step.
 ```sh
 cargo test --locked --manifest-path core/Cargo.toml
 cargo build --locked --manifest-path core/Cargo.toml --example native_parity
-node dev/test.mjs PATH/TO/cogorad ../../target/browser-runtime/debug/examples/native_parity
+node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-runtime/debug/examples/native_parity
 ```
 
 `build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for

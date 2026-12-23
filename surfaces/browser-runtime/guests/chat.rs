@@ -1,7 +1,7 @@
 //! Passes lines between runtimes. On a page it sends what the person submits as
 //! `PATH LINE` to the coglet at `PATH` and draws what it receives. Where its
 //! manifest gives it no page, it sends every line back.
-use crate::{act, manifest};
+use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde_json::{Value, json};
 
@@ -53,14 +53,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         act(ctx, &manifest, "page.render", args, event)?;
     }
     Ok(())
-}
-
-/// The payload of the `action.outcome` at line `index` of the inbox.
-fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
-    let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
-    let line = index.and_then(|i| lines.split(|b| *b == b'\n').nth(i as usize));
-    let entry: Value = serde_json::from_slice(line.unwrap_or_default()).unwrap_or_default();
-    Ok(entry["event"]["payload"].clone())
 }
 
 fn message(path: &str, line: &str) -> Value {

@@ -16,6 +16,7 @@ chat = []
 
 [dependencies]
 coglet-guest-rust = { path = "../../../sdk/guest-rust" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [profile.release]
