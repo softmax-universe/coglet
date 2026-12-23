@@ -13,6 +13,9 @@ pages cost a model round for each step, and a turn has 24.
 
 ADR-0049 forbids a guest's JavaScript in a page. That stays.
 
+This lands in two parts, each of which works alone: `browser.query` first, then `chrome_code`
+with the skills for both.
+
 ## Decision
 
 - **`browser.query`** takes an XPath 1.0 expression and returns matches, with refs that steps

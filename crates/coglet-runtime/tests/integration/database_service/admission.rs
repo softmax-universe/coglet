@@ -41,7 +41,7 @@ fn deployment_pins_must_match_runtime_manifest_and_context_grants() {
         fx.manifest["database"][field] = if field == "schema_min" {
             json!(0)
         } else {
-            json!("sha256:".to_string() + "0".repeat(64).as_str())
+            json!("sha256:".to_string() + &"0".repeat(64))
         };
         let error = fx.step(&mut service, &mut db, &engine, None).unwrap_err();
         assert!(error.contains("manifest"), "{field}: {error}");

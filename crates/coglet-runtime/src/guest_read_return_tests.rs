@@ -213,8 +213,8 @@ fn guest_read_return_forged_origin_and_duplicate_registration_refused() {
     ] {
         let mut origin = h.origin();
         match field {
-            "coglet" => origin.coglet = "coglet:".to_owned() + "c".repeat(64).as_str(),
-            "surface" => origin.surface = "surface:".to_owned() + "c".repeat(64).as_str(),
+            "coglet" => origin.coglet = "coglet:".to_owned() + &"c".repeat(64),
+            "surface" => origin.surface = "surface:".to_owned() + &"c".repeat(64),
             "read" => origin.read_id = "c".repeat(32),
             "correlation" => origin.correlation_id = "c".repeat(32),
             "capability" => origin.capability = "fixture.other".into(),

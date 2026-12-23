@@ -218,8 +218,8 @@ fn guest_camera_return_forged_origin_and_duplicate_registration_refused() {
     ] {
         let mut origin = h.origin();
         match field {
-            "coglet" => origin.coglet = "coglet:".to_owned() + "c".repeat(64).as_str(),
-            "surface" => origin.surface = "surface:".to_owned() + "c".repeat(64).as_str(),
+            "coglet" => origin.coglet = "coglet:".to_owned() + &"c".repeat(64),
+            "surface" => origin.surface = "surface:".to_owned() + &"c".repeat(64),
             "read" => origin.read_id = "c".repeat(32),
             "correlation" => origin.correlation_id = "c".repeat(32),
             "capability" => origin.capability = "fixture.other".into(),
@@ -682,7 +682,7 @@ fn guest_camera_return_utf8_bounds_match_original_pending_args() {
         for n in [0, max, max + 1] {
             let mut args = camera_args();
             // Two-byte scalars distinguish UTF-8 bytes from character count.
-            let text = "é".repeat(n / 2) + "x".repeat(n % 2).as_str();
+            let text = "é".repeat(n / 2) + &"x".repeat(n % 2);
             args[field] = json!(text);
             let h = Harness::with_args(args);
             let mut o = h.origin();
