@@ -61,6 +61,7 @@ So this is not for an extension in the store as it stands.
 | --- | --- |
 | `core/` | `coglet-runtime` built for `wasm32-wasip1`: admission, steps, journal, effects |
 | `core/src/engine.rs`, `web/js/engine.js` | `coglet_engine::Engine` on the browser's WebAssembly engine |
+| `core/src/graph.rs`, `web/js/graph.js` | Runs a graph of coglets in the page without Cogora (below) |
 | `core/src/meter.rs` | Adds deterministic fuel to a guest, because browsers offer none |
 | `core/src/page.catalog.json` | What a coglet may do with the page |
 | `web/js/wasi.js` | The core's files, in memory |
@@ -81,6 +82,16 @@ So this is not for an extension in the store as it stands.
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
 `data-coglet-submit` send events, and `data-coglet-output` accepts text.
+
+## A graph without Cogora
+
+`web/js/graph.js` runs a fixed set of coglets that work together, such as the five that
+do tasks in Chrome. It is `crates/coglet-graph`, the host that the Softmax app has too, so
+limits and message rules are the same. Cogora takes no part: the page brings the Wasm,
+which an extension in the Web Store has to have in its package, and answers what the
+coglets ask for. Each graph has its own Worker, handles one message, and leaves nothing
+behind. It needs `core.wasm`, `core.js`, `engine.js`, `wasi.js`, `graph.js` and
+`graph-worker.js`.
 
 ## Babybear
 
@@ -136,6 +147,8 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
+  From the Softmax extension it can hand over whole tasks in Chrome, as
+  `guests/cogent_chrome.md` tells it to.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
   the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.
@@ -254,6 +267,11 @@ on two sites, with cookies of framed sites shared and kept apart.
 
 `node dev/extension.test.mjs PATH/TO/cogorad` tests a page of an extension, behind a
 stand-in for Cloudflare Access.
+
+`node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+`node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
+Softmax extension does, and has it hand over tasks for Chrome.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 

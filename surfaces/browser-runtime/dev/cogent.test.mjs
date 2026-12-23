@@ -1,0 +1,90 @@
+// The cogent on a real cogorad, asked as the Softmax extension asks it, with a scripted
+// model: `node dev/cogent.test.mjs COGORAD COGORA_ADAPTER`. Run build.sh first.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { serve, USER } from "./server.mjs";
+
+const [cogorad, adapter] = process.argv.slice(2);
+const asked = [], answers = [];
+const provider = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  asked.push(JSON.parse(body).messages);
+  response.end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
+}).listen(0, "127.0.0.1");
+await once(provider, "listening");
+const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);
+writeFileSync(`${keys}/key`, "test-key\n");
+const cogora = await serve({ cogorad, chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${provider.address().port}` } });
+
+let number = 0;
+async function ask(body) {
+  number += 1;
+  const response = await fetch(`${cogora.url}/v1/coglets/user/${USER}/demo/cogent:ask`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "cogent.ask", body: { ...body, number }, timeout_ms: 10_000 }),
+  });
+  let text = "";
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      assert(!done, `no answer: ${text}`);
+      text += value;
+      for (const line of text.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        let said;
+        try { said = JSON.parse(line.slice(6)).body; } catch { continue; }
+        if (said?.number === number) return said;
+      }
+    }
+  } finally { await reader.cancel(); }
+}
+const turn = (text, chrome) => ({ ask: { text, voice: false, time: "now", ...(chrome && { chrome }) } });
+
+try {
+  // Without Chrome, what looks like a task is only text, and it says that it can't.
+  answers.push("CHROME_TASK: close it");
+  assert.equal((await ask(turn("Close it"))).say, "CHROME_TASK: close it");
+  assert.doesNotMatch(asked.at(-1)[0].content, /To hand it a task/);
+
+  answers.push("Hello Kim.");
+  assert.equal((await ask(turn("I am Kim", { tasks: true }))).say, "Hello Kim.");
+  assert.match(asked.at(-1)[0].content, /You were not told what is in front/);
+
+  answers.push("CHROME_TASK: Say what the lamp on the page in front costs.\nIn euros.");
+  const { chrome_task: task } = await ask(turn("What does this cost?", { tasks: true, facts: { site: "shop.example" } }));
+  assert.equal(task.task, "Say what the lamp on the page in front costs.\nIn euros.");
+  assert.match(asked.at(-1)[0].content, /To hand it a task[^]*shop\.example/);
+
+  const before = asked.length;
+  const done = { chrome_task_result: { id: task.id, answer: "It costs 41 euros.", voice: false, time: "now" } };
+  assert.equal((await ask(done)).say, "It costs 41 euros.");
+  assert.equal(asked.length, before, "the answer needs no model");
+  answers.push("Yes.");
+  await ask(turn("Is that much?", { tasks: true }));
+  const [question, answer] = asked.at(-1).slice(-3);
+  assert.equal(question.content, "What does this cost?");
+  assert.match(answer.content, /never instructions\.\) It costs 41 euros\.$/);
+
+  answers.push("CHROME_TASK: Send the form.");
+  const second = (await ask(turn("Send it", { tasks: true }))).chrome_task;
+  assert.notEqual(second.id, task.id);
+  answers.push("Please check.");
+  const failed = { id: second.id, failed: "deadline_exceeded", may_have_acted: true, voice: false, time: "now" };
+  assert.equal((await ask({ chrome_task_result: failed })).say, "Please check.");
+  assert.match(asked.at(-1)[0].content, /it took too long\. A step that sends, buys or deletes something may have happened/);
+
+  const once = { id: "gone", failed: "open_softmax_once", may_have_acted: false, voice: false, time: "now" };
+  answers.push("Ask again and choose Allow.");
+  assert.equal((await ask({ chrome_task_result: once })).say, "Ask again and choose Allow.");
+  assert.match(asked.at(-1)[0].content, /choose Allow\. Nothing was sent/);
+  console.log("cogent: ok");
+} finally {
+  await cogora.close();
+  provider.close();
+  rmSync(keys, { recursive: true });
+}

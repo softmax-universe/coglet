@@ -17,7 +17,9 @@ pub mod media;
 pub mod prompt;
 pub mod script;
 pub mod tabs;
+mod task;
 pub mod watch;
+pub use task::{INSTRUCTIONS as TASK_INSTRUCTIONS, MAY_HAVE_ACTED, ONE_TASK, TASK};
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the four in
@@ -50,7 +52,7 @@ pub const OPERATIONS: [&str; 26] = [
     "browser.delete_cookies",
     "browser.add_script",
 ];
-const CARD_EACH_TIME: [&str; 4] = [
+pub const CARD_EACH_TIME: [&str; 4] = [
     "browser.start_download",
     "browser.add_bookmark",
     "browser.delete_cookies",
@@ -85,7 +87,7 @@ const OWN_FIELDS: [&str; 6] = [
 ];
 
 pub fn is_browser(capability: &str) -> bool {
-    OPERATIONS.contains(&capability)
+    capability == TASK || OPERATIONS.contains(&capability)
 }
 
 /// Whether the app may hold this call while the person answers a card.
@@ -107,6 +109,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
     let origin =
         json!({"type": "string", "description": "The site alone, such as https://example.com"});
     let (name, description, properties, required) = match capability {
+        TASK => task::tool(),
         "browser.open" => (
             "chrome_open",
             "Open an http or https URL in a new Chrome tab, or in tab_id. Returns the page.",
@@ -284,7 +287,7 @@ impl Session {
         self.hints.asked(capability, &args);
         let tabless = matches!(
             capability,
-            "browser.open"
+            TASK | "browser.open"
                 | "browser.use_open_tab"
                 | "browser.list_tabs"
                 | "browser.arrange_tabs"
@@ -453,6 +456,10 @@ impl Session {
                 }
                 prompt::go_on(&mut out);
                 out
+            }
+            TASK => {
+                self.read_page = true;
+                json!({"untrusted_text": clip(raw["answer"].as_str().unwrap_or(""), MAX_PAGE_BYTES)})
             }
             "browser.extract" => {
                 self.read_page = true;
@@ -654,7 +661,9 @@ fn local_time(ms: &Value) -> Option<String> {
 
 /// A closed list, so an error can't carry page text into the prompt.
 fn error_code(code: &Value) -> &'static str {
-    const CODES: [&str; 23] = [
+    const CODES: [&str; 25] = [
+        MAY_HAVE_ACTED,
+        ONE_TASK,
         "tab_lost",
         "declined",
         "turned_off",
@@ -741,6 +750,12 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("conflict", "browser.use_open_tab" | "browser.continue_tab") => {
             "The page changed while it was being read. Try once more."
+        }
+        (MAY_HAVE_ACTED, _) => {
+            "The task ended early, after a step such as sending, buying or deleting was asked for. That step may have happened. Say so, and that they should check before asking again. Never say that it did not happen."
+        }
+        (ONE_TASK, _) => {
+            "Only one Chrome task is possible for each request. Answer with what the first one gave. If something is left to do, say what, so that the person can ask for it."
         }
         ("not_sent", _) => {
             "Not done: the app stopped answering, or too little of this turn is left. Say so. The person can ask again."

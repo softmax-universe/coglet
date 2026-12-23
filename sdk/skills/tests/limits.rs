@@ -2,13 +2,13 @@
 
 use coglet_actors::{CogAddr, Effects, Event, EventPayload};
 use coglet_skills::engine::{
-    MAX_META_BYTES, MAX_REPORTED, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES, META_PATH,
-    OTHER_CATEGORY,
+    MAX_META_BYTES, MAX_REPORTED, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES, MAX_TELEMETRY_BYTES,
+    META_PATH, OTHER_CATEGORY, TELEMETRY_PATH,
 };
 use coglet_skills::{
-    MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind, SkillOrigin, SkillPath,
-    SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut,
-    StepMeta, TOMBSTONE_BYTES,
+    ConsolidationReason, MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind,
+    SkillOrigin, SkillPath, SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig,
+    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES, Telemetry,
 };
 
 fn rec(path: &str) -> SkillRecord {
@@ -169,4 +169,160 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
             );
         }
     }
+}
+
+#[test]
+fn proposals_past_one_ticks_budget_are_delivered_by_later_ticks() {
+    let mut config = cfg();
+    config.miss_gap_threshold = 1;
+    let c = SkillsCoglet::new(config);
+    let mut s = MemStore::new();
+    // 80 near-duplicates: 3160 pairs, more than one tick's budget and than `MAX_REPORTED`.
+    for i in 0..80u64 {
+        let msg = put_msg(&format!("dup/s{i:02}"));
+        let SkillsIn::PutSkill { mut record, .. } = msg else {
+            unreachable!()
+        };
+        record.title = "Alpha beta gamma delta epsilon".into();
+        record.description = "alpha beta gamma delta epsilon zeta".into();
+        step_store(
+            &c,
+            &mut s,
+            &[ev(
+                1 + i,
+                10 + i,
+                SkillsIn::PutSkill {
+                    record,
+                    expected_revision: None,
+                },
+            )],
+        );
+    }
+    let miss = coglet_skills::QueryTelemetryDelta {
+        miss: Some("no such thing".into()),
+        ..Default::default()
+    };
+    step_store(
+        &c,
+        &mut s,
+        &[ev(
+            100,
+            100,
+            SkillsIn::RecordQueryBatch { deltas: vec![miss] },
+        )],
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for tick in 0..6u64 {
+        let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
+        let timer = m["pending_timer"].as_str().unwrap().to_owned();
+        let now = 100_000 * (tick + 1);
+        let fx = step_store(&c, &mut s, &[Event::timer("t", 200 + tick, now, 1, timer)]);
+        let mut bytes = 0;
+        for out in &fx.outputs {
+            match out {
+                SkillsOut::ConsolidationProposed { reason, paths } => {
+                    bytes += serde_json::to_vec(out).unwrap().len();
+                    if *reason == ConsolidationReason::DuplicateOverlap {
+                        assert!(seen.insert(paths.clone()), "repeated {paths:?}");
+                    }
+                }
+                SkillsOut::GapDetected { .. } => assert_eq!(tick, 0),
+                _ => {}
+            }
+        }
+        assert!(bytes <= coglet_skills::MAX_PROPOSAL_BYTES, "{bytes}");
+        if tick == 0 {
+            assert!(
+                fx.outputs
+                    .iter()
+                    .any(|o| matches!(o, SkillsOut::GapDetected { .. }))
+            );
+            assert!(seen.len() < 3160);
+        }
+    }
+    assert_eq!(seen.len(), 80 * 79 / 2);
+
+    // The pass is complete: an unchanged corpus proposes nothing more, of any kind.
+    for tick in 6..10u64 {
+        let fx = fire(&c, &mut s, 200 + tick, 100_000 * (tick + 1));
+        assert_eq!(proposals(&fx), 0, "tick {tick}");
+    }
+
+    // A new duplicate starts one more pass, which also ends.
+    let mut record = rec("dup/zz");
+    record.title = "Alpha beta gamma delta epsilon".into();
+    record.description = "alpha beta gamma delta epsilon zeta".into();
+    let put = SkillsIn::PutSkill {
+        record,
+        expected_revision: None,
+    };
+    step_store(&c, &mut s, &[ev(300, 1_100_000, put)]);
+    let counts: Vec<usize> = (0..12u64)
+        .map(|tick| {
+            let now = 1_200_000 + 100_000 * tick;
+            proposals(&fire(&c, &mut s, 301 + tick, now))
+        })
+        .collect();
+    assert!(counts[0] > 0, "{counts:?}");
+    assert!(counts[8..].iter().all(|n| *n == 0), "{counts:?}");
+}
+
+/// Delivers the pending maintenance timer.
+fn fire(c: &SkillsCoglet, s: &mut MemStore, step: u64, now: u64) -> Effects<SkillsOut> {
+    let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
+    let timer = m["pending_timer"].as_str().unwrap().to_owned();
+    step_store(c, s, &[Event::timer("t", step, now, 1, timer)])
+}
+
+fn proposals(fx: &Effects<SkillsOut>) -> usize {
+    fx.outputs
+        .iter()
+        .filter(|o| matches!(o, SkillsOut::ConsolidationProposed { .. }))
+        .count()
+}
+
+#[test]
+fn a_query_batch_with_very_many_reads_stays_bounded() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    let deltas: Vec<QueryTelemetryDelta> = (0..8)
+        .map(|d| QueryTelemetryDelta {
+            reads: (0..200).map(|i| format!("r/{d:02}-{i:03}")).collect(),
+            ..Default::default()
+        })
+        .collect();
+    let fx = step_store(
+        &c,
+        &mut s,
+        &[ev(1, 10, SkillsIn::RecordQueryBatch { deltas })],
+    );
+    assert!(matches!(&fx.outputs[0], SkillsOut::Ack));
+    let raw = &s.files[TELEMETRY_PATH];
+    assert!(raw.len() <= MAX_TELEMETRY_BYTES, "{}", raw.len());
+    let tel: Telemetry = serde_json::from_slice(raw).unwrap();
+    // Only the first 16 reads of a delta are paired, and trimming keeps what fits.
+    assert!(!tel.co_usage.is_empty());
+    assert!(tel.co_usage.keys().all(|k| !k.contains("-016")));
+}
+
+#[test]
+fn a_long_error_kind_is_bounded_in_the_stats() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    step_store(&c, &mut s, &[ev(1, 10, put_msg("git/pr"))]);
+    let outcome = SkillsIn::RecordOutcome(coglet_skills::Outcome {
+        path: "git/pr".into(),
+        revision: 1,
+        episode: 1,
+        call_seq: 1,
+        success: false,
+        aborted: false,
+        score_permille: 0,
+        duration_ms: 1,
+        error_kind: Some("e".repeat(2048)),
+        step: 2,
+    });
+    step_store(&c, &mut s, &[ev(2, 20, outcome)]);
+    let stats: serde_json::Value = serde_json::from_slice(&s.files["stats/git/pr.json"]).unwrap();
+    assert_eq!(stats["last_error_kind"], "e".repeat(64));
 }

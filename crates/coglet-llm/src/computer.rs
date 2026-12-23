@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 39] = [
+pub const CAPABILITIES: [&str; 40] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -45,6 +45,7 @@ pub const CAPABILITIES: [&str; 39] = [
     "browser.add_bookmark",
     "browser.delete_cookies",
     "browser.add_script",
+    browser::TASK,
 ];
 /// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
 const ROUNDS: usize = 5;
@@ -109,7 +110,8 @@ fn local_time(_: std::time::SystemTime, _: &std::ffi::CStr) -> Option<String> {
 pub fn local_stamp(at: std::time::SystemTime) -> Option<String> {
     local_time(at, c"%Y-%m-%dT%H:%M:%S%z")
 }
-fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
+/// Host local date and time for a model, with the day of the week.
+pub fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
     local_time(now, c"%A, %Y-%m-%d %I:%M:%S %p (%H:%M:%S) %Z (UTC%z)")
 }
 
@@ -374,7 +376,7 @@ impl Planner {
         };
         let opens = names
             .iter()
-            .find(|(_, cap)| *cap == "browser.use_open_tab")
+            .find(|(_, cap)| ["browser.use_open_tab", browser::TASK].contains(&cap.as_str()))
             .map(|(name, _)| name.clone());
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
         let edits = names.values().any(|cap| cap == "browser.edit");
@@ -386,7 +388,9 @@ impl Planner {
         if self.context.is_some() {
             chrome += context::INSTRUCTIONS;
         }
-        if names.values().any(|cap| browser::is_browser(cap)) {
+        if names.values().any(|cap| cap == browser::TASK) {
+            chrome += browser::TASK_INSTRUCTIONS;
+        } else if names.values().any(|cap| browser::is_browser(cap)) {
             chrome += browser::prompt::INSTRUCTIONS;
             if names.values().any(|cap| browser::may_ask(cap)) {
                 chrome += browser::prompt::CARD_INSTRUCTIONS;
