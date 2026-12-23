@@ -374,7 +374,7 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 - Fail closed: every `BrowserTrust.release` entry has `teamID: nil, extensionID: nil` until real values
   exist, so no manifest is installed and no connection is accepted. Fill them only from a real store
   listing and `codesign -dv` of the real browser; never guess.
-- No `browser.eval` for guests (the planner's `browser.add_script` asks with all of its code, ADR-0068), no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
+- No `browser.eval` for guests (the planner's `browser.add_script` asks with all of its code, ADR-0070), no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.

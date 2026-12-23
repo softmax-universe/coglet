@@ -1,4 +1,4 @@
-# ADR-0068: Scripts for working buttons and widgets, approved one by one
+# ADR-0070: Scripts for working buttons and widgets, approved one by one
 
 - Status: Accepted
 - Date: 2026-12-23

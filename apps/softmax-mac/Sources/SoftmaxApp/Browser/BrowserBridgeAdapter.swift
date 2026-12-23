@@ -29,7 +29,7 @@ public struct BrowserConsentRequest: Sendable, Equatable {
     /// One yes covers this kind of reading until the task ends. Never set for `browser.commit`.
     /// `summary` is then the app's own text on what the coglet can do, not the coglet's.
     public var coversTask = false
-    /// The script that a yes runs on the page. The card shows all of it (ADR-0068).
+    /// The script that a yes runs on the page. The card shows all of it (ADR-0070).
     public var script: String?
 }
 
@@ -411,7 +411,7 @@ public actor BrowserBridgeAdapter {
     }
 
     /// Host-only: runs a script on a task tab's page once, after the person saw its code and said
-    /// yes (ADR-0068). It is no step of the guest's `browser.commit`, so no coglet can send one there.
+    /// yes (ADR-0070). It is no step of the guest's `browser.commit`, so no coglet can send one there.
     func addScript(_ args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
                    unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }

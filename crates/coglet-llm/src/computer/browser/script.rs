@@ -1,5 +1,5 @@
 //! Scripts that make something work on a page, such as a button that sorts. The app shows
-//! the person the code of each one and asks (ADR-0068). The same words as in chromelet's
+//! the person the code of each one and asks (ADR-0070). The same words as in chromelet's
 //! `coglets/chrome/src/script.rs`: change both.
 use super::clip;
 use serde_json::{Map, Value, json};
