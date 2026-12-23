@@ -25,6 +25,7 @@ private final class ConversationTestLink: ConversationHubLink {
     var onConversation: ((HubConversationEvent) -> Void)?
     private var event: ((HubLinkEvent) -> Void)?
     private(set) var turns = 0
+    private(set) var texts: [String] = []
     private(set) var cancelledTurns: [String] = []
     private(set) var consumedUpdates: [(domain: String, turnID: String)] = []
     var failTurns = false
@@ -37,7 +38,7 @@ private final class ConversationTestLink: ConversationHubLink {
     func stop() { event = nil }
     func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
         if failTurns { throw HubError.unavailable }
-        turns += 1
+        turns += 1; texts.append(text)
     }
     func conversationCancel(turnID: String) throws {
         cancelledTurns.append(turnID)
@@ -566,6 +567,45 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testASecondToolbarClickRestartsTheStoppedChromeRequest() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 0, "nothing was stopped")
+
+        try await model.deliverConversation("find a lamp", source: .text, generation: model.runtime.generation)
+        let first = try XCTUnwrap(model.faceHost.hubConversation.turn)
+        // No extension is attached here, so mark the turn as a restarted one that is yet to reach Chrome.
+        model.browserTurnTools.remember(request: "find a lamp", turn: first, restarted: true)
+        model.browserToolbarClicked(.stop)
+        XCTAssertEqual(link.cancelledTurns, [first])
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 2)
+        XCTAssertNotEqual(model.faceHost.hubConversation.turn, first)
+        XCTAssertTrue(try XCTUnwrap(link.texts.last).contains("\"find a lamp\""))
+        // A restart that failed, or never got to Chrome, can be tried again.
+        link.failTurns = true
+        model.browserToolbarClicked(.restart)
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        link.failTurns = false
+        model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.turns, 3)
+        // Stopping the restarted turn keeps the person's own words, not the wrapped ones.
+        model.browserToolbarClicked(.stop); model.browserToolbarClicked(.restart)
+        XCTAssertEqual(link.texts.last, ShellModel.restartText("find a lamp"))
+        let long = String(repeating: "x", count: 4096)
+        XCTAssertEqual(ShellModel.restartText(long), long, "the request itself is never dropped")
+    }
+
+    @MainActor
     func testConsumeDomainUpdatesBargesInDebouncesAndRestoresBubbleOnFailure() throws {
         let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
@@ -694,14 +734,36 @@ final class ConversationTests: XCTestCase {
         model.orbEnabled = true
         let orbOverlay = OrbOverlay(model: model)
         let bubbles = DomainUpdateBubblesOverlay(model: model)
+        let notes = RunningCompanionApp(bundleID: "com.apple.Notes", name: "Notes", pid: -1)
+        let apps = CompanionAppContext(foreground: notes, running: [notes])
+        bubbles.onLayoutChange = { orbOverlay.positionChat() }
+        var opened: [RunningCompanionApp] = []
+        bubbles.bringToFront = { opened.append($0) }
         defer { bubbles.shutdown(); orbOverlay.setVisible(false) }
         orbOverlay.overheadObstructionFrame = { bubbles.visibleFrame }
         orbOverlay.onGeometryChange = {
-            bubbles.sync(updates: model.faceHost.pendingDomainUpdates, anchor: orbOverlay.orbFrame)
+            bubbles.sync(apps: apps, updates: model.faceHost.pendingDomainUpdates, anchor: orbOverlay.orbFrame)
         }
         orbOverlay.setVisible(true)
         orbOverlay.showChat(voice: false, typing: false, activate: false)
         let chatPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
+        XCTAssertEqual(bubbles.state.icons.map(\.id), [CompanionApps.computerID, "minecraft"])
+        XCTAssertEqual(bubbles.state.icons.map(\.unread), [0, 1])
+        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "unread updates start as a dot, not as bubbles")
+        let collapsedFrame = try XCTUnwrap(bubbles.visibleFrame)
+        XCTAssertEqual(bubbles.isFloating, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                       "the idle bob must run as a layer animation, not as SwiftUI redraws")
+        bubbles.selectIcon(CompanionApps.computerID)
+        XCTAssertEqual(opened, [notes], "clicking an icon brings its app forward")
+        XCTAssertTrue(bubbles.state.bubbles.isEmpty, "an icon without updates has nothing to expand")
+        bubbles.selectIcon("minecraft")
+        XCTAssertEqual(bubbles.state.bubbles.map(\.domain), ["minecraft"])
+        XCTAssertTrue(link.consumedUpdates.isEmpty, "expanding must not start a readout")
+        XCTAssertGreaterThan(try XCTUnwrap(bubbles.visibleFrame).height, collapsedFrame.height)
+        bubbles.selectIcon("minecraft")
+        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
+        XCTAssertEqual(bubbles.visibleFrame, collapsedFrame)
+        bubbles.selectIcon("minecraft")
         let crownFrame = try XCTUnwrap(bubbles.visibleFrame)
         if chatPanel.frame.minY >= crownFrame.minY {
             XCTAssertGreaterThanOrEqual(chatPanel.frame.minY, crownFrame.maxY, "chat halo must stack above crown bubbles")
@@ -713,10 +775,16 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(chatPanel.isVisible, "orb notifications must not tear down chat")
 
         bubbles.selectDomain("minecraft")
+        XCTAssertNil(bubbles.state.expandedID)
+        XCTAssertTrue(bubbles.state.bubbles.isEmpty)
         XCTAssertEqual(link.consumedUpdates.count, 1)
         XCTAssertNotNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(bubbles.handleReadoutEscape())
         XCTAssertNil(model.faceHost.hubConversation.turn)
+
+        bubbles.sync(apps: apps, updates: [], anchor: nil)
+        XCTAssertFalse(bubbles.isVisible)
+        XCTAssertFalse(bubbles.isFloating, "a hidden panel must not keep animating")
     }
 }
 

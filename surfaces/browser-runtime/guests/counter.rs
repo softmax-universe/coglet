@@ -7,8 +7,12 @@ const COUNT: &str = "/data/count";
 
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
-    let clicks = events.iter().filter(|e| e.kind == "page.click").count() as u64;
-    let Some(last) = events.iter().rfind(|e| e.kind == "page.click") else {
+    let add = |e: &&Event| {
+        let payload = serde_json::to_value(&e.payload).unwrap_or_default();
+        e.kind == "page.click" && payload["target"] == "add"
+    };
+    let clicks = events.iter().filter(add).count() as u64;
+    let Some(last) = events.iter().rfind(add) else {
         return Ok(()); // Action outcomes wake us too. Drawing again would loop.
     };
     let before = match ctx.read_file(COUNT)? {

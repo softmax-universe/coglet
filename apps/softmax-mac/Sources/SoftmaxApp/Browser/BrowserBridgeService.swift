@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 #if canImport(SoftmaxBrowserKit)
@@ -167,6 +168,10 @@ public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
     @Published public private(set) var connectedBrowser: BrowserKind?
     @Published public private(set) var message: String?
+    /// Bundle ID of each browser as its extension connects, nil as it disconnects.
+    var connectedBundleIDChanges: AnyPublisher<String?, Never> {
+        $connectedBrowser.dropFirst().map { [trust] in $0.flatMap { trust.entry(for: $0)?.bundleID } }.eraseToAnyPublisher()
+    }
 
     public let adapter: BrowserBridgeAdapter
     public let store: BrowserPolicyStore
@@ -207,6 +212,7 @@ public final class BrowserBridgeService: ObservableObject {
         hostExecutable: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SoftmaxBrowserHost"),
         consent: any BrowserConsentPresenting = NativeBrowserConsentPresenter(),
         eventHandler: BrowserEventHandler? = nil,
+        toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil,
         permitsConnections: Bool = true,
         manifestInstaller: BrowserManifestInstaller? = nil,
         isInstalled: @escaping @MainActor (BrowserTrustEntry) -> Bool = {
@@ -222,7 +228,8 @@ public final class BrowserBridgeService: ObservableObject {
         self.installer = manifestInstaller ?? BrowserManifestInstaller(hostExecutable: hostExecutable)
         self.enabled = store.enabledBrowsers
         let policy = store
-        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler, policyAuthority: policy)
+        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler, policyAuthority: policy,
+                                            toolbarHandler: toolbarHandler)
     }
 
     public func unavailableReason(_ kind: BrowserKind) -> String? {

@@ -86,9 +86,16 @@ fn local_time(at: std::time::SystemTime, format: &std::ffi::CStr) -> Option<Stri
 fn local_time(_: std::time::SystemTime, _: &std::ffi::CStr) -> Option<String> {
     None
 }
+/// Host local time with its offset, for logs.
+pub fn local_stamp(at: std::time::SystemTime) -> Option<String> {
+    local_time(at, c"%Y-%m-%dT%H:%M:%S%z")
+}
 fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
     local_time(now, c"%A, %Y-%m-%d %I:%M:%S %p (%H:%M:%S) %Z (UTC%z)")
 }
+
+/// Hears each step of a turn as it happens: its kind and what it held.
+type Trace = Box<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct Planner {
     client: reqwest::blocking::Client,
@@ -97,6 +104,7 @@ pub struct Planner {
     domain_updates: Vec<(String, String)>,
     clock: Box<dyn Fn() -> std::time::SystemTime + Send + Sync>,
     deadline: Option<Instant>,
+    trace: Option<Trace>,
 }
 impl Planner {
     pub fn new(model: String) -> Result<Self> {
@@ -113,6 +121,7 @@ impl Planner {
             domain_updates: Vec::new(),
             clock: Box::new(std::time::SystemTime::now),
             deadline: None,
+            trace: None,
             client: reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
@@ -131,6 +140,17 @@ impl Planner {
     pub fn with_deadline(mut self, deadline: Instant) -> Self {
         self.deadline = Some(deadline);
         self
+    }
+    /// Host-only observer. It cannot change the turn, and it sees page text and
+    /// arguments as they are, so whoever keeps them must take out secrets.
+    pub fn with_trace(mut self, trace: impl Fn(&str, Value) + Send + Sync + 'static) -> Self {
+        self.trace = Some(Box::new(trace));
+        self
+    }
+    fn trace(&self, step: &str, value: impl FnOnce() -> Value) {
+        if let Some(trace) = &self.trace {
+            trace(step, value());
+        }
     }
     /// Companion reports are bounded untrusted data, never tool authority or
     /// instructions. Keep the newest reports and truncate only at UTF-8 boundaries.
@@ -280,6 +300,11 @@ impl Planner {
             )}));
         }
         messages.push(json!({"role":"user","content":text}));
+        self.trace("context", || {
+            json!({"model":self.model,"modality":format!("{modality:?}"),"history":history.len(),
+                "updates":self.domain_updates,"tools":names.values().collect::<Vec<_>>(),
+                "instructions_bytes":messages[0].to_string().len()})
+        });
         let mut calls = 0;
         let mut session = browser::Session::new(now);
         let mut pages = Vec::new();
@@ -305,6 +330,7 @@ impl Planner {
             if !active() {
                 return Err("planner cancelled".into());
             }
+            let asked = Instant::now();
             let response = self
                 .client
                 .post(&self.endpoint)
@@ -313,6 +339,10 @@ impl Planner {
                 .send()
                 .map_err(|_| "planner transport failed")?;
             if !response.status().is_success() {
+                self.trace(
+                    "model_refused",
+                    || json!({"status":response.status().as_u16()}),
+                );
                 return Err("planner provider refused".into());
             }
             use std::io::Read;
@@ -327,6 +357,11 @@ impl Planner {
             let body: Value =
                 serde_json::from_slice(&bytes).map_err(|_| "invalid planner reply")?;
             let message = body["choices"][0]["message"].clone();
+            self.trace("model", || {
+                json!({"round":round,"took_ms":asked.elapsed().as_millis() as u64,
+                    "finish":body["choices"][0]["finish_reason"],"usage":body["usage"],
+                    "text":message["content"],"last_round":wrap_up})
+            });
             let pending = message["tool_calls"]
                 .as_array()
                 .cloned()
@@ -391,6 +426,8 @@ impl Planner {
                 if !active() {
                     return Err("planner cancelled".into());
                 }
+                let given = self.trace.is_some().then(|| args.clone());
+                let called = Instant::now();
                 let result = if over {
                     json!({"error":"tool_budget_exceeded","note":"Answer now."})
                 } else if skill {
@@ -412,6 +449,10 @@ impl Planner {
                 {
                     pages.push(messages.len());
                 }
+                self.trace("tool", || {
+                    json!({"tool":if cap.is_empty() { name } else { cap },"args":given,
+                        "took_ms":called.elapsed().as_millis() as u64,"result":result})
+                });
                 let encoded = serde_json::to_string(&result).map_err(|_| "invalid tool result")?;
                 if encoded.len() > 65_536 {
                     return Err("tool result too large".into());

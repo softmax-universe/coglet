@@ -15,6 +15,8 @@ final class FaceHost: ObservableObject {
     let observedPlayback: ObservedFacePlayback
     private var realtimeToken: UUID?
     @Published var presenceBadge: BearForeheadBadge?
+    /// Drives the app icons floating above the head (`DomainUpdateBubblesOverlay`).
+    @Published var appContext = CompanionAppContext()
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
