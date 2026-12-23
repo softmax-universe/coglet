@@ -69,6 +69,7 @@ BINDINGS = {
             'browser.open': ('browser.control', 'action', 'browser-open', 'browser-snapshot-result', []),
             'browser.snapshot': ('browser.control', 'action', 'browser-snapshot-args', 'browser-snapshot-result', []),
             'browser.extract': ('browser.control', 'action', 'browser-extract-args', 'browser-extract-result', []),
+            'browser.query': ('browser.control', 'action', 'browser-query-args', 'browser-query-result', []),
             'browser.batch': ('browser.control', 'action', 'browser-batch', 'browser-batch-result', []),
 
             'browser.screenshot': ('browser.control', 'action', 'browser-screenshot', 'browser-screenshot-result', []),
@@ -349,6 +350,13 @@ def fixtures(family, rules):
         over('browser-open', setp(['url'], ''), 'open-url-empty')
         over('browser-snapshot-args', setp(['max_nodes'], 513), 'snapshot-nodes-over')
         over('browser-snapshot-args', setp(['max_nodes'], 31), 'snapshot-nodes-under')
+        ok('browser-query-args', lambda v: [v.pop(k, None) for k in ('ref', 'columns', 'depth')], 'query-args-short')
+        over('browser-query-args', setp(['xpath'], ''), 'query-xpath-empty')
+        over('browser-query-args', setp(['xpath'], 'x' * 1025), 'query-xpath-over')
+        over('browser-query-args', setp(['columns'], ['a'] * 13), 'query-columns-over')
+        over('browser-query-args', setp(['script'], '1'), 'query-no-script')
+        ok('browser-query-node', lambda v: v.pop('ref', None), 'query-node-read-only')
+        over('browser-query-result', setp(['nodes'], [sample(rules, rules['browser-query-node'])] * 513), 'query-nodes-over')
         over('browser-tabs-result', setp(['tabs'], [sample(rules, rules['browser-tab-info'])] * 129), 'tabs-over')
         over('browser-screenshot-result', setp(['png_base64'], 'iVBORw0KGgo='), 'screenshot-inline-base64')
         over('browser-tab', setp(['tab_id'], -1), 'tab-id-negative')

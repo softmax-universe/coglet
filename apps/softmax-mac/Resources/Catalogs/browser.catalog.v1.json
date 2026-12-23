@@ -94,6 +94,14 @@
       "resources": [],
       "single_owner": true
     },
+    "browser.query": {
+      "direction": "action",
+      "entry": "browser.control",
+      "input": "https://softmax.com/schemas/browser/v1#browser-query-args",
+      "output": "https://softmax.com/schemas/browser/v1#browser-query-result",
+      "resources": [],
+      "single_owner": true
+    },
     "browser.screenshot": {
       "direction": "action",
       "entry": "browser.control",
@@ -981,6 +989,295 @@
           "type": {
             "name": "browser-title",
             "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-query-args": {
+      "fields": [
+        {
+          "name": "tab_id",
+          "optional": false,
+          "type": {
+            "name": "browser-tab-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "xpath",
+          "optional": false,
+          "type": {
+            "name": "browser-xpath",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "ref",
+          "optional": true,
+          "type": {
+            "name": "browser-ref",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "columns",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-xpath",
+              "op": "ref"
+            },
+            "max": 12,
+            "min": 1,
+            "op": "array"
+          }
+        },
+        {
+          "name": "depth",
+          "optional": true,
+          "type": {
+            "max": 8,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "max_nodes",
+          "optional": false,
+          "type": {
+            "max": 512,
+            "min": 1,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-query-attr": {
+      "fields": [
+        {
+          "name": "name",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 64,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "value",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 1024,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-query-node": {
+      "fields": [
+        {
+          "name": "ref",
+          "optional": true,
+          "type": {
+            "name": "browser-ref",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "tag",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 64,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "depth",
+          "optional": false,
+          "type": {
+            "max": 8,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 1024,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "attrs",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-query-attr",
+              "op": "ref"
+            },
+            "max": 24,
+            "min": 0,
+            "op": "array"
+          }
+        },
+        {
+          "name": "cells",
+          "optional": true,
+          "type": {
+            "item": {
+              "items": [
+                {
+                  "name": "tstr",
+                  "op": "primitive"
+                },
+                {
+                  "max": 1024,
+                  "min": 0,
+                  "op": "size"
+                }
+              ],
+              "op": "intersection"
+            },
+            "max": 12,
+            "min": 1,
+            "op": "array"
+          }
+        },
+        {
+          "name": "more",
+          "optional": true,
+          "type": {
+            "max": 65536,
+            "min": 1,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-query-result": {
+      "fields": [
+        {
+          "name": "tab_id",
+          "optional": false,
+          "type": {
+            "name": "browser-tab-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "nav_seq",
+          "optional": false,
+          "type": {
+            "name": "browser-nav-seq",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "url",
+          "optional": false,
+          "type": {
+            "name": "browser-url",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "title",
+          "optional": false,
+          "type": {
+            "name": "browser-title",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "value",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 4096,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "matched",
+          "optional": false,
+          "type": {
+            "max": 65536,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "nodes",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-query-node",
+              "op": "ref"
+            },
+            "max": 512,
+            "min": 0,
+            "op": "array"
+          }
+        },
+        {
+          "name": "truncated",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
           }
         }
       ],
@@ -1907,6 +2204,20 @@
         }
       ],
       "op": "record"
+    },
+    "browser-xpath": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 1024,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
     }
   },
   "schemas": {
@@ -1927,6 +2238,8 @@
     "https://softmax.com/schemas/browser/v1#browser-keep": "browser-keep",
     "https://softmax.com/schemas/browser/v1#browser-navigated": "browser-navigated",
     "https://softmax.com/schemas/browser/v1#browser-open": "browser-open",
+    "https://softmax.com/schemas/browser/v1#browser-query-args": "browser-query-args",
+    "https://softmax.com/schemas/browser/v1#browser-query-result": "browser-query-result",
     "https://softmax.com/schemas/browser/v1#browser-screenshot": "browser-screenshot",
     "https://softmax.com/schemas/browser/v1#browser-screenshot-result": "browser-screenshot-result",
     "https://softmax.com/schemas/browser/v1#browser-snapshot-args": "browser-snapshot-args",
