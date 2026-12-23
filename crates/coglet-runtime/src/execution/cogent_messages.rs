@@ -159,16 +159,19 @@ impl CogentMessages {
             };
             // Receivers with an unfinished earlier message from this sender.
             let mut stuck = BTreeSet::new();
-            // Emit order between a change of the sender's table and the
-            // messages that pass through it.
-            let (mut unrouted, mut unchanged) = (false, false);
+            // A message still has to pass through the sender's own table.
+            let mut unrouted = false;
             for (position, action) in pending {
                 if action["capability"] == HUB_ROUTING_CAPABILITY {
-                    unchanged |= unrouted
-                        || unchanged
+                    // A change of routes keeps its place in emit order: what
+                    // was emitted after it waits for it.
+                    if unrouted
                         || self
                             .change_routes(sender, service, clock, &action)
-                            .is_err();
+                            .is_err()
+                    {
+                        break;
+                    }
                     continue;
                 }
                 // These reads concern the whole sender: stop at a failure, so
@@ -177,9 +180,6 @@ impl CogentMessages {
                     break;
                 };
                 let own_table = message.own_table;
-                if own_table && unchanged {
-                    continue;
-                }
                 let id = message.action["id"].as_str().unwrap_or_default().to_owned();
                 // An error leaves this message pending; the next pass retries.
                 let ended = self.send((sender, service), services, clock, message, &mut stuck);

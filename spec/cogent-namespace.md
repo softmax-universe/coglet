@@ -7,10 +7,6 @@ MUST/SHOULD follow RFC 2119. Grammars come from
 Approval and rationale:
 [cogent namespace and messages](../docs/specs/proposed/2026-12-17-cogent-namespace-and-messages.md).
 
-**Implementation status:** the file (A), address resolution (B), delivery (C)
-and the router's place (E) are implemented. Route tables (D) are not: a file with
-`routes` is refused, so a message without `to` fails with `not_found`.
-
 ## A. The operator's file is the namespace
 
 The runtime host MUST read one JSON file at start. It is the only record of which
@@ -44,7 +40,8 @@ optional `cogent_namespace` key of its configuration.
 4. An invalid file MUST stop startup. Unknown or repeated fields, duplicate
    names, coglets, messages or domains, a child listed without its owner, more
    than 64 children for one member, and a coglet this runtime does not host are
-   all invalid. A runtime hosts the coglets pinned in its `targets`.
+   all invalid. A runtime hosts the coglets pinned in its `targets`. So is a
+   `routes` that does not parse or that D.3 and D.6 do not allow.
 5. The file changes only with a restart of the host. `routes` is optional; every
    other field is required. Without the file, behavior does not change.
 
@@ -139,11 +136,14 @@ A message carries an optional text key `to` in its action `args`. The common
    language. `worker("builder")` names the owner's child. The check is made where
    the router stores a table, not in the shared parser, so `CogletMailRouter` is
    unaffected. A target that is not a name of the owner's child is `invalid`,
-   which rules out raw IDs.
+   which rules out raw IDs. An owner here is a member with children.
 2. **A message for an owner passes through its table once.** That is a message
    addressed to the owner, or one that a child sent without a `to`. The target is
    the owner (`self`) or one of its children. Routing only moves down the tree.
-   An owner without a table receives everything itself.
+   An owner without a table receives everything itself, and so does one for a
+   message that matches no clause. A message that the cogent's table sends to
+   an owner is a message for that owner. Patterns match the message name and
+   the payload without `to`.
 3. `routes` in the file is the cogent's own table. It handles `cog://alice` and
    messages that members send without a `to`. The cogent is not a coglet, so
    `self` is `invalid` there. A message that matches no clause, or that arrives
@@ -153,10 +153,17 @@ A message carries an optional text key `to` in its action `args`. The common
    router applies it in emit order with the owner's messages. On `conflict`, the
    rejection's `error.details` carries the current `revision` and `source`, so an
    owner that lost track can recover without a separate read. `hub.routing` from
-   any other coglet goes to the router hub as today.
+   any other coglet goes to the router hub as today. The owner's manifest
+   requires `hub.routing` and is granted it. A succeeded change reports
+   `{revision}` as its result. The revision is the SHA-256 of the canonical
+   source, and a first table starts from `receive Msg -> self end`. A scoped or
+   expired owner is refused as in C.7 and C.11. The new table, its audit row
+   and the record of the action commit together.
 5. A change affects only messages whose receiver is not recorded yet.
 6. A table may send a message domain to a child only if the file lists that
-   domain for it. Reserved domains still cannot be diverted.
+   domain for it. Reserved domains still cannot be diverted. A clause that sends
+   to a child therefore starts its pattern with a literal domain. Any other
+   fails with `permission_denied`.
 7. If a restart with a changed file removes a child or one of its domains, the
    clauses that relied on it become `self`, as today, and the revision advances.
 
