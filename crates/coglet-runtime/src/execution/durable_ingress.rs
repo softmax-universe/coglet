@@ -76,18 +76,6 @@ impl RuntimeService {
             .map(|r| (r.expires, r.grant.clone()))
     }
 
-    /// Committed before the queue is purged: a crash between the two leaves
-    /// events that restart then discards.
-    #[cfg(feature = "private-ownership-foundation")]
-    pub(crate) fn drop_retained_grant(&mut self, surface: &str, epoch: u64) -> Result<()> {
-        if !Self::retains(&self.state, surface, epoch) {
-            return Ok(());
-        }
-        let mut next = self.state.clone();
-        next.retained_grants.remove(surface);
-        self.commit_dispatch(next)
-    }
-
     #[cfg(feature = "private-ownership-foundation")]
     /// The newest event of `kind` that `source` admitted with this
     /// `payload.request_id`. Custody only: the caller applies disclosure policy.

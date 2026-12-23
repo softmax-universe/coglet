@@ -156,6 +156,12 @@ fn chat_send(text: &str) -> Value {
         "request_id":id(9),"text":text}})
 }
 
+fn chat_send_as(request: u8, text: &str) -> Value {
+    let mut params = chat_send(text);
+    params["payload"]["request_id"] = json!(id(request));
+    params
+}
+
 async fn call(config: &Config, bytes: Vec<u8>) -> Option<Value> {
     let path = config.socket_dir.join("conversation.sock");
     let mut stream = tokio::net::UnixStream::connect(path).await.unwrap();
@@ -242,25 +248,57 @@ fn mapping_is_closed_dedicated_and_for_the_service_uid_only() {
 }
 
 #[test]
-fn reply_reads_are_bounded_to_the_mapped_source_and_request() {
-    let receipt = |source: &str, request: u8, n: usize| {
-        json!({"source":source,"kind":RECEIPT,
-            "payload":{"request_id":id(request),"delivered":true,"message_id":n.to_string()}})
-    };
-    let mut events = vec![
-        receipt("surface:other", 9, 100),
-        receipt(&source(), 8, 101),
-        json!({"source":source(),"kind":"messaging.chat_message","payload":{"request_id":id(9)}}),
-    ];
-    events.extend((0..MAX_RECEIPTS + 4).map(|n| receipt(&source(), 9, n)));
-    let found = receipts(&[json!({ "events": events })], &source(), &json!(id(9)));
-    assert_eq!(found.len(), MAX_RECEIPTS);
-    assert_eq!(found[0]["message_id"], (MAX_RECEIPTS + 3).to_string());
-    assert!(found.iter().all(|r| r["request_id"] == id(9)));
+fn only_a_closed_reply_for_the_same_conversation_is_disclosed() {
+    let sent = chat_send("hi")["payload"].clone();
+    let good = json!({"network":"phone","conversation_id":"c1","message_id":"m1",
+        "sender_id":"bot","text":"yo","received_ms":1});
+    let read = |v: &Value| reply_message(&serde_json::to_vec(v).unwrap(), &sent);
+    assert!(read(&good).is_some());
+    for (field, bad) in [
+        ("network", json!("slack")),
+        ("conversation_id", json!("c2")),
+        ("message_id", json!("")),
+        ("sender_id", json!("s".repeat(257))),
+        ("text", json!("t".repeat(16_385))),
+        ("extra", json!(1)),
+    ] {
+        let mut changed = good.clone();
+        changed[field] = bad;
+        assert!(read(&changed).is_none(), "{field}");
+    }
+    let mut padded = serde_json::to_vec(&good).unwrap();
+    padded.resize(MAX_REPLY_FILE + 1, b' ');
+    assert!(reply_message(&padded, &sent).is_none());
+}
+
+/// One committed step of the owner that writes `files`.
+fn step(owner: &Owner, files: Value) {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../../../conformance/abi/cases.json")).unwrap();
+    let case = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"]
+        .clone();
+    let mut context = case["inputs"].clone();
+    context["budgets"] = case["manifest"]["budgets"].clone();
+    context["boundary"] = json!([]);
+    context["logical_time"] = json!(owner.now().unwrap());
+    let mut script = case["guest_script"].clone();
+    script["writes"] = files;
+    owner
+        .runtime
+        .lock()
+        .unwrap()
+        .run_next(&context, &mut coglet_runtime::MockEngine::new(script))
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
+async fn send_is_recorded_once_and_stays_queued_across_shutdown() {
     // A short root: a Unix socket path is limited to about 100 bytes.
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     let handler = handler(dir.path());
@@ -292,7 +330,11 @@ async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
 
     let read = message(3, "conversation.reply.get", json!({"request_id":id(9)}));
     let replies = call(&config, read).await.unwrap();
-    assert_eq!(replies["result"], json!({"receipts":[]}), "{replies}");
+    assert_eq!(
+        replies["result"],
+        json!({"receipts":[],"messages":[]}),
+        "{replies}"
+    );
     let map = message(4, "conversation.map", json!({"uid":0}));
     assert!(call(&config, map).await.is_none());
 
@@ -300,19 +342,19 @@ async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
     tokio::time::sleep(Duration::from_millis(3500)).await;
     assert_eq!(queued(&handler), 1);
     server.shutdown().await;
-    assert_eq!(queued(&handler), 0);
+    assert_eq!(queued(&handler), 1);
 
     // A restarted host returns the retained receipt and admits nothing again.
     let server = Server::start(config.clone(), handler.clone(), store, &peers)
         .await
         .unwrap();
     assert_eq!(call(&config, send).await.unwrap(), reply);
-    assert_eq!(queued(&handler), 0);
+    assert_eq!(queued(&handler), 1);
     server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admission() {
+async fn other_uid_is_denied_and_queued_sends_last_only_as_long_as_their_grant() {
     let dir = tempfile::tempdir().unwrap();
     let handler = handler(dir.path());
     let database = dir.path().join("kernel.db");
@@ -353,22 +395,75 @@ async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admiss
         let reply = owner.handle(peer(service_uid()), &request);
         assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
         assert_eq!(queued(&handler), 1);
-        // A newer grant epoch for the source discards what was queued.
-        let newer = owner.open().unwrap();
+        // A replaced session resumes the same grant epoch and keeps the queue.
+        let epoch = owner.session.as_ref().unwrap().grant_epoch();
+        owner.session.take().unwrap().disconnect();
+        owner.beat().unwrap();
+        assert_eq!(owner.session.as_ref().unwrap().grant_epoch(), epoch);
+        assert_eq!(queued(&handler), 1);
+
+        // The committed step produces the receipt and discloses its reply.
+        let read = message(5, "conversation.reply.get", json!({"request_id":id(9)}));
+        let read = Request::parse_conversation(&read).unwrap();
+        let answer = json!({"network":"phone","conversation_id":"c1","message_id":"m1",
+            "sender_id":"bot","text":"yo","received_ms":1});
+        let path = format!("{REPLIES}/{}.json", id(9));
+        step(
+            &owner,
+            json!({ path: hex::encode(serde_json::to_vec(&answer).unwrap()) }),
+        );
         assert_eq!(queued(&handler), 0);
+        let found = owner.handle(peer(service_uid()), &read);
+        assert_eq!(
+            found["result"],
+            json!({"receipts":[{"request_id":id(9),"delivered":true,"message_id":"m1"}],
+                "messages":[answer]}),
+            "{found}"
+        );
+
+        // A newer grant epoch for the source still discards what was queued.
+        let bytes = message(2, "conversation.send", chat_send_as(8, "again"));
+        let request = Request::parse_conversation(&bytes).unwrap();
+        owner.handle(peer(service_uid()), &request);
+        assert_eq!(queued(&handler), 1);
+        let mut newer = SurfaceSession::with_service(
+            SurfaceBinding::new(owner.config.source.clone(), vec![owner.config.owner.clone()])
+                .unwrap(),
+            owner.runtime.clone(),
+        )
+        .unwrap();
+        let now = owner.now().unwrap();
+        let next = newer.grant_epoch() + 1;
+        for frame in [
+            json!({"type":"hello","body":{"surface":source(),"offer":{"versions":["0.2","0.1"]},"clock":now,"correlation_id":id(1)}}),
+            json!({"type":"capabilities","body":{"revision":1,"clock":now,"entries":[],"correlation_id":id(2)}}),
+            json!({"type":"grants","body":{"epoch":next,"entries":[],"correlation_id":id(3)}}),
+        ] {
+            super::super::send(&mut newer, now, frame).unwrap();
+        }
+        assert_eq!(queued(&handler), 0);
+        let gone = message(6, "conversation.reply.get", json!({"request_id":id(8)}));
+        let gone = Request::parse_conversation(&gone).unwrap();
+        let found = owner.handle(peer(service_uid()), &gone);
+        assert_eq!(
+            found["result"],
+            json!({"receipts":[{"request_id":id(8),"delivered":false}],"messages":[]}),
+            "{found}"
+        );
 
         // So does the expiry of the grant that admitted it.
         drop(newer);
         owner.session = None;
         owner.grant_us = 2_000_000;
-        let bytes = message(2, "conversation.send", chat_send("bye"));
+        let bytes = message(3, "conversation.send", chat_send_as(7, "bye"));
         let request = Request::parse_conversation(&bytes).unwrap();
         let reply = owner.handle(peer(service_uid()), &request);
         assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
         assert_eq!(queued(&handler), 1);
         std::thread::sleep(Duration::from_millis(2100));
-        // The runtime applies expiry when a step is next offered, before it
-        // builds the batch. This context is too small to run one.
+        // Resuming never extends it. The runtime applies expiry when a step is
+        // next offered, before it builds the batch; this context runs none.
+        owner.session = None;
         let now = owner.now().unwrap();
         let step = owner.runtime.lock().unwrap().run_next(
             &json!({ "logical_time": now }),

@@ -386,7 +386,13 @@ impl RuntimeService {
                 (lease.surface == surface && lease.epoch == epoch).then_some(*id)
             })
             .collect();
-        if !work_fenced
+        // Kill and a newer epoch purge here; a killed grant is never resumed.
+        let dropped = Self::retains(state, surface, epoch);
+        if dropped {
+            next.retained_grants.remove(surface);
+        }
+        if !dropped
+            && !work_fenced
             && !browser_fenced
             && revoked.is_empty()
             && old_heard == next.heard_pending.len()
