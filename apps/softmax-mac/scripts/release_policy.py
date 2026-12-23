@@ -10,7 +10,8 @@ SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 PUBLIC_KEY = 'wqqPlN6h4M2gm0N8cRpfGkUQe/bBns+xvxuqgVkyJjo='
 IDENTITY = '333D6D009F5B83C7CBB1C21439F7A34F3C070ECD'
 TEAM = 'Z7589R323Y'
-FEED_URL = 'https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml'
+REPOSITORY = 'softmax-universe/coglet'
+FEED_URL = f'https://raw.githubusercontent.com/{REPOSITORY}/refs/heads/softmax-mac-updates/stable/appcast.xml'
 UPDATE_POLICY = {
     'SUFeedURL': FEED_URL,
     'SURequireSignedFeed': True,

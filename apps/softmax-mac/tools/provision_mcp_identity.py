@@ -75,7 +75,7 @@ def provision(runtime_directory: Path, surface: str):
                 or speech["surface"] == router["surface"]
                 or surface in (speech["surface"], router["surface"])):
             raise ValueError("MCP requires distinct installed identities and the actual singleton coglet")
-        catalog = ROOT / "apps/softmax-mac/Resources/Catalogs/mcp.catalog.v1.json"
+        catalog = ROOT / "spec/catalogs/mcp.catalog.v1.json"
         pin = catalog.with_suffix(".sha256").read_text().strip()
         if hashlib.sha256(catalog.read_bytes()).hexdigest() != pin:
             raise ValueError("MCP catalog pin mismatch")

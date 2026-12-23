@@ -60,7 +60,8 @@ loader invariant without colliding with built-in `display.face` or widening
 [ADR-0030](0030-softmax-app-surface.md)'s `softmax` catalog, the five new
 companion families are provisioned as **five separate single-namespace local
 catalog v1 artifacts** under `apps/softmax-mac/Resources/Catalogs/` with
-separately reviewed `.sha256` pins:
+separately reviewed `.sha256` pins (moved unchanged to `spec/catalogs/` in
+December 2026):
 
 | Catalog artifact (`Resources/Catalogs/`) | Namespace | Entries (exclusive resources) | Operations |
 |---|---|---|---|

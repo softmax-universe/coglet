@@ -144,6 +144,7 @@ extension ShellModel {
         browserTurnTools.remember(request: request, turn: id, restarted: restarted)
         do { try connection.conversationTurn(text: text, turnID: id, source: source, focusSeq: source == .voice ? pttFocusSeq : nil) }
         catch { faceHost.hubConversation.stop(); throw error }
+        if source == .voice { realtimeVoice?.routerTurnSent(id) }
     }
 
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.

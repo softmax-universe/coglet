@@ -70,7 +70,7 @@ def browser_binding(value):
 def browser_catalogs():
     records = []
     for path, pin in [("spec/catalogs/intent.catalog.v2.json", INTENT_V2_PIN),
-                      ("apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json", BROWSER_PIN)]:
+                      ("spec/catalogs/browser.catalog.v1.json", BROWSER_PIN)]:
         raw = (ROOT / path).read_bytes()
         if digest(raw) != pin:
             raise ValueError("browser catalog artifact mismatch")

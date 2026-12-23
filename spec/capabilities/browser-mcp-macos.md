@@ -8,7 +8,7 @@ and [Secrets and adapters](../../docs/cogent-design/secrets.md).
 `MUST`, `MUST NOT`, and `SHOULD` have their RFC 2119 meanings.
 These capabilities are provisioned through three separate single-namespace
 [ADR-0022](../../docs/adr/0022-embedded-product-catalogs.md) trusted product
-extension catalogs under `apps/softmax-mac/Resources/Catalogs/`:
+extension catalogs under `spec/catalogs/`:
 `browser.catalog.v1.json` (namespace `browser`), `mcp.catalog.v1.json`
 (namespace `mcp`), and `macos.catalog.v1.json` (namespace `macos`), with closed
 CDDL/JSON schemas in `spec/messages/{browser,mcp,macos}.{cddl,schema.json}` and

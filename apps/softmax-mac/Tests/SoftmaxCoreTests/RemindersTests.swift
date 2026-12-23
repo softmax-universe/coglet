@@ -89,7 +89,7 @@ import XCTest
         XCTAssertEqual(shown, ["First"], "hiding Babybear hides it")
         time += 1800
         core.tick(); core.tick()
-        XCTAssertEqual(shown, ["First", "First+Second"], "a new one brings Babybear back, once")
+        XCTAssertEqual(shown, ["First", "Second+First"], "a new one brings Babybear back, once")
         XCTAssertEqual(chimes, 2)
     }
 
@@ -103,6 +103,9 @@ import XCTest
         XCTAssertEqual(core.wait, 10)
         time += 60
         XCTAssertEqual(core.wait, 5)
+        _ = try core.set(["text": "Eggs", "in_seconds": 2])
+        XCTAssertEqual(core.wait, 2, "an open reminder does not delay the next one")
+        _ = try core.cancel(["id": 2])
         enabled = false
         XCTAssertNil(core.wait)
         core.tick()
@@ -135,10 +138,10 @@ import XCTest
         time += 15
         core.tick(); XCTAssertEqual(presenter.visibleText, "Tea")
         time += 15
-        core.tick(); XCTAssertEqual(presenter.visibleText, "Tea\nCall")
+        core.tick(); XCTAssertEqual(presenter.visibleText, "Call\nTea")
         presenter.clear()
         presenter.notice("Not sent."); core.tick(); XCTAssertEqual(presenter.visibleText, "Not sent.")
-        presenter.clear(); core.tick(); XCTAssertEqual(presenter.visibleText, "Tea\nCall")
+        presenter.clear(); core.tick(); XCTAssertEqual(presenter.visibleText, "Call\nTea")
         enabled = false; core.enabledChanged()
         XCTAssertNil(presenter.visibleText)
         XCTAssertEqual(core.pending.count, 3, "switching off closes nothing")

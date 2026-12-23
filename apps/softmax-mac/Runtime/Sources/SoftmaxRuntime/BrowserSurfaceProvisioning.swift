@@ -11,7 +11,7 @@ import CogletSurface
 /// `browser.commit` is NOT a provisioning decision; it is unconditional in the
 /// native adapter.
 public struct BrowserSurfaceProvisioning {
-    /// SHA-256 of `Resources/Catalogs/browser.catalog.v1.json` (and its `.sha256`).
+    /// SHA-256 of `spec/catalogs/browser.catalog.v1.json` (and its `.sha256`).
     public static let catalogPin = "6802ebd7f32f247aaa5bd200b47152b8365e99f79f68bb47b8dd5f64ab39cc7c"
     /// Fixed qualified operation set; the catalog may not widen it (no `browser.eval`
     /// exists in the catalog or here).

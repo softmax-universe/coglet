@@ -31,7 +31,7 @@ final class MCPInstalledContextTests: XCTestCase {
     }
     private func catalog() throws -> TrustedExtensionCatalog {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         let raw = try Data(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"))
         let pin = try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.sha256"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         return try TrustedExtensionCatalog(json: Array(raw), sha256: pin, contractProfile: .surface02)
@@ -139,7 +139,7 @@ final class MCPInstalledContextTests: XCTestCase {
     func testExpectedMcpPinRequiresTheExactInstalledBytes() throws {
         let root = try installation(); defer { try? FileManager.default.removeItem(at: root) }
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("../../spec/catalogs")
         let raw = try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8)
         let pin = try catalog().pin
         XCTAssertThrowsError(try MCPInstalledContext.load(runtimeDirectory: root, expectedCatalogPin: pin))

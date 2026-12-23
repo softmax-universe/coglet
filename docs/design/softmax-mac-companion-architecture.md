@@ -327,7 +327,7 @@ as five independently shippable vertical slices. Prior to native slice
 qualification, the companion schemas, golden fixtures, and single-namespace
 ADR-0022 catalogs (`spec/messages/{screen,overlay,browser,mcp,macos}.{cddl,schema.json}`,
 `spec/fixtures/{screen,overlay,browser,mcp,macos}/cases.json`,
-`apps/softmax-mac/Resources/Catalogs/*.catalog.v1.{json,sha256}`) MUST pass
+`spec/catalogs/*.catalog.v1.{json,sha256}`) MUST pass
 `python3 spec/tests/build_companion.py --check`, `codegen/run --check`,
 `python3 -m unittest spec/tests/test_companion.py`, and
 `cargo test --test integration -p coglet-runtime ` (including the security -- companion_catalogs::

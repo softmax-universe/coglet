@@ -309,6 +309,7 @@ import FoundationNetworking
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {
                 commitDeadline?.cancel(); commitDeadline = nil
                 turn = nil; committed = nil; began = false; submitted = false
+                mark(.transcript)
                 onTranscript?(transcript, activeOp)
             }
             return
@@ -335,7 +336,8 @@ import FoundationNetworking
     public func playbackBegan() { rendered = 0 }
     public func playbackEnded(cancelled: Bool) {
         if rendering && !stoppingForBarge { position(state: cancelled ? "stopped" : "finished") }
-        if !cancelled { mark(.playbackEnd) }
+        // Every playback on this Mac ends here, one per spoken chunk; only the provider's own audio is a whole reply.
+        if !cancelled, rendering { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
     }

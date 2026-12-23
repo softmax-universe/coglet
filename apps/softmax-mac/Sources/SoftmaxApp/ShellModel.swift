@@ -117,8 +117,6 @@ final class ShellModel: ObservableObject {
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?
-    /// Redacted per-turn latency milestones (names and ms offsets only).
-    @Published var voiceTimingDiagnostics: String?
     @Published var preferredVoiceRoute: VoiceRoute = .localMac {
         didSet {
             guard !testing else { return }

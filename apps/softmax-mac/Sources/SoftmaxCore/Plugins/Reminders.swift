@@ -24,7 +24,7 @@ public struct Reminder: Codable, Equatable, Sendable {
     /// The wall clock can jump, and the Mac can sleep, so never trust one long wait.
     private static let longestWait: TimeInterval = 30
 
-    /// Shows everything that is due, oldest first. False when it has to wait. The flag is true
+    /// Shows everything that is due, newest first. False when it has to wait. The flag is true
     /// until each of them has appeared once.
     public var present: (([Reminder], _ isNew: Bool) -> Bool)?
     /// Takes a reminder off the screen.
@@ -49,9 +49,10 @@ public struct Reminder: Codable, Equatable, Sendable {
 
     /// Seconds until `tick` has something to do, or nil when nothing is waiting.
     public var wait: TimeInterval? {
-        guard isEnabled(), let next = pending.first else { return nil }
-        let left = next.due.timeIntervalSince(now())
-        return left <= 0 ? Self.retry : min(max(left, 0.1), Self.longestWait)
+        guard isEnabled(), !pending.isEmpty else { return nil }
+        let next = pending.lazy.map { $0.due.timeIntervalSince(self.now()) }.first { $0 > 0 }
+        let isDue = pending.contains { $0.due <= now() }
+        return min(max(next ?? .infinity, 0.1), isDue ? Self.retry : Self.longestWait)
     }
 
     /// A new reminder brings Babybear up. After that, hiding Babybear hides it too.
@@ -63,7 +64,7 @@ public struct Reminder: Codable, Equatable, Sendable {
     public func tick() {
         let due = pending.prefix { $0.due <= now() }
         let ids = Set(due.map(\.id)), isNew = !ids.isSubset(of: chimed)
-        guard isEnabled(), !due.isEmpty, present?(Array(due), isNew) == true, isNew else { return }
+        guard isEnabled(), !due.isEmpty, present?(due.reversed(), isNew) == true, isNew else { return }
         chimed.formUnion(ids)
         chime?()
     }
