@@ -120,9 +120,7 @@ pub(super) fn check(state: &ServiceState, method: &str) -> Result<()> {
             .saturating_add(growth.saturating_mul(2));
     }
     if entry > MAX_TRANSACTION || record > MAX_TRANSACTION {
-        return Err(
-            "resource_exhausted: staged inbox exceeds materialized WAL admission budget".into(),
-        );
+        return Err(FULL.into());
     }
     Ok(())
 }
