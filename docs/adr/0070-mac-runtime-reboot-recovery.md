@@ -1,6 +1,6 @@
 # ADR-0070: Recover the Mac app runtime after a reboot
 
-- Status: Proposed; awaiting the owner's decision
+- Status: Accepted; real-Mac reboot qualification separate
 - Date: 2026-12-23
 - Authors: Coglet contributors
 - Related PR: #1506
@@ -73,4 +73,6 @@ These simulate the boot change. They are not evidence from a rebooted Mac.
 
 ## Approval
 
-Pending the owner's decision and an independent exact-head review.
+The owner chose automatic recovery at launch on 2026-12-23, over recovery on
+Restart runtime, the wall clock and continued refusal. The independent review is
+recorded on PR #1506.
