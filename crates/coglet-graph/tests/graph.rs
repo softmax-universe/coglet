@@ -39,7 +39,7 @@ fn member(path: &str, relay_to: Value, may: &[&str], knows: &[&str]) -> Member {
         knows: list(knows),
     }
 }
-fn pair(may: &[&str], knows: &[&str]) -> Graph {
+fn pair(may: &[&str], knows: &[&str]) -> Graph<coglet_runtime::NativeEngine> {
     Graph::open(vec![
         member("/a", json!({"to": "/b"}), &[], &["/b", OUTSIDE]),
         member("/b", json!({"ask": "sum.add"}), may, knows),
