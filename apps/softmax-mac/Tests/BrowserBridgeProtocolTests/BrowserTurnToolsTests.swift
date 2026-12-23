@@ -490,13 +490,14 @@ final class BrowserTurnToolsTests: XCTestCase {
         let (tools, _, chrome) = await rig()
         turn = "a"
         _ = await tools.perform("browser.save_text", ["name": "Notes.md", "text": "# Notes"], turn: "a")
-        // Saving text shows nothing of a page, so the tab in front may still be used.
+        _ = await tools.perform("browser.aloud", ["action": "stop"], turn: "a")
+        // Neither shows anything of a page, so the tab in front may still be used.
         let front = await tools.perform("browser.use_open_tab", [:], turn: "a")
         XCTAssertNil(code(front))
         _ = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 150], turn: "a")
         let path = await tools.perform("browser.save_text", ["name": "a.md", "text": "x", "path": "/tmp"], turn: "a")
         XCTAssertEqual(code(path), "invalid_argument")
-        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.join_active", "task.media"])
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.aloud", "task.join_active", "task.media"])
         XCTAssertEqual(chrome.sent.value.last?["args"]?["value"], .int(150))
         // The bridge takes whole numbers only, so the planner and the extension send no others.
         let fraction = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 1.5], turn: "a")

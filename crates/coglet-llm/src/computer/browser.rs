@@ -11,6 +11,7 @@ use std::{
 
 pub mod code;
 mod hints;
+mod matches;
 pub mod media;
 pub mod output;
 pub mod prompt;
@@ -508,7 +509,7 @@ impl Session {
                     out["untrusted_value"] = json!(clip(value, 4096));
                     return out;
                 }
-                let (text, cut) = render_matches(&rows, !self.columns.is_empty());
+                let (text, cut) = matches::render(&rows, !self.columns.is_empty());
                 out["matched"] = json!(raw["matched"].as_u64());
                 out["untrusted_matches"] = json!(text);
                 out["truncated"] = json!(cut || raw["truncated"] == true);
@@ -537,7 +538,12 @@ impl Session {
             }
             "browser.save_text" => media::saved(raw),
             "browser.load_more" => hints::loaded(raw),
-            "browser.print" | "browser.aloud" => output::result(capability, raw),
+            "browser.print" | "browser.aloud" => {
+                if capability == "browser.print" {
+                    self.hints.kept(); // The extension leaves that tab open.
+                }
+                output::result(capability, raw)
+            }
             "browser.downloads" => self.list(raw, "downloads", true, |row| {
                 let state = ["in_progress", "complete", "interrupted"]
                     .into_iter()
@@ -914,56 +920,6 @@ fn render(page: &Value, queries: bool) -> String {
         };
     }
     out
-}
-
-/// One line per match: a JSON row, or a tag with its attributes and text,
-/// indented by its depth in the outline.
-fn render_matches(rows: &[Value], columns: bool) -> (String, bool) {
-    // Names go in as they are only if they can't be taken for anything else.
-    fn name(text: &str) -> String {
-        let plain = |c: char| c.is_alphanumeric() || "-_:.@".contains(c);
-        if text.chars().all(plain) {
-            text.to_owned()
-        } else {
-            json!(text).to_string()
-        }
-    }
-    let mut out = String::new();
-    for row in rows {
-        let mut line = if columns {
-            row.to_string()
-        } else {
-            let depth = row["depth"].as_u64().unwrap_or(0).min(8) as usize;
-            let mut line = "  ".repeat(depth);
-            if let Some(at) = row["ref"].as_str() {
-                line += &format!("[{at}] ");
-            }
-            line += &format!("<{}", name(row["tag"].as_str().unwrap_or("")));
-            for (key, value) in row["attrs"].as_object().into_iter().flatten() {
-                line += &format!(" {}", name(key));
-                if value != "" {
-                    line += &format!("={value}");
-                }
-            }
-            line.push('>');
-            if row["text"] != "" {
-                line += &format!(" {}", row["text"]);
-            }
-            if let Some(more) = row["more"].as_u64() {
-                line += &format!(" (and {more} more like this)");
-            }
-            line
-        };
-        line.push('\n');
-        if out.len() + line.len() > MAX_PAGE_BYTES {
-            if out.is_empty() {
-                out = clip(&line, MAX_PAGE_BYTES).to_owned();
-            }
-            return (out, true);
-        }
-        out += &line;
-    }
-    (out, false)
 }
 
 /// Replace all but the newest page views, so a long task stays within budget.

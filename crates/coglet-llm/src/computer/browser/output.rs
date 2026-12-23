@@ -39,7 +39,10 @@ pub(super) fn result(capability: &str, raw: &Value) -> Value {
     let mut out = json!({"state": state});
     let (letters, of) = (raw["letters"].as_u64(), raw["of"].as_u64());
     if letters < of {
-        out["note"] = json!("The text was too long. Only the first 60000 letters are being read.");
+        out["note"] = json!(format!(
+            "The text was too long. Only the first {} letters are being read.",
+            letters.unwrap_or(0)
+        ));
     }
     out
 }

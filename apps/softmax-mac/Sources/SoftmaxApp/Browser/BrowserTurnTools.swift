@@ -214,7 +214,8 @@ public final class BrowserTurnTools {
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
             }
-            if !["browser.keep", "browser.close", "browser.save_text"].contains(operation) {
+            // These answer without any words of a page.
+            if !["browser.keep", "browser.close", "browser.save_text", "browser.print", "browser.aloud", "browser.load_more"].contains(operation) {
                 task.hasRead = true
                 if !tidies { task.hasReadPage = true }
             }

@@ -46,6 +46,12 @@ download that the site itself offers.
   sensitive site. There are at most 20. There is no card: the person asked for it, it only
   reads, and `browser.watches` lists and stops them. As with saved text, no code checks that
   the person asked.
+- `browser.print` opens Chrome's print window for one page, after the task and in front. The
+  person prints there or saves a PDF. Stop, a new turn or another page in that tab cancels it.
+- `browser.aloud` reads a page's article, or a text, with the computer's voice, and can pause
+  and stop. It goes on after the answer. The toolbar's Stop ends it.
+- `browser.load_more` scrolls a page until its list stops growing, for 12 seconds at most. It
+  reports only whether it grew. None of these three returns words from the page.
 
 ## Alternatives
 
