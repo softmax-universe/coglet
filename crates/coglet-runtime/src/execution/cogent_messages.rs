@@ -19,6 +19,18 @@ pub type MessageServices = BTreeMap<String, Arc<Mutex<RuntimeService>>>;
 /// The current time on the clock of the given coglet.
 pub type MessageClock<'a> = dyn Fn(&mut RuntimeService) -> Result<u64> + 'a;
 
+/// One pending action, as read from its sender.
+struct Message {
+    position: usize,
+    emitted: u64,
+    now: u64,
+    scoped: bool,
+    /// The audit row already names the receiver.
+    recorded: bool,
+    resolved: std::result::Result<String, &'static str>,
+    action: Value,
+}
+
 /// The message router of one runtime.
 pub struct CogentMessages {
     names: CogentNamespace,
@@ -105,14 +117,13 @@ impl CogentMessages {
             // Receivers with an unfinished earlier message from this sender.
             let mut stuck = BTreeSet::new();
             for (position, action) in pending {
+                // These reads concern the whole sender: stop at a failure, so
+                // that no later message overtakes this one.
+                let Ok(message) = self.prepare(sender, service, clock, position, action) else {
+                    break;
+                };
                 // An error leaves this message pending; the next pass retries.
-                let _ = self.send(
-                    (sender, service),
-                    services,
-                    clock,
-                    (position, &action),
-                    &mut stuck,
-                );
+                let _ = self.send((sender, service), services, clock, message, &mut stuck);
             }
         }
     }
@@ -179,44 +190,70 @@ impl CogentMessages {
         Ok(Ok(receiver.to_owned()))
     }
 
+    fn prepare(
+        &self,
+        sender: &str,
+        service: &Mutex<RuntimeService>,
+        clock: &MessageClock<'_>,
+        position: usize,
+        action: Value,
+    ) -> Result<Message> {
+        let id = action["id"].as_str().ok_or("missing action ID")?;
+        let recorded = self.store.receiver(sender, id)?;
+        let mut service = lock(service)?;
+        let now = clock(&mut service)?;
+        let resolved = match &recorded {
+            Some(receiver) => Ok(receiver.clone()),
+            None => self.resolve(&service, sender, &action)?,
+        };
+        let emitted = service
+            .state
+            .runtime
+            .records
+            .heads()
+            .rfind(|record| {
+                record["actions"]
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|a| a["id"] == id))
+            })
+            .and_then(|record| record["logical_time"].as_u64())
+            .unwrap_or_default();
+        Ok(Message {
+            position,
+            emitted,
+            now,
+            scoped: service.task_scope.is_some(),
+            recorded: recorded.is_some(),
+            resolved,
+            action,
+        })
+    }
+
     fn send(
         &self,
         (sender, service): (&str, &Mutex<RuntimeService>),
         services: &MessageServices,
         clock: &MessageClock<'_>,
-        (position, action): (usize, &Value),
+        message: Message,
         stuck: &mut BTreeSet<String>,
     ) -> Result<()> {
+        let Message {
+            position,
+            emitted,
+            now,
+            scoped,
+            recorded,
+            resolved,
+            ref action,
+        } = message;
         let id = action["id"].as_str().ok_or("missing action ID")?;
-        let recorded = self.store.receiver(sender, id)?;
-        let (now, emitted, scoped, resolved) = {
-            let mut service = lock(service)?;
-            let now = clock(&mut service)?;
-            let resolved = match &recorded {
-                Some(receiver) => Ok(receiver.clone()),
-                None => self.resolve(&service, sender, action)?,
-            };
-            let emitted = service
-                .state
-                .runtime
-                .records
-                .heads()
-                .find(|record| {
-                    record["actions"]
-                        .as_array()
-                        .is_some_and(|all| all.iter().any(|a| a["id"] == id))
-                })
-                .and_then(|record| record["logical_time"].as_u64())
-                .unwrap_or_default();
-            (now, emitted, service.task_scope.is_some(), resolved)
-        };
         let target = resolved
             .as_ref()
             .ok()
             .and_then(|receiver| services.get(receiver));
         // A recorded message may already have arrived. Never report a failure
         // without having read the receiver's inbox.
-        if let Some(receiver) = &recorded {
+        if recorded && let Ok(receiver) = &resolved {
             let Some(target) = target else {
                 stuck.insert(receiver.clone());
                 return Ok(());
@@ -251,7 +288,7 @@ impl CogentMessages {
         let Some(target) = services.get(&receiver) else {
             return Ok(());
         };
-        if recorded.is_none() {
+        if !recorded {
             let to = action["args"]["to"].as_str().unwrap_or_default();
             self.store.record(sender, id, to, &receiver)?;
         }

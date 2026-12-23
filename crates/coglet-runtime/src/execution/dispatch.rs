@@ -440,13 +440,8 @@ impl RuntimeService {
         if Self::receiver_action_id_reserved(&self.state, id) {
             return Err("conflict: action ID belongs to router receiver".into());
         }
-        if self
-            .state
-            .runtime
-            .pending_actions
-            .get(id)
-            .is_some_and(|a| self.is_message(a))
-        {
+        let pending = self.dispatch_snapshot().pending_actions.get(id);
+        if pending.is_some_and(|a| self.is_message(a)) {
             return Err("permission_denied: message actions are not adapter work".into());
         }
         if (self.state.browser_custody.contained
