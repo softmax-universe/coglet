@@ -57,6 +57,24 @@ fn an_edited_tab_that_will_close_says_so_until_it_is_kept() {
 }
 
 #[test]
+fn moved_parts_are_compared_with_the_request() {
+    let mut chrome = Session::new(UNIX_EPOCH);
+    chrome.result("browser.open", &page(1, "Recipe"));
+    chrome.begin_reply();
+    let mut edit = |kind: &str| {
+        let edits = json!({"tab_id":1,"edits":[{"kind":kind,"ref":"e1"}]});
+        let _ = chrome.request("browser.edit", edits);
+        let raw = json!({"completed":1,"changed":1,"undoable":1,"stop":"done","snapshot":page(1, "Recipe")});
+        let note = chrome.result("browser.edit", &raw)["note"].to_string();
+        chrome.begin_reply();
+        assert!(note.contains("chrome_keep"));
+        note.contains("under it")
+    };
+    assert!(edit("move"));
+    assert!(!edit("text"));
+}
+
+#[test]
 fn many_rows_are_for_a_script() {
     let mut chrome = Session::new(UNIX_EPOCH);
     chrome.queries = true;
@@ -188,7 +206,11 @@ fn a_question_about_a_beginning_asks_for_older_entries() {
     ] {
         let mut chrome = Session::new(UNIX_EPOCH);
         chrome.about(asked);
-        let out = chrome.result("browser.open", &page(1, "Notes"));
+        chrome.queries = true;
+        let mut table = page(1, "Notes");
+        let row = json!({"ref":"e1","role":"row","name":"4.1 | Dark mode follows the system"});
+        table["nodes"] = json!([row, row, row, row]);
+        let out = chrome.result("browser.open", &table);
         assert_eq!(out["note"].to_string().contains("older entries"), noted);
         chrome.begin_reply();
         let steps = json!({"tab_id":1,"steps":[{"kind":"click","ref":"e1"}]});
@@ -208,6 +230,11 @@ fn a_table_in_a_pdf_is_for_a_script() {
     assert!(chrome.result("browser.snapshot", &pdf)["note"].is_null());
     pdf["nodes"] = json!([row, row, row, row]);
     let out = chrome.result("browser.snapshot", &pdf);
+    assert!(out["note"].as_str().unwrap().contains("chrome_code"));
+    // The rows of a table on a page.
+    let row = json!({"ref":"e1","role":"row","name":"2 March | Train | 41.50"});
+    pdf["nodes"] = json!([row, row, row, row]);
+    let out = chrome.result("browser.open", &pdf);
     assert!(out["note"].as_str().unwrap().contains("chrome_code"));
     // Tabs from the source code of a page are no table.
     let link = json!({"ref":"e1","role":"link","name":"One\n\t\tmore"});
