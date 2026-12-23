@@ -78,9 +78,10 @@ on their Mac. Cogora keeps the conversation, and has no way yet to clear it or l
 while the app's own logs stay on the Mac for 30 days at most. The setting is
 `cogent.shareConversation`, off by default. It shares what the person said and the answer, and no
 screen facts, pictures or tool results. What looks like a key or password is taken out, as in the
-app's own log. A change of the setting counts once the app starts its router again, at the latest
-when the app itself starts. Only the app's own computer conversation is shared, not
-those of apps with a coglet of their own, such as Minecraft.
+app's own log. The switch is in Settings, under Connections, and the app's own
+controls for cogents refuse to turn it. A change restarts the app's router, so it counts
+within seconds; an answer that is being sent at that moment can still arrive. Only the app's own
+computer conversation is shared, not those of apps with a coglet of their own, such as Minecraft.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
 page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about

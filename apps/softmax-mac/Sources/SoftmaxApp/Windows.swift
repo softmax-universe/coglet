@@ -55,7 +55,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
-        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
+        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp cogent cogora share sharing conversation memory"
         case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media music spotify web enable disable"
         }
     }
@@ -380,6 +380,15 @@ struct SettingsView: View {
     private var connectionSections: some View {
         Section("Hub pairing") {
             HubSettings(model: model)
+        }
+        Section("Your cogent") {
+            // Tests and design captures must not depend on what is installed.
+            CogentSharingRow(availability: model.testing ? .ready
+                : model.hubConnection?.isLocalManaged == false ? .anotherRouter
+                : CogentHubSupervisor.cloudflared(home: FileManager.default.homeDirectoryForCurrentUser) == nil ? .noCloudflared : .ready,
+                registry: model.appControls, failure: model.appControlFailure) {
+                    model.localHubSupervisor?.restart()
+                }
         }
         Section("Connected Apps") {
             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
