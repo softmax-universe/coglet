@@ -62,6 +62,7 @@ struct CanaryTrial<G: Coglet, Grad> {
 }
 
 /// Level-4 exception-safe optimizer wrapping a `Coglet` (such as `CogletGroup`) and a `CoWForkable` canary trial.
+#[allow(clippy::type_complexity)] // boxed lifecycle hooks, spelled once
 pub struct SelfOptimizing<G: Coglet, Grad = ()> {
     addr: CogAddr,
     target: G,
