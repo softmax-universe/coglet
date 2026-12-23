@@ -341,7 +341,7 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
 await check("Babybear on the test page talks to a cogent, which remembers across tabs", async () => {
   const visit = async (cogent) => {
     const page = await newPage();
-    await page.goto(`${cogora.url}/runtime/test.html?cogent=${cogent}`);
+    await page.goto(`${cogora.url}/runtime/try.html?cogent=${cogent}`);
     await page.evaluate(() => window.softmaxApp(false));
     const bear = page.locator("coglet-babybear");
     await until(() => bear.isVisible(), "it shows");

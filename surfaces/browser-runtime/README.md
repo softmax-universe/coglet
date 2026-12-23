@@ -68,7 +68,8 @@ So this is not for an extension in the store as it stands.
 | `web/js/link.js` | The two ways to connect to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
-| `web/test.html` | Babybear in front of a cogent, to try it |
+| `web/try.html` | Babybear in front of any cogent, to try it |
+| `pages/home.html` | A copy of Softmax's home page. `build.sh` makes `test.html` and `cogent.html` from it, each with a bear in the corner |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
@@ -133,8 +134,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
-- **To try it**: `web/test.html` shows Babybear while the app does not run. It talks to
-  `cogent` below the user's path, or to another with `?cogent=PATH`.
+- **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
+  the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
+  bare and also talks to another one with `?cogent=PATH`.
 - **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
   serves the live page on this computer with the bear in its corner, while the app does
   not run. Whoever can open
@@ -158,6 +160,14 @@ It puts a frame with `web/connect.html` in the corner.
   account. The same Cogent is theirs after that, with what was said.
 - **With an account** that has a Cogent, they get that one.
 - **The site around it** learns how high the frame is, and nothing about the visitor.
+- **While the Softmax app runs**, its bear is on the screen, so the frame shows only the
+  words, the text field and the buttons. The extension has to tell pages of the public
+  host whether it runs. Without that the bear shows too.
+
+The public host's own page, at its plain address, is `cogent.html`: Softmax's home page
+with the same script. There holding Option works wherever the keyboard is, the bear cannot
+be hidden, and speech goes to the browser's maker if the browser cannot recognize it on
+the computer. On other sites it never does.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari

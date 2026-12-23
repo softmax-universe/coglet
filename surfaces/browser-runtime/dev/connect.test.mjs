@@ -38,7 +38,10 @@ const provider = await site((url, body, response) => {
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
   if (url.pathname === "/cli-auth") {
-    const back = `${url.searchParams.get("callback")}?code=${account}`;
+    const back = new URL(url.searchParams.get("callback"));
+    // Otherwise it would fetch the callback from its own page, without the cookies.
+    assert.equal(back.searchParams.get("delivery"), "redirect");
+    back.searchParams.set("code", account);
     return html(response, `<title>Softmax</title><button onclick="location = '${back}'">Create account</button>`);
   }
   if (url.pathname.endsWith("/exchange")) return response.end(JSON.stringify({ token: `usr_${body.code}`, expires_at: "" }));
@@ -182,6 +185,47 @@ async function story(browser) {
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone");
     await page.page.reload();
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone again");
+  });
+  await check("the plain address is Softmax's page, where holding Option works outside of the frame", async () => {
+    const own = await browser.newContext(size);
+    await own.addInitScript(() => {
+      window.heard = [];
+      window.webkitSpeechRecognition = window.SpeechRecognition = class extends EventTarget {
+        static available = async () => "available";
+        start() { window.heard.push("start"); }
+        stop() { window.heard.push("stop"); }
+        abort() { window.heard.push("abort"); }
+      };
+      Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
+    });
+    // The page's pictures are on softmax.com.
+    await own.route((url) => url.hostname !== "127.0.0.1", (route) => route.abort());
+    const page = await own.newPage();
+    page.on("pageerror", (e) => console.error("page error:", e.message));
+    await page.goto(`${cogora.publicUrl}/runtime/connect.html`);
+    await page.waitForURL("**/runtime/cogent.html");
+    await page.goto(`${cogora.publicUrl}/`);
+    const frame = page.frameLocator("iframe"), seen = { page, frame, bubble: frame.locator("#bubble") };
+    await frame.locator("#wake").waitFor();
+    assert.ok(!await frame.locator("#hide").isVisible());
+    await picture(seen, "5-own-page");
+    await frame.locator("#wake").click();
+    await reads(seen.bubble, "you can adopt me");
+    await page.locator("body").evaluate((body) => { document.activeElement.blur(); window.focus(); body.focus(); });
+    const heard = () => page.frames()[1].evaluate(() => window.heard);
+    await page.keyboard.down("Alt");
+    await until(async () => (await heard()).includes("start"), "it listens");
+    await page.keyboard.up("Alt");
+    await until(async () => (await heard()).includes("stop"), "it stops listening");
+    await picture(seen, "6-own-page-visitor");
+    await page.frames()[1].evaluate(() => document.body.classList.add("app"));
+    assert.ok(!await frame.locator("#bear").isVisible(), "the app has the bear");
+    assert.ok(await frame.locator("#adopt").isVisible());
+    await picture(seen, "7-own-page-app");
+    account = `own-${apart}`;
+    await through(seen, "#have");
+    await reads(seen.bubble, "You adopted me!");
+    await own.close();
   });
   await context.close();
 }
