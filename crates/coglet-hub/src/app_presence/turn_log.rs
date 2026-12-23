@@ -287,7 +287,8 @@ fn kept_bytes(value: &Value) -> usize {
 }
 
 fn reads_private(step: &Value) -> bool {
-    const PRIVATE: [&str; 3] = [
+    const PRIVATE: [&str; 4] = [
+        coglet_llm::computer::calendar::EVENTS,
         "browser.history",
         "browser.cookies",
         "browser.delete_cookies",
@@ -295,15 +296,16 @@ fn reads_private(step: &Value) -> bool {
     step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t))
 }
 
-/// Visits and cookies are asked for one task, and do not outlive it here. Once
+/// Visits, cookies and calendar events are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
 fn hide_private(step: &mut Value, already: bool) -> bool {
     let reads = reads_private(step);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
-        // Its answer comes from everything that the coglets read.
-        (_, true) if step["tool"] == coglet_llm::computer::browser::TASK => &["args", "result"],
+        // A task's answer comes from everything that the coglets read, and tools outside
+        // Chrome, such as a new reminder, say back what they were given.
+        (_, true) if repeats(step) => &["args", "result", "text"],
         (_, true) => &["args", "text"],
         _ => &[],
     };
@@ -316,6 +318,13 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
         }
     }
     reads
+}
+
+fn repeats(step: &Value) -> bool {
+    use coglet_llm::computer::browser::TASK;
+    step["tool"]
+        .as_str()
+        .is_some_and(|tool| tool == TASK || !tool.starts_with("browser."))
 }
 
 fn secret_name(name: &str) -> bool {
@@ -645,6 +654,26 @@ mod tests {
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
         assert_eq!(lines[0]["text"], "where was I yesterday?");
+    }
+
+    #[test]
+    fn calendar_events_stay_out_of_everything_after_them() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step(
+                "tool",
+                json!({"tool":"calendar.events","args":{},
+                "result":{"events":[{"untrusted_title":"clinic"}]}}),
+            );
+            log.step(
+                "tool",
+                json!({"tool":"reminders.set","args":{"text":"clinic","in_seconds":60},
+                "result":{"id":1,"text":"clinic"}}),
+            );
+            log.step("model", json!({"text":"Next is the clinic"}));
+            log.set("reply", json!("Next is the clinic"));
+        });
+        assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
     }
 
     #[test]

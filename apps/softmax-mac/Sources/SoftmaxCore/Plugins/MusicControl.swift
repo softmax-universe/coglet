@@ -46,7 +46,6 @@ public enum MusicOutcome: Equatable, Sendable {
 /// The one reviewed script. Everything variable arrives through argv and is compared as text.
 public enum MusicScript {
     private static let separator: Character = "\u{1F}"
-    private static let maxFieldCharacters = 200
 
     public static func source(for player: MusicPlayer) -> String {
         """
@@ -97,18 +96,10 @@ public enum MusicScript {
     /// Reads what the script printed. `errAEEventNotPermitted` is -1743.
     public static func outcome(exitStatus: UInt64, output: String) -> MusicOutcome {
         guard exitStatus == 0 else { return output.contains("(-1743)") ? .notAllowed : .failed }
-        let fields = output.split(separator: separator, omittingEmptySubsequences: false).map(clean)
+        let fields = output.split(separator: separator, omittingEmptySubsequences: false).map { UntrustedText.line(String($0)) }
         guard fields.count == 5, let state = MusicStatus.State(rawValue: fields[0]) else { return .failed }
         return .status(MusicStatus(state: state, volume: Int(fields[1]),
                                    title: fields[2], artist: fields[3], album: fields[4]))
-    }
-
-    /// Whoever published the track wrote these words, so keep them short and on one line.
-    private static func clean(_ field: Substring) -> String {
-        let line = String(String.UnicodeScalarView(field.unicodeScalars.map {
-            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0
-        }))
-        return String(line.trimmingCharacters(in: .whitespaces).prefix(maxFieldCharacters))
     }
 }
 

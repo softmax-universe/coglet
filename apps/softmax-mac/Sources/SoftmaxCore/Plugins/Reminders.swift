@@ -91,12 +91,10 @@ public struct Reminder: Codable, Equatable, Sendable {
         if let raw = args["in_seconds"] {
             due = now().addingTimeInterval(TimeInterval(try AgentToolArguments.integer(raw, in: 1...Int(Self.maxDelay))))
         } else {
-            guard let at = args["at"] as? String, let date = local.date(from: at), local.string(from: date) == at else {
-                return ["error": "InvalidTime", "note": "Not a time that exists here, written exactly as YYYY-MM-DDTHH:MM:SS."]
-            }
+            guard let date = local.date(args["at"]) else { return LocalTime.invalid }
             due = date
         }
-        guard due > now() else { return ["error": "InThePast", "now": local.string(from: now())] }
+        guard due > now() else { return ["error": "InThePast", "now": local.string(now())] }
         guard due.timeIntervalSince(now()) <= Self.maxDelay else { throw AgentToolArguments.Failure.invalid }
         guard pending.count < Self.maxPending else { return ["error": "TooMany", "limit": Self.maxPending] }
         let id = max(defaults.integer(forKey: Self.lastIDKey), pending.map(\.id).max() ?? 0) + 1
@@ -110,7 +108,7 @@ public struct Reminder: Codable, Equatable, Sendable {
 
     public func list(_ args: [String: Any]) throws -> [String: Any] {
         try AgentToolArguments.empty(args)
-        return ["now": local.string(from: now()), "reminders": pending.map(describe)]
+        return ["now": local.string(now()), "reminders": pending.map(describe)]
     }
 
     public func cancel(_ args: [String: Any]) throws -> [String: Any] {
@@ -123,7 +121,7 @@ public struct Reminder: Codable, Equatable, Sendable {
     }
 
     private func describe(_ reminder: Reminder) -> [String: Any] {
-        ["id": reminder.id, "text": reminder.text, "due": local.string(from: reminder.due)]
+        ["id": reminder.id, "text": reminder.text, "due": local.string(reminder.due)]
     }
 
     private func remove(_ ids: Set<Int>) { pending.removeAll { ids.contains($0.id) }; save() }
@@ -133,13 +131,5 @@ public struct Reminder: Codable, Equatable, Sendable {
         onChange?()
     }
 
-    /// This Mac's own time, as the planner is told it. No offset, so the model cannot shift it.
-    private var local: DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone()
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter
-    }
+    private var local: LocalTime { LocalTime(timeZone: timeZone()) }
 }

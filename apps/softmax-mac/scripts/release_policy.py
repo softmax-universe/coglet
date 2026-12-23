@@ -125,6 +125,7 @@ OUTER_ENTITLEMENTS = {
     'com.apple.security.device.audio-input': True,
     'com.apple.security.device.camera': True,
     'com.apple.security.automation.apple-events': True,
+    'com.apple.security.personal-information.calendars': True,
     'com.apple.security.network.client': True,
     'com.apple.security.network.server': True,
 }

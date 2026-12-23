@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`, `music.*`, `reminders.*`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `music.*`, `reminders.*`, `calendar.events`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -16,8 +16,10 @@ public enum AgentToolName {
     public static let remindersSet = "reminders.set"
     public static let remindersList = "reminders.list"
     public static let remindersCancel = "reminders.cancel"
+    public static let calendarEvents = "calendar.events"
     public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
-                                       musicNowPlaying, musicControl, remindersSet, remindersList, remindersCancel]
+                                       musicNowPlaying, musicControl, remindersSet, remindersList, remindersCancel,
+                                       calendarEvents]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -81,6 +83,51 @@ public enum AgentToolArguments {
     }
 }
 
+/// Words that someone other than the person wrote: short, and on one line.
+enum UntrustedText {
+    static func line(_ text: String) -> String {
+        let line = String(String.UnicodeScalarView(text.unicodeScalars.map {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0
+        }))
+        // One character can hold any number of combining marks, so count both.
+        let short = line.trimmingCharacters(in: .whitespaces).prefix(200)
+        return String(String.UnicodeScalarView(short.unicodeScalars.prefix(400)))
+    }
+}
+
+/// This Mac's own time, as the planner is told it. No offset, so the model cannot shift it.
+struct LocalTime {
+    static var invalid: [String: Any] { ["error": "InvalidTime", "note": "Not a time that exists here, written exactly as YYYY-MM-DDTHH:MM:SS."] }
+    let timeZone: TimeZone
+
+    func string(_ date: Date) -> String { formatter("yyyy-MM-dd'T'HH:mm:ss").string(from: date) }
+    func day(_ date: Date) -> String { formatter("yyyy-MM-dd").string(from: date) }
+    func date(_ raw: Any?) -> Date? {
+        guard let text = raw as? String, let date = formatter("yyyy-MM-dd'T'HH:mm:ss").date(from: text),
+              string(date) == text else { return nil }
+        return date
+    }
+
+    /// Clocks can skip a time, in some places midnight itself. That means the first moment after it.
+    func dateOrNext(_ raw: Any?) -> Date? {
+        guard let utc = TimeZone(secondsFromGMT: 0), let written = LocalTime(timeZone: utc).date(raw) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: written)
+        calendar.timeZone = timeZone
+        return calendar.date(from: parts)
+    }
+
+    private func formatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = format
+        return formatter
+    }
+}
+
 /// JSON-schema catalog entries for the enabled plugins (the Mac registers these with the hub).
 public enum AgentToolCatalog {
     private static func entry(_ name: String, _ description: String, _ properties: [String: Any], required: [String] = []) -> [String: Any] {
@@ -90,7 +137,7 @@ public enum AgentToolCatalog {
     private static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
 
     public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool,
-                               musicEnabled: Bool, remindersEnabled: Bool) -> [[String: Any]] {
+                               musicEnabled: Bool, remindersEnabled: Bool, calendarEnabled: Bool) -> [[String: Any]] {
         var tools: [[String: Any]] = []
         if displayEnabled {
             tools.append(entry(AgentToolName.displayShow,
@@ -136,6 +183,12 @@ public enum AgentToolCatalog {
             tools.append(entry(AgentToolName.remindersCancel, "Cancel a timer or reminder. List them first to get its id.",
                 ["id": ["type": "integer", "minimum": 1] as [String: Any]], required: ["id"]))
         }
+        if calendarEnabled {
+            let time: [String: Any] = ["type": "string", "description": "Local time, exactly YYYY-MM-DDTHH:MM:SS."]
+            tools.append(entry(AgentToolName.calendarEvents,
+                "Titles and times of the events on the person's calendar, in this Mac's local time, earliest first. Leave both out for the next 7 days. For one day, give its midnight and the next. At most 31 days. An event that has already started is included. It cannot add or change events.",
+                ["from": time, "to": time]))
+        }
         return tools
     }
 }
@@ -154,16 +207,19 @@ public enum AgentToolCatalog {
     private let computers: RemoteComputerStore
     private let music: MusicControlCore
     private let reminders: RemindersCore
+    private let calendar: CalendarCore
     private let isEnabled: (String) -> Bool
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, reminders: RemindersCore,
+                calendar: CalendarCore,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
         self.music = MusicControlCore(controller: music)
         self.reminders = reminders
+        self.calendar = calendar
         self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
     }
 
@@ -172,12 +228,13 @@ public enum AgentToolCatalog {
     public var screenSharingEnabled: Bool { isEnabled(ScreenSharingCore.pluginID) }
     public var musicEnabled: Bool { isEnabled(MusicControlCore.pluginID) }
     public var remindersEnabled: Bool { isEnabled(RemindersCore.pluginID) }
+    public var calendarEnabled: Bool { isEnabled(CalendarCore.pluginID) }
 
     /// The catalog to register: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
         AgentToolCatalog.entries(displayEnabled: displayEnabled, appLauncherEnabled: appLauncherEnabled,
                                  screenSharingEnabled: screenSharingEnabled, musicEnabled: musicEnabled,
-                                 remindersEnabled: remindersEnabled)
+                                 remindersEnabled: remindersEnabled, calendarEnabled: calendarEnabled)
     }
 
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
@@ -212,6 +269,9 @@ public enum AgentToolCatalog {
                 case AgentToolName.remindersList: return try reminders.list(args)
                 default: return try reminders.cancel(args)
                 }
+            case AgentToolName.calendarEvents:
+                guard calendarEnabled else { return ["error": "Unavailable"] }
+                return try await calendar.events(args)
             default:
                 return ["error": "Unsupported"]
             }

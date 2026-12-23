@@ -3,6 +3,7 @@ use crate::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
+pub mod calendar;
 pub mod context;
 pub mod skills;
 pub const CAPABILITIES: &[&str] = &[
@@ -22,6 +23,7 @@ pub const CAPABILITIES: &[&str] = &[
     "reminders.set",
     "reminders.list",
     "reminders.cancel",
+    calendar::EVENTS,
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -481,6 +483,7 @@ impl Planner {
                 "instructions_bytes":messages[0].to_string().len()})
         });
         let mut calls = 0;
+        let mut read_calendar = false;
         let mut warned = false;
         let mut session = browser::Session::new(now);
         session.about(text);
@@ -679,6 +682,8 @@ impl Planner {
                 } else if skill {
                     // Our own text, so it is fine after a page has been read.
                     skills.answer(name, &args)
+                } else if read_calendar && !calendar::allowed_after(cap) {
+                    json!({"error":"refused","note":calendar::REFUSED})
                 } else if code {
                     let stop = || {
                         if !active() {
@@ -707,7 +712,9 @@ impl Planner {
                         Err(reason) => json!({"error":"invalid_argument","note":reason}),
                     }
                 } else {
-                    execute(cap, args)?
+                    let result = execute(cap, args)?;
+                    read_calendar |= cap == calendar::EVENTS && result.get("events").is_some();
+                    result
                 };
                 if browser::PAGE_KEYS
                     .iter()
