@@ -151,8 +151,8 @@ final class BabybearFaceTests: XCTestCase {
         let a = try badgeRaster(plain)
         let b = try badgeRaster(marked)
         XCTAssertGreaterThan(foreheadDelta(a, b), 300)
-        XCTAssertEqual(b, try badgeRaster(plain.environment(\.bearForeheadBadge, .minecraft)))
-        XCTAssertEqual(b, try badgeRaster(marked.environment(\.bearForeheadBadge,
+        assertRasterEqual(b, try badgeRaster(plain.environment(\.bearForeheadBadge, .minecraft)))
+        assertRasterEqual(b, try badgeRaster(marked.environment(\.bearForeheadBadge,
             BearForeheadBadge(symbol: "A"))))
         let floatingPlain = FloatingBear(expression: "idle", mode: .quiet, renderer: .plush, still: 0.5)
         let floatingBadge = FloatingBear(expression: "idle", mode: .quiet, renderer: .plush, still: 0.5, badge: .minecraft)
