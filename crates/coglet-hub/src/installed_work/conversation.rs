@@ -47,8 +47,8 @@ const BEAT: Duration = Duration::from_millis(500);
 pub(super) struct Config {
     socket_dir: PathBuf,
     uid: u32,
-    owner: String,
-    source: String,
+    pub(super) owner: String,
+    pub(super) source: String,
     actor: String,
 }
 
