@@ -17,7 +17,8 @@ This supersedes the limits and open questions below where they differ.
   and a `messaging.chat_receipt`, only on the service-UID `local-3` socket.
 - Queued sends survive runtime restart and session disconnect. They are still
   discarded at grant expiry and on a newer grant epoch, and are never replayed
-  past either.
+  past either. A reboot fence (ADR-0070) and a changed owner, source or actor
+  discard them too.
 - Conversation keeps serving when the Work peer or listener ends. Work stays
   down until the host is restarted.
 
