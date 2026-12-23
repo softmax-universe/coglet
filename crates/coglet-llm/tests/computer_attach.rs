@@ -14,6 +14,7 @@ fn on_a_form() -> Session {
         .request("browser.open", json!({"url":"https://jobs.example/"}))
         .unwrap();
     chrome.result("browser.open", &page);
+    chrome.begin_reply();
     chrome
 }
 
