@@ -6,7 +6,8 @@ example, source commit `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6`. This is not
 the frozen phase-1 probe. That contract (20 warmup + 100 measured) is unchanged,
 and these `step-history-v1` rows are not input to its reporter.
 
-**Step time kept growing with history, apart from one drop near step 722.** All
+**Step time grew with history in all three runs, with one sharp drop at step 722
+and growth again after it.** The rise is noisy, not strictly monotonic. All
 three runs exited 0, with all 1,200 effects checked and durable reopen and fresh
 WAMR replay passing.
 

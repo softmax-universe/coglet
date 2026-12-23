@@ -1,4 +1,5 @@
-# Scratch: toolchain in /tmp, adapted from release-2026-12-23/build.sh.
+# Run from a clean checkout of the source commit: cd /tmp/src && bash /path/to/build.sh
+# Toolchain goes in /tmp; adapted from ../release-2026-12-23/build.sh.
 set -euo pipefail
 LD=$(ls -d /nix/store/*-glibc-2.*/lib/ld-linux-x86-64.so.2 | head -1)
 GCCLIB=$(dirname "$(ls /nix/store/*-gcc-*-libgcc/lib/libgcc_s.so.1 | head -1)")

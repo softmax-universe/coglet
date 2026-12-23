@@ -73,7 +73,7 @@ apply only to a 120-step history.
 
 [History-length evidence](../evidence/step-cost/history-2026-12-23/README.md),
 source `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6`, three 1,200-step runs: step
-time kept growing, apart from one drop near step 722 where the WAL switches to
+time grew with history, with one sharp drop at step 722 where the WAL switches to
 state deltas. Guest execution stayed at 0.3 to 0.4 ms; the growth is in
 host-side enqueue, step and dispatch work, and its cause inside those is not
 isolated. Snapshot start targets instance creation, so these numbers give no

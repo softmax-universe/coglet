@@ -91,8 +91,8 @@ not isolated.
 ## History-length runs (2026-12-23 UTC)
 
 [Three 1,200-step runs](history-2026-12-23/README.md) of a separate probe at
-source commit `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6` show step time still
-growing with history, apart from one drop near step 722 where the WAL switches
+source commit `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6` show step time growing
+with history, with one sharp drop at step 722 where the WAL switches
 to state deltas. Guest execution stayed flat; the growth is in host-side work.
 The frozen phase-1 contract is unchanged.
 
