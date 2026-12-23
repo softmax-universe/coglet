@@ -42,6 +42,7 @@ again registers as a new, empty runtime.
 | `web/index.html` | Demo page |
 | `web/test.html` | Babybear in front of a cogent, to try it |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
+| `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
 | `guests/` | Demo and hostile coglets |
 | `dev/` | Runs a local Cogora, and the browser test |
@@ -98,6 +99,33 @@ Everywhere else the element is hidden and its coglet is stopped.
   because its element has the attribute `always`. It talks to `cogent` below the
   user's path, or to another with `?cogent=PATH`.
 
+## Softmax Connect
+
+Any page, on any site, shows its visitors a Cogent with one script from Cogora's
+public host:
+
+```html
+<script src="https://HOST/runtime/js/connect.js" async></script>
+```
+
+It puts a frame with `web/connect.html` in the corner.
+
+- **A stranger** sees a bear that asks for a home. Nothing is made or spent until they
+  click it. Then they get a Cogent of their own that `guests/visitor.md` tells to win
+  them over.
+- **Adopt me** opens softmax.com in a new window, where they sign in or create an
+  account. The same Cogent is theirs after that, with what was said.
+- **With an account** that has a Cogent, they get that one.
+- **The site around it** learns how high the frame is, and nothing about the visitor.
+
+Who is known depends on the browser. If it lets framed sites have cookies, somebody who
+connected once is known on every site. If it keeps them apart for each site, as Safari
+does, they click "I have a Softmax account" once on each.
+
+Cogora's `deploy/README.md` §8 says how to set up the host. This stores what the
+Cogents are made from:
+`COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs connect /user/ME/connect`.
+
 ## Run it
 
 This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
@@ -132,6 +160,9 @@ cargo test --locked --manifest-path core/Cargo.toml
 cargo build --locked --manifest-path core/Cargo.toml --example native_parity
 node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-runtime/debug/examples/native_parity
 ```
+
+`node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
+on two sites, with cookies of framed sites shared and kept apart.
 
 `build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for
 the two `cargo` commands, or change the last argument.

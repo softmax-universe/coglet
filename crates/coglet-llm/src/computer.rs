@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod skills;
-pub const CAPABILITIES: [&str; 29] = [
+pub const CAPABILITIES: [&str; 30] = [
     context::CAPABILITY,
     "screen.active_window",
     "overlay.image",
@@ -25,6 +25,7 @@ pub const CAPABILITIES: [&str; 29] = [
     "browser.snapshot",
     "browser.extract",
     "browser.query",
+    "browser.edit",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -43,6 +44,10 @@ const BROWSER_ROUNDS: usize = 24;
 const BROWSER_CALLS: usize = 32;
 /// Time left at which a Chrome turn must answer instead of taking another step.
 const WRAP_UP: Duration = Duration::from_secs(60);
+/// How long one model reply may take. Edits to a page take longer to write out.
+const REPLY: Duration = Duration::from_secs(30);
+const LONG_WAIT: Duration = Duration::from_secs(60);
+const LONG_REPLY: u32 = 6144;
 /// Retained dialogue is deliberately small and never includes tool messages.
 pub const HISTORY_TURNS: usize = 8;
 pub const HISTORY_ENTRY_BYTES: usize = 4096;
@@ -132,7 +137,7 @@ impl Planner {
             language: None,
             trace: None,
             client: reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
+                .timeout(REPLY)
                 .build()
                 .map_err(|_| "planner setup failed")?,
         })
@@ -300,6 +305,7 @@ impl Planner {
             }
         };
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
+        let edits = names.values().any(|cap| cap == "browser.edit");
         let offers_skills = !skills.is_empty();
         let codes = browser::code::NEEDS
             .iter()
@@ -319,6 +325,9 @@ impl Planner {
             if codes {
                 chrome += browser::CODE_INSTRUCTIONS;
                 tools.push(browser::code::tool());
+            }
+            if edits {
+                chrome += browser::edit::INSTRUCTIONS;
             }
             if offers_skills {
                 let before = history.last().map(|(user, _)| user.as_str());
@@ -366,10 +375,12 @@ impl Planner {
         session.queries = names.values().any(|cap| cap == "browser.query");
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
+        // The last long reply must leave time for the answer after it.
+        let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let mut code_calls = browser::code::CALLS;
         let near_end = || {
             self.deadline
-                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP)
+                .is_some_and(|d| d.saturating_duration_since(Instant::now()) < wrap_up_at)
         };
         for round in 1..=BROWSER_ROUNDS {
             if round > ROUNDS + skill_rounds && !session.used() {
@@ -380,8 +391,14 @@ impl Planner {
                 session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
             // A browser task needs room for long steps and a written-out answer.
             let long = session.used() || skills.used();
+            // Edits hold the text or the parts of a page, written out.
+            let most = match (long, edits) {
+                (true, true) => LONG_REPLY,
+                (true, false) => 2048,
+                _ => 512,
+            };
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
-                "max_completion_tokens": if long { 2048 } else { 512 }});
+                "max_completion_tokens": most});
             if wrap_up {
                 request["tool_choice"] = json!("none");
             }
@@ -393,6 +410,11 @@ impl Planner {
                 .client
                 .post(&self.endpoint)
                 .bearer_auth(key)
+                .timeout(if long && edits && !wrap_up {
+                    LONG_WAIT
+                } else {
+                    REPLY
+                })
                 .json(&request)
                 .send()
                 .map_err(|_| "planner transport failed")?;
@@ -476,11 +498,29 @@ impl Planner {
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or("invalid tool arguments")?;
-                if raw.len() > 16_384 {
+                let edit = cap == "browser.edit";
+                if raw.len() > if edit { 65_536 } else { 16_384 } {
                     return Err("tool arguments too large".into());
                 }
-                let args: Value =
-                    serde_json::from_str(raw).map_err(|_| "invalid tool arguments")?;
+                let args = match serde_json::from_str::<Value>(raw) {
+                    Ok(args) => args,
+                    // Cut off in the middle of a long edit. Nothing was sent, so it can be split.
+                    Err(_) if edit => {
+                        let last = messages.iter_mut().rfind(|m| m["role"] == "assistant");
+                        let calls = last.and_then(|m| m["tool_calls"].as_array_mut());
+                        for cut in calls
+                            .into_iter()
+                            .flatten()
+                            .filter(|c| c["id"] == call["id"])
+                        {
+                            cut["function"]["arguments"] = json!("{}");
+                        }
+                        messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":
+                            json!({"error":"cut_off","note":"That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."}).to_string()}));
+                        continue;
+                    }
+                    Err(_) => return Err("invalid tool arguments".into()),
+                };
                 if !args.is_object() {
                     return Err("invalid tool arguments".into());
                 }

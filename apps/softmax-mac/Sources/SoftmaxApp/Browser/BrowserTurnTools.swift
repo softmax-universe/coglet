@@ -22,6 +22,7 @@ public final class BrowserTurnTools {
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
         "browser.query": "Look up parts of a task tab's page by XPath",
+        "browser.edit": "Change what a task tab's page shows",
         "browser.batch": "Run steps in a task tab",
         "browser.keep": "Leave a task tab open after the task",
         "browser.close": "Close a task tab",

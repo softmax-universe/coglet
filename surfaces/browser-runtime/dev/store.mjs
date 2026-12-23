@@ -4,7 +4,12 @@
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs babybear /user/ME/demo/babybear
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs cogent /user/ME/cogent
 //
-// The second one also starts: Cogora runs it, and it may send to ME's tabs.
+//   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs connect /user/ME/connect
+//
+// The second one also starts: Cogora runs it, and it may send to ME's tabs. The third
+// one stores what Softmax Connect makes Cogents from, bound to the adapter in
+// CHAT_ADAPTER, or else to `connect-chat`. The limits in it hold when they are stored
+// for the first time. After that, change them in Cogora.
 //
 // COGORA_TOKEN needs the scope `manage`. CF_ACCESS_CLIENT_ID and
 // CF_ACCESS_CLIENT_SECRET are sent too if they are set.
@@ -63,11 +68,30 @@ export async function store(call, path, { wasm, files = {}, adapter_bindings = {
   return wanted.map(([, id]) => id).filter((id) => !known.has(id));
 }
 
+const DAY = 86_400;
+/** What strangers may use: `all` of them together a day, and `each`. */
+const share = (cogents, all, each) => ({
+  limits: { "chat.complete": { max: all, per_s: DAY } },
+  management: {
+    actions: ["coglet.read"], max_coglets: cogents, // `read` is only there because one has to be.
+    limits: { "chat.complete": { max: each, per_s: DAY }, "router.send": { max: 10 * each, per_s: DAY } },
+  },
+});
+/** Store the templates of Cogora's `--connect-templates PATH`. */
+export async function storeConnect(call, path, adapter) {
+  const bound = (name) => ({ ...demos[name], adapter_bindings: { "chat.complete": adapter } });
+  const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500, 2000, 40));
+  await store(call, `${path}/adopted`, bound("cogent"), share(5000, 5000, 200));
+  await store(call, `${path}/face`, { ...demos.babybear, adapter_bindings: {} });
+  return missing;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [name, path] = process.argv.slice(2);
-  const { COGORA_URL, COGORA_TOKEN, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET } = process.env;
-  if (!Object.hasOwn(demos, name ?? "") || !path || !COGORA_URL || !COGORA_TOKEN) {
-    console.error(`COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs ${Object.keys(demos).join("|")} PATH`);
+  const { COGORA_URL, COGORA_TOKEN, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, CHAT_ADAPTER } = process.env;
+  const connect = name === "connect";
+  if (!(connect || Object.hasOwn(demos, name ?? "")) || !path || !COGORA_URL || !COGORA_TOKEN) {
+    console.error(`COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs ${Object.keys(demos).join("|")}|connect PATH`);
     process.exit(2);
   }
   const headers = { authorization: `Bearer ${COGORA_TOKEN}` };
@@ -77,7 +101,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const call = caller(COGORA_URL.replace(/\/$/, ""), headers), runs = name === "cogent";
   const tabs = `${path.split("/").slice(0, 3).join("/")}/runtimes`;
-  const missing = await store(call, path, demos[name], runs ? { route_targets: [tabs] } : {});
+  const missing = connect ? await storeConnect(call, path, CHAT_ADAPTER ?? "connect-chat")
+    : await store(call, path, demos[name], runs ? { route_targets: [tabs] } : {});
   console.log(`Stored ${name} at ${path}.`);
   if (runs) {
     const { status, body } = await call("POST", `/v1/coglets${path}:start`);

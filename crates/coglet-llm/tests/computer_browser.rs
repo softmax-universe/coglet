@@ -264,6 +264,69 @@ fn a_second_call_in_one_reply_stays_bound_to_the_page_the_model_saw() {
 }
 
 #[test]
+fn the_open_page_can_be_edited_and_a_refusal_says_why() {
+    let edits = json!([{"kind":"look","look":"dark"},{"kind":"remove","xpath":"//button"}]);
+    let args = json!({"tab_id":7,"edits":edits});
+    let (planner, requests, server) = provider(3, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_edit", args.clone())]),
+        _ => say("It is dark now."),
+    });
+    let mut sent = Value::Null;
+    planner
+        .run("k", "make this site darker", &catalog(), |cap, args| {
+            let page = page(7, 3, "Come join us");
+            if cap == "browser.edit" {
+                sent = args.clone();
+                return Ok(
+                    json!({"completed":1,"changed":1,"undoable":1,"stop":"error",
+                        "reason":"hides_control","snapshot":page}),
+                );
+            }
+            Ok(page)
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(sent, json!({"tab_id":7,"nav_seq":3,"edits":edits}));
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("Never answer that you cannot restyle"));
+    let edited = &results(&requests[2])[1];
+    assert_eq!(edited["completed_edits"], 1);
+    assert_eq!(edited["reason"], "hides_control");
+    assert!(edited["note"].as_str().unwrap().contains("smaller part"));
+}
+
+#[test]
+fn an_edit_that_was_cut_off_can_be_sent_in_parts() {
+    let (planner, requests, server) = provider(3, |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => {
+            let mut cut = call("chrome_edit", json!({}));
+            cut["function"]["arguments"] = json!("{\"tab_id\":7,\"edits\":[{\"kind\":\"te");
+            calls(vec![cut])
+        }
+        _ => say("In parts, then."),
+    });
+    let mut edits = 0;
+    planner
+        .run("k", "translate this page", &catalog(), |cap, _| {
+            edits += usize::from(cap == "browser.edit");
+            Ok(page(7, 3, "Long"))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(edits, 0);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0]["max_completion_tokens"], 512);
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
+    assert_eq!(results(&requests[2])[1]["error"], "cut_off");
+    let messages = requests[2]["messages"].as_array().unwrap();
+    let cut = messages.iter().rfind(|m| m["role"] == "assistant").unwrap();
+    assert_eq!(cut["tool_calls"][0]["function"]["arguments"], "{}");
+}
+
+#[test]
 fn a_banner_in_the_open_tab_can_be_hidden() {
     let steps = json!([{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
     let act = json!({"tab_id":7,"steps":steps});
@@ -836,7 +899,7 @@ fn an_answer_after_a_skill_may_be_long_even_if_chrome_was_not_used() {
     assert_eq!(reply, draft);
     let requests = requests.lock().unwrap();
     assert_eq!(requests[0]["max_completion_tokens"], 512);
-    assert_eq!(requests[1]["max_completion_tokens"], 2048);
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
 }
 
 /// Runs one reply with `asked`, answers each call with `answer`, and returns

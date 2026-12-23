@@ -92,6 +92,9 @@ fn trouble(error: &Value) -> &'static str {
         "not_found" => {
             "I have no model to think with yet. My coglet is not bound to a chat adapter."
         }
+        "resource_exhausted" => {
+            "I have talked as much as I may for now. Please come back a little later."
+        }
         "permission_denied" => "My model did not accept the key that the chat adapter has.",
         _ => "I could not get an answer. Please try again.",
     }

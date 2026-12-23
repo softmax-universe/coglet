@@ -1,6 +1,8 @@
 //! Chrome tools for the Computer planner. The app owns every permission: it runs
 //! each operation through its site rules and Stop, and may refuse any of them.
 //! This module only shapes calls for the model and page text for the prompt.
+pub mod edit;
+
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,7 +15,7 @@ pub mod tabs;
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns the three in
 /// `CARD_EACH_TIME` into one fixed kind of commit step, with its own card.
-pub const OPERATIONS: [&str; 18] = [
+pub const OPERATIONS: [&str; 19] = [
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -22,6 +24,7 @@ pub const OPERATIONS: [&str; 18] = [
     "browser.snapshot",
     "browser.extract",
     "browser.query",
+    "browser.edit",
     "browser.batch",
     "browser.keep",
     "browser.close",
@@ -174,6 +177,12 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
                 "depth": {"type": "integer", "description": "Levels to show below each match, 0 to 8."}
             }),
             json!(["tab_id", "xpath"]),
+        ),
+        "browser.edit" => (
+            "chrome_edit",
+            "Change what the page last shown for tab_id looks like or says, until it reloads. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
+            json!({"tab_id": tab, "edits": {"type": "array", "items": edit::schema()}}),
+            json!(["tab_id", "edits"]),
         ),
         "browser.batch" => (
             "chrome_act",
@@ -364,7 +373,7 @@ impl Session {
                 }
             }
             // If the tab has moved on, the extension answers `conflict`.
-            "browser.batch" => {
+            "browser.batch" | "browser.edit" => {
                 args.insert("nav_seq".into(), json!(nav_seq));
             }
             "browser.history" => {
@@ -425,6 +434,26 @@ impl Session {
                     .collect();
                 if !others.is_empty() {
                     out["other_tabs"] = json!(others);
+                }
+                out
+            }
+            "browser.edit" => {
+                let mut out = self.page(&raw["snapshot"]);
+                out["completed_edits"] = json!(raw["completed"].as_u64());
+                out["changed"] = json!(raw["changed"].as_u64());
+                out["undoable"] = json!(raw["undoable"].as_u64());
+                out["stopped_because"] = json!(
+                    ["done", "error", "navigated"]
+                        .into_iter()
+                        .find(|stop| raw["stop"] == *stop)
+                );
+                if let Some(reason) = raw["reason"].as_str() {
+                    // A fixed code. Anything else did not come from the extension's own list.
+                    let plain = |c: char| c.is_ascii_lowercase() || c == '_';
+                    let known = reason.len() <= 64 && reason.chars().all(plain);
+                    let reason = if known { reason } else { "unknown" };
+                    out["reason"] = json!(reason);
+                    out["note"] = json!(edit::advice(reason));
                 }
                 out
             }
@@ -719,6 +748,12 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("deadline_exceeded", "browser.open" | "browser.keep" | "browser.close") => {
             "No answer came in time, so this may or may not have happened."
+        }
+        ("invalid_argument", "browser.edit") => {
+            "An edit has a missing, extra or too long field. Limits: 20 edits; 256 refs or items; css 16384 bytes, or 2048 for style; html 32768; text 4096."
+        }
+        (_, "browser.edit") => {
+            "Some edits may have been made. Take a snapshot before you try again."
         }
         (_, "browser.batch") => "Some steps may have run. Take a snapshot before you try again.",
         _ => "",

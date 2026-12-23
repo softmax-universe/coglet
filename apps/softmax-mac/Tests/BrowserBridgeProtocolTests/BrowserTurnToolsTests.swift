@@ -552,7 +552,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
             "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
-            "browser.delete_cookies", "browser.downloads", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
+            "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
             "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
         ])
     }
