@@ -103,19 +103,55 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
-     `button[type="submit"]`, a `button` without a known type (unless it has no
-     form, sits in a banner that is not about a step that is hard to undo, and says
-     only that it closes something),
+     `button[type="submit"]`, a `button` without a type that belongs to a form, a `button` without a
+     type and without a form whose name has a word on the extension's list of
+     answers and actions (such as Confirm, Subscribe or Refund), has no letters or
+     digits, or has characters outside the Latin script, or if the page names another
+     language than English,
      `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
-     controls whose accessible name or host-classified origin rule matches
-     sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
+     controls whose accessible name is an order, or that a host-classified origin
+     rule marks, with sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
      `pay`, `purchase`, `checkout`, `place order`, `book`, `transfer`, `delete`,
      `remove`, `archive`, `authorize`, `grant`, `sign in`), or any action
      control on a host-marked sensitive origin (checkout, banking, email send,
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
+     Steps that can be changed back are not final steps and MUST NOT need a
+     commit: choosing an option, tab, menu item or row, ticking, sorting,
+     filtering, opening and closing. A link that opens a page is judged by its
+     whole name, so a headline with such a verb in it can be opened. One submit is
+     allowed: the search of the site itself, which is a `GET` form to the page's own
+     origin with a single search field that holds what the same task typed. No other
+     part of it may be ticked, name a step such as delete, or hold a secret, and the
+     form is checked again after the page's own handlers. It does no more than opening
+     the address it leads to.
+     A `role="dialog"` is redacted and refused if it asks for or shows a password,
+     key, code or payment, if its text looks like one, or if the page names another
+     language than English or names none and shows no sign of English. In a dialog
+     that asks a question in its heading or text (other than one that starts with where,
+     which, what, when, who or how, or that offers help), or whose text has a word from the extension's list
+     about money, signing in or steps that are hard to undo, only the names on a fixed
+     list work: those that leave it, those that choose a day, size, color or filter,
+     and those that show details.
+     A name that would agree instead is refused, such as Cancel in "Cancel your booking?".
+     Options, tabs, ticks, toggles and menu openers work there too, unless their name
+     is on the lists of verbs and actions that apply outside dialogs. In any other
+     dialog, a button without a name, or whose name is on those lists or on a longer
+     one for dialogs, is refused. The bare answers OK, Okay, Yes, Save, Accept,
+     Continue and Proceed work only in such a dialog. Apply and Clear all also work in one
+     with something at stake, because filters show prices, but not if the text says that
+     something is deleted, replaced, sent or lost, or asks a question under a heading that
+     doesn't say to filter or sort. All of these need something in the dialog to pick,
+     or a heading that says to choose, filter or sort. The heading may have no listed
+     word otherwise. A box such as "Don't ask again" is nothing to pick. Except for Apply
+     and Clear all, they are also refused next to a text field that isn't a search,
+     because they would hand in what is written there. A number
+     field counts as one if the dialog is about an offer, amount, bid, tip or price.
+     `dismiss_banner` follows its own rules for closing.
+     An option of a dropdown is refused if the dropdown is a menu of actions and the
+     option is one of the sensitive verbs or words above.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
      with `permission_denied` on origins that are not allowed or that the host
      marked sensitive. On allowed origins, before dispatching pointer events, the
