@@ -13,7 +13,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{RecvTimeoutError, SyncSender, sync_channel},
     },
     time::{Duration, Instant, SystemTime},
@@ -33,7 +33,15 @@ const HIDDEN: &str = "[redacted]";
 
 /// Starts entries and hands finished ones to the writer.
 #[derive(Clone)]
-pub struct Logs(SyncSender<Body>);
+pub struct Logs {
+    writer: SyncSender<Message>,
+    open: Arc<Mutex<Vec<Weak<Entry>>>>,
+}
+enum Message {
+    Entry(Body),
+    /// Answered once everything sent before it is written.
+    Written(SyncSender<()>),
+}
 impl Logs {
     pub fn start(root: PathBuf) -> std::io::Result<Self> {
         Self::with(move |body| match body {
@@ -59,17 +67,37 @@ impl Logs {
                         swept = Some(Instant::now());
                     }
                     match entries.recv_timeout(HOUR) {
-                        Ok(body) => run(Some(body)),
+                        Ok(Message::Entry(body)) => run(Some(body)),
+                        Ok(Message::Written(done)) => {
+                            let _ = done.try_send(());
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })?;
-        Ok(Self(send))
+        Ok(Self {
+            writer: send,
+            open: Arc::default(),
+        })
+    }
+    /// Writes the requests that are still running, for a hub that is stopping: their
+    /// own threads may outlive it. Waits at most `wait` for the disk.
+    pub fn finish(&self, wait: Duration) {
+        let open = std::mem::take(&mut *self.open.lock().unwrap_or_else(|e| e.into_inner()));
+        for entry in open.iter().filter_map(Weak::upgrade) {
+            entry.hand_over("interrupted");
+        }
+        let (done, written) = sync_channel(1);
+        if self.writer.try_send(Message::Written(done)).is_err()
+            || written.recv_timeout(wait).is_err()
+        {
+            eprintln!("conversation log: the disk is behind; an entry may be lost");
+        }
     }
     pub fn begin(&self, turn: &str) -> TurnLog {
         let log = TurnLog(Arc::new(Entry {
-            logs: self.clone(),
+            writer: self.writer.clone(),
             began: Instant::now(),
             body: Mutex::default(),
         }));
@@ -77,7 +105,11 @@ impl Logs {
         log.set("at", json!(at));
         log.set("turn", json!(turn));
         log.set("hub", json!(env!("CARGO_PKG_VERSION")));
-        log.set("outcome", json!("not_finished"));
+        // Only now, because `finish` may write it from here on.
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|entry| entry.strong_count() > 0);
+        open.push(Arc::downgrade(&log.0));
+        drop(open);
         log
     }
 }
@@ -87,7 +119,7 @@ impl Logs {
 #[derive(Clone)]
 pub struct TurnLog(Arc<Entry>);
 struct Entry {
-    logs: Logs,
+    writer: SyncSender<Message>,
     began: Instant,
     body: Mutex<Body>,
 }
@@ -99,6 +131,7 @@ struct Body {
     dropped: usize,
     /// How many steps were kept when one that read private things was dropped.
     private_from: Option<usize>,
+    handed_over: bool,
 }
 
 impl TurnLog {
@@ -126,14 +159,32 @@ impl TurnLog {
     }
 }
 
-impl Drop for Entry {
-    fn drop(&mut self) {
-        let mut body = std::mem::take(self.body.get_mut().unwrap_or_else(|e| e.into_inner()));
+impl Entry {
+    /// Sends the entry to the writer, once. `ending` is its outcome if it has none yet.
+    fn hand_over(&self, ending: &str) {
+        let mut held = self.body.lock().unwrap_or_else(|e| e.into_inner());
+        if held.handed_over {
+            return;
+        }
+        let rest = Body {
+            handed_over: true,
+            ..Body::default()
+        };
+        let mut body = std::mem::replace(&mut *held, rest);
+        drop(held);
         let ms = self.began.elapsed().as_millis() as u64;
         body.fields.insert("ms".into(), json!(ms));
-        if self.logs.0.try_send(body).is_err() {
+        body.fields
+            .entry("outcome")
+            .or_insert_with(|| json!(ending));
+        if self.writer.try_send(Message::Entry(body)).is_err() {
             eprintln!("conversation log: the disk is behind; an entry was lost");
         }
+    }
+}
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.hand_over("not_finished");
     }
 }
 
@@ -473,6 +524,43 @@ mod tests {
             fs::metadata(file).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    /// Softmax was quit two seconds after a request, whose own thread was still busy
+    /// when the hub ended, so nothing of it was logged.
+    #[test]
+    fn a_request_that_runs_when_the_hub_stops_is_written_once() {
+        let written = logged(|logs| {
+            let busy = logs.begin("busy");
+            busy.set("heard", json!("what is this"));
+            busy.step("context", json!({}));
+            let ended = logs.begin("ended");
+            ended.set("outcome", json!("done"));
+            drop(ended);
+            logs.finish(Duration::from_secs(5));
+            busy.step("tool", json!({}));
+            busy.set("outcome", json!("done"));
+            logs.finish(Duration::from_secs(5));
+        });
+        assert_eq!(written.len(), 2);
+        let busy = written.iter().find(|l| l["turn"] == "busy").unwrap();
+        assert_eq!(busy["outcome"], "interrupted");
+        assert_eq!(busy["heard"], "what is this");
+        assert_eq!(busy["steps"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_stopping_hub_does_not_wait_for_a_hung_disk() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let logs = Logs::with(move |_| {
+            let _ = held.recv();
+        })
+        .unwrap();
+        let _busy = logs.begin("busy");
+        let began = Instant::now();
+        logs.finish(Duration::from_millis(100));
+        assert!(began.elapsed() < Duration::from_secs(2));
+        drop(release);
     }
 
     #[test]
