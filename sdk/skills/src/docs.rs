@@ -1,6 +1,6 @@
 //! Persisted documents, request/reply types, limits and small pure helpers shared by the engine.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use coglet_memory::influence::{PPM, PRIOR_OUTCOMES};
 use serde::{Deserialize, Serialize};
@@ -463,45 +463,6 @@ pub fn prefix_matches(prefix: &str, canonical: &str) -> bool {
         return true;
     }
     canonical == prefix || canonical.starts_with(&format!("{prefix}/"))
-}
-
-pub(crate) fn tokens(text: &str) -> BTreeSet<String> {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-/// Integer relevance (no floats): token overlap with weights per field.
-pub(crate) fn relevance(query: &BTreeSet<String>, e: &CatalogEntry) -> u64 {
-    if query.is_empty() {
-        return 1;
-    }
-    let title = tokens(&e.title);
-    let desc = tokens(&e.description);
-    let path = tokens(&e.canonical_path);
-    let tags: BTreeSet<String> = e
-        .tags
-        .iter()
-        .chain(&e.domain_tags)
-        .flat_map(|t| tokens(t))
-        .collect();
-    let mut score = 0u64;
-    for q in query {
-        if title.contains(q) {
-            score += 40;
-        }
-        if path.contains(q) {
-            score += 30;
-        }
-        if tags.contains(q) {
-            score += 25;
-        }
-        if desc.contains(q) {
-            score += 10;
-        }
-    }
-    score * 100
 }
 
 /// MemCryst-style integer boost: `base * (PPM + weight/2) / PPM`, plus a <= 5% usage tie-break.
