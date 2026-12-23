@@ -76,6 +76,10 @@ jobs:
           RUN_CI_TESTS: ${{ steps.ci-meta.outputs.run }}
           RUN_CONSOLE_TESTS: ${{ steps.ci-meta.outputs.console }}
           LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # The legs below run in parallel, and pip runs `rustc --version` on its own.
+          # Concurrent rustup auto-installs corrupt each other's downloads, so only
+          # the explicit install in the cargo leg may fetch the pinned toolchain.
+          RUSTUP_AUTO_INSTALL: '0'
         run: |
           set -euo pipefail
           (
