@@ -213,19 +213,28 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
     of its 60 s timeline; same process before and after, no new crash report
     ([playing](../evidence/softmax-mac-rc32/movie-playing.png),
     [ended](../evidence/softmax-mac-rc32/movie-ended.png)).
-  - **Unverified:** disabling Display Surfaces closes open surfaces (changing the
-    setting was not yet permitted).
   - **Pass:** Settings → Plugins lists the three built-ins and the Baby Bear Room
     adapter, and Connections & Advanced has no second External Adapters block
     ([built-ins](../evidence/softmax-mac-rc32/plugins-built-in.png),
     [adapters](../evidence/softmax-mac-rc32/plugins-adapters.png),
     [connections](../evidence/softmax-mac-rc32/connections-advanced.png)).
-  - **Unverified:** a plugin toggle persists across relaunch (same permission).
   - **Pass:** Screen Sharing shows the seeded "Mac Mini One" → `daveey-mini-1`
     ([computers](../evidence/softmax-mac-rc32/screen-sharing-computers.png)).
   - **Defect seen:** Baby Bear Room showed "Unable to start — retrying" while an
     orphaned copy of the adapter (parent PID 1) still held its lock file. That
     the lock causes the failure is inferred, not tested.
+
+  The two checks rc32 left open were run later the same day on the same host,
+  with the then-installed, notarized 0.0.1-rc33 (build 952), which also links
+  `AVKit.framework`. They were observed through the Accessibility API and
+  `UserDefaults`:
+  - **Pass:** with an H.264 `file://` movie surface open and playing, turning
+    Display Surfaces off closed its window. The app kept running (same process).
+  - **Pass:** Voice app launching, turned off, was still off after quitting and
+    relaunching `/Applications/Softmax.app` (new process), both in the stored
+    setting and on the Settings switch.
+
+  Both switches were turned back on afterwards and the app was left running.
 
 ### Follow-ups
 
