@@ -369,7 +369,7 @@ fn retention_restart_requires_existing_epoch_and_preserves_browser_boundary() {
 }
 
 #[test]
-fn reboot_prototype_fences_and_preserves_history() {
+fn reboot_expires_retained_authority_and_preserves_history() {
     let (dir, setup, service, _) = fixture();
     let wal = dir.path().join("wal");
     let prefix = std::fs::read(&wal).unwrap();
@@ -430,4 +430,59 @@ fn reboot_prototype_fences_and_preserves_history() {
     assert!(service.supervised_now().is_err());
     assert!(service.fence_changed_boot_for_local_restart().unwrap());
     assert!(service.supervised_now().unwrap() > now);
+}
+
+#[test]
+fn reboot_horizon_covers_timers_and_refuses_unsafe_state_without_writes() {
+    let (dir, _, mut service, _) = fixture();
+    let wal = dir.path().join("wal");
+    let floor = service.retained_horizon().unwrap();
+    assert!(floor >= DEADLINE + 86_400_000_000);
+    let late = floor + 7;
+    service
+        .state
+        .runtime
+        .pending_timers
+        .insert("7".repeat(32), json!({"id":"7".repeat(32),"at":late}));
+    assert_eq!(service.retained_horizon().unwrap(), late);
+
+    let bytes = std::fs::read(&wal).unwrap();
+    // Same boot: no recovery, no write.
+    sample(&mut service, "boot-a", 10);
+    assert!(!service.fence_changed_boot_for_local_restart().unwrap());
+    sample(&mut service, "boot-b", 10);
+    // A timer at the end of time must refuse, never wrap or clamp.
+    service
+        .state
+        .runtime
+        .pending_timers
+        .get_mut(&"7".repeat(32))
+        .unwrap()["at"] = json!(u64::MAX);
+    assert!(
+        service
+            .fence_changed_boot_for_local_restart()
+            .unwrap_err()
+            .contains("overflow")
+    );
+    service.state.runtime.pending_timers.clear();
+    service.state.runtime.unresolved_attempt = Some(json!({}));
+    assert!(
+        service
+            .fence_changed_boot_for_local_restart()
+            .unwrap_err()
+            .contains("attempt reconciliation")
+    );
+    service.state.runtime.unresolved_attempt = None;
+    service.state.browser_custody.contained = true;
+    assert!(
+        service
+            .fence_changed_boot_for_local_restart()
+            .unwrap_err()
+            .contains("unmanaged")
+    );
+    assert_eq!(
+        std::fs::read(&wal).unwrap(),
+        bytes,
+        "refusals write nothing"
+    );
 }

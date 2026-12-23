@@ -52,39 +52,86 @@ impl RuntimeService {
     }
 }
 
+/// Minimum jump past the last committed boundary: the longest adapter grant and
+/// the surface protocol's minimum deduplication retention.
+const REBOOT_FLOOR_US: u64 = 86_400_000_000;
+
 impl RuntimeService {
-    /// PROTOTYPE: explicit restart across a boot change. The true downtime is
-    /// unknowable, so assume the worst: move past every persisted horizon.
+    /// Local app startup only (ADR-0070), before listeners or guest execution.
+    /// Downtime across a boot change is unknowable, so never estimate it: anchor
+    /// the new boot past every retained horizon. Nothing old can be live again,
+    /// nothing is deleted, and unknown outcomes stay unknown. The same boot is a
+    /// no-op; callers then retire expired dispatches as on any other startup.
     pub fn fence_changed_boot_for_local_restart(&mut self) -> Result<bool> {
-        if self.state.managed.is_some() || self.state.browser_custody.contained {
+        if !self.store.is_healthy() {
+            return Err("runtime requires WAL recovery".into());
+        }
+        if !self.clock_boot_changed()? {
+            return Ok(false);
+        }
+        if self.state.managed.is_some()
+            || self.state.browser_custody.contained
+            || self.state.mail_router.is_some()
+            || self.state.dispatches.values().any(|saved| {
+                !saved.stopped
+                    && saved.terminal_at.is_none()
+                    && (saved.browser_work.is_some() || saved.browser_origin.is_some())
+            })
+        {
             return Err("local reboot recovery requires an unmanaged app runtime".into());
         }
-        if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
-            return Err("local reboot recovery requires a reconciled runtime".into());
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("local reboot recovery requires attempt reconciliation".into());
         }
+        let horizon = self.retained_horizon()?;
         let mut next = self.state.clone();
-        let mut horizon = next.runtime.time;
-        for saved in next.dispatches.values() {
-            horizon = horizon.max(saved.retained_until());
-        }
-        for (values, key) in [
-            (&next.runtime.pending_actions, "deadline"),
-            (&next.runtime.pending_timers, "at"),
-        ] {
-            for value in values.values() {
-                horizon = horizon.max(value[key].as_u64().ok_or("missing persisted horizon")?);
-            }
-        }
-        let Some(anchor) = self.fenced_boot_anchor(horizon)? else {
-            return Ok(false);
-        };
-        next.clock_anchor = Some(anchor);
+        next.clock_anchor = Some(self.fenced_boot_anchor(horizon)?);
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,
         )?;
         self.state = next;
         Ok(true)
+    }
+
+    /// Latest runtime-epoch instant at which any retained state could be live.
+    fn retained_horizon(&self) -> Result<u64> {
+        let state = &self.state;
+        let mut committed = state.runtime.time;
+        let mut horizon = 0;
+        for runtime in
+            std::iter::once(&state.runtime).chain(state.staged_boundary.iter().map(|s| &s.runtime))
+        {
+            committed = committed.max(runtime.time);
+            for (values, key) in [
+                (&runtime.pending_actions, "deadline"),
+                (&runtime.pending_timers, "at"),
+            ] {
+                for value in values.values() {
+                    horizon = horizon.max(value[key].as_u64().ok_or("missing retained horizon")?);
+                }
+            }
+            for pending in runtime.reads.pending.values() {
+                horizon = horizon
+                    .max(pending.source.expires)
+                    .max(pending.request()?.deadline);
+            }
+        }
+        for saved in state.dispatches.values() {
+            committed = committed.max(saved.prepared_at);
+            horizon = horizon.max(saved.retained_until());
+        }
+        for lease in state.private_events.values() {
+            horizon = horizon.max(lease.expires());
+        }
+        for heard in state.heard_pending.values() {
+            horizon = horizon.max(heard.expires);
+        }
+        Ok(horizon.max(
+            committed
+                .checked_add(REBOOT_FLOOR_US)
+                .ok_or("runtime clock overflow")?,
+        ))
     }
 }
 

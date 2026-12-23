@@ -1,0 +1,73 @@
+# ADR-0070: Recover the Mac app runtime after a reboot
+
+- Status: Proposed; awaiting the owner's decision
+- Date: 2026-12-23
+- Authors: Coglet contributors
+- Related PR: #1506
+- Supersedes / superseded by: amends ADR-0039 decision 5 for the Mac app helper only
+
+## Context
+
+Retained deadlines and the 24-hour action retention window in the
+[adapter protocol](../../spec/surface-protocol.md) are instants on a runtime
+clock anchored to one kernel boot. After a reboot the elapsed time is unknown.
+[ADR-0039](0039-ios-process-runtime-clock.md) kept the macOS and Linux rule that
+a changed boot identity refuses.
+
+The Mac app opens the same WAL on every launch, so one reboot stops its runtime
+permanently. **Restart runtime** opens that WAL the same way and refuses too.
+
+## Decision
+
+On supervised app startup only, holding exclusive WAL custody and before any
+listener or guest runs, `softmax-runtime` handles a changed boot identity by
+expiring retained authority instead of estimating downtime:
+
+1. Compute the latest instant at which any retained state could be live: action
+   deadlines, dispatch retention, timers, guest reads, private event leases and
+   heard barriers, and at least 24 hours past the last committed time.
+2. Append one WAL frame whose new anchor maps the new boot to that instant plus
+   the time since boot. Overflow refuses.
+3. Run the existing retirement step. It stops retransmission of unresolved
+   dispatches and keeps their intent, envelope, receipts and unknown outcome.
+
+Managed, browser and mail-routing runtimes and unresolved guest attempts still
+refuse, without a write. iOS, the hub policy clock, `cogletd` and the library
+default (`ClockMode::Device`) are unchanged. No wire, ABI or schema change.
+
+## Alternatives
+
+- **Wall clock (`ClockMode::WallAnchored`):** a clock set back would revive
+  expired authority, as ADR-0039 says. Anchors without a wall sample also still
+  refuse, so it cannot recover existing Mac state.
+- **Fresh or deleted WAL:** loses the coglet's state and the evidence of
+  uncertain effects. ADR-0039 forbids it.
+- **Recover only on Restart runtime:** the same operation behind a click after
+  every reboot.
+- **Keep refusing:** the runtime stays down after each reboot.
+
+## Consequences
+
+Expiry safety holds: runtime time may run ahead of real time, never behind it
+for any retained deadline. The costs are:
+
+- Timers that were not due fire at the first launch after a reboot.
+- An outcome the surface recorded but had not delivered stays unknown to the
+  runtime. A real late receipt is still accepted.
+- `retention_retired_at` after a reboot is a conservative bound, not proof that
+  24 real hours passed.
+- The first launch of a release with this change appends to a WAL that an
+  earlier reboot had blocked.
+
+## Verification
+
+- `reboot_expires_retained_authority_and_preserves_history`
+- `reboot_horizon_covers_timers_and_refuses_unsafe_state_without_writes`
+- `startup_recovers_wal_from_an_earlier_boot_only_for_the_app`
+- Existing `default_mode_still_refuses_reboot_and_keeps_anchor_bytes`
+
+These simulate the boot change. They are not evidence from a rebooted Mac.
+
+## Approval
+
+Pending the owner's decision and an independent exact-head review.

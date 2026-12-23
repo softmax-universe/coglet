@@ -142,3 +142,73 @@ fn startup_reconciles_expired_wal_before_exposing_surface() {
         );
     }
 }
+
+#[test]
+fn startup_recovers_wal_from_an_earlier_boot_only_for_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("state.wal");
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../../../conformance/abi/cases.json")).unwrap();
+    let setup = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"]
+        .clone();
+    let mut runtime = RuntimeService::open(&wal, &setup, 128).unwrap();
+    runtime.supervised_now().unwrap();
+    drop(runtime);
+    // Rewrite only this fixture's boot identity: the real kernel differs from it.
+    let mut store = DurableStore::open(&wal).unwrap();
+    let mut state = store.state().unwrap().clone();
+    state["clock_anchor"]["boot"] = json!("earlier-boot");
+    state["clock_anchor"]["boot_micros"] = json!(u64::MAX);
+    store.commit(&state, None).unwrap();
+    drop(store);
+    let prefix = std::fs::read(&wal).unwrap();
+    let setup_file = dir.path().join("setup.json");
+    std::fs::write(&setup_file, serde_json::to_vec(&setup).unwrap()).unwrap();
+    let binding_file = dir.path().join("binding.json");
+    std::fs::write(
+        &binding_file,
+        serde_json::to_vec(&json!({
+            "surface":format!("surface:{}", "b".repeat(64)),
+            "permitted_coglets":[setup["manifest"]["id"]]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut args: Vec<String> = vec![
+        "--surface-service-socket".into(),
+        dir.path().join("run/s").display().to_string(),
+        binding_file.display().to_string(),
+        unsafe { libc::getuid() }.to_string(),
+        wal.display().to_string(),
+        setup_file.display().to_string(),
+    ];
+    let refused = open(&args).err().unwrap();
+    assert_eq!(refused, "runtime clock continuity unavailable after reboot");
+    assert_eq!(
+        std::fs::read(&wal).unwrap(),
+        prefix,
+        "strict refusal writes nothing"
+    );
+
+    args.push("--reconcile-retained-dispatches".into());
+    drop(open(&args).unwrap());
+    let recovered = std::fs::read(&wal).unwrap();
+    assert!(recovered.starts_with(&prefix), "recovery only appends");
+    let store = DurableStore::open(&wal).unwrap();
+    let mut after = store.state().unwrap().clone();
+    assert!(after["clock_anchor"]["runtime_micros"].as_u64().unwrap() >= 86_400_000_000);
+    after["clock_anchor"] = state["clock_anchor"].clone();
+    assert_eq!(after, state, "only the clock anchor changes");
+    drop(store);
+    drop(open(&args).unwrap());
+    assert_eq!(
+        std::fs::read(&wal).unwrap(),
+        recovered,
+        "later launches write nothing"
+    );
+}
