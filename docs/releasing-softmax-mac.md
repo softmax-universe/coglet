@@ -227,6 +227,15 @@ production secrets/notarization fail. If signing credentials become unavailable,
 file the single specific credential ask described in the task, then use this
 explicit proof mode while leaving production closed.
 
+To release main without pushing a tag by hand, dispatch the same workflow on `main`
+with `cut_rc=true` (leave `adhoc=true`). It runs the proof on that commit, tags it as
+the next RC, then dispatches the signed release on the tag. Nothing is tagged if the
+proof fails. Stable versions still need a tag pushed by a person.
+
+```sh
+gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true
+```
+
 Portable checks:
 
 ```sh

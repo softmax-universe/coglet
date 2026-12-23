@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 SCRIPTS=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(SCRIPTS))
 from release_policy import (
-    appcast_build,
+    appcast_build, next_rc_tag,
     JIT, PUBLIC_KEY, SPARKLE, UPDATE_POLICY, configure_bundle, require_mode,
     signing_targets, validate_appcast, version_for_tag,
 )
@@ -333,6 +333,14 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)
         self.assertIn('"$backup/previous"', doc)
         self.assertIn('"$backup/existed"', doc)
+
+    def test_next_rc_orders_numerically_and_follows_a_stable_release(self):
+        tag = 'refs/tags/softmax-mac-v'
+        self.assertEqual(next_rc_tag([tag+'0.0.1-rc9\n', tag+'0.0.1-rc29\n', tag+'0.0.1-beta40']),
+                         'softmax-mac-v0.0.1-rc30')
+        self.assertEqual(next_rc_tag([tag+'0.0.1-rc30', tag+'0.0.1']), 'softmax-mac-v0.0.2-rc1')
+        self.assertEqual(next_rc_tag([tag+'0.9.0-rc3', tag+'0.10.0-rc1']), 'softmax-mac-v0.10.0-rc2')
+        with self.assertRaises(ValueError): next_rc_tag(['refs/tags/v0.0.1-rc5'])
 
     def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
         with tempfile.TemporaryDirectory() as d:
