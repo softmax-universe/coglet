@@ -153,6 +153,18 @@ test('openSearch does not re-show an already open dialog', () => {
   assert.equal(h.dlg.showCount, 1);
 });
 
+test('the panel says below the name what the coglet is for, or that nobody stated it', () => {
+  const shown = (over) => {
+    const h = makePanel([makeNode(1, over)]);
+    h.panel.render(h.model, new Set(['n1']));
+    return ['.sp-role', '.sp-sub'].map(c => h.root.querySelector(c)).map(e => (e.hidden ? null : e.textContent));
+  };
+  assert.deepEqual(shown({ role: 'Fixes tests' }), ['Fixes tests', 'desc 1']);
+  assert.deepEqual(shown({ role: 'Fixes tests', description: '' }), ['Fixes tests', null]);
+  assert.deepEqual(shown({ role: '' }), ['No role stated', 'desc 1']);
+  assert.deepEqual(shown({ description: '', subtitle: 'pid 7' }), [null, 'pid 7']);
+});
+
 test('search matches address, label and description case-insensitively', () => {
   const h = makePanel([
     makeNode(1, { address: 'Alpha.Router', label: 'Dispatcher', description: 'routes things' }),

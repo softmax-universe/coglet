@@ -35,13 +35,13 @@ final class ConsoleCohortTests: XCTestCase {
 
     func testCloudPageIsReadAndBadRowsAreLeftOut() throws {
         let page = Data("""
-        {"coglets":[{"coglet_id":"1","path":"/user/me/a","status":"paused","owner":"user:me","description":null,
+        {"coglets":[{"coglet_id":"1","path":"/user/me/a","status":"paused","owner":"user:me","role":"Fixes tests","description":null,
           "links":{"managed_by":"/user/me","revision":"abc","route_targets":["/user/me/b",7],
             "metrics":{"queue_depth":3,"steps_committed":9,"steps_trapped":1,"steps_aborted":2,"total_step_seconds":4,"routed_sent":5}}},
           {"coglet_id":"2","path":"relative"},{"coglet_id":"3","path":"/"},{"path":"/no/id"}],"next_cursor":"c+1"}
         """.utf8)
         let read = try XCTUnwrap(ConsoleCohort.cloudPage(from: page))
-        XCTAssertEqual(read.coglets, [.init(id: "1", path: "/user/me/a", status: "paused", owner: "user:me",
+        XCTAssertEqual(read.coglets, [.init(id: "1", path: "/user/me/a", status: "paused", owner: "user:me", role: "Fixes tests",
                                             waiting: 3, counts: .init(steps: 9, failed: 3, busySeconds: 4, sent: 5),
                                             revision: "abc", manager: "/user/me", targets: ["/user/me/b"])])
         XCTAssertEqual(read.next, "c+1")
@@ -86,6 +86,8 @@ final class ConsoleCohortTests: XCTestCase {
         ]
         cohort.cloudCoglets[0].counts = .init(steps: 9, failed: 1, busySeconds: 4, sent: 5)
         cohort.cloudCoglets[0].about = "Leads the lanes."
+        cohort.cloudCoglets[1].role = "Fixes tests"
+        cohort.cloudCoglets[1].about = "Made by boss."
         cohort.cloudReadAt = 2_000
         let snapshot = snapshot(cohort), nodes = nodes(snapshot)
         func stat(_ id: String, _ key: String) -> Double? { ((nodes[id]?["stats"] as? [String: Any])?[key] as? NSNumber)?.doubleValue }
@@ -96,6 +98,10 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(stat("cloud:/user/me/boss", "steps"), 9)
         XCTAssertEqual(stat("cloud:/user/me/boss", "at"), 2_000)
         XCTAssertEqual(nodes["cloud:/user/me/boss"]?["note"] as? String, "Leads the lanes.")
+        XCTAssertEqual(nodes["cloud:/user/me/boss"]?["role"] as? String, "", "the page says that nobody stated one")
+        XCTAssertEqual(nodes["cloud:/user/me/boss/kid"]?["role"] as? String, "Fixes tests")
+        XCTAssertNil(nodes["cloud:/user/me/boss/kid"]?["note"], "it would hide the role")
+        XCTAssertEqual(nodes["local.attention"]?["role"] as? String, "Follows which app you are using")
         XCTAssertNil(stat("cloud:/user/me/lanes/one", "steps"))
         XCTAssertEqual(nodes["softmax"]?["subtitle"] as? String, "4 on this Mac · 3 in the cloud")
         XCTAssertEqual(nodes["local.app.minecraft"]?["status"] as? String, "running")

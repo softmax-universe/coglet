@@ -282,7 +282,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         cell.className = `tp-cell ${c.key}${c.number ? ' num' : ''}${faint ? ' faint' : ''}`
           + `${bad ? (v.failRate > 0 ? ' bad' : ' warn') : ''}${c.key === 'waiting' && value > 0 ? ' warn' : ''}`;
         put(cell, text);
-        if (c.key === 'note') cell.title = text;
+        if (c.key === 'note') { cell.title = text; cell.classList.toggle('faint', r.unstated); }
         if (c.key === 'busy') cell.style.backgroundSize = `${Math.round(Math.min(1, value ?? 0) * 100)}% 100%`;
       }
     });
