@@ -121,11 +121,21 @@ fn cancelling_does_not_wait_for_a_slow_call() {
     assert!(graph.next(&mut host, &|| true).is_err());
 }
 
-/// Answers with text of the length it is asked for.
+/// Answers with text of the length it is asked for, or with what it is given.
 struct Lengths;
 impl Host for Lengths {
     fn call(&mut self, _: &str, _: &str, request: Value, reply: Reply) {
         reply.send(match request["length"].as_u64() {
+            _ if request["quotes"].is_u64() => Ok(json!(
+                "\"".repeat(request["quotes"].as_u64().unwrap() as usize)
+            )),
+            _ if request["values"].is_u64() => {
+                Ok(json!(vec![1; request["values"].as_u64().unwrap() as usize]))
+            }
+            _ if request["depth"].is_u64() => {
+                Ok((0..request["depth"].as_u64().unwrap())
+                    .fold(json!(1), |inner, _| json!([inner])))
+            }
             Some(length) => Ok(json!("x".repeat(length as usize))),
             None => Err(Failure::new("unavailable", "")),
         });
@@ -147,12 +157,49 @@ fn long_work_and_too_long_text_do_not_wear_a_member_out() {
     for (request, code) in [
         (json!({"length": 1_200_000}), "resource_exhausted"),
         (json!({"length": 300_000}), "resource_exhausted"),
+        (json!({"quotes": 262_143}), "resource_exhausted"),
+        (json!({"values": 250_000}), "resource_exhausted"),
+        (json!({"depth": 126}), "resource_exhausted"),
         (json!({}), "unavailable"),
     ] {
         assert_eq!(ask(request), json!({"failed": code}));
     }
     assert_eq!(ask(json!({"length": 1})), json!({"ok": "x"}));
+    // The most that fits, of each kind. Quotes need the most room.
+    for request in [json!({"values": 49_000}), json!({"depth": 60})] {
+        assert!(ask(request)["ok"].is_array());
+    }
+    assert_eq!(
+        ask(json!({"quotes": 249_000})),
+        json!({"failed": "resource_exhausted"})
+    );
+    assert_eq!(ask(json!({"length": 2})), json!({"ok": "xx"}));
     assert!(graph.send("/a", "ask", json!("x".repeat(300_000))).is_err());
+    assert!(graph.send("/a", &"k".repeat(300_000), json!(1)).is_err());
+}
+
+#[test]
+fn a_member_that_worked_a_lot_still_gets_its_turn() {
+    let mut graph = Graph::open(vec![
+        member("/a", json!({"forever": "/b"}), &[], &["/b"]),
+        member("/b", json!({"forever": "/a"}), &[], &["/a"]),
+        member("/c", json!({"ask": "sum.add"}), &["sum.add"], &[OUTSIDE]),
+    ])
+    .unwrap();
+    let turns = std::cell::Cell::new(0);
+    let active = || {
+        turns.set(turns.get() + 1);
+        true
+    };
+    for n in 0..16 {
+        if n == 15 {
+            graph.send("/a", "ask", json!(1)).unwrap();
+            turns.set(0);
+        }
+        graph.send("/c", "ask", json!({"length": 1})).unwrap();
+        graph.next(&mut Lengths, &active).unwrap();
+    }
+    assert!(turns.get() < 15, "{} turns", turns.get());
 }
 
 #[test]

@@ -10,6 +10,12 @@
 //! temporary folder and are deleted with it, because they hold what members read.
 //! Only a killed process leaves them behind.
 //!
+//! What a member receives is limited in length, depth and number of values, and what
+//! goes past a limit comes back to the sender as a failure. A message that finds a
+//! queue full fails as retryable, and can then arrive after newer ones. A member that
+//! traps ends the graph: with 16 MB of memory that happens when it keeps more than
+//! about 2 MB, or sends more than about 1 MB in one step.
+//!
 //! After [`Graph::next`] has failed once the graph has stopped for good: an answer
 //! to an old question could otherwise pass for the answer to a new one.
 use coglet_runtime::{
@@ -19,7 +25,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -27,15 +33,23 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const OUTSIDE: &str = "/";
 const SEND: &str = "router.send";
 const MESSAGE: &str = "router.message";
-const QUEUE: usize = 64;
+/// Also holds a wake for each malformed call of one step.
+const QUEUE: usize = 1024;
 const RUNTIME_BYTES: u32 = 8 * 1024 * 1024;
 const STACK_BYTES: u32 = 64 * 1024;
 /// How often a waiting graph looks whether it was cancelled.
 const LOOK: Duration = Duration::from_millis(50);
-/// The longest message, and the longest answer to a call, as JSON. The runtime
-/// takes no longer ones.
+/// The longest message, and the longest answer to a call, as JSON. An event may have
+/// 256 KiB. An answer is escaped once more in a line of at most 1 MiB, which can
+/// double it.
 const MAX_MESSAGE: usize = 240 * 1024;
-const MAX_ANSWER: usize = 512 * 1024;
+const MAX_ANSWER: usize = 500_000;
+/// The longest path, and the longest kind of a message.
+const MAX_NAME: usize = 256;
+/// Levels and values in one message or answer. More of them take too much of a
+/// member's memory, or can't be read back from its files.
+const MAX_DEPTH: usize = 64;
+const MAX_VALUES: usize = 50_000;
 /// How much may wait for one member, or for the embedding program.
 const MAX_WAITING: usize = 256;
 /// A journal keeps each version of every file. After this many steps, or this much
@@ -106,7 +120,8 @@ impl Drop for Reply {
 /// What members may do outside the graph.
 pub trait Host {
     /// Carries out one call by the member at `from`. A slow one should answer
-    /// from another thread, so that other members can go on.
+    /// from another thread, so that other members can go on. A call that is under way
+    /// when the graph is cancelled is not told; the program has to end it itself.
     fn call(&mut self, from: &str, capability: &str, request: Value, reply: Reply);
 }
 
@@ -173,6 +188,11 @@ pub struct Graph {
     /// Messages for the embedding program that it has not taken yet.
     out: VecDeque<Message>,
     count: u64,
+    /// The member that had the last turn.
+    last: usize,
+    /// Wall clock time at the start. It goes on from there by itself, because a clock
+    /// that is set back would hold up every timer.
+    began: (u64, Instant),
     now: u64,
     stopped: bool,
     _dir: tempfile::TempDir,
@@ -278,17 +298,27 @@ impl Graph {
         {
             return Err(format!("no member at {path}"));
         }
+        if paths.iter().any(|path| path.len() > MAX_NAME) {
+            return Err("a path is too long".into());
+        }
         let slots = members
             .into_iter()
             .enumerate()
-            .map(|(n, member)| open_member(member, &dir.path().join(format!("{n}.wal"))))
+            .map(|(n, member)| {
+                let path = member.path.clone();
+                open_member(member, &dir.path().join(format!("{n}.wal")))
+                    .map_err(|error| format!("{path} can't start: {error}"))
+            })
             .collect::<Result<_>>()?;
+        let now = wall_clock();
         Ok(Self {
             slots,
             answers: channel(),
             out: VecDeque::new(),
             count: 0,
-            now: wall_clock(),
+            last: 0,
+            began: (now, Instant::now()),
+            now,
             stopped: false,
             _dir: dir,
         })
@@ -298,8 +328,8 @@ impl Graph {
     pub fn send(&mut self, to: &str, kind: &str, body: Value) -> Result<()> {
         let slot = self.slots.iter_mut().find(|s| s.path == to);
         let slot = slot.ok_or_else(|| format!("no member at {to}"))?;
-        if body.to_string().len() > MAX_MESSAGE {
-            return Err("the message is too long".into());
+        if kind.len() > MAX_NAME || written(&body, MAX_MESSAGE).is_none() {
+            return Err("the message is too large".into());
         }
         if slot.queue.len() >= MAX_WAITING {
             return Err(format!("too much is waiting for {to}"));
@@ -336,7 +366,7 @@ impl Graph {
                 self.answered(answer);
             }
             // Also while members are busy, or a timeout would never come.
-            let now = self.now.max(wall_clock());
+            let now = self.clock();
             for slot in &mut self.slots {
                 if slot.timer.is_some_and(|at| at <= now) {
                     self.now = now;
@@ -345,14 +375,14 @@ impl Graph {
                     slot.timer = None;
                 }
             }
-            // Between two steps other members get a turn: take the least worked one.
-            let ready = (0..self.slots.len())
-                .filter(|n| {
-                    let slot = &self.slots[*n];
-                    !slot.queue.is_empty() || slot.service.queued() > 0
-                })
-                .min_by_key(|n| self.slots[*n].steps);
+            // The members take turns.
+            let count = self.slots.len();
+            let ready = (1..=count).map(|n| (self.last + n) % count).find(|n| {
+                let slot = &self.slots[*n];
+                !slot.queue.is_empty() || slot.service.queued() > 0
+            });
             if let Some(n) = ready {
+                self.last = n;
                 self.step(n, host)?;
                 continue;
             }
@@ -368,6 +398,12 @@ impl Graph {
         }
     }
 
+    fn clock(&self) -> u64 {
+        let (start, began) = self.began;
+        let passed = u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.now.max(start.saturating_add(passed))
+    }
+
     fn answered(&mut self, (member, action, result): Answer) {
         self.slots[member]
             .queue
@@ -375,7 +411,7 @@ impl Graph {
     }
 
     fn step(&mut self, n: usize, host: &mut dyn Host) -> Result<()> {
-        self.now = (self.now + 1).max(wall_clock());
+        self.now = self.clock().max(self.now + 1);
         self.count += 1;
         let (now, count) = (self.now, self.count);
         let slot = &mut self.slots[n];
@@ -402,10 +438,9 @@ impl Graph {
                 let correlation = slot.open.remove(&id).ok_or("an answer to no call")?;
                 let mut outcome = json!({"id": id, "correlation_id": correlation});
                 let result = result.and_then(|value| {
-                    let value = value.to_string();
-                    if value.len() > MAX_ANSWER {
-                        return Err(Failure::new("resource_exhausted", "the answer is too long"));
-                    }
+                    let value = written(&value, MAX_ANSWER).ok_or_else(|| {
+                        Failure::new("resource_exhausted", "the answer is too large")
+                    })?;
                     slot.journal.bytes += value.len();
                     Ok(value)
                 });
@@ -474,16 +509,16 @@ impl Graph {
                 reply.send(Err(Failure::new("permission_denied", "not a known path")));
                 continue;
             }
-            let body = text(args, "payload_json");
-            if body.len() > MAX_MESSAGE {
-                let long = Failure::new("resource_exhausted", "the message is too long");
-                reply.send(Err(long));
-                continue;
-            }
-            let Ok(body) = serde_json::from_str(body) else {
+            let Ok(body) = serde_json::from_str(text(args, "payload_json")) else {
                 reply.send(Err(Failure::new("invalid_argument", "not JSON")));
                 continue;
             };
+            // Numbers can get longer when they are written again, so that is measured.
+            if text(args, "kind").len() > MAX_NAME || written(&body, MAX_MESSAGE).is_none() {
+                let large = Failure::new("resource_exhausted", "the message is too large");
+                reply.send(Err(large));
+                continue;
+            }
             let message = Message {
                 from: slot.path.clone(),
                 kind: text(args, "kind").into(),
@@ -505,6 +540,23 @@ impl Graph {
         }
         Ok(())
     }
+}
+
+/// The value as JSON, unless it has more bytes, levels or values than a member can take.
+fn written(value: &Value, most: usize) -> Option<String> {
+    fn fits(value: &Value, depth: usize, left: &mut usize) -> bool {
+        if depth > MAX_DEPTH || *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        match value {
+            Value::Array(list) => list.iter().all(|v| fits(v, depth + 1, left)),
+            Value::Object(map) => map.values().all(|v| fits(v, depth + 1, left)),
+            _ => true,
+        }
+    }
+    let text = fits(value, 0, &mut MAX_VALUES.clone()).then(|| value.to_string())?;
+    (text.len() <= most).then_some(text)
 }
 
 fn clip(text: &str, bytes: usize) -> &str {
