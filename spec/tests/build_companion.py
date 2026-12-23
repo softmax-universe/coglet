@@ -300,13 +300,15 @@ def fixtures(family, rules):
         over('overlay-dismissed', setp(['reason'], 'timeout'), 'dismissed-unknown-reason')
     if family == 'browser':
         steps = rules['browser-step']['items']
-        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * 11), 'batch-steps-max')
+        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * 10), 'batch-steps-max')
         over('browser-batch', setp(['steps'], [sample(rules, steps[0])] * 21), 'batch-steps-over')
         over('browser-batch', setp(['steps'], []), 'batch-steps-empty')
         over('browser-batch', setp(['steps'], [{'kind': 'submit', 'ref': 'e1'}]), 'batch-no-sensitive-submit')
         over('browser-batch', setp(['steps'], [{'kind': 'click_at', 'x_milli': 10001, 'y_milli': 0}]), 'click-at-over')
         over('browser-batch', setp(['steps'], [{'kind': 'click_at', 'x_milli': 0.5, 'y_milli': 0}]), 'click-at-float')
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
+        ok('browser-batch', setp(['steps'], [{'kind': 'hide'}]), 'batch-hide-ads')
+        over('browser-batch', setp(['steps'], [{'kind': 'hide', 'selector': '.ad'}]), 'batch-hide-no-selector')
         ok('browser-node', lambda v: v.pop('checked', None), 'node-not-a-toggle')
         ok('browser-node', setp(['checked'], 'mixed'), 'node-checked-mixed')
         over('browser-node', setp(['checked'], True), 'node-checked-bool')

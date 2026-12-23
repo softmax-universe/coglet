@@ -1950,6 +1950,62 @@ func DecodeBrowserStep9(raw []byte) (BrowserStep9, error) {
 	return asBrowserStep9(v)
 }
 
+// BrowserStep10 is branch 10 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep10 struct {
+	Kind string
+	Ref  *BrowserBrowserRef
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep10) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	if v.Ref != nil {
+		m["ref"] = *v.Ref
+	}
+	return m
+}
+
+func asBrowserStep10(x any) (BrowserStep10, error) {
+	var out BrowserStep10
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["ref"]; ok {
+		t, err := asBrowserBrowserRef(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ref = &t
+	}
+	return out, nil
+}
+
+func (BrowserStep10) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 10 of browser-step.
+func (v BrowserStep10) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 9, v)
+}
+
+// DecodeBrowserStep10 decodes an item that matches branch 10 of browser-step.
+func DecodeBrowserStep10(raw []byte) (BrowserStep10, error) {
+	var zero BrowserStep10
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 9, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep10(v)
+}
+
 func asBrowserStep(x any) (BrowserStep, error) {
 	if schema.ValidateVariant("browser-step", 0, x) == nil {
 		v, err := asBrowserStep1(x)
@@ -2009,6 +2065,13 @@ func asBrowserStep(x any) (BrowserStep, error) {
 	}
 	if schema.ValidateVariant("browser-step", 8, x) == nil {
 		v, err := asBrowserStep9(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 9, x) == nil {
+		v, err := asBrowserStep10(x)
 		if err != nil {
 			return nil, err
 		}
