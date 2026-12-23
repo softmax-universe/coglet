@@ -187,7 +187,7 @@ async function story(browser) {
     await page.page.reload();
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone again");
   });
-  await check("the plain address is Softmax's page, where holding Option works outside of the frame", async () => {
+  await check("on the public host's own copy of Softmax's page, holding Option works outside of the frame", async () => {
     const own = await browser.newContext(size);
     await own.addInitScript(() => {
       window.heard = [];
@@ -211,7 +211,7 @@ async function story(browser) {
     page.on("pageerror", (e) => console.error("page error:", e.message));
     await page.goto(`${cogora.publicUrl}/runtime/connect.html`);
     await page.waitForURL("**/runtime/cogent.html");
-    await page.goto(`${cogora.publicUrl}/`);
+    await page.goto(`${cogora.publicUrl}/runtime/home.html`);
     const frame = page.frameLocator("iframe"), seen = { page, frame, bubble: frame.locator("#bubble"), field: frame.locator("coglet-babybear input") };
     await frame.locator("#wake").waitFor();
     assert.ok(!await frame.locator("#hide").isVisible());
@@ -247,7 +247,7 @@ await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyb
     await reads(seen.bubble, "You adopted me!");
     const stranger = await own.newPage();
     await own.clearCookies();
-    await stranger.goto(`${cogora.publicUrl}/`);
+    await stranger.goto(`${cogora.publicUrl}/runtime/home.html`);
     await stranger.evaluate(() => sessionStorage.setItem("app", "yes"));
     await stranger.reload();
     const words = stranger.frameLocator("iframe");
@@ -264,7 +264,7 @@ await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyb
     await other.route((url) => url.hostname !== "127.0.0.1" && url.hostname !== "localhost", (route) => route.abort());
     const there = await visit(other);
     const page = await other.newPage();
-    await page.goto(`http://localhost:${softmax.port}/around?${cogora.publicUrl}/`);
+    await page.goto(`http://localhost:${softmax.port}/around?${cogora.publicUrl}/runtime/home.html`);
     for (const frame of [there.frame, page.frameLocator("iframe").frameLocator("iframe")]) {
       await frame.locator("#wake").waitFor();
       assert.ok(await frame.locator("#hide").isVisible());
