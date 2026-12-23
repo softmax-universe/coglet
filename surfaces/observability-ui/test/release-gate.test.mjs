@@ -8,9 +8,9 @@ import { createDemoSnapshot, demoCogletViews } from '../demo-fixture.mjs';
 
 // Console Release Gate (node leg): drives the *live* pipeline end to end under a
 // minimal DOM stub (no browser):
-//   router console.json -> consoleToSnapshot -> createObservabilityUI -> canvas / tree / panel
+//   router console.json -> consoleToSnapshot -> createObservabilityUI -> canvas / table / panel
 // for a multi-device Cogent with a hub, two devices, a connected + a faulted + a paused +
-// a health-less coglet. Covers metrics, anomalies, Tree View, location container + drag,
+// a health-less coglet. Covers metrics, anomalies, the table, location container + drag,
 // Patches / Memories, Send Event, Join Session, scope fencing and the dark/light token
 // contract. The real-Chromium counterpart is test_live_gate.py (needs Playwright + Chromium, so
 // it is run locally / in the browser workflow, not in the required node leg). Test-only: no
@@ -113,6 +113,7 @@ class StubElement extends StubNode {
     else if (k === 'value') this.value = s;
     else if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = s;
   }
+  removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
   hasPointerCapture(id) { return this.captured.has(id); }
   setPointerCapture(id) { this.captured.add(id); }
@@ -300,8 +301,10 @@ test('live export renders a multi-device Cogent: hub root, one node per device, 
   for (const id of model.nodes.keys()) assert.ok(env.node(id), `canvas card for ${id}`);
   assert.equal(env.text('strong'), `HUB ${HUB.slice(0, 8)}`.toUpperCase());
   assert.match(env.text('.obs-statusbar'), /7 nodes · 0 wires/);
-  // Tree View lists the same nodes as the canvas.
-  assert.equal(env.rootEl.querySelectorAll('.obs-tree-row').length, 7);
+  // The table has a row for each coglet, and for the device that is not connected. The hub and the other device only hold them.
+  env.sel('.obs-view-toggle').click();
+  assert.equal(env.rootEl.querySelectorAll('.tp-name').length, 5);
+  env.sel('.obs-view-toggle').click();
 }));
 
 // ---- 2. Metrics: rolled-up numerics, honest unknowns ---------------------------------
@@ -379,24 +382,22 @@ test('faulted, stopped and unknown cards are pairwise distinguishable, and stopp
   assert.equal(new Set([faulted, stopped, unknown].map(v => JSON.stringify(v))).size, 3);
 }));
 
-test('degraded, stopped and unknown are stated as text in the inspector, tree row and canvas name', () => withUi((env) => {
+test('degraded, stopped and unknown are stated as text in the inspector and canvas name', () => withUi((env) => {
   const { targets } = liveExport();
   const stopped = liveSnapshot({
     targets: targets.map(t => (t.coglet === C_PAUSE ? { ...t, status: { state: 'stopped' } } : t)),
   });
   env.ui.update(stopped);
-  const row = (id) => env.rootEl.querySelectorAll('.obs-tree-row').find(r => r.dataset.nodeId === id);
   for (const [id, status] of [[C_FAULT, 'degraded'], [C_PAUSE, 'stopped'], [C_NOHEALTH, 'unknown']]) {
     env.node(id).click();
     assert.equal(env.text('.sp-status'), `Status: ${status}`);
     assert.equal(env.sel('.sp-status').hidden, false);
     assert.ok(env.text('.sp-sub'), 'description is kept');
     assert.doesNotMatch(env.text('.sp-sub'), /Status:/);
-    assert.ok(row(id).textContent.endsWith(` · coglet · ${status}`), row(id).textContent);
     assert.ok(env.node(id).getAttribute('aria-label').endsWith(`, status ${status}`));
   }
   // Multi-select has no single status to state.
-  row(C_FAULT).dispatch('click', { shiftKey: true });
+  env.node(C_FAULT).dispatch('click', { shiftKey: true });
   assert.equal(env.sel('.sp-status').hidden, true);
   assert.equal(env.text('.sp-status'), '');
 }));
@@ -420,16 +421,14 @@ test('observed deliveries surface as payload-free signal events in the Events li
   assert.match(env.panel().textContent, /No matching events\./);
 }));
 
-// ---- 4. Tree / selection / multi-select --------------------------------------------------
+// ---- 4. Table / selection / multi-select --------------------------------------------------
 
-test('Tree View toggles, selecting a coglet from the tree opens its panel; shift-click multi-selects', () => withUi((env) => {
+test('selecting a coglet in the table opens its panel; shift-click multi-selects', () => withUi((env) => {
   env.ui.update(liveSnapshot());
-  const toggle = env.sel('.obs-tree-toggle');
-  toggle.click();
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(env.sel('.obs-tree').hidden, false);
+  env.sel('.obs-view-toggle').click();
+  assert.equal(env.sel('.obs-table').hidden, false);
 
-  const row = (id) => env.rootEl.querySelectorAll('.obs-tree-row').find(r => r.dataset.nodeId === id);
+  const row = (id) => env.rootEl.querySelectorAll('.tp-row').find(r => r.dataset.nodeId === id);
   row(C_FAULT).click();
   assert.equal(env.panel().hidden, false);
   assert.equal(env.text('.sp-address'), `Hub${HUB.slice(0, 8)}.Device${DEV_A.slice(0, 8)}.Coglet${'c2'.repeat(4)}`);
@@ -438,7 +437,6 @@ test('Tree View toggles, selecting a coglet from the tree opens its panel; shift
 
   row(C_RUN).click();
   row(C_PAUSE).dispatch('click', { shiftKey: true });
-  assert.match(env.text('.obs-sel-pill'), /^2 selected/);
   assert.equal(env.text('.sp-address'), '2 selected nodes');
   // Multi-select rolls up the numeric series; the paused unknown does not poison the sum.
   assert.equal(env.panel().querySelector('.metric-card').children[1].textContent, '1.2k tok/m');

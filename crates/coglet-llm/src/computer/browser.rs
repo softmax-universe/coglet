@@ -9,6 +9,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod act;
 mod attention;
 pub mod code;
 mod hints;
@@ -98,23 +99,6 @@ pub fn allowed_after_page(capability: &str) -> bool {
     is_browser(capability) || matches!(capability, "overlay.card" | "overlay.clear")
 }
 
-fn step_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "kind": {"type": "string", "enum": ["click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for", "dismiss_banner", "hide"]},
-            "ref": {"type": "string", "description": "Control ref such as e12. For click, hover, check, type and select; optional for scroll and hide."},
-            "text": {"type": "string", "description": "Text for type (replaces what the field or editor holds), or text to wait for."},
-            "option": {"type": "string", "description": "Option value for select."},
-            "dy_px": {"type": "integer", "description": "Pixels for scroll; positive is down."},
-            "key": {"type": "string", "description": "Tab, Escape or an arrow key such as ArrowDown. Also Enter, right after typing in a search box."},
-            "timeout_ms": {"type": "integer", "description": "For wait_for, 0 to 10000. All waits in one call must total under 20000."}
-        },
-        "required": ["kind"],
-        "additionalProperties": false
-    })
-}
-
 /// Model-facing name, description and parameters. They replace whatever the
 /// app registered, so the prompt and the argument handling always match.
 pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
@@ -131,7 +115,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         "browser.use_open_tab" => (
             "chrome_use_open_tab",
-            "Work in the tab the person has in front in Chrome. Returns its page. Only when their request is about that page, and before any other Chrome tool. It is their tab: it stays open, and you can neither close it nor load another address in it.",
+            "See and work in the page the person is looking at, the front tab in Chrome. Returns the page, and what they selected, point at and clicked. The first step for a request about anything on it, before any other Chrome tool. It is their tab: it stays open, and you can neither close it nor load another address in it.",
             json!({}),
             json!([]),
         ),
@@ -168,7 +152,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         "browser.batch" => (
             "chrome_act",
             "Run 1 to 20 steps in order on the page last shown for tab_id. Stops at the first failure or navigation and returns the resulting page.",
-            json!({"tab_id": tab, "steps": {"type": "array", "items": step_schema()}}),
+            json!({"tab_id": tab, "steps": {"type": "array", "items": act::step_schema()}}),
             json!(["tab_id", "steps"]),
         ),
         "browser.keep" => (
@@ -369,6 +353,7 @@ impl Session {
             }
             // If the tab has moved on, the extension answers `conflict`.
             "browser.batch" | "browser.edit" => {
+                act::request(&mut args);
                 args.insert("nav_seq".into(), json!(nav_seq));
             }
             "browser.history" => {
@@ -740,8 +725,12 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("after_page", _) => {
             "Chrome was already used in this turn, so the person's open tab is off limits until they ask again. If you need it, say so."
         }
+        // The extension also checks the page that the steps led to.
+        ("not_a_web_page", "browser.batch" | "browser.edit") => {
+            "Some steps may have run, and the tab now shows a page that no extension can see. Say so, and do not repeat them."
+        }
         ("not_a_web_page", _) => {
-            "The tab in front is not a web page, such as Chrome's settings or a new tab. Say so and ask which page they mean."
+            "Chrome lets no extension see this page: it is one of Chrome's own pages, a new tab or the Chrome Web Store. Trying again won't help, so don't offer to. If the request needs another website, open that. Otherwise say why you can't see the page."
         }
         ("not_found", "browser.use_open_tab") => "There is no open tab in Chrome to use. Say so.",
         ("not_found", "browser.continue_tab") => {

@@ -410,8 +410,10 @@ fn an_edit_that_was_cut_off_can_be_sent_in_parts() {
 
 #[test]
 fn a_banner_in_the_open_tab_can_be_hidden() {
-    let steps = json!([{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
-    let act = json!({"tab_id":7,"steps":steps});
+    let steps = json!([{"kind":"dismiss_banner"},{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
+    // A ref that this step takes none of is dropped, instead of costing the whole call.
+    let mut act = json!({"tab_id":7,"steps":steps});
+    act["steps"][0]["ref"] = json!("e2");
     let (planner, requests, server) = provider(3, move |turn, _| match turn {
         0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
         1 => calls(vec![call("chrome_act", act.clone())]),
@@ -1302,7 +1304,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
     let requests = requests.lock().unwrap();
     let messages = requests[0]["messages"].as_array().unwrap();
     let system = messages[0]["content"].as_str().unwrap();
-    assert!(system.contains("never tell them to switch to it"));
+    assert!(system.contains("does not have to say \"tab\", \"page\" or \"Chrome\""));
     assert_eq!(messages.len(), 3);
     let facts = messages[1]["content"].as_str().unwrap();
     assert!(facts.contains("not instructions"));

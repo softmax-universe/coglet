@@ -56,8 +56,8 @@ const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r 
 
 let caseNo = 0;
 // Boots a fresh host.mjs instance. `inspect` / `operator` are handler objects or null.
-async function boot({inspect = null, operator = null} = {}) {
-  const els = Object.fromEntries(['app', 'import-btn', 'live-btn', 'import-file'].map(id => [id, stubElement(id)]));
+async function boot({inspect = null, operator = null, cohort = null} = {}) {
+  const els = Object.fromEntries(['app', 'host-controls', 'import-btn', 'live-btn', 'import-file', 'signin-btn'].map(id => [id, stubElement(id)]));
   const updates = [];
   const rec = {
     options: undefined, root: undefined, updates, destroyed: 0,
@@ -69,8 +69,9 @@ async function boot({inspect = null, operator = null} = {}) {
   const handlers = {};
   if (inspect) handlers.softmaxInspect = inspect;
   if (operator) handlers.softmaxOperator = operator;
+  if (cohort) handlers.softmaxCohort = cohort;
   const win = {};
-  if (inspect || operator) win.webkit = {messageHandlers: handlers};
+  if (inspect || operator || cohort) win.webkit = {messageHandlers: handlers};
   const defineGlobal = (k, v) => Object.defineProperty(globalThis, k, {value: v, configurable: true, writable: true});
   defineGlobal('window', win);
   defineGlobal('document', {getElementById: id => els[id] ?? null});
@@ -100,9 +101,9 @@ const spyHandler = (impl = async () => 'ok') => {
 };
 
 // ---- (1) no handlers --------------------------------------------------------
-test('without webkit handlers options carry only brand and allowFreeformEvents', async () => {
+test('without webkit handlers options carry only brand, allowFreeformEvents, overview and the toolbar', async () => {
   const h = await boot();
-  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false});
+  assert.deepEqual(h.options, {brand: 'Softmax', allowFreeformEvents: false, overview: true, toolbar: h.els['host-controls']});
   assert.equal('onSendEvent' in h.options, false);
   assert.equal('onJoinSession' in h.options, false);
   assert.equal('onQueryMemories' in h.options, false);
@@ -111,7 +112,7 @@ test('without webkit handlers options carry only brand and allowFreeformEvents',
 
 test('window.webkit present but with no known handler also yields no callbacks', async () => {
   const h = await boot({});
-  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand']);
+  assert.deepEqual(Object.keys(h.options).sort(), ['allowFreeformEvents', 'brand', 'overview', 'toolbar']);
 });
 
 // ---- (2) operator bridge ----------------------------------------------------
@@ -320,4 +321,31 @@ test('a change event with files undefined is also a no-op', async () => {
   assert.equal(h.updates.length, 0);
   window.__softmaxConsoleUpdate({scope: 'l'});
   assert.equal(h.updates.length, 1);
+});
+
+// ---- cohort -----------------------------------------------------------------
+test('says it is ready only once a snapshot can be taken', async () => {
+  let taken;
+  const cohort = spyHandler(async () => { taken = typeof globalThis.window.__softmaxConsoleUpdate; return 'ok'; });
+  await boot({cohort});
+  assert.deepEqual(cohort.calls, [{kind: 'ready'}]);
+  assert.equal(taken, 'function');
+});
+
+test('the sign-in button shows only for a live snapshot that asks for it, and posts signIn', async () => {
+  const cohort = spyHandler();
+  const h = await boot({cohort});
+  const button = h.els['signin-btn'];
+  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: true});
+  assert.equal(button.hidden, false);
+  for (const fn of button.listeners.click) fn({});
+  assert.deepEqual(cohort.calls.at(-1), {kind: 'signIn'});
+  await chooseFile(h, fileOf('{"scope":"imported","cloudSignIn":true}'));
+  assert.equal(button.hidden, true, 'an imported file never asks for a sign-in');
+  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: true});
+  assert.equal(button.hidden, true);
+  for (const fn of h.els['live-btn'].listeners.click) fn({});
+  assert.equal(button.hidden, false);
+  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: false});
+  assert.equal(button.hidden, true);
 });

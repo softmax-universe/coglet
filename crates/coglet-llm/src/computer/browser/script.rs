@@ -51,7 +51,7 @@ pub fn advice(capability: &str, code: &str) -> Option<&'static str> {
             "Not run. The code may not have javascript: addresses, script, iframe, object or embed parts, on... attributes, invisible characters or more than 10 blank lines in a row, and at most 16384 bytes. The summary must be one line."
         }
         "permission_denied" => {
-            "Not run. No scripts on a page that takes a password or payment, or on a site marked sensitive. Say so, and do not try again."
+            "Refused. Usually the page takes a password or payment, or the site is marked sensitive. If the tab is on another page now, the script may have run. Say so, and do not try again."
         }
         _ => return None,
     })
