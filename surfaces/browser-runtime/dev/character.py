@@ -38,7 +38,7 @@ def keep(out, answers, spent, waits, ends):
 
 def main(requests, key_file, out):
     if os.path.exists(out):
-        sys.exit(f"{out} exists: these questions were asked already")
+        sys.exit(f"{out} exists: delete it only if it may cost as much once more")
     with open(key_file, encoding="utf-8") as file:
         key = file.read().strip()
     with open(requests, encoding="utf-8") as file:

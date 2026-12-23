@@ -64,7 +64,7 @@ const VISITS = {
   texts: ["Turn it into Spanish.", "Now make it rhyme.", click("#titles [value=own]"),
     ({ page }) => page.locator("#own").fill(GARDEN.join("\n\n")),
     { say: "Translate this into German.", as: "Here are the first three paragraphs. Shall I go on?\n> write 1 Der Garten hinter der alten Bibliothek war bis vor sechs Jahren ein Parkplatz.\n> write 2 Zwei Nachbarn fingen mit vier Kisten Erde und einem geliehenen Schlauch an.\n> write 3 Im ersten Sommer wuchsen nur die Bohnen, und die Schnecken fraßen die Hälfte." },
-    "Yes, go on."],
+    "Yes, go on.", click("#titles [value=octopus]"), "Say the title in French.", "Kannst du das bitte auf Polnisch übersetzen?"],
 };
 
 async function site(handler) {
