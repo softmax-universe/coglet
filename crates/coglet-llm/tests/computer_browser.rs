@@ -784,7 +784,7 @@ fn an_answer_after_a_skill_may_be_long_even_if_chrome_was_not_used() {
     assert_eq!(reply, draft);
     let requests = requests.lock().unwrap();
     assert_eq!(requests[0]["max_completion_tokens"], 512);
-    assert_eq!(requests[1]["max_completion_tokens"], 2048);
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
 }
 
 /// Runs one reply with `asked`, answers each call with `answer`, and returns
