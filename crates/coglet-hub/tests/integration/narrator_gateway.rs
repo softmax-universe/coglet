@@ -672,10 +672,7 @@ async fn narrate(wasm: &[u8], status: u16) {
     assert!(live.contains(&ledger) && live.contains(&stderr));
     if status != 402 {
         // SAFETY: signalling the child this test owns and has not yet reaped.
-        assert_eq!(
-            unsafe { libc::kill(daemon.0.id() as i32, libc::SIGINT) },
-            0
-        );
+        assert_eq!(unsafe { libc::kill(daemon.0.id() as i32, libc::SIGINT) }, 0);
         tokio::time::timeout(Duration::from_secs(30), async {
             while daemon.0.try_wait().unwrap().is_none() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -718,7 +715,11 @@ async fn narrate(wasm: &[u8], status: u16) {
             body["messages"].to_string().contains("red moon"),
             "compaction prompt: {body}"
         );
-        assert_no_canary("provider request body", body.to_string().as_bytes(), &canary);
+        assert_no_canary(
+            "provider request body",
+            body.to_string().as_bytes(),
+            &canary,
+        );
     }
     assert!(!std::fs::read(root.join("broker-count")).unwrap().is_empty());
 
