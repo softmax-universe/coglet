@@ -159,9 +159,9 @@ export class Player {
       this.#go(this.#state, clock);
     }
     if (!this.#now) this.#go(this.#state, clock);
-    if (still) return poseOf(this.#now.expression, STILL, STILL);
+    if (still) return { ...poseOf(this.#now.expression, STILL, STILL), name: this.showing };
     this.#idle(clock);
-    const at = ({ expression, start }) => poseOf(expression, clock - start, clock);
+    const at = ({ name, expression, start }) => ({ ...poseOf(expression, clock - start, clock), name });
     const pose = at(this.#now), before = this.#before;
     return before && clock < before.until ? blend(at(before), pose, 1 - (before.until - clock) / BLEND_SECONDS) : pose;
   }

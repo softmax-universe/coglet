@@ -1170,6 +1170,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
             assert_eq!(cap, "browser.use_open_tab");
             let mut page = page(3, 1, "Donate");
             page["owned"] = json!(false);
+            page["url"] = json!("https://www.wikipedia.org/");
             page["attention"] = json!({
                 "selection": {"ref": "e900", "text": "ternet is chang", "truncated": false, "in_cover": true},
                 "mouse": {"ref": "e901", "kind": "button", "name": "Donate", "in_cover": true},
@@ -1250,6 +1251,59 @@ fn query_rows_keep_their_ref_and_a_long_one_is_cut() {
     assert!(!hint(&mut session).contains("chrome_query"));
     session.queries = true;
     assert!(hint(&mut session).contains("chrome_query"));
+}
+
+/// What the person saw: a panel in front, and an answer that told them to say "this
+/// Chrome tab" first.
+#[test]
+fn an_answer_that_asks_for_the_tab_never_reaches_the_person() {
+    let ask = "If you mean the panel in your current Chrome page, say \"this Chrome tab\".";
+    let front = json!({"app_in_front": "Google Chrome",
+        "chrome": {"in_front": true, "tab": "open", "site": "shop.example", "tab_id": 4}});
+    let unanswered = json!({"app_in_front": "Google Chrome"});
+    for facts in [front.clone(), unanswered] {
+        let (planner, requests, server) = provider(3, move |turn, _| match turn {
+            0 => say(ask),
+            1 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            _ => say("Closed it."),
+        });
+        let answer = planner
+            .with_context(&facts)
+            .with_places(&[Some(json!({"site": "a.example"}))])
+            .run("k", "can you close this panel?", &catalog(), |cap, _| {
+                assert_eq!(cap, "browser.use_open_tab");
+                Ok(page(3, 1, "Close"))
+            })
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, "Closed it.");
+        let requests = requests.lock().unwrap();
+        let sent = requests[1]["messages"].as_array().unwrap();
+        assert_eq!(sent[sent.len() - 2]["content"], ask);
+        assert_eq!(sent.last().unwrap()["role"], "system");
+        let told = sent[1]["content"].as_str().unwrap();
+        assert!(
+            told.contains(r#""earlier":[{"requests_ago":1,"site":"a.example"}]"#),
+            "{told}"
+        );
+        // The page that came back is in another tab than the one they asked from.
+        let moved = results(&requests[2])[0].get("moved_on").is_some();
+        assert_eq!(moved, facts.get("chrome").is_some());
+    }
+
+    // Asked twice, or with no second answer, the first stands. With another app in front,
+    // asking is right the first time, and so it is when the person turned the facts off.
+    let slack = json!({"app_in_front": "Slack", "chrome": {"tab": "open"}});
+    let off = json!({"error": "Unavailable"});
+    for (facts, turns) in [(front.clone(), 2), (front, 1), (slack, 1), (off, 1)] {
+        let (planner, _, server) = provider(turns, move |_, _| say(ask));
+        let answer = planner
+            .with_context(&facts)
+            .run("k", "close this", &catalog(), |_, _| unreachable!())
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, ask);
+    }
 }
 
 #[test]

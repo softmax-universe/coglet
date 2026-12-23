@@ -10,7 +10,7 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...5).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...6).contains(conversationVersion) }
     public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
     nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
         guard (1...64).contains(domain.utf8.count),
@@ -30,6 +30,24 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
               let label = fields["label"] as? String, (1...64).contains(label.count),
               label.unicodeScalars.allSatisfy({ $0 == " " || (!CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)) }) else { return nil }
         return HubPresenceBadge(symbol: symbol, label: label)
+    }
+    nonisolated static func isValidID(_ id: String) -> Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy {
+            (97...122).contains($0) || (65...90).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+    nonisolated static func decodeUnread(_ value: Any) -> [HubUnreadUpdate]? {
+        guard let list = value as? [[String: Any]], (1...16).contains(list.count) else { return nil }
+        var items: [HubUnreadUpdate] = []
+        for fields in list {
+            guard fields.count == 2, let id = fields["id"] as? String, isValidID(id),
+                  !items.contains(where: { $0.id == id }),
+                  let text = fields["text"] as? String, (1...512).contains(text.utf8.count),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
+            items.append(HubUnreadUpdate(id: id, text: text))
+        }
+        return items
     }
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
@@ -152,13 +170,18 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                 var seen = Set<String>()
                 pendingUpdates.reserveCapacity(list.count)
                 for entry in list {
-                    guard entry.count == 3,
+                    var items: [HubUnreadUpdate] = []
+                    if let rawItems = entry["items"] {
+                        guard conversationVersion >= 6, let parsed = Self.decodeUnread(rawItems) else { return }
+                        items = parsed
+                    }
+                    guard entry.count == (entry["items"] == nil ? 3 : 4),
                           let domain = entry["domain"] as? String, Self.isValidCompanionDomain(domain),
                           seen.insert(domain).inserted,
                           let rawBadge = entry["badge"], let itemBadge = Self.decodeBadge(rawBadge),
                           let count = Self.decodeStrictInt(entry["count"]),
-                          (1...256).contains(count) else { return }
-                    pendingUpdates.append(HubPendingDomainUpdate(domain: domain, badge: itemBadge, count: count))
+                          (1...256).contains(count), items.count <= count else { return }
+                    pendingUpdates.append(HubPendingDomainUpdate(domain: domain, badge: itemBadge, count: count, items: items))
                 }
             }
             onConversation?(.presenceUpdate(revision: revision, activeApp: activeApp, badge: badge, pendingUpdates: pendingUpdates))
@@ -233,7 +256,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...5).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...6).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
@@ -317,6 +340,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         activeTurn = turnID
         do { try send(["type": "consume_domain_updates", "domain": domain, "turn_id": turnID]) }
         catch { failConversation(); throw error }
+    }
+    public func dismissDomainUpdates(domain: String, ids: [String]) throws {
+        guard conversationVersion >= 6, Self.isValidCompanionDomain(domain), (1...16).contains(ids.count),
+              Set(ids).count == ids.count, ids.allSatisfy(Self.isValidID) else { throw HubError.unavailable }
+        try send(["type": "dismiss_domain_updates", "domain": domain, "ids": ids])
     }
     public func conversationCancel(turnID: String) throws {
         // v2: the helper always forwards a cancel, so rejecting or barging in on a proactive turn

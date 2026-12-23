@@ -944,6 +944,7 @@ pub fn trim(messages: &mut [Value], pages: &mut Vec<usize>) {
             "opened_tabs",
             "persons_own_tab",
             "other_tabs",
+            "moved_on",
         ] {
             if let Some(value) = old.get(key) {
                 kept.insert(key.into(), value.clone());

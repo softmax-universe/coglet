@@ -16,7 +16,9 @@ extension ShellModel {
     }
 
     func recomputePendingDomainUpdates() {
-        let filtered = authoritativePendingDomainUpdates.filter { inFlightDomainConsumes[$0.domain] == nil }
+        let filtered = authoritativePendingDomainUpdates.compactMap {
+            inFlightDomainConsumes[$0.domain] == nil ? $0.removing(dismissedUpdateIDs) : nil
+        }
         if faceHost.pendingDomainUpdates != filtered {
             faceHost.pendingDomainUpdates = filtered
         }
@@ -35,6 +37,7 @@ extension ShellModel {
         updateCompanionAccess { $0.routerReported(activeApp: activeApp, pending: pendingUpdates) }
         faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
         authoritativePendingDomainUpdates = pendingUpdates
+        dismissedUpdateIDs.formIntersection(pendingUpdates.flatMap(\.items).map(\.id))
         inFlightDomainConsumes = inFlightDomainConsumes.filter { domain, _ in
             pendingUpdates.contains { $0.domain == domain }
         }
@@ -68,6 +71,7 @@ extension ShellModel {
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
         inFlightDomainConsumes.removeAll()
+        dismissedUpdateIDs.removeAll()
         recomputePendingDomainUpdates()
     }
 
@@ -79,6 +83,14 @@ extension ShellModel {
             inFlightDomainConsumes.removeAll()
             recomputePendingDomainUpdates()
         }
+    }
+
+    /// Closes unread updates without a reply. They return if the router never hears of it.
+    func dismissDomainUpdates(domain: String, ids: [String]) {
+        guard let connection = hubConnection, !ids.isEmpty else { return }
+        dismissedUpdateIDs.formUnion(ids)
+        do { try connection.dismissDomainUpdates(domain: domain, ids: ids) } catch { dismissedUpdateIDs.subtract(ids) }
+        recomputePendingDomainUpdates()
     }
 
     func consumeDomainUpdates(domain: String) {
