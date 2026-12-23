@@ -27,6 +27,7 @@ private final class ConversationTestLink: ConversationHubLink {
     private(set) var turns = 0
     private(set) var texts: [String] = []
     private(set) var cancelledTurns: [String] = []
+    private(set) var replyAudio: [Bool] = []
     private(set) var consumedUpdates: [(domain: String, turnID: String)] = []
     var failTurns = false
     var failConsumes = false
@@ -43,6 +44,7 @@ private final class ConversationTestLink: ConversationHubLink {
     func conversationCancel(turnID: String) throws {
         cancelledTurns.append(turnID)
     }
+    func replyModeChanged(audio: Bool) throws { replyAudio.append(audio) }
     func consumeDomainUpdates(domain: String, turnID: String) throws {
         if failConsumes { throw HubError.unavailable }
         consumedUpdates.append((domain, turnID))
@@ -656,6 +658,86 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRepliesAreTextUntilVoiceIsOnAndMutingTurnsVoiceBackIntoText() throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        model.finishOnboarding()
+        let presenter = model.replies.presenter
+        XCTAssertFalse(model.replies.voice); XCTAssertTrue(model.replies.text)
+
+        model.faceHost.hubConversation.begin("one")
+        link.onConversation?(.speech(turn: "one", text: "Written only.", chunk: 0, final: true))
+        XCTAssertNil(model.faceHost.hubConversation.turn, "a text reply leaves nothing playing")
+        XCTAssertFalse(model.faceHost.speech.active)
+        XCTAssertEqual(presenter.visibleText, "Written only.")
+        model.ptt.setState(.idle)
+        link.onConversation?(.speech(turn: "update", text: "Not now.", chunk: 0, final: true))
+        XCTAssertEqual(presenter.visibleText, "Written only.", "an update must not replace an answer being read")
+        XCTAssertEqual(link.cancelledTurns, ["update"])
+
+        model.replies.text = false
+        XCTAssertNil(presenter.visibleText)
+        model.replies.voice = true
+        XCTAssertTrue(model.replies.modes.speaks)
+        model.replies.outputMuted = true
+        XCTAssertEqual(presenter.visibleText, "Written only.", "a muted Mac turns voice replies into text")
+        model.replies.outputMuted = false
+        XCTAssertEqual(link.replyAudio, [true, false, true])
+
+        model.faceHost.hubConversation.begin("two")
+        link.onConversation?(.caption(turn: "two", text: "Out loud.", chunk: 0))
+        XCTAssertEqual(model.faceHost.hubConversation.turn, "two")
+        XCTAssertNil(presenter.visibleText)
+        model.replies.voice = false
+        XCTAssertEqual(link.replyAudio, [true, false, true, false])
+        link.onConversation?(.audio(turn: "two", chunk: 0, seq: 0, frames: [], finalAudio: true, final: true))
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertFalse(model.faceHost.speech.active)
+        XCTAssertNil(presenter.visibleText, "both off is silent by choice")
+        XCTAssertNil(model.voiceTurn.failure)
+    }
+
+    @MainActor
+    func testReplyBubblePanelAndClosingTheHaloKeepsTheReply() throws {
+        let model = ShellModel(testing: true)
+        model.finishOnboarding()
+        let presenter = model.replies.presenter
+        let overlay = ReplyBubbleOverlay(presenter: presenter, isSpeaking: { false })
+        let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let head = CGRect(x: visible.midX, y: visible.minY + 40, width: 120, height: 120)
+        defer { overlay.shutdown() }
+        overlay.sync(anchor: head)
+        XCTAssertNil(overlay.visibleFrame)
+        presenter.set("Hello.", chunk: 0, turn: "a")
+        overlay.sync(anchor: head)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(overlay.visibleFrame).minY, head.maxY)
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.reply_bubble" && $0.isVisible })
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared
+            .currentExcludedWindowNumbers(includeApplicationWindows: false).contains(panel.windowNumber))
+        overlay.sync(anchor: nil)
+        XCTAssertNil(overlay.visibleFrame)
+
+        let orb = OrbOverlay(model: model)
+        defer { orb.hideChat() }
+        orb.showChat(voice: false, activate: false)
+        XCTAssertEqual(orb.bubble.presentation, .halo)
+        model.faceHost.hubConversation.begin("reply")
+        orb.toggleHalo()
+        XCTAssertNil(orb.chatFrame)
+        XCTAssertEqual(model.faceHost.hubConversation.turn, "reply", "the halo holds the reply toggles")
+        orb.showChat(voice: false, typing: true, activate: false)
+        orb.dismissChat()
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+    }
+
+    @MainActor
     func testDomainUpdateBubblesOverlayRenderingExclusionClickCoexistenceAndEscape() throws {
         let mc5 = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 5)
         let expanded3 = DomainUpdateBubblesLayout.expand([mc5])
@@ -676,7 +758,7 @@ final class ConversationTests: XCTestCase {
             DomainUpdateBubblesLayout.glowAndShadowBleed + 4,
             "horizontal padding must clear outer glow/shadow and trailing +N overflow pill"
         )
-        XCTAssertEqual(expanded3[0].accessibilityLabel, "Minecraft update (5 unread), click to hear")
+        XCTAssertEqual(expanded3[0].accessibilityLabel, "Minecraft update (5 unread), click to open")
 
         let multi = DomainUpdateBubblesLayout.expand([
             mc5,

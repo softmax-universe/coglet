@@ -248,6 +248,8 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
             } else if let e = tracker.end(final: event["transcript"] as? String, positionMs: ledger.streamPositionMs) {
                 out.events.append(e)
             }
+        case "response.output_audio_transcript.delta", "response.audio_transcript.delta":
+            out.replyText = event["delta"] as? String
         case "response.output_audio.delta", "response.audio.delta":
             guard let b64 = event["delta"] as? String, let data = Data(base64Encoded: b64),
                   let item = event["item_id"] as? String else { break }

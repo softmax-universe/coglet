@@ -401,13 +401,16 @@ impl AppPresenceBackend {
             let turn = hex::encode(crate::face_presence::random16());
             let kind = payload["kind"].as_str();
             if let Some((live_speech, _)) = &speech {
-                if face.speak(&turn, live_speech, true).await.unwrap_or(false) {
+                if face
+                    .speak_proactive(&turn, live_speech)
+                    .await
+                    .unwrap_or(false)
+                {
                     spoke_live = true;
                     if domain != "computer" {
                         let mut l = self.local.lock().unwrap();
                         push_domain_turn(&mut l, domain, format!("assistant: {live_speech}"));
                     }
-                    let _ = face.finish_turn(&turn).await;
                 }
             } else if kind == Some("mood") {
                 let mood = &payload["mood"];

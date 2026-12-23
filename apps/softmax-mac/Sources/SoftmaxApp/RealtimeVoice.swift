@@ -25,6 +25,9 @@ import SoftmaxCore
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
     private var enabled = true
+    /// This provider reply is being shown, not played.
+    private var silentReply = false
+    private var replyTurn: String?
     private let transcribe: @MainActor (Utterance) async throws -> String
     private let deliver: @MainActor (String) async throws -> Void
     var isOpen: Bool { shell?.ptt.state == .listening }
@@ -59,11 +62,22 @@ import SoftmaxCore
         shell.ptt.onLiveFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
         session.onAudio = { [weak self, weak shell] frames in
             guard let self, let shell else { return }
+            if !shell.faceHost.speech.active, !shell.replies.modes.speaks { silentReply = true }
+            guard !silentReply else { return }
             if !shell.faceHost.speech.active { session.playbackBegan() }
             try shell.faceHost.enqueueRealtime(frames)
         }
-        session.onAudioEnd = { [weak shell] in shell?.faceHost.finishRealtime() }
-        session.onStopAudio = { [weak shell] in shell?.faceHost.stopRealtime() }
+        session.onAudioEnd = { [weak self, weak shell] in
+            // Unplayed audio has no playback callback to close the provider's output item.
+            if let self, silentReply { silentReply = false; session.playbackEnded(cancelled: false) }
+            shell?.faceHost.finishRealtime()
+        }
+        session.onStopAudio = { [weak self, weak shell] in self?.silentReply = false; shell?.faceHost.stopRealtime() }
+        session.onReplyText = { [weak self, weak shell] text, operation in
+            let turn = "realtime-\(operation)"
+            self?.replyTurn = turn
+            shell?.replies.presenter.append(text, turn: turn)
+        }
         session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
@@ -74,6 +88,7 @@ import SoftmaxCore
         }
         session.onTurnFinished = { [weak self, weak shell] in
             self?.finishWarmTurn()
+            if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
             if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
         }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }

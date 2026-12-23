@@ -126,4 +126,79 @@ final class HubConversationPlaybackTests: XCTestCase {
         conversation.stop()
         XCTAssertEqual(turns, ["a", nil, "b", nil])
     }
+
+    @MainActor private func fixture() -> (HubConversationPlayback, BridgeTestSynthesis, BridgeTestDevice) {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        return (HubConversationPlayback(speech: player, driver: LocalFaceDriver()), synth, device)
+    }
+    private let frame = PCMFrame(samples: [0.1], sampleRate: 24000, timestamp: 0)
+
+    @MainActor func testSilentTurnDeliversWordsWithoutSoundAndRetiresAtItsFinalChunk() {
+        let (conversation, synth, device) = fixture()
+        var words: [String] = [], audioOnly = 0, failures = 0, speaks = false
+        conversation.speaks = { speaks }
+        conversation.onText = { words.append("\($0)/\($2)/\($1)") }
+        conversation.onAudioOnly = { _ in audioOnly += 1 }
+        conversation.onFailure = { failures += 1 }
+        conversation.begin("text")
+        conversation.receive(.speech(turn: "text", text: "one", chunk: 0, final: false))
+        speaks = true // a turn that began silent stays silent
+        conversation.receive(.speech(turn: "text", text: "two", chunk: 1, final: true))
+        XCTAssertNil(conversation.turn)
+        speaks = false
+        // Captioned audio already on the wire when the person turned voice off.
+        conversation.receive(.caption(turn: "proactive", text: "hello", chunk: 0))
+        XCTAssertEqual(conversation.turn, "proactive")
+        conversation.receive(.audio(turn: "proactive", chunk: 0, seq: 0, frames: [frame], finalAudio: false, final: false))
+        conversation.receive(.audio(turn: "proactive", chunk: 0, seq: 1, frames: [], finalAudio: true, final: true))
+        XCTAssertNil(conversation.turn)
+        XCTAssertEqual(words, ["text/0/one", "text/1/two", "proactive/0/hello"])
+        XCTAssertEqual(audioOnly, 0)
+        // Conversation v4 and older send no words with their audio.
+        conversation.receive(.audio(turn: "old", chunk: 0, seq: 0, frames: [frame], finalAudio: true, final: false))
+        conversation.receive(.turnDone(turn: "old"))
+        XCTAssertNil(conversation.turn); XCTAssertEqual(audioOnly, 1)
+        XCTAssertEqual(synth.completions.count, 0); XCTAssertEqual(device.scheduled, 0); XCTAssertEqual(failures, 0)
+        // Silence does not relax chunk validation.
+        conversation.begin("gap")
+        conversation.receive(.speech(turn: "gap", text: "late", chunk: 1, final: true))
+        XCTAssertEqual(failures, 1); XCTAssertNil(conversation.turn)
+    }
+
+    @MainActor func testTurningVoiceOffMidReplyStopsSoundAndKeepsReceivingWords() {
+        let (conversation, _, device) = fixture()
+        var words: [String] = [], failures = 0, audioOnly: [String] = []
+        conversation.onText = { _, text, _ in words.append(text) }
+        conversation.onAudioOnly = { audioOnly.append($0) }
+        conversation.onFailure = { failures += 1 }
+        conversation.begin("a")
+        conversation.receive(.caption(turn: "a", text: "one", chunk: 0))
+        conversation.receive(.audio(turn: "a", chunk: 0, seq: 0, frames: [frame], finalAudio: false, final: false))
+        XCTAssertEqual(device.scheduled, 1)
+        conversation.silenceCurrentTurn()
+        XCTAssertEqual(conversation.turn, "a"); XCTAssertEqual(failures, 0)
+        conversation.receive(.audio(turn: "a", chunk: 0, seq: 1, frames: [frame], finalAudio: true, final: false))
+        conversation.receive(.speech(turn: "a", text: "two", chunk: 1, final: true))
+        XCTAssertNil(conversation.turn); XCTAssertEqual(device.scheduled, 1); XCTAssertEqual(failures, 0)
+        XCTAssertEqual(words, ["one", "two"]); XCTAssertEqual(audioOnly, [])
+        // Fully received but still playing: nothing else will arrive, so the turn ends here.
+        conversation.begin("b")
+        conversation.receive(.audio(turn: "b", chunk: 0, seq: 0, frames: [frame], finalAudio: true, final: true))
+        XCTAssertEqual(conversation.turn, "b")
+        conversation.silenceCurrentTurn()
+        XCTAssertNil(conversation.turn); XCTAssertEqual(failures, 0)
+        XCTAssertEqual(audioOnly, ["b"], "no words came with this audio, so say so")
+    }
+
+    @MainActor func testSpokenTurnReportsWordsAndPlaysNormally() {
+        let (conversation, synth, _) = fixture()
+        var words: [String] = []
+        conversation.onText = { _, text, _ in words.append(text) }
+        conversation.begin("a")
+        conversation.receive(.speech(turn: "a", text: "hi", chunk: 0, final: true))
+        XCTAssertEqual(words, ["hi"]); XCTAssertEqual(synth.completions.count, 1); XCTAssertEqual(conversation.turn, "a")
+        conversation.stop()
+    }
 }

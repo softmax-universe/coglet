@@ -834,15 +834,18 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         orbButton.click()
         let chat = app.dialogs["Softmax Chat"]
         try captureCoverage(scope: chat, owner: "chat", route: "voice", tag: "halo",
-            sentinel: chat.buttons["chat.open_keyboard"], anchors: ["chat.voice.talk", "chat.open_keyboard"],
+            sentinel: chat.buttons["chat.open_keyboard"], anchors: ["chat.voice.talk", "chat.open_keyboard", "chat.voice.voice_replies", "chat.voice.text_replies"],
             expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
+                        "chat.voice.voice_replies": (role: "toggle", verbs: ["toggle"], sensitive: false),
+                        "chat.voice.text_replies": (role: "toggle", verbs: ["toggle"], sensitive: false),
                         "chat.open_keyboard": (role: "button", verbs: ["press"], sensitive: false)])
         XCTAssertFalse(chat.textViews["chat.draft"].exists)
         chat.buttons["chat.open_keyboard"].click()
         try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "composer",
             sentinel: chat.textViews["chat.draft"],
             anchors: ["chat.draft", "chat.send", "chat.composer.talk", "chat.pair_router"],
-            absent: ["chat.voice.talk", "chat.open_keyboard", "chat.menu", "chat.hide_orb"],
+            absent: ["chat.voice.talk", "chat.open_keyboard", "chat.voice.voice_replies", "chat.voice.text_replies",
+                     "chat.menu", "chat.hide_orb"],
             expecting: ["chat.composer.talk": (role: "button", verbs: ["press"], sensitive: true),
                         "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
                         "chat.send": (role: "button", verbs: ["press"], sensitive: false),
@@ -851,7 +854,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         orbButton.rightClick()
         try captureCoverage(scope: chat, owner: "chat", route: "voice", tag: "remounted-halo",
-            sentinel: chat.buttons["chat.open_keyboard"], anchors: ["chat.voice.talk", "chat.open_keyboard"],
+            sentinel: chat.buttons["chat.open_keyboard"],
+            anchors: ["chat.voice.talk", "chat.open_keyboard", "chat.voice.voice_replies", "chat.voice.text_replies"],
             absent: ["chat.draft", "chat.composer.talk", "chat.send"])
 
     }

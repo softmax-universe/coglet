@@ -1,0 +1,80 @@
+import Foundation
+
+/// How replies reach the person. Voice and text are independent choices.
+public struct ReplyModes: Equatable, Sendable {
+    public var voice: Bool
+    public var text: Bool
+    /// The Mac's output is muted, so speech could not be heard.
+    public var outputMuted: Bool
+    public init(voice: Bool = false, text: Bool = true, outputMuted: Bool = false) {
+        self.voice = voice; self.text = text; self.outputMuted = outputMuted
+    }
+    public var speaks: Bool { voice && !outputMuted }
+    /// A voice reply nobody could hear becomes text, even with text replies off.
+    public var showsText: Bool { text || (voice && outputMuted) }
+}
+
+/// The words of the latest reply and how long they stay on screen. Words are kept even while
+/// hidden, so muting the Mac halfway through a spoken reply reveals what it is saying.
+@MainActor public final class ReplyPresenter {
+    public static let audioOnlyNotice =
+        "This router sent the reply as audio only. Turn on voice replies, or update the router, to get it."
+    public var modes = ReplyModes() { didSet { if modes != oldValue { tick(); publish() } } }
+    public var onChange: (() -> Void)?
+    /// While true (speech still playing, pointer over the bubble) the reply does not expire.
+    public var held: (() -> Bool)?
+    public private(set) var turn: String?
+    /// The reply to display now, if any.
+    public private(set) var visibleText: String?
+    private var chunks: [UInt64: String] = [:]
+    private var dismissed = false
+    private var finished = false
+    private var expires: TimeInterval?
+    private let now: () -> TimeInterval
+    public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
+
+    /// A new turn replaces the previous reply. Repeating the current turn changes nothing.
+    public func begin(_ id: String) {
+        guard id != turn else { return }
+        reset(); turn = id; publish()
+    }
+    /// Sets the text of one chunk; a later text for the same chunk replaces it.
+    public func set(_ text: String, chunk: UInt64, turn id: String) {
+        begin(id); chunks[chunk] = text; touched()
+    }
+    /// Appends a streamed transcript fragment verbatim.
+    public func append(_ fragment: String, turn id: String) {
+        begin(id); chunks[0, default: ""] += fragment; touched()
+    }
+    public func finish(_ id: String? = nil) {
+        guard turn != nil, id == nil || id == turn, !finished else { return }
+        finished = true; expires = now() + Self.readingTime(joined)
+    }
+    /// The person closed the bubble: this reply stays closed even if more of it arrives.
+    public func dismiss() { dismissed = true; publish() }
+    public func clear() { reset(); publish() }
+    public func tick() {
+        guard finished, let expires else { return }
+        if held?() == true { self.expires = max(expires, now() + 2); return }
+        if now() >= expires { clear() }
+    }
+    /// About 180 words a minute, at least 6 seconds and at most 2 minutes.
+    public nonisolated static func readingTime(_ text: String) -> TimeInterval {
+        min(120, max(6, Double(text.split(whereSeparator: \.isWhitespace).count) / 3 + 2))
+    }
+    private var joined: String {
+        chunks.sorted { $0.key < $1.key }.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private func touched() {
+        if finished { expires = now() + Self.readingTime(joined) }
+        publish()
+    }
+    private func reset() { turn = nil; chunks = [:]; dismissed = false; finished = false; expires = nil }
+    private func publish() {
+        let text = joined
+        let next = modes.showsText && !dismissed && !text.isEmpty ? text : nil
+        guard next != visibleText else { return }
+        visibleText = next; onChange?()
+    }
+}
