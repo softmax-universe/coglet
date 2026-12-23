@@ -5,7 +5,10 @@ import CogletSurface
 /// guest request here. The embedded runtime receives these SAME original bytes.
 /// Selecting a catalog/profile does not add manifest operations or resource leases.
 public struct AppSurfaceProvisioning {
-    public static let catalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
+    /// Qualified app catalog before the `plugins` Settings route: an installed runtime that names it still starts.
+    public static let legacyCatalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
+    /// Current app catalog: adds the `plugins` Settings route.
+    public static let catalogPin = "bf0220ed1f9e40096eecca55ff2400f4f4b2d4b8ab41d72d32f965151bd8f421"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
     public static let legacyOverlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
@@ -18,6 +21,7 @@ public struct AppSurfaceProvisioning {
     public static let legacyMacOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
     /// Current macOS catalog: adds `macos.open_file`.
     public static let macOSCatalogPin = "627bc1025fb6689685fa2b997fdb9d327c9193e141248b6061c5e982d29c4174"
+    static let appFamilyPins: Set<String> = [catalogPin, legacyCatalogPin]
     static let overlayFamilyPins: Set<String> = [overlayCatalogPin, v1OverlayCatalogPin, legacyOverlayCatalogPin]
     static let macOSFamilyPins: Set<String> = [macOSCatalogPin, legacyMacOSCatalogPin]
     public let faceWork: FaceWorkProvisioning?
@@ -58,7 +62,7 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
+        var allowedPins: Set<String> = [Self.catalogPin, Self.legacyCatalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
         if faceWork?.browser != nil {
             guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
             allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
@@ -73,7 +77,7 @@ public struct AppSurfaceProvisioning {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
+               !([Self.catalogPin, Self.legacyCatalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -103,7 +107,7 @@ public struct AppSurfaceProvisioning {
         // The bundled ADR-0030 and ADR-0049 catalogs are immutable and remain the
         // persistence identity. Finite qualified operation sets never infer grants:
         // every manifest operation and resource must still be selected explicitly.
-        let foundation: Set<String> = loadedPins.contains(Self.catalogPin) ? ["softmax.app.state", "softmax.app.controls",
+        let foundation: Set<String> = !loadedPins.isDisjoint(with: Self.appFamilyPins) ? ["softmax.app.state", "softmax.app.controls",
             "softmax.app.view_changed", "softmax.app.focus_changed", "softmax.app.window_changed",
             "softmax.app.navigate", "softmax.app.open_window", "softmax.app.close_window", "softmax.app.set_focus",
             "softmax.app.invoke", "softmax.app.control_changed",
@@ -117,7 +121,8 @@ public struct AppSurfaceProvisioning {
         // Do not translate, reinterpret, or grant those operations. Keeping the
         // original bytes (including unused types) preserves combined catalog/WAL
         // identity. A manifest asking for either changed operation fails closed.
-        guard loadedPins.intersection(Self.overlayFamilyPins).count <= 1,
+        guard loadedPins.intersection(Self.appFamilyPins).count <= 1,
+              loadedPins.intersection(Self.overlayFamilyPins).count <= 1,
               loadedPins.intersection(Self.macOSFamilyPins).count <= 1 else {
             throw AppSurfaceFailure.permissionDenied
         }

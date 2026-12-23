@@ -307,6 +307,8 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   word and a checked number.
 - **Consent is macOS's.** The first call to a player shows the system's Automation prompt for
   Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
+  After a No, macOS does not ask again, so the Plugins page names the refused player and opens the
+  Automation pane. The row goes away once that player answers, or when Softmax quits.
 - **Nothing is started.** A closed player gives `NotOpen`, and the script checks again before it
   talks to one. With both open, the one that is playing is used, then a paused one, then any that
   answers. A tie goes to Spotify. If the other one could not be reached and nothing is known to be
@@ -342,4 +344,5 @@ A built-in plugin, enabled by default, for timers and one-time reminders. It nee
   third-party plugin code. Third-party plugins install as signed external
   adapters, run out of process, and are verified as described in
   [external-adapters.md](../external-adapters.md).
-- No change to the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+- No new operations in the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+  It only knows the route of the Plugins page, so that the page's controls can register.

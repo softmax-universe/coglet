@@ -89,6 +89,30 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         XCTAssertTrue(try AppSurfaceProvisioning(configuration: config([["json": macJSON[1], "sha256": macPins[1]]], names: ["macos.open_file"])).operationNames.contains("macos.open_file"))
     }
 
+    func testAppCatalogBeforeThePluginsRouteStillStarts() throws {
+        let old = try fixture("app.v1.catalog.v1.json")
+        let new = try String(contentsOf: surface.appendingPathComponent("catalog.v1.json"), encoding: .utf8)
+        let oldRecord = ["json": old, "sha256": AppSurfaceProvisioning.legacyCatalogPin]
+        let newRecord = ["json": new, "sha256": AppSurfaceProvisioning.catalogPin]
+        let names = ["softmax.app.state", "softmax.app.controls", "softmax.app.invoke"]
+        for record in [oldRecord, newRecord] {
+            let p = try AppSurfaceProvisioning(configuration: config([record], names: names))
+            XCTAssertEqual(p.catalog?.pin, record["sha256"])
+            XCTAssertTrue(p.operationNames.isSuperset(of: names))
+        }
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([oldRecord, newRecord], names: [])))
+
+        // The new route is the only difference between the two.
+        let before = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(old.utf8)) as? [String: Any])
+        var after = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(new.utf8)) as? [String: Any])
+        var rules = try XCTUnwrap(after["rules"] as? [String: Any])
+        var route = try XCTUnwrap(rules["app-settings-route"] as? [String: Any])
+        var items = try XCTUnwrap(route["items"] as? [[String: Any]])
+        XCTAssertEqual(items.popLast()?["value"] as? String, "plugins")
+        route["items"] = items; rules["app-settings-route"] = route; after["rules"] = rules
+        XCTAssertTrue(NSDictionary(dictionary: after).isEqual(to: before))
+    }
+
     // Every admitted operation's full transitive schema graph must be equal,
     // not just its operation name or top-level schema URI.
     func testQualifiedNativeSchemasAreSemanticallyIdentical() throws {

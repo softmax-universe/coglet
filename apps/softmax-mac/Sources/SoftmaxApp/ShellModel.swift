@@ -276,6 +276,7 @@ final class ShellModel: ObservableObject {
     }
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
+    let music = AppleScriptMusicController()
     lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
     private var reminderClock: ReminderClock?
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*), gated per plugin.
@@ -283,7 +284,7 @@ final class ShellModel: ObservableObject {
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
-        music: AppleScriptMusicController(),
+        music: music,
         reminders: reminders,
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.

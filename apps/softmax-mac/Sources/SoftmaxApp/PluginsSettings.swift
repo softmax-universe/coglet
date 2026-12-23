@@ -21,7 +21,14 @@ struct PluginsSettings: View {
 
     var body: some View {
         Section("Built-in") {
-            ForEach(builtIn) { descriptor in row(descriptor, subtitle: descriptor.summary) }
+            ForEach(builtIn) { descriptor in
+                row(descriptor, subtitle: descriptor.summary)
+                if descriptor.id == MusicControlCore.pluginID, model.plugins.isEnabled(descriptor.id) {
+                    MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
+                        model.openPrivacy("Privacy_Automation")
+                    }
+                }
+            }
         }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
@@ -55,7 +62,7 @@ struct PluginsSettings: View {
                 set: { model.plugins.setEnabled($0, id: descriptor.id) }))
                 .labelsHidden().toggleStyle(.switch)
                 .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                    route: "plugins", role: "switch", label: descriptor.name,
+                    route: "plugins", role: "toggle", label: descriptor.name,
                     verbs: ["toggle"], failure: model.appControlFailure)
         }
     }
