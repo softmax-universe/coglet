@@ -80,11 +80,13 @@ fn a_list_that_grows_says_whether_it_is_complete() {
 fn a_page_with_a_next_link_says_which_one_it_is() {
     let mut chrome = Session::new(UNIX_EPOCH);
     let mut raw = page(1, "Page 1 of 5");
-    let mut link = |name: &str, interactive: bool| {
-        raw["nodes"] = json!([{"ref":"e9","role":"link","name":name,"interactive":interactive,"disabled":false}]);
+    let mut part = |role: &str, name: &str, interactive: bool| {
+        raw["nodes"] = json!([{"ref":"e9","role":role,"name":name,"interactive":interactive,"disabled":false}]);
         chrome.result("browser.open", &raw)["note"].to_string()
     };
-    assert!(link("Next page", true).contains("is e9."));
-    assert!(!link("Next", false).contains("e9"));
-    assert!(!link("Next to the station", true).contains("e9"));
+    assert!(part("link", "Next page", true).contains("is e9."));
+    assert!(!part("link", "Next", false).contains("e9"));
+    // The button of a form with several steps.
+    assert!(!part("button", "Next", true).contains("e9"));
+    assert!(!part("link", "Next to the station", true).contains("e9"));
 }

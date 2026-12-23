@@ -18,9 +18,10 @@ pub struct Hints {
     closing: BTreeSet<u64>,
     /// What the running call is about.
     tab: Option<u64>,
-    /// How often each address was asked for, to tell a second look from a guess.
-    asked: HashMap<String, u32>,
-    times: u32,
+    /// The address that is being opened, and how often each one has been, to tell a second
+    /// look from a guess.
+    asked: String,
+    loads: HashMap<String, u32>,
 }
 
 impl Hints {
@@ -32,9 +33,7 @@ impl Hints {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            let times = self.asked.entry(url).or_default();
-            *times += 1;
-            self.times = *times;
+            self.asked = url;
         }
     }
 
@@ -51,7 +50,9 @@ impl Hints {
         }
         let page = out["untrusted_page"].as_str().unwrap_or("");
         let fresh = page.is_empty() || self.pages.insert(page.to_owned());
-        let note = match self.times {
+        let times = self.loads.entry(self.asked.clone()).or_default();
+        *times += 1;
+        let note = match *times {
             _ if fresh => "",
             0 | 1 => SAME_PAGE,
             2 => "",
@@ -98,7 +99,7 @@ fn next_link(raw: &Value) -> Option<&str> {
         let at = node["ref"].as_str()?;
         let usable = node["interactive"] == true && node["disabled"] != true;
         let plain = at.len() < 12 && at.chars().all(|c| c.is_ascii_alphanumeric());
-        (usable && plain && NAMES.contains(&name.as_str())).then_some(at)
+        (usable && node["role"] == "link" && plain && NAMES.contains(&name.as_str())).then_some(at)
     })
 }
 
