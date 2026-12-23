@@ -301,8 +301,10 @@ test('live export renders a multi-device Cogent: hub root, one node per device, 
   for (const id of model.nodes.keys()) assert.ok(env.node(id), `canvas card for ${id}`);
   assert.equal(env.text('strong'), `HUB ${HUB.slice(0, 8)}`.toUpperCase());
   assert.match(env.text('.obs-statusbar'), /7 nodes · 0 wires/);
-  // The table has a row for each coglet, and for the device that is not connected. The hub and the other device only hold them.
+  // The table shows them as a tree. The list has a row for each coglet, and for the device that is not connected.
   env.sel('.obs-view-toggle').click();
+  assert.equal(env.rootEl.querySelectorAll('.tp-name').length, 7);
+  env.rootEl.querySelectorAll('.tp-shape button').find(b => b.textContent === 'List').click();
   assert.equal(env.rootEl.querySelectorAll('.tp-name').length, 5);
   env.sel('.obs-view-toggle').click();
 }));
