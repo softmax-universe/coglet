@@ -285,6 +285,12 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await press(); await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await says("I stopped listening, because something else took the keyboard."); await option[1]();
   await press(); await option[1](); await says("I heard no sound. Is the right microphone chosen, and is it on?");
+  await page.evaluate(() => { window.stuck = true; }); await press();
+  assert.equal(await page.evaluate(() => window.heard.processLocally), true, "one slip does not send the sound away");
+  await option[1]();
+  await says("The speech recognition on this computer does not answer."); await looks("idle");
+  await page.evaluate(() => { window.stuck = false; });
+  await press(); await event("onerror", { error: "odd" }); await option[1](); await says("The browser stopped listening (odd).");
   await press(); await event("onspeechstart"); await option[1]();
   await says("I heard you, but could not make out any words.");
   await press(); await event("onerror", { error: "language-not-supported" }); await option[1]();

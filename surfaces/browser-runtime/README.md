@@ -87,7 +87,7 @@ Everywhere else the element is hidden and its coglet is stopped.
 - **What it heard** shows above the bear while you talk. If nothing came of it, the
   bear says why.
 - **Where the sound goes**: speech is recognized on this computer if the browser can
-  do that. If not, or once that got nothing, the browser sends the sound to its maker's
+  do that. If not, or once that failed, the browser sends the sound to its maker's
   service, Chrome to Google's. With the attribute `on-device` that never happens, and there is no
   microphone where the browser cannot do without.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or

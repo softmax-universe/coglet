@@ -51,6 +51,7 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
+  #lost; // what to say once there is a connection again
 
   connectedCallback() {
     if (this.#button) return;
@@ -137,13 +138,14 @@ class Babybear extends HTMLElement {
 
   #listen(held) {
     this.#quiet();
+    const before = this.#bubble.textContent;
     const hears = (text) => {
       this.#bubble.textContent = text;
       if (!text) this.#show("listening");
     };
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
-      if (!text) this.#bubble.textContent = trouble ?? "";
+      if (!text) this.#bubble.textContent = trouble ?? before;
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : "idle");
@@ -163,8 +165,7 @@ class Babybear extends HTMLElement {
       hold = undefined;
       clearTimeout(timer);
       if (!listening || this.#listening !== listening) return;
-      listening.cancel();
-      this.#bubble.textContent = `I stopped listening, because ${why}.`;
+      if (listening.cancel()) this.#bubble.textContent = `I stopped listening, because ${why}.`;
     };
     addEventListener("keydown", (event) => {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -224,7 +225,11 @@ class Babybear extends HTMLElement {
 
   #runtime({ event, runtime, path, coglet }) {
     if (event === "connected") this.#tab = { runtime, path };
-    else if (event === "disconnected" || event === "terminated") this.#tab = this.#coglet = undefined;
+    else if (event === "disconnected" || event === "terminated") {
+      this.#tab = this.#coglet = undefined;
+      if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
+      this.#quiet();
+    }
     else if (event === "fault" && coglet === this.#coglet?.id) this.#coglet = { failed: true };
     else return;
     this.#settle();
@@ -264,7 +269,8 @@ class Babybear extends HTMLElement {
       });
       const made = await response.json();
       this.#show("idle");
-      this.#bubble.textContent = this.getAttribute("greeting") ?? "";
+      this.#bubble.textContent = this.#lost ?? this.getAttribute("greeting") ?? "";
+      this.#lost = undefined;
       if (response.ok) return { id: made.coglet_id, url: `${coglets}/babybear` };
       console.warn(`Babybear cannot run ${source}: ${made.error}`);
     } catch (error) { console.warn(`Babybear cannot run ${source}: ${error}`); }
