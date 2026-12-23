@@ -22,8 +22,8 @@ question each time.
 - **Chrome's User Scripts API runs it.** The Chrome Web Store allows code from outside the package only there. Chrome gives an
   extension this API only while the person's own switch for it is on. The extension's settings page explains it.
 - **The code runs apart from the page's code**, in a world whose policy blocks the network, `eval`, pictures from an address
-  and messages to the extension. After it ran, presses and forms that come from code are stopped when they
-  would send, buy or delete, until the page reloads.
+  and messages to the extension. In that world the ways to send a form, press a key, or press what sends, buys or
+  deletes throw an error. The site's own code and approved steps are not touched.
 - The extension refuses script tags, frames, `on…` attributes and `javascript:` addresses in the code, and any script on sensitive
   sites or pages with password or payment fields.
 - **Nothing is kept.** The script ends with the page. `keep` (ADR-0066) doesn't store it.
@@ -31,7 +31,8 @@ question each time.
 ## What this doesn't protect against
 
 The fence stops mistakes. It is no jail: code that means to get out can, for example with a style that loads a picture, or by
-putting an attribute's name together in pieces. A page can mislead the model into writing such code. So the
+putting an attribute's name together in pieces. Code can also open an address, which can carry the page's words along, and a
+timer it started goes on after Stop, until the page reloads. A page can mislead the model into writing such code. So the
 person's yes to what they read is the protection, and the card must never show less than what runs.
 
 ## Alternatives

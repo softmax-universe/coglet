@@ -401,9 +401,11 @@ public enum BrowserOperationPolicy {
             throw BrowserBridgeError.invalidArgument("code and summary can't be blank")
         }
         let unreadable = code.unicodeScalars.contains { scalar in
+            // Some letters take no room, such as the Hangul fillers. The other two belong to emoji.
+            if scalar.properties.isDefaultIgnorableCodePoint { return scalar.value != 0x200d && scalar.value != 0xfe0f }
             switch scalar.properties.generalCategory {
             case .control: return scalar != "\n" && scalar != "\t"
-            case .format: return scalar.value != 0x200d // Joins emoji.
+            case .format: return true
             case .lineSeparator, .paragraphSeparator: return true
             default: return false
             }

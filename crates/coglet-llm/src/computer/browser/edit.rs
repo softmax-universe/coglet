@@ -88,6 +88,9 @@ pub fn advice(reason: &str) -> &'static str {
         "hides_control" | "disguises_control" | "changes_control" | "names_control" => {
             "That would hide or disguise a control that buys, sends, deletes or takes a secret, or make something look like one. Those stay as the site made them. Choose a smaller part or another style, or tell the person."
         }
+        "empties_page" => {
+            "That would leave the page blank, so it was taken back. A rule that hides everything also hides what is inside, such as an article. Name the parts that should go, or put the new parts in first."
+        }
         "nothing_matched" => {
             "No part has that name, path or text. Look at how the page is built, then try again."
         }

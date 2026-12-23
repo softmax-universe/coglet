@@ -45,7 +45,7 @@ pub fn advice(capability: &str, code: &str) -> Option<&'static str> {
     }
     Some(match code {
         "turned_off" => {
-            "Chrome has its own switch for this. Tell the person to open the Softmax extension's page in Chrome, go to \"Working buttons and widgets\" and turn it on there."
+            "Chrome has its own switch for this. Tell the person to open the Softmax extension's page in Chrome, go to \"Working buttons and widgets\" and turn it on there. That page also says if Chrome is too old for this."
         }
         "invalid_argument" => {
             "Not run. The code may not have javascript: addresses, script, iframe, object or embed parts, on... attributes or invisible characters, and at most 16384 bytes."

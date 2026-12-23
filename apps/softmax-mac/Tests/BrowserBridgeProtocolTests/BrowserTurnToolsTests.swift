@@ -584,7 +584,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         let step = BrowserJSON.object(["kind": .string("script"), "code": .string(code)])
         XCTAssertEqual(chrome.sent.value.last?["args"]?["step"], step)
         // Nobody is asked about code that the card can't show as it is, or about another step.
-        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
+        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", "let \u{3164} = 1"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
                              ("summary", " "), ("step", "x"), ("authorization_nonce", "nonce-0123456789abcdef")] {
             let refused = await tools.perform("browser.add_script", script.merging([key: value]) { $1 }, turn: "a")
             XCTAssertEqual(self.code(refused), "invalid_argument", key)
