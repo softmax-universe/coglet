@@ -43,8 +43,8 @@ another one.
 
 **Each face learns only from the one above it.** The app tells the extension through the native
 connection. The extension tells Softmax's own pages with `{running: true | false | null}`
-(browser spec). A page never tells the extension anything, so no site can put a person's bear
-away. A page draws nothing until it has an answer, so that no second bear flashes up.
+(browser spec). No page can put a person's bear away. Only `cogent.softmax.com` is ever asked
+something, namely what it shows and offers while the person talks to the extension's bear there. A page draws nothing until it has an answer, so that no second bear flashes up.
 
 **A place is one computer.** Nothing here needs a server, so the rule also holds offline and
 signed out.
@@ -61,6 +61,10 @@ face is available."
   must never cut the person off from a cogent they adopted before: it keeps that one, or refuses.
   Cogora's `/v1/connect/link` doesn't do so yet, so no face may send anybody there until it does.
 - **The web page and the extension** send what the person says to the cogent, and it answers.
+  In front of `cogent.softmax.com`, whose own bear gives way, the extension passes on what the page
+  says that it shows and offers, and gives the page the actions from the answer. So the person's
+  own cogent can act there, and the page doesn't get the question. The app's bear works such a page
+  through its controls.
 - **The Softmax app** answers by itself, because it acts on the computer, has to be quick and has
   to work offline. It speaks for the cogent by sharing the conversation: before a turn it gets
   the latest exchanges from the cogent, and after one it tells the cogent what was said

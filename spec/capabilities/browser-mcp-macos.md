@@ -66,8 +66,18 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   changes.
   A page MUST NOT draw a face or listen to the talk key before the first answer, or
   while the answer is `true`. If it can't connect to the extension, it may do both.
-  `externally_connectable` MUST name only those two origins. The extension MUST NOT tell a
-  page anything else and MUST ignore what a page sends.
+  `externally_connectable` MUST name only those two origins. Apart from the next rule, the
+  extension MUST NOT tell a page anything else and MUST ignore what a page sends.
+- **Acting on cogent.softmax.com (ADR-0072):** While the person asks the extension's Babybear
+  something, the extension MAY ask the page of `https://cogent.softmax.com` in the top frame of
+  the tab in front, over that port, what it shows and offers:
+  `{wants: "page", id, from, to}`, where `from` and `to` are when they spoke, or missing. The
+  page answers `{page: TEXT, id}` with at most 12,000 bytes. The extension MUST go on without it
+  after 300 ms, MUST pass the text on only to the person's own cogent, as page content, and MUST
+  NOT ask if the person blocked that site or turned off what Softmax may know of their screen. It MAY then
+  send the actions of the cogent's answer as `{do: [ACTION, ...], id}`, only to the page that it
+  asked. The page MUST check each against what it offers. The extension MUST NOT send the page the
+  person's question. A Chrome task from such an answer MUST be treated as if it had read a page.
 - **Babybear without the app:** While the app is away, the extension MAY show its own
   Babybear in the corner of the tab in front. Where Chrome lets no extension draw, the
   toolbar action MAY open one small window with it instead. Both MUST go when the app
