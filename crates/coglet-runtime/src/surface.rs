@@ -810,15 +810,6 @@ impl SurfaceSession {
         }
         0
     }
-    /// A full staged inbox empties at the next step. With nothing staged the
-    /// frame can never fit, so the refusal stays fatal instead of retrying.
-    fn awaits_inbox_drain(&self, error: &str) -> bool {
-        error == crate::execution::INBOX_FULL
-            && self
-                .service
-                .as_ref()
-                .is_some_and(|service| service.lock().is_ok_and(|s| s.has_staged_inbox()))
-    }
     fn receive(&mut self, raw: &[u8], now: u64) -> Result<()> {
         self.check_transport_authority()?;
         let decoded = coglet_types::decode_profile(raw)?;
