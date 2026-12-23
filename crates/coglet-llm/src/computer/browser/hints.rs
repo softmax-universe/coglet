@@ -43,8 +43,9 @@ impl Hints {
                 .and_then(Value::as_array)
                 .is_some_and(|edits| edits.last().is_some_and(|edit| edit["kind"] == "keep"));
         let steps = args.get("steps").and_then(Value::as_array);
+        // Typing fails by itself when the text does not arrive.
         self.presses = steps.into_iter().flatten().any(|step| {
-            ["click", "check", "select", "type"].contains(&step["kind"].as_str().unwrap_or(""))
+            ["click", "check", "select"].contains(&step["kind"].as_str().unwrap_or(""))
         });
         if capability == "browser.open" {
             let url = args
@@ -92,9 +93,15 @@ impl Hints {
     }
 
     /// Every page that the model gets to see goes through here.
-    pub fn shows(&mut self, page: &Value, text: &str) {
+    /// Refs are left out: a page that draws its buttons again gives them new ones.
+    pub fn shows(&mut self, page: &Value) {
         let tab = page["tab_id"].as_u64().unwrap_or(0);
-        self.same = self.shown.insert(tab, text.to_owned()).as_deref() == Some(text);
+        let mut nodes = page["nodes"].clone();
+        for node in nodes.as_array_mut().into_iter().flatten() {
+            node.as_object_mut().map(|node| node.remove("ref"));
+        }
+        let text = format!("{} {nodes}", page["url"]);
+        self.same = self.shown.insert(tab, text.clone()) == Some(text);
     }
 
     pub fn acted(&self, out: &mut Value) {

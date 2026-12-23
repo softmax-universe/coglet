@@ -652,13 +652,12 @@ impl Session {
         if let (Some(tab), Some(nav)) = (page["tab_id"].as_u64(), page["nav_seq"].as_u64()) {
             self.tabs.insert(tab, nav);
         }
-        let shown = render(page, self.queries);
-        self.hints.shows(page, &shown);
+        self.hints.shows(page);
         let mut out = json!({
             "tab_id": page["tab_id"].as_u64(),
             "untrusted_url": clip(page["url"].as_str().unwrap_or(""), 2048),
             "untrusted_title": clip(page["title"].as_str().unwrap_or(""), 256),
-            "untrusted_page": shown,
+            "untrusted_page": render(page, self.queries),
         });
         if let Some(note) = hints::table(page).filter(|_| self.queries) {
             out["note"] = json!(note);

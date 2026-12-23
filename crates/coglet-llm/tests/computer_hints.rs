@@ -111,7 +111,9 @@ fn a_click_that_changed_nothing_says_so() {
     let mut act = |kind: &str, text: &str| {
         let steps = json!({"tab_id":1,"steps":[{"kind":kind,"ref":"e1"}]});
         chrome.request("browser.batch", steps).unwrap();
-        let raw = json!({"completed":1,"stop":"done","snapshot":page(1, text)});
+        let mut raw = json!({"completed":1,"stop":"done","snapshot":page(1, text)});
+        // Drawn again, so its parts have new refs.
+        raw["snapshot"]["nodes"][0]["ref"] = json!("e9");
         let note = chrome.result("browser.batch", &raw)["note"].clone();
         chrome.begin_reply();
         note.as_str()
