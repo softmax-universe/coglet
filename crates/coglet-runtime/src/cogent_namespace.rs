@@ -155,7 +155,10 @@ impl CogentNamespace {
         {
             return Err("the file and each member must be objects".into());
         }
-        if shape.get("routes").is_some_and(|routes| !routes.is_string()) {
+        if shape
+            .get("routes")
+            .is_some_and(|routes| !routes.is_string())
+        {
             return Err("`routes` must be a string".into());
         }
         // Parse the bytes again: `Value` silently drops duplicate fields.

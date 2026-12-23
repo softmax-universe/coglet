@@ -165,11 +165,7 @@ impl CogentMessages {
                 if action["capability"] == HUB_ROUTING_CAPABILITY {
                     // A change of routes keeps its place in emit order: what
                     // was emitted after it waits for it.
-                    if unrouted
-                        || self
-                            .change_routes(sender, service, clock, &action)
-                            .is_err()
-                    {
+                    if unrouted || self.change_routes(sender, service, clock, &action).is_err() {
                         break;
                     }
                     continue;

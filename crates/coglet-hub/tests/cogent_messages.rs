@@ -103,7 +103,10 @@ fn invalid_files_stop_startup() {
     let invalid = [
         ("unknown field", changed("owner", json!("x"))),
         ("unparsable routes", changed("routes", json!("receive"))),
-        ("routes to self", changed("routes", json!("receive _ -> self end"))),
+        (
+            "routes to self",
+            changed("routes", json!("receive _ -> self end")),
+        ),
         (
             "routes to a child",
             changed("routes", json!(table("task", "factory/builder"))),
@@ -841,12 +844,20 @@ fn owner_rewires_its_children_and_recovers_from_conflict() {
     let own = |n| send(n, "task.submit", "/factory", n);
     world.emit(
         2,
-        vec![reroute(10, &keep(), &builder), own(11), send(12, "task.submit", "builder", 12)],
+        vec![
+            reroute(10, &keep(), &builder),
+            own(11),
+            send(12, "task.submit", "builder", 12),
+        ],
     );
     world.deliver(NOW);
     assert_eq!(
         world.ended(2),
-        [ended(10, "succeeded"), ended(11, "succeeded"), ended(12, "succeeded")]
+        [
+            ended(10, "succeeded"),
+            ended(11, "succeeded"),
+            ended(12, "succeeded")
+        ]
     );
     assert_eq!(world.received(4), [11, 12]);
     // One pass through the table, from outside and from a child without `to`.
@@ -864,7 +875,9 @@ fn owner_rewires_its_children_and_recovers_from_conflict() {
     assert_eq!(error["details"]["revision"], revision(&builder));
     assert_eq!(
         error["details"]["source"],
-        ErlangMailTable::parse(&builder).unwrap().to_canonical_erlang()
+        ErlangMailTable::parse(&builder)
+            .unwrap()
+            .to_canonical_erlang()
     );
 
     // Only names of its own children, and only domains the file lists.
@@ -874,7 +887,11 @@ fn owner_rewires_its_children_and_recovers_from_conflict() {
         (21, raw.as_str(), "invalid_argument"),
         (22, &table("task", "speaker"), "invalid_argument"),
         (23, &table("build", "tester"), "permission_denied"),
-        (24, "receive _ -> worker(\"tester\") end", "permission_denied"),
+        (
+            24,
+            "receive _ -> worker(\"tester\") end",
+            "permission_denied",
+        ),
     ];
     for (n, source, code) in refused {
         world.emit(2, vec![reroute(n, &current, source)]);
@@ -893,7 +910,10 @@ fn owner_rewires_its_children_and_recovers_from_conflict() {
     world.router = router;
     world.deliver(NOW);
     assert_eq!(world.ended(2).last(), Some(&ended(25, "succeeded")));
-    assert_eq!(last_receipt(&world, 2)["result"]["revision"], revision(&tester));
+    assert_eq!(
+        last_receipt(&world, 2)["result"]["revision"],
+        revision(&tester)
+    );
     world.emit(1, vec![submit(26)]);
     world.deliver(NOW);
     assert_eq!(world.received(5), [26]);
@@ -919,19 +939,31 @@ fn routing_back_to_the_sender_is_refused() {
     world.emit(2, vec![reroute(10, &keep(), &table("task", "builder"))]);
     world.deliver(NOW);
     // Back through the owner's table, addressed or not, and through the cogent's.
-    world.emit(4, vec![unaddressed(11), send(12, "task.submit", "/factory", 12)]);
+    world.emit(
+        4,
+        vec![unaddressed(11), send(12, "task.submit", "/factory", 12)],
+    );
     world.deliver(NOW);
     assert_eq!(
         world.ended(4),
-        [ended(11, "permission_denied"), ended(12, "permission_denied")]
+        [
+            ended(11, "permission_denied"),
+            ended(12, "permission_denied")
+        ]
     );
     assert!(world.received(4).is_empty());
     let world = team(&table("task", "speaker"));
-    world.emit(1, vec![unaddressed(13), send(14, "task.submit", "cog://alice", 14)]);
+    world.emit(
+        1,
+        vec![unaddressed(13), send(14, "task.submit", "cog://alice", 14)],
+    );
     world.deliver(NOW);
     assert_eq!(
         world.ended(1),
-        [ended(13, "permission_denied"), ended(14, "permission_denied")]
+        [
+            ended(13, "permission_denied"),
+            ended(14, "permission_denied")
+        ]
     );
     assert!(world.received(1).is_empty());
 }
