@@ -3,7 +3,7 @@
 // the demo coglets. Everything is gone when it ends.
 //
 // Babybear answers if it gets a model: `node dev/server.mjs COGORAD COGORA_ADAPTER
-// KEY_FILE`, with the path of a file that holds an OpenAI API key.
+// KEY_FILE`, with the path of a file that holds an OpenRouter API key.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -22,7 +22,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 /** `chat` starts the chat adapter: `{ adapter, key, url }`, its program, the file with
- *  the key, and the address of the model if it is not OpenAI's. */
+ *  the key, and the address of the model if it is not OpenRouter's. */
 export async function serve({ cogorad, chat, port, log = "warn" }) {
   port ??= await freePort();
   const url = `http://127.0.0.1:${port}`;
