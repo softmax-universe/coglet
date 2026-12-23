@@ -49,12 +49,18 @@ impl Drop for Servers {
 }
 pub(super) async fn exercise(env: &Env, pin: CompletedMemoryDelivery) {
     let hub = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(env.b.hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(env.b.device_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()

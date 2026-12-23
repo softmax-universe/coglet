@@ -27,8 +27,8 @@ impl OperationHandler for Accept {
 async fn synthesis_matrix(status: &str) {
     tokio::time::timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir().unwrap();
-        let hub = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let device = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1))).unwrap();
         let key = SecretKey::generate();
         let target = format!("coglet:{}", key.public());

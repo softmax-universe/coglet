@@ -152,7 +152,7 @@ async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     let identity: Value = serde_json::from_slice(&output.stdout).unwrap();
     let hub_b = format!("hub:{}", identity["hub"].as_str().unwrap());
     let id_b = identity["hub"].as_str().unwrap().parse().unwrap();
-    let ep = Endpoint::builder(presets::Minimal).alpns(vec![PEERING_ALPN.to_vec()]).bind().await.unwrap();
+    let ep = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().alpns(vec![PEERING_ALPN.to_vec()]).bind().await.unwrap();
     let hub_a = format!("hub:{}", ep.id()); let household = "77".repeat(16);
     let face = a.witness.target.clone(); let exec = b.witness.target.clone();
     let owner = format!("coglet:{}", "0b".repeat(32));
@@ -210,7 +210,7 @@ async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     coglet_proto::wire::write_frame(&mut send, &json!({"method":"peer.route","correlation_id":"94".repeat(16)})).await.unwrap(); send.finish().unwrap();
     let response = coglet_proto::wire::read_frame(&mut recv).await;
     assert!(response.is_err() || response.unwrap()["method"] == "peer.failure");
-    let foreign = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+    let foreign = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
     let untrusted = foreign.connect(target, PEERING_ALPN).await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), untrusted.closed()).await.unwrap();
     assert_eq!(reopened.peering_receipt_count().unwrap(), 1);

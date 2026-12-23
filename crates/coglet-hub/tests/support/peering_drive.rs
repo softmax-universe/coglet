@@ -139,7 +139,7 @@ async fn actual_two_daemons_drive_original_request_cancel_and_terminal_return() 
         // silently reuse the receiving-runtime mapping. The original stays live.
         let raw=std::fs::read_to_string(a._dir.path().join("hub.key")).unwrap();
         let bytes:[u8;32]=hex::decode(raw).unwrap().try_into().unwrap();
-        let duplicate=Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(&bytes)).bind().await.unwrap();
+        let duplicate=Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr("127.0.0.1:0").unwrap().secret_key(SecretKey::from_bytes(&bytes)).bind().await.unwrap();
         let addr:std::net::SocketAddr=ready_b["direct_addresses"].as_array().unwrap().iter().filter_map(|v|v.as_str().unwrap().parse::<std::net::SocketAddr>().ok()).find(|v|v.is_ipv4()).unwrap();
         let rejected=duplicate.connect(EndpointAddr::new(id_b).with_ip_addr(addr),PEERING_ALPN).await.unwrap();
         tokio::time::timeout(Duration::from_secs(3),rejected.closed()).await.unwrap();

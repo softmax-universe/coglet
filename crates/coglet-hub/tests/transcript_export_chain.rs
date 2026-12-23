@@ -50,12 +50,18 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     let dir = tempfile::tempdir().unwrap();
     let hub_key = iroh::SecretKey::generate();
     let hub = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(iroh::SecretKey::generate())
         .bind()
         .await
