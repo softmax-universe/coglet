@@ -14,6 +14,9 @@
 // A page of the Softmax extension has a copy of these files and names Cogora:
 //
 //   <meta name="cogora" content="https://cogora.nexus.softmax.com">
+//   <meta name="coglets" content="babybear.wasm">
+//
+// The second one lists the coglets in its package. Nothing else runs there.
 const named = document.querySelector("meta[name=cogora]")?.content;
 /** Where Cogora is. */
 export const cogora = new URL(named ?? "/", import.meta.url);
@@ -26,6 +29,8 @@ let worker, overrun, connected; // the event, while it is true
 function run() {
   const url = new URL("./worker.js", import.meta.url);
   if (named) url.searchParams.set("cogora", named);
+  const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
+  for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
   worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   worker.onmessage = ({ data }) => handlers[data.type]?.(data);
 }

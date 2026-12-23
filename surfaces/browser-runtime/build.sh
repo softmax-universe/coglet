@@ -4,6 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/../../target/browser-runtime}"
+# The same source gives the same bytes on every computer: an extension brings a copy of a
+# coglet, and runs what Cogora launches only if it is that.
+here="$(cd ../.. && pwd)"
+export CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="--remap-path-prefix=$CARGO_TARGET_DIR=/target \
+--remap-path-prefix=$here=/coglet --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo \
+--remap-path-prefix=$(rustc --print sysroot)=/rust"
 rm -rf build
 mkdir build
 cp -r web build/web

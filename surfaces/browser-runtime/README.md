@@ -30,13 +30,15 @@ again registers as a new, empty runtime.
 
 ## In a Chrome extension
 
-A page of the Softmax extension can be a runtime too. Cogora admits extensions by id
-(`--runtime-extensions`, by default only the Softmax extension). The extension needs:
+A page of the Softmax extension can be a runtime too, also a hidden (offscreen) one. Cogora
+admits extensions by id (`--runtime-extensions`, by default only the Softmax extension).
+The extension needs:
 
-- the files of `build/web` in its package, and in its page:
+- the files of `build/web` in its package, the coglets that it runs, and in its page:
 
   ```html
   <meta name="cogora" content="https://cogora.nexus.softmax.com">
+  <meta name="coglets" content="babybear.wasm">
   <script type="module" src="runtime/js/coglet-runtime.js"></script>
   ```
 
@@ -44,16 +46,39 @@ A page of the Softmax extension can be a runtime too. Cogora admits extensions b
   the person's sign-in out of the requests.
 - `'wasm-unsafe-eval'` in `script-src` of its `content_security_policy`.
 
-The person has to be signed in to Cogora in that browser; otherwise the page gets the
-event `signed-out`. It connects over a stream instead of a WebSocket (`web/js/link.js`),
-because Chrome leaves the sign-in out of an extension's WebSockets. Two things differ:
-the connection ends when the sign-in expires, and Babybear cannot tell there whether
-the app runs or another page shows it.
+The public host of Softmax Connect admits it as well. There `POST /v1/connect` makes the
+person's Cogent first, and the page then calls `reconnect()`.
 
-The Chrome Web Store
+**Only packaged code runs.** The Chrome Web Store
 [does not let](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
-an extension run code that it loads from a server, and a launched coglet is such code.
-So this is not for an extension in the store as it stands.
+an extension run code that it loads from a server. So a page that names a Cogora elsewhere
+runs only the coglets of its own package that `coglets` lists, separated by spaces. The core
+compares the bytes of each launch with those, before anything is compiled. It refuses any
+other with `not_packaged:` and its hash, and Cogora answers the launch with the code
+`not_packaged`. The manifest and the other files of a coglet still come from Cogora, as data.
+
+`build.sh` gives the same bytes on every computer, so the extension can take its copy from
+the commit whose coglets Cogora has. To change one, ship the extension with the old and the
+new build, and store the new one in Cogora once that is out.
+
+**Babybear** is `POST /v1/runtimes/{id}/face`, with the id from the event `connected`. It
+runs the one that Cogora stores for everybody, and it reaches only the person's own Cogent.
+
+**When a connection ends**, `watch` gets `disconnected` with a `reason`, and every coglet and
+open question of that connection is gone:
+
+- `lost`: the network, or Cogora restarted. The runtime connects again by itself and says
+  `connected`; then launch again.
+- `signed-out`: the sign-in is over. `signed-out` follows, and nothing more happens until
+  `reconnect()`.
+
+This is noticed with the next request, which is at most about 15 seconds later, and after 45
+seconds if the network is silent. `terminated` and `fault` end an open question too. A page on
+Cogora's own host learns only `lost`, because a WebSocket does not say more.
+
+It connects over a stream instead of a WebSocket (`web/js/link.js`), because Chrome leaves
+the sign-in out of an extension's WebSockets. Babybear cannot tell there whether the app
+runs or another page shows it.
 
 ## What runs where
 
@@ -148,7 +173,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
   From the Softmax extension it can hand over whole tasks in Chrome, as
-  `guests/cogent_chrome.md` tells it to.
+  `guests/cogent_chrome.md` tells it to. `guests/babybear.rs` passes those on: the
+  question comes with `chrome`, the page gets `{"chrome_task": {"id", "task"}}`, and submits
+  `chrome_task_result` when it is over.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
   the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.
@@ -270,8 +297,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
 
-`node dev/extension.test.mjs PATH/TO/cogorad` tests a page of an extension, behind a
-stand-in for Cloudflare Access.
+`node dev/extension.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests pages of an
+extension, one of them hidden, behind a stand-in for Cloudflare Access.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 
