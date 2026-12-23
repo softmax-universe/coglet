@@ -67,6 +67,13 @@ effect and replay checks and missed 0/100 slots. Step p50 was 31.958 to
 34.633 ms, p99 37.973 to 44.861 ms and max 48.677 ms or less. Internal phase
 breakdown is unavailable.
 
+Step time rose with step index in all six runs (median 26.9 to 28.5 ms over
+measured samples 1-25, 36.6 to 40.0 ms over samples 76-100), so these figures
+apply only to a 120-step history. Longer-run behavior is unmeasured and the
+cause was not isolated. Follow-up: measure step cost against history length
+(card `97889789ef7f4b039be94188870613b2`). Snapshot start would not necessarily
+address this growth.
+
 The earlier 2026-12-14 dev-profile observation follows.
 
 [Native phase-1 evidence](../evidence/step-cost/README.md) from Linux host

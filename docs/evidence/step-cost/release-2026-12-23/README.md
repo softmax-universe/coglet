@@ -2,7 +2,7 @@
 
 Same probe and frozen 10 Hz contract as the [phase-1 evidence](../README.md):
 20 warmup + 100 measured steps, one synthetic stateful WAMR coglet. Source
-commit `6828418830fcc43157a4990fb729359a7386b176`, clean checkout, Cargo's
+commit `6828418830fcc43157a4990fb729359a7386b176`, Cargo's
 default `release` profile (the repository defines no release override).
 
 All six runs exited 0. Each reported 120 effects checked, durable reopen and
@@ -21,6 +21,27 @@ Times are milliseconds, rounded from the report JSON.
 | [B2](set-b/run2.jsonl) ([report](set-b/run2.report.json)) | 32.938 | 40.631 | 40.845 | 33.116 | 40.817 | 41.018 | 0 |
 | [B3](set-b/run3.jsonl) ([report](set-b/run3.report.json)) | 32.608 | 40.533 | 40.915 | 32.799 | 40.673 | 41.071 | 0 |
 
+## Step time rose with step index
+
+In all six runs, later steps were slower. Median step time (ms) by quarter of
+the 100 measured samples, and the least-squares slope over them:
+
+| Run | 1-25 | 26-50 | 51-75 | 76-100 | Slope (ms per step) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 28.150 | 30.437 | 34.162 | 38.354 | 0.130 |
+| A2 | 26.881 | 32.832 | 36.417 | 39.962 | 0.192 |
+| A3 | 27.593 | 30.150 | 33.531 | 37.808 | 0.124 |
+| B1 | 27.645 | 31.230 | 34.412 | 36.624 | 0.125 |
+| B2 | 28.520 | 31.686 | 34.687 | 38.405 | 0.126 |
+| B3 | 27.287 | 31.029 | 33.609 | 37.289 | 0.129 |
+
+The p50, p99, max and 0/100 missed figures therefore apply only to this
+120-step history (20 warmup + 100 measured). They are not a steady per-step
+cost and say nothing about longer-running coglets. The cause was not isolated;
+growth with accumulated journal or WAL history is an untested hypothesis.
+Follow-up card `97889789ef7f4b039be94188870613b2` tracks measuring step time
+against history length.
+
 ## Host and load
 
 Both sets ran in unprivileged containers on virtualized Linux x86_64 (Intel
@@ -38,8 +59,9 @@ which identifies that run and not a durable machine.
   was still about 8. Set B is the better-characterized set, not an isolated
   benchmark host.
 
-The probe's scratch WAL was under `/tmp` on the container's overlay root. The
-backing storage and its flush behavior were not characterized.
+The probe's scratch WAL was under `/tmp`. For set B, the host record shows the
+container's overlay root; set A's mount line is blank. The backing storage and
+its flush behavior were not characterized.
 
 ## Commands
 
@@ -47,9 +69,11 @@ backing storage and its flush behavior were not characterized.
 (binary SHA256
 `b5230ad569fee19b9d1d4d76ff2498ed34f81d21501e38094b2b833ecc8127db`; the binary
 is not committed). It was built in a separate container from the runs.
-[SHA256SUMS](SHA256SUMS) covers the scripts, samples and reports. The image has no Rust or C toolchain, so the script downloads
-rustc/cargo 1.100.0 and conda-forge gcc 16.2.0 and cmake 4.5.1, and sets the
-dynamic linker and rpath for that image. The Cargo command was:
+[SHA256SUMS](SHA256SUMS) covers the scripts, samples, reports, host records and
+stderr files. The image has no Rust or C toolchain, so the script downloads
+rustc/cargo 1.100.0 and the then-current conda-forge gcc and cmake (16.2.0 and
+4.5.1 as observed at build time; the script does not pin them or micromamba),
+and sets the dynamic linker and rpath for that image. The Cargo command was:
 
 ```sh
 cargo build --release --locked -p coglet-runtime --features native-engine --example step_cost_probe
@@ -63,12 +87,19 @@ step_cost_probe --out runN.jsonl --warmup 20 --steps 100 --rate-hz 10
 python3 -B -m tools.offline cost step runN.jsonl --json --expected-steps 100
 ```
 
-Set A used an earlier version of that script, which differed in using `awk` and
+Set A used an earlier version of that script, which is not committed. It
+differed in using `awk` and
 `sed` for the load wait, CPU-busy and mount lines. The image has no
 `hostname`, so both supplied a shim that returns `uname -n`.
 
 ## Limits
 
+- The `source_commit` field in the samples is `git rev-parse HEAD` of the
+  checkout present at run time (for set B, the fresh clone made by the run
+  script), not proof of what was compiled. The link from binary to source rests
+  on `build.sh`, which checks out that commit. No build log is committed, the
+  run script does not check the binary hash, and the committed files do not
+  show that the build checkout was clean.
 - These runs do not explain the earlier dev-profile run (step p50 118.644 ms,
   98/100 missed). Commit, host, load, toolchain and profile all differ.
 - Internal phases are unavailable (`phases_ns` is empty).

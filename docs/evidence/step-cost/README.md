@@ -83,6 +83,11 @@ slots. Step p50 was 31.958 to 34.633 ms, p99 37.973 to 44.861 ms and max
 48.677 ms or less. The synthetic 10 Hz miss above did not recur. The runs do
 not isolate why, and they do not qualify any other rate or workload.
 
+Step time rose with step index in all six runs (median 26.9 to 28.5 ms over
+measured samples 1-25, 36.6 to 40.0 ms over samples 76-100). These figures apply
+only to a 120-step history; longer-run behavior is unmeasured and the cause was
+not isolated.
+
 ## Bounded evidence disposition
 
 The 2026-12-14 bounded-work ruling on evidence card
