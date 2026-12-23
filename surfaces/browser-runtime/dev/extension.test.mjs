@@ -259,7 +259,14 @@ await check("a task for Chrome comes out, and its result goes back through a new
 await check("a long answer fits", async () => {
   answers.push("word ".repeat(6000));
   await submit({ text: "Tell me a lot", voice: false, time: "now" });
-  assert.match((await told("say")).say, /^(word ){3000}/);
+  assert.match((await told("say")).say, /^(word ){3000}.*…$/);
+});
+await check("a question that cannot be read gets an answer, and the next one works", async () => {
+  await submit({ text: "half \ud83d", voice: false, time: "now" });
+  assert.match((await told("trouble")).trouble, /could not read/);
+  answers.push("Here I am.");
+  await submit({ text: "And now?", voice: false, time: "now" });
+  assert.equal((await told("say")).say, "Here I am.");
 });
 await check("once the sign-in is over it says so, and stops", async () => {
   expired = true;

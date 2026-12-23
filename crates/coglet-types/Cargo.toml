@@ -13,7 +13,9 @@ regex = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Guest validation cannot seed randomized caches from forbidden WASI imports.
-regex = { version = "1", default-features = false, features = ["unicode"] }
+# Every guest carries these tables: `\d`, `\s` and `\w`, but not `\p` or case. A Wasm host that validates
+# catalogs adds `unicode` itself.
+regex = { version = "1", default-features = false, features = ["unicode-perl"] }
 
 [dependencies]
 ciborium = "0.2"

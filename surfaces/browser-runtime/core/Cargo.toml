@@ -12,6 +12,9 @@ crate-type = ["cdylib", "rlib"]
 coglet-engine = { path = "../../../crates/coglet-engine" }
 coglet-graph = { path = "../../../crates/coglet-graph", default-features = false }
 coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["portable-engine"] }
+# A catalog's patterns match here as on every other host. coglet-types leaves
+# out the tables for `\p` and case in Wasm, to keep guests small.
+regex = { version = "1", default-features = false, features = ["unicode"] }
 serde_json = "1"
 wasm-encoder = { version = "=0.245.1", features = ["wasmparser"] }
 wasmparser = "=0.245.1"

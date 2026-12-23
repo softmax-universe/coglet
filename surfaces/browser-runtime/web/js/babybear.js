@@ -351,11 +351,12 @@ class Babybear extends HTMLElement {
   }
 
   #submit(what) {
-    const made = (page) => JSON.stringify({ ...what, page, cogent: this.#cogent });
     // Half an emoji, where something was cut, or a longer page would keep it from arriving.
-    let page = what.page?.toWellFormed(), over;
+    const whole = (_, value) => typeof value === "string" ? value.toWellFormed() : value;
+    const made = (page) => JSON.stringify({ ...what, page, cogent: this.#cogent }, whole);
+    let page = what.page ?? undefined, over;
     while (page && (over = new TextEncoder().encode(made(page)).length - MOST_SUBMITTED) > 0) {
-      page = page.slice(0, -Math.ceil(over / 3)).toWellFormed();
+      page = page.slice(0, -Math.ceil(over / 3));
     }
     emit("page.submit", { target: "babybear", text: made(page) });
   }
