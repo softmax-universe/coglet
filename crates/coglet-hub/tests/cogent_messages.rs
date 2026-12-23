@@ -43,6 +43,10 @@ fn with_children(count: u32) -> Value {
 /// Run the real `--router-service` startup with `namespace` as its file. The
 /// device identity is missing, so a valid file fails later, at identity load.
 fn start(namespace: &Value) -> String {
+    start_with(namespace, |_| {})
+}
+
+fn start_with(namespace: &Value, configure: impl FnOnce(&mut Value)) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cogent.json");
     std::fs::write(&path, namespace.to_string()).unwrap();
