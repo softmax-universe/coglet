@@ -33,6 +33,22 @@ final class UpdateAudioDeferral {
         return true
     }
 
+    /// Always takes the handoff, then resumes once nothing has been active for `quiet`.
+    func postponeUntilQuiet(for quiet: Duration, poll: Duration = .seconds(1), _ resume: @escaping () -> Void) {
+        if continuation != nil { return }
+        continuation = resume
+        waiter = Task { [weak self] in
+            let clock = ContinuousClock()
+            var quietSince = clock.now
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: poll) } catch { return }
+                guard let self else { return }
+                if self.audioIsActive() { quietSince = clock.now }
+                else if clock.now - quietSince >= quiet, self.resumeIfIdle() { return }
+            }
+        }
+    }
+
     func reset() {
         waiter?.cancel()
         waiter = nil
@@ -53,6 +69,9 @@ enum SignedUpdatePolicy {
 @MainActor final class UpdateAvailability: NSObject, SPUUpdaterDelegate {
     var changed: ((Bool) -> Void)?
     let installation = UpdateAudioDeferral()
+    /// Holds an automatically downloaded update until the person is not using Softmax.
+    let automaticInstallation = UpdateAudioDeferral()
+    var quietBeforeAutomaticInstall = Duration.seconds(60)
     private var verifiedUpdate = false
     private(set) var installationToken: UUID?
 
@@ -61,11 +80,14 @@ enum SignedUpdatePolicy {
         try SignedUpdatePolicy.requireVerifiedFeed(item.signingValidationStatus)
     }
 
-    // Sparkle calls this after preparing an automatic update. Retain its
-    // immediate-install handoff only when audio is active.
+    // Sparkle calls this after preparing an automatic update, only for people who
+    // chose automatic installs. A menu bar app rarely quits, so waiting for a quit
+    // would strand the update. Take the handoff and relaunch once Softmax is quiet;
+    // quitting first still installs it. The audio gates below apply as well.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock install: @escaping () -> Void) -> Bool {
-        installation.postponeIfActive(install)
+        automaticInstallation.postponeUntilQuiet(for: quietBeforeAutomaticInstall, install)
+        return true
     }
 
     // Sparkle 2.10.1 calls this before it sends the installer its finish-stage
@@ -103,6 +125,7 @@ enum SignedUpdatePolicy {
     }
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         installation.reset()
+        automaticInstallation.reset()
         verifiedUpdate = false
         installationToken = nil
         changed?(false)
@@ -110,6 +133,7 @@ enum SignedUpdatePolicy {
     }
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         installation.reset()
+        automaticInstallation.reset()
         verifiedUpdate = false
         installationToken = nil
         command.finishedCycle()
@@ -137,8 +161,9 @@ final class UpdateController: ObservableObject {
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
     }
 
-    func start(audioIsActive: @escaping () -> Bool) {
+    func start(audioIsActive: @escaping () -> Bool, inUse: @escaping () -> Bool) {
         availability.installation.audioIsActive = audioIsActive
+        availability.automaticInstallation.audioIsActive = inUse
         if enabled { controller.startUpdater() }
     }
 

@@ -264,6 +264,26 @@ workflow uploads and downloads the dedicated feed asset and byte-compares it.
 The feed is public and needs no GitHub credentials in the client. Before the first
 stable release, the stable-feed URL is intentionally unavailable; RC users can
 manually test their release's appcast but are not silently enrolled in a beta feed.
+### Following every build (opt-in preview feed)
+
+Every release, including RCs, also advances the public preview feed at
+`https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml`.
+A Mac follows it only after its user opts in with Softmax quit:
+
+```sh
+defaults write com.softmax.app SUFeedURL -string \
+  'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml'
+defaults write com.softmax.app SUEnableAutomaticChecks -bool YES
+defaults write com.softmax.app SUAutomaticallyUpdate -bool YES
+defaults write com.softmax.app SUScheduledCheckInterval -int 3600
+```
+
+Softmax then checks hourly, downloads a newer build, verifies the same feed, archive
+and Developer ID signatures as a stable update, and relaunches itself. With automatic
+installs on (either feed), the relaunch waits until Softmax has been out of use for 60
+seconds: no turn, audio, pending send or focused window. Quitting first also
+installs it. To leave the preview feed, delete those four keys.
+
 ### Isolated installed-update acceptance (RC2 or later)
 
 Use Sparkle 2.10.1's existing **per-user `SUFeedURL` preference**, not a modified

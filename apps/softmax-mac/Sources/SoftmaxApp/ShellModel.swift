@@ -356,6 +356,10 @@ final class ShellModel: ObservableObject {
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }
+    /// A restart now would interrupt the person: a turn, a send, or a focused Softmax window.
+    var isInUse: Bool {
+        updateAudioIsActive || [.listening, .thinking, .speaking].contains(state) || sendingText || NSApp.isActive
+    }
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
     var onProactiveFaceActivity: (() -> Void)?
@@ -588,7 +592,8 @@ final class ShellModel: ObservableObject {
                 } else { self.receiveHubTurnEvent(event) }
             }
         }
-        updates.start { [weak self] in self?.updateAudioIsActive == true }
+        updates.start(audioIsActive: { [weak self] in self?.updateAudioIsActive == true },
+                      inUse: { [weak self] in self?.isInUse == true })
     }
 
     func refreshPermissions() {
