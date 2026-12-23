@@ -622,10 +622,10 @@ impl coglet_runtime::router_service::Composition for Host {
         self.prepare_local_receivers()
     }
     #[cfg(feature = "private-ownership-foundation")]
-    fn retained_ingress(&self) -> Option<(String, String)> {
+    fn retained_ingress(&self) -> Option<(String, String, String)> {
         let prepared = self.prepared.lock().ok()?;
         let config = prepared.as_ref()?.settings.conversation.as_ref()?;
-        Some((config.owner.clone(), config.source.clone()))
+        Some(config.retained())
     }
     fn entry_authorities(
         &self,

@@ -109,9 +109,9 @@ pub trait Composition: Send + Sync {
     fn browser_original(&self) -> Option<(crate::browser_work::BrowserBinding, String)> {
         None
     }
-    /// The `(target, source)` whose queued private ingress recovery keeps.
+    /// The `(target, source, holder)` whose queued private ingress recovery keeps.
     /// Every other retained grant is discarded before its target can run.
-    fn retained_ingress(&self) -> Option<(String, String)> {
+    fn retained_ingress(&self) -> Option<(String, String, String)> {
         None
     }
     fn run_connected(

@@ -351,7 +351,7 @@ impl SurfaceSession {
     /// so queued private events survive disconnect and restart until it
     /// expires or the source gets a newer epoch.
     #[cfg(feature = "private-ownership-foundation")]
-    pub fn retain_grant(&self, coglet: &str, now: u64) -> Result<()> {
+    pub fn retain_grant(&self, coglet: &str, holder: &str, now: u64) -> Result<()> {
         let grant = self.grants.get(coglet).ok_or("permission_denied")?;
         let remaining = grant["expires"]
             .as_u64()
@@ -364,7 +364,7 @@ impl SurfaceSession {
             .ok_or("permission_denied")?
             .lock()
             .map_err(|_| "runtime service poisoned")?
-            .retain_surface_grant(self.surface(), self.epoch, expires, grant.clone())
+            .retain_surface_grant(self.surface(), self.epoch, expires, grant.clone(), holder)
     }
     /// Reinstall the retained grant at its original epoch and expiry, after
     /// hello and capabilities. `false`: there is none still current, so the

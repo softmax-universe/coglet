@@ -523,10 +523,17 @@ async fn a_queued_send_survives_a_runtime_reopen() {
     server.shutdown().await;
 
     // Recovery with the same mapping keeps the queue; without it, it discards.
-    let keep = Some((config.owner.clone(), config.source.clone()));
-    second.recover_running_retaining(keep).await.unwrap();
+    second
+        .recover_running_retaining(Some(config.retained()))
+        .await
+        .unwrap();
     assert_eq!(queued(&second), 1);
-    second.recover_running().await.unwrap();
+    // The actor is part of the mapping.
+    let (owner, source, actor) = config.retained();
+    second
+        .recover_running_retaining(Some((owner, source, format!("{actor}-other"))))
+        .await
+        .unwrap();
     assert_eq!(queued(&second), 0);
 }
 

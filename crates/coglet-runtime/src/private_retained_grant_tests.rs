@@ -5,7 +5,7 @@ fn retained(node: &Node) -> SurfaceSession {
     let session = node.connect(5, true);
     node.admit(&session, &start(1)).unwrap();
     node.admit(&session, &position(2)).unwrap().unwrap();
-    session.retain_grant(&node.coglet, NOW).unwrap();
+    session.retain_grant(&node.coglet, "actor", NOW).unwrap();
     assert_eq!(node.lock().state.private_events.len(), 2);
     session
 }
@@ -35,9 +35,37 @@ fn retained_disconnect_keeps_only_the_queue_across_reopen() {
     node.reopen();
     assert_eq!(node.lock().queued(), 2);
     assert!(node.lock().state.retained_grants.contains_key(&src()));
-    node.lock().revoke_retained_grants(Some(&src())).unwrap();
+    node.lock()
+        .revoke_retained_grants(Some((&src(), "actor")))
+        .unwrap();
     assert_eq!(node.lock().queued(), 2);
     node.lock().revoke_retained_grants(None).unwrap();
+    discarded(&mut node);
+}
+
+#[test]
+fn retained_grant_is_bound_to_its_holder() {
+    let mut node = Node::owner(&id("coglet", 10), &["speech.position", "speech.start"]);
+    drop(retained(&node));
+    node.lock()
+        .revoke_retained_grants(Some((&src(), "other")))
+        .unwrap();
+    discarded(&mut node);
+}
+
+#[test]
+fn retained_grant_does_not_survive_a_boot_change() {
+    let mut node = Node::owner(&id("coglet", 10), &["speech.position", "speech.start"]);
+    drop(retained(&node));
+    node.reopen();
+    {
+        let mut guard = node.lock();
+        assert_eq!(guard.queued(), 2);
+        guard.test_clock_sample = Some(Arc::new(|| Ok(("boot-a".into(), 0))));
+        guard.supervised_now().unwrap();
+        guard.test_clock_sample = Some(Arc::new(|| Ok(("boot-b".into(), 5))));
+        assert!(guard.fence_changed_boot_for_local_restart().unwrap());
+    }
     discarded(&mut node);
 }
 

@@ -10,12 +10,12 @@ impl DeviceHandler {
     }
 
     /// [`Self::recover_running`] for a host that still maps `keep`'s
-    /// `(target, source)`. Every other retained ingress grant and its queue are
+    /// `(target, source, holder)`. Every other retained ingress grant and its queue are
     /// discarded before that target can run or expose an adapter.
-    pub async fn recover_running_retaining(&self, keep: Option<(String, String)>) -> Result<()> {
+    pub async fn recover_running_retaining(&self, keep: Option<(String, String, String)>) -> Result<()> {
         for coglet in self.all_target_ids()? {
-            let kept = keep.as_ref().filter(|(target, _)| *target == coglet);
-            let kept = kept.map(|(_, source)| source.clone());
+            let kept = keep.as_ref().filter(|(target, ..)| *target == coglet);
+            let kept = kept.map(|(_, source, holder)| (source.clone(), holder.clone()));
             let handler = self.clone();
             let target = coglet.clone();
             let opened = tokio::task::spawn_blocking(move || -> Result<_> {
@@ -68,7 +68,7 @@ impl DeviceHandler {
                 service
                     .lock()
                     .map_err(|_| "unavailable")?
-                    .revoke_retained_grants(kept.as_deref())?;
+                    .revoke_retained_grants(kept.as_ref().map(|(s, h)| (s.as_str(), h.as_str())))?;
                 let _ = &kept;
                 let locked = service.lock().map_err(|_| "unavailable")?;
                 let identity = locked

@@ -58,6 +58,11 @@ fn service_uid() -> u32 {
 }
 
 impl Config {
+    /// What queued sends stay bound to across restarts.
+    pub(super) fn retained(&self) -> (String, String, String) {
+        (self.owner.clone(), self.source.clone(), self.actor.clone())
+    }
+
     /// The source and owner must be dedicated: a Work target's queue admits
     /// only Work events.
     pub(super) fn check(&self, work: &[TargetSettings]) -> Result<(), String> {
@@ -169,7 +174,7 @@ impl Owner {
                 now,
                 json!({"type":"grants","body":{"epoch":epoch,"entries":[{"coglet":self.config.owner,"operations":EVENTS,"resources":[],"expires":expires}],"correlation_id":"c".repeat(32)}}),
             )?;
-            s.retain_grant(&self.config.owner, now)
+            s.retain_grant(&self.config.owner, &self.config.actor, now)
                 .map_err(|_| Error::Unavailable)?;
         }
         Ok(s)
@@ -262,8 +267,7 @@ impl Owner {
                 .runtime
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .private_ingress_outcome(&self.config.source, SEND, request)
-                .is_some()
+                .private_ingress_admitted(&self.config.source, SEND, request)
         {
             return Err(Error::Denied);
         }

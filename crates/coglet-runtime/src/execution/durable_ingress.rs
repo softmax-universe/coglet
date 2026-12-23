@@ -14,6 +14,8 @@ pub(super) struct RetainedGrant {
     /// Runtime logical time. Resuming never moves it.
     expires: u64,
     grant: Value,
+    /// Whom the host admits for. Recovery under anyone else discards.
+    holder: String,
 }
 
 /// What the WAL shows about one admitted private event.
@@ -54,14 +56,26 @@ impl RuntimeService {
         Ok(())
     }
 
-    /// Discard every retained grant, and what it kept, except `keep`'s.
+    /// State without any retained grant or what it kept.
+    pub(super) fn without_retained_grants(state: &ServiceState) -> Result<ServiceState> {
+        let mut next = state.clone();
+        for (source, r) in &state.retained_grants {
+            if let Some(purged) = Self::purged_surface_state(&next, source, r.epoch, false)? {
+                next = purged;
+            }
+        }
+        Ok(next)
+    }
+
+    /// Discard every retained grant, and what it kept, except the one for
+    /// `keep`'s `(source, holder)`.
     #[cfg(feature = "private-ownership-foundation")]
-    pub(crate) fn revoke_retained_grants(&mut self, keep: Option<&str>) -> Result<()> {
+    pub(crate) fn revoke_retained_grants(&mut self, keep: Option<(&str, &str)>) -> Result<()> {
         let stale: Vec<_> = self
             .state
             .retained_grants
             .iter()
-            .filter(|(source, _)| keep != Some(source.as_str()))
+            .filter(|(source, r)| keep != Some((source.as_str(), r.holder.as_str())))
             .map(|(source, r)| (source.clone(), r.epoch))
             .collect();
         for (source, epoch) in stale {
@@ -77,6 +91,7 @@ impl RuntimeService {
         epoch: u64,
         expires: u64,
         grant: Value,
+        holder: &str,
     ) -> Result<()> {
         if epoch == 0
             || self.surface_epoch(surface) != epoch
@@ -91,6 +106,7 @@ impl RuntimeService {
                 epoch,
                 expires,
                 grant,
+                holder: holder.to_owned(),
             },
         );
         self.commit_dispatch(next)
@@ -103,6 +119,17 @@ impl RuntimeService {
             .get(surface)
             .filter(|r| r.epoch == epoch && self.surface_epoch(surface) == epoch)
             .map(|r| (r.expires, r.grant.clone()))
+    }
+
+    /// Whether `source` ever admitted a `kind` event with this
+    /// `payload.request_id`.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn private_ingress_admitted(&self, source: &str, kind: &str, request_id: &str) -> bool {
+        self.state.private_ingress_receipts.values().any(|r| {
+            r.source == source
+                && r.event["kind"] == kind
+                && r.event["payload"]["request_id"] == request_id
+        })
     }
 
     #[cfg(feature = "private-ownership-foundation")]

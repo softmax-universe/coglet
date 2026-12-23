@@ -904,13 +904,13 @@ owner's WAL. A queued event that no step has attempted survives a host stop,
 restart and a replaced source session: the next session resumes the same grant
 epoch and expiry. It is still discarded when a newer grant epoch is installed
 for the source, the grant is killed, the owner binding changes, or the grant
-expires. Resuming never extends the grant. It lasts 365 days, and the host
+expires. A reboot fence (ADR-0070) discards it too. Resuming never extends the grant. It lasts 365 days, and the host
 starts a new epoch only when none is current, so restart it after expiry. A
 discarded event is not re-sent: send it again under a new operation ID and a
 new `request_id`. A `chat_send` that reuses an admitted `request_id` fails with
 `permission_denied`. Disconnect still revokes everything else the session held;
 only the queue and its grant outlive it. A host started without `conversation`,
-or with another `owner` or `source`, discards the old grant and its queue during
+or with another `owner`, `source` or `actor`, discards the old grant and its queue during
 recovery, before that target can run. A target that is no longer pinned is not
 opened, so its queue is held: pinning it again with the same mapping before the
 grant expires resumes it, and with any other mapping discards it. Starting
@@ -951,8 +951,8 @@ Tool updates are not returned. A `messaging.chat_message` sent by the client has
 no `request_id`, so it gets no receipt.
 
 If the configured Work peer ends and `conversation` is set, the host closes its
-Work listener, logs the reason and keeps serving conversation until it is
-stopped. It then exits with that reason. Restart it to resume Work.
+Work listener, logs the reason and keeps serving conversation until the host
+stops it, which includes its hub session ending. Restart it to resume Work.
 
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,
