@@ -622,6 +622,10 @@ fn serve_session_until(
                     std::thread::sleep(Duration::from_millis(1));
                     now = session.transport_now(clock)?;
                     session.tick(now);
+                    // A full inbox drains only when a step runs.
+                    if session.has_staged_inbox() {
+                        session.pump_dispatch(now)?;
+                    }
                 }
                 1 => return Err("surface backpressure deadline".into()),
                 _ => return Err("fatal surface message".into()),
