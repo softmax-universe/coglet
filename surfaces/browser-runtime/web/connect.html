@@ -15,15 +15,17 @@
   #says { margin: 0; padding: .5rem .75rem; border-radius: .75rem; overflow-wrap: anywhere; }
   #says:empty { display: none; }
   /* The look of the floating bear, but in the frame's flow, which gives the frame its size. */
-  coglet-babybear { position: static; width: 100%; }
+  coglet-babybear { position: static; z-index: auto; width: 100%; }
   #wake { all: unset; cursor: pointer; border-radius: 50%; filter: drop-shadow(0 0 3px #9c8fc21a) drop-shadow(0 7px 12px #0006); }
   #wake canvas { display: block; width: 120px; height: 120px; transform: scale(1.12); }
-  :focus-visible { outline: 2px solid; }
+  /* Seen on light and on dark sites. */
+  #wake:focus-visible, #offers :focus-visible { outline: 2px solid #fff; box-shadow: 0 0 0 4px #222; }
   button { font: inherit; cursor: pointer; }
-  /* Beside the bear, which is 120px wide. */
-  #offers { position: absolute; left: 0; bottom: .25rem; max-width: calc(100% - 130px); display: grid; justify-items: start; gap: .4rem; }
+  #offers { justify-self: start; display: grid; justify-items: start; gap: .4rem; }
+  /* Beside the bear, which is 120px wide, while there is one. */
+  :is(#wake, coglet-babybear):not([hidden]) ~ #offers { position: absolute; left: 0; bottom: .25rem; max-width: calc(100% - 130px); }
   #offers button { padding: .3rem .75rem; border: 0; border-radius: 1rem; font-size: .8rem; text-align: left; }
-  #offers #adopt { background: #222; color: #fff; font-size: .95rem; }
+  #offers #adopt { background: #222; color: #fff; border: 1px solid #fff6; font-size: .95rem; }
   #offers #hide { padding: 0; width: 1.5rem; height: 1.5rem; text-align: center; }
 </style>
 <main>
