@@ -20,7 +20,8 @@ entry in it is 30 days old. It looks only in the folder named now, so if you tur
 the log off or name another folder, delete the old files yourself.
 
 A slow or failing disk never delays a request. Entries are lost instead, and the
-hub says so on its error output.
+hub says so on its error output. A request that is running when Softmax is closed
+is logged as far as it got. One that is running when the hub crashes is lost.
 
 ## What a line holds
 
@@ -29,7 +30,7 @@ hub says so on its error output.
 | `at`, `ms`, `turn` | When the request began, how long it took, its ID |
 | `source`, `heard`, `text` | Voice or text, the words received, and the words after transcript cleaning |
 | `route`, `app_in_front` | Which part answered, and the app that was in front |
-| `outcome` | `done`, `failed`, `cancelled`, `timed_out`, `no_route`, `too_many_turns`, `stale` or `not_finished` |
+| `outcome` | `done`, `failed`, `cancelled` (stopped, or Softmax was closed), `timed_out`, `no_route`, `too_many_turns`, `stale`, `interrupted` (still running when the hub stopped) or `not_finished` |
 | `reply`, `error`, `planner_error` | What it said, or why it could not |
 | `steps` | In order: `context` (what the model was offered), `model` (one per model call, with tokens and time), `tool` (arguments and the result the model saw), `tool_failed`, `model_refused` and `look_first` (a reply that asked which page was meant, sent back to the model). A task done by the coglets in Chrome adds a `chrome` step for each operation, before the `tool` step for the whole task, and `chrome_failed` if it ended without an answer |
 

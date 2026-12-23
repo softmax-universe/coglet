@@ -233,6 +233,17 @@ async fn naming_chrome_beats_the_game_in_front() {
     play(&mut game, &turn).await;
     assert_eq!(finish(&mut c, "plain").await, "On it.");
 
+    // Softmax is closed before this one is answered. It is in the log at once.
+    say(&mut c, "cut", "Mine some gold").await;
+    assert_eq!(frame(&mut game).await["text"], "Mine some gold");
+    runtime.log_interrupted();
+    let cut = std::fs::read_dir(logs.path())
+        .unwrap()
+        .flat_map(|f| std::fs::read_to_string(f.unwrap().path()))
+        .find(|t| t.contains("Mine some gold"))
+        .unwrap();
+    assert!(cut.contains("\"interrupted\""), "{cut}");
+
     c.connection.close(0u32.into(), b"done");
     accept.await.unwrap();
     runtime.shutdown().await;
@@ -247,12 +258,12 @@ async fn naming_chrome_beats_the_game_in_front() {
             .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
             .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
             .collect();
-        if turns.len() == 4 {
+        if turns.len() == 5 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(turns.len(), 4);
+    assert_eq!(turns.len(), 5);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];

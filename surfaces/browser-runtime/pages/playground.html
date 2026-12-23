@@ -185,8 +185,9 @@
   #hat { position: fixed; right: calc(var(--edge) + 20px + var(--bear) / 2); bottom: calc(44px + var(--bear) * .84); width: 0; z-index: 202; transform-origin: 0 60px; }
   .home #hat { bottom: calc(12px + var(--bear) * .84); }
   .thing.worn { position: absolute; left: 0 !important; top: auto !important; bottom: 0; width: 74px; min-width: 0; transform: translate(-50%, 18%); z-index: 1 !important; filter: drop-shadow(0 3px 3px #0005); }
-  /* Who has a bear already sees none here, and nothing before that is known. */
-  body:not([data-bear=theirs]) .theirs, [data-bear=theirs] .ours, body:not([data-bear]) #title { display: none !important; }
+  /* Who has a bear already sees none here, and nothing before that is known. What is
+     shared shows also if that bear speaks for this page's Cogent. */
+  body:not([data-bear=theirs]) .theirs, [data-yours] .theirs, [data-bear=theirs] .ours, [data-bear=theirs]:not([data-yours]) .shared, body:not([data-bear]) #title { display: none !important; }
   body:not([data-bear]) #box { visibility: hidden; }
   #hand > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; margin-top: 2rem; }
   #hand label { display: block; font: 500 .85rem var(--mono); color: var(--muted); }
@@ -218,7 +219,7 @@
 <body>
 <header>
   <a href="https://softmax.com/"><img src="LOGO" alt="">softmax</a>
-  <button class="quiet stranger ours" id="have" type="button">I have a Cogent</button>
+  <button class="quiet stranger shared" id="have" type="button">I have a Cogent</button>
 </header>
 <main>
   <section id="world" aria-label="A small world to play in">
@@ -227,10 +228,10 @@
     <div id="title">
       <h1 class="stranger theirs" data-words="theirs sign">Your bear can play here.</h1>
       <p class="stranger theirs" data-words="theirs intro">You already have one, in the corner of your screen. Move things and change the sky yourself, or ask your bear: “Make it snow in this playground”, or “Make a face out of the toys, up in the sky”.</p>
-      <h1 class="stranger ours" data-words="ours sign">This bear needs a home.</h1>
-      <p class="stranger ours" data-words="ours intro">It is a Cogent, an AI companion by Softmax. Move things, change the sky, or tell it to. It sees what you do here, and it can reach everything you can.</p>
+      <h1 class="stranger shared" data-words="ours sign">This bear needs a home.</h1>
+      <p class="stranger shared" data-words="ours intro">It is a Cogent, an AI companion by Softmax. Move things, change the sky, or tell it to. It sees what you do here, and it can reach everything you can.</p>
       <h1 class="owner" data-name="Your Cogent"></h1>
-      <p class="owner ours" data-words="home intro">lives here now, and remembers you.</p>
+      <p class="owner shared" data-words="home intro">lives here now, and remembers you.</p>
       <p class="owner theirs">is having a nap, because your other bear is here. That one can play with everything, just ask it.</p>
       <button class="original quiet" type="button" data-of="world" hidden>Show the original words</button>
       <div id="try" class="ours" aria-label="Things to ask for">
@@ -270,7 +271,7 @@
   <section id="reading">
     <h2 data-words="page reading">Read something together</h2>
     <p class="lead theirs">Open a text or paste your own, and ask your bear about it.</p>
-    <p class="lead ours">Open a text or paste your own. Your Cogent reads what is open here when you talk to it, and yours only then. It can mark the good parts, pin notes, and rewrite or translate it.</p>
+    <p class="lead shared">Open a text or paste your own. Your Cogent reads what is open here when you talk to it, and yours only then. It can mark the good parts, pin notes, and rewrite or translate it.</p>
     <div>
       <div>
         <div id="titles"></div>
@@ -290,7 +291,7 @@
       </div>
     </div>
   </section>
-  <section id="papers" class="ours">
+  <section id="papers" class="shared">
     <form class="paper" onsubmit="return false">
       <h2>Adoption papers</h2>
       <label>What will you call it?<input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="A good name"></label>
@@ -302,7 +303,7 @@
       <p class="small">If nobody adopts it, a visitor's Cogent is deleted about a week after the last visit.</p>
     </form>
   </section>
-  <section id="homes" class="ours">
+  <section id="homes" class="shared">
     <h2>Where <span data-name="your Cogent"></span> can live</h2>
     <p class="lead">For now it lives on this page. It would like to come along.</p>
     <ol>
