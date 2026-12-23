@@ -33,7 +33,8 @@ them at all. The causes were in several places:
   its text looks like one. A page in another language, or one that names none and shows no
   sign of English, keeps all dialogs closed, because the words can't be judged there.
 - In a dialog with something at stake the rule is the other way round: only a fixed list of
-  names works, for leaving it and for choosing a day, size, color or filter. Before, no
+  names works, for leaving it, for choosing a day, size, color or filter, and for details.
+  Options, tabs, ticks and toggles work unless their name has an action word. Before, no
   button in a dialog worked, so an unknown name there must stay refused.
 - After each batch of steps the planner is told to do what is still open, not to offer it.
 
