@@ -172,3 +172,40 @@ Each slice works on its own. They are separate because together they would excee
 | --- | --- | --- | --- | --- |
 | 1 | Names and addressed messages between coglets on one runtime (A to C and E; a file with `routes` is refused; `<= 1,500` LOC) | `rust_runtime`, `spec_docs` | none | The section 3 command passes with every case not marked slice 2. |
 | 2 | Route tables that target names, and messages without `to` (D; `<= 1,500` LOC) | `rust_runtime`, `spec_docs` | Slice 1 | The whole section 3 command passes. |
+
+## 6. Delivery Record
+
+[`spec/cogent-namespace.md`](../../../spec/cogent-namespace.md) is the normative
+text. It also records the choices this document left open.
+
+| Slice | Delivered by | Contents |
+| --- | --- | --- |
+| 1a | [PR 1512](https://github.com/softmax-universe/coglet/pull/1512) | Operator file, address resolution (A, B), `spec/cogent-namespace.md` and its link from `spec/hub-protocol.md` |
+| 1b | [PR 1553](https://github.com/softmax-universe/coglet/pull/1553) | Delivery and the local router (C, E) |
+| 2 | [PR 1569](https://github.com/softmax-universe/coglet/pull/1569) | Route tables and messages without `to` (D) |
+
+Slice 1 landed as two PRs. Each PR is under 1,500 changed lines; 1a and 1b
+together are over it. None of the three changes the root `Cargo.toml`, workflows
+or `conformance/`. The router's Store tables hold its actor ID, audit rows and
+route tables; none records who belongs to whom.
+
+The section 3 command exited 0 on Linux (x86_64, Rust 1.100.0) at `main`
+`b95152e7d850238a4e4a2710c63bbb12797f3adc`:
+
+| Test target | Passed |
+| --- | --- |
+| `coglet-types` `mail_routing` | 6 |
+| `coglet-runtime` `mail_routing` | 8 |
+| `coglet-hub` `cogent_messages` (all cases listed in section 3) | 13 |
+| `coglet-hub` `external_worker_routing` | 4 |
+| `coglet-fast-loop-reference` `concierge` | 14 |
+
+`check_structure.py` reported 0 findings and `check_file_loc.py` passed.
+
+Limits of this record:
+
+- Messages flow only under the `cogent-host` binary. Plain `cogletd` validates
+  the file but sends none.
+- No test drives a native guest through `cogent-host`; delivery is tested over
+  real `RuntimeService` journals.
+- Nothing here shows that any live host runs `cogent-host`.
