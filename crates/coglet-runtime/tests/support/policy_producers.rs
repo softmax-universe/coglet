@@ -600,7 +600,6 @@ impl Daemon {
     }
     async fn execute(&mut self, bundle: &PatchFixture) -> UnixStream {
         self.provision_speech_owner().await;
-        self.provision_speech_owner().await;
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
         let link =
