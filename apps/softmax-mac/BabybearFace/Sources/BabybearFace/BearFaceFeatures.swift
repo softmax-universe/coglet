@@ -79,59 +79,6 @@ extension BearFaceRig {
         }
     }
 
-    public static func drawBrows(_ g0: GraphicsContext, _ p: BearPose) {
-        if p.browOp < 0.01 { return }
-        var g = g0
-        g.opacity = min(1, p.browOp)
-        for sgn in [-1.0, 1.0] {
-            let x = sgn * 48 + p.gx * 0.5, y = -42 + p.browY + (sgn < 0 ? p.browLY : p.browRY)
-            let a = sgn * p.browAng * .pi / 180
-            let dx = cos(a) * 13, dy = sin(a) * 13
-            stroke(g, 7, BearPalette.brow) { $0.move(to: P(x - dx, y - dy)); $0.addLine(to: P(x + dx, y + dy)) }
-        }
-    }
-
-    public static func drawMouth(_ g: GraphicsContext, _ p: BearPose) {
-        let C = BearPalette.self
-        let x = p.mx, y = 50.0, w = p.mw, o = max(0, p.mo), c = p.mc
-        if p.mouth == "w" {
-            let k = 6 + 3 * c
-            stroke(g, 4.5, C.ink) {
-                $0.move(to: P(x - 15, y - 4)); $0.addQuadCurve(to: P(x, y - 3), control: P(x - 7.5, y + k))
-                $0.addQuadCurve(to: P(x + 15, y - 4), control: P(x + 7.5, y + k))
-            }
-            return
-        }
-        if p.mouth == "wavy" {
-            stroke(g, 4.5, C.ink) { path in
-                for i in 0...24 {
-                    let u = Double(i) / 24, xx = x - w / 2 + u * w, yy = y + sin(u * .pi * 4 + p.time * 10) * 3.2
-                    if i == 0 { path.move(to: P(xx, yy)) } else { path.addLine(to: P(xx, yy)) }
-                }
-            }
-            return
-        }
-        if o < 0.06 {
-            stroke(g, 4.5, C.ink) { $0.move(to: P(x - w / 2, y)); $0.addQuadCurve(to: P(x + w / 2, y), control: P(x, y + c * 16)) }
-            return
-        }
-        // Open mouth: smile curve on top; a rounded bottom whose depth tracks openness.
-        let H = 34 * o, top = (1 - max(0, c)) * H * 0.55 - min(0, c) * 10, smileDip = max(0, c) * 6
-        let half = w / 2
-        var m = Path()
-        m.move(to: P(x - half, y))
-        m.addCurve(to: P(x + half, y), control1: P(x - half * 0.6, y - top + smileDip), control2: P(x + half * 0.6, y - top + smileDip))
-        m.addCurve(to: P(x - half, y), control1: P(x + half * 1.05, y + H * 1.25), control2: P(x - half * 1.05, y + H * 1.25))
-        m.closeSubpath()
-        g.fill(m, with: .color(C.mouth))
-        g.stroke(m, with: .color(C.ink), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-        if p.tongue > 0.01 && o > 0.25 {
-            var t = g
-            t.clip(to: m)
-            ell(t, x, y + H * 0.95, half * 0.75, H * 0.45 * p.tongue + 2, C.tongue)
-        }
-    }
-
     // MARK: - named effects (phase-driven so they loop seamlessly within the expression duration)
 
     public static func drawFX(_ name: String, _ g0: GraphicsContext, _ p: BearPose) {
