@@ -197,6 +197,7 @@ def main():
                         loadTrends: async (window_) => {
                             asked.push(window_);
                             if (window_ === '6h') throw new Error('away');
+                            if (window_ === '24h') return { error: 'x' };
                             return { step, count: 20, end: at + step, now: at + step / 2, since: at - 5 * step, nodes: { a: { steps: Array(20).fill(3) } } };
                         } });
                     const kid = (id, n) => ({ id, label: id, kind: 'coglet', status: 'running', stats: { at: at + n * 5000, steps: 50 + n, failed: 0, busySeconds: n, waiting: 0 } });
@@ -212,9 +213,14 @@ def main():
                 spark.locator('.tp-grid').focus()
                 spark.keyboard.press('w')
                 expect(spark.locator('[data-window="6h"]')).to_have_attribute('aria-pressed', 'true')
-                spark.evaluate('poll(1)')  # the host has no answer, so the line has what the page saw
+                spark.evaluate('poll(1)')
+                expect(bars('a', 'rate')).to_have_count(0)  # the host did not say
+                spark.keyboard.press('w')
+                expect(spark.locator('[data-window="24h"]')).to_have_attribute('aria-pressed', 'true')
+                expect(spark.locator('.obs-error-banner')).to_have_count(0)  # an answer that makes no sense does no harm
+                spark.keyboard.press('w'); spark.keyboard.press('w')
                 expect(bars('a', 'rate')).to_have_count(2)
-                assert spark.evaluate('asked') == ['1h', '6h']
+                assert spark.evaluate('asked') == ['1h', '6h', '24h', '5m']
                 head = spark.locator('.tp-head [role="columnheader"]:has-text("STEP/M")')
                 wide = head.bounding_box()['width']
                 spark.keyboard.press('c')
@@ -227,7 +233,8 @@ def main():
                 expect(spark.locator('.tp-row[data-node-id="a"] .tp-cell.steps')).to_have_text('')
                 spark.keyboard.press('Escape')
                 expect(spark.locator('.tp-menu')).to_be_hidden()
-                assert spark.evaluate("localStorage.getItem('coglet-console-window')") == '6h'
+                assert spark.evaluate("document.activeElement.className") == 'tp-grid', 'back to where it was opened from'
+                assert spark.evaluate("localStorage.getItem('coglet-console-window')") == '1h'
                 assert spark.evaluate("JSON.parse(localStorage.getItem('coglet-console-columns')).rate") == 'line'
                 spark.close()
                 # A paused table still has rows that are gone, and they open nothing.

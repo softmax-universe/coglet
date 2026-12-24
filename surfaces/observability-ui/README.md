@@ -42,6 +42,7 @@ The history comes from the host if it has one: `options.loadTrends(window)` prom
 node id the growth of the counters below in each bar, and the most `waiting`, `tokensPerMin` and `rssBytes` were, oldest
 first; what is not in there was 0. `since` says from when on anything is known. It is asked again every 10 s to 60 s, only
 with an `update()` and only while the table is shown. Without it, or until it answers, the page has what it saw itself.
+The row of a folder adds up the bars, so for `waiting` and memory it can be more than there ever was at one moment.
 
 A node says
 what it did in `stats`; every field is optional, and a column that no node fills is not shown:

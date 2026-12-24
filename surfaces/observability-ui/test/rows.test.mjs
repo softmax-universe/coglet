@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSnapshot } from '../model.mjs';
-import { COLUMNS, NO_ROLE, Rates, Trends, bytes, clock, columnsFor, foldToFit, linesOf, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
+import { COLUMNS, NO_ROLE, Rates, Trends, bytes, clock, columnsFor, foldToFit, isHistory, linesOf, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
 
 const coglet = (id, stats, more = {}) => ({ id, label: id, kind: 'coglet', status: 'running', stats, ...more });
 const folder = (id, children, more = {}) => ({ id, label: id, kind: 'group', status: 'idle', children, ...more });
@@ -112,6 +112,17 @@ test('a line has rates, adds up a branch, and is empty where nothing is known', 
   assert.deepEqual(of('busy', 'a', false)[2], 0.1);
   assert.deepEqual(of('ms', 'f', true)[2], 1500, 'the time of all by the steps of all');
   assert.deepEqual(of('waiting', 'c', false), [null, 0, 0, 0]);
+});
+
+test('a line counts as its number does', () => {
+  const { rows } = polled([folder('f', [coglet('c', { steps: 1, busySeconds: 1, tokensPerMin: 5, tokensIn: 1 }), coglet('p', { busySeconds: 9 })])]);
+  const minute = nodes => linesOf({ step: 60_000, count: 1, end: HOUR, now: HOUR, since: 0, nodes }, rows);
+  const lines = minute({ c: { steps: [10], busySeconds: [1], tokensPerMin: [100], tokensIn: [100], unpriced: [2] }, p: { busySeconds: [60] } });
+  assert.deepEqual(lines.of(column('ms'), rows.get('f'), true), [100], 'the time of a program is not divided by the steps of others');
+  assert.deepEqual(lines.of(column('tokens'), rows.get('c'), false), [100], 'told twice, counted once');
+  assert.deepEqual([lines.unpriced(rows.get('f'), true), lines.unpriced(rows.get('p'), false)], [true, false]);
+  const good = { step: 1, count: 1, end: 1, now: 1, since: 0, nodes: {} };
+  assert.deepEqual([good, null, 'x', { error: 'x' }, { ...good, nodes: null }, { ...good, count: NaN }].map(isHistory), [true, false, false, false, false, false]);
 });
 
 test('a cost that lacks a price is never 0', () => {

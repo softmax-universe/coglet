@@ -11,7 +11,7 @@
  *   w               the next time window of the sparklines    c   what each column shows
  */
 import {
-  COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, columnsFor, foldToFit, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
+  COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, columnsFor, foldToFit, isHistory, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
 } from './rows.mjs';
 
 const ROW_PX = 22;
@@ -86,6 +86,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   menu.setAttribute('role', 'dialog');
   menu.setAttribute('aria-label', 'What the columns show');
   lines.append(windows, columnsBtn);
+  activeBtn.classList.add('tp-active');
   toggles.append(filter, lines, shape, activeBtn);
   summary.append(chips, sums);
 
@@ -110,7 +111,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   const trends = new Trends(), loaded = new Map(); // window -> the host's history
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
-  let bars = null, askedAt = -Infinity, asking = 0;
+  let bars = null, scopes = 0, opener = null;
+  const asked = new Map(); // window -> when, and whether the answer is still open
   const known = new Set(); // the branches that were folded or opened once
   let model = null, rows = new Map(), shown = [], columns = [], selected = new Set();
   let cursor = null, paused = false, waiting = null, raf = 0, rowSeq = 0, movedAt = -Infinity, layout = '', widths = '';
@@ -125,7 +127,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     foldToFit(rows, view.collapsed, known, OPEN_ROWS);
     drawLines();
     arrange(performance.now() - movedAt < HOLD_MS);
-    askTrends();
+    if (!paused) askTrends();
   }
 
   /** Works the sparklines out again; the rows are drawn after it. */
@@ -136,14 +138,18 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   /** The host's history is asked for when a new model comes, so a page that rests asks for nothing. */
   async function askTrends() {
-    if (!loadTrends || paused || performance.now() - askedAt < askAgain(span)) return;
-    const window = span, mine = ++asking;
-    askedAt = performance.now();
+    const window = span, now = performance.now(), last = asked.get(window), scope = scopes;
+    // One at a time, but one that never comes is not waited for.
+    if (!loadTrends || (last && now - last.at < (last.open ? Math.max(60_000, askAgain(window)) : askAgain(window)))) return;
+    const mine = { at: now, open: true };
+    asked.set(window, mine);
     let answer = null;
     try { answer = await loadTrends(window); } catch { /* what there is stays, and the next time may be better */ }
-    if (mine !== asking || !answer) return;
+    mine.open = false;
+    if (scope !== scopes || !isHistory(answer)) return;
     loaded.set(window, answer);
-    if (pane.hidden || !model) return;
+    trends.clear(); // the host knows more than the page
+    if (pane.hidden || !model || window !== span) return;
     drawLines(); drawRows();
   }
   function setWindow(w) {
@@ -151,7 +157,6 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     keep(CHOSEN_WINDOW, w);
     drawWindow(); onWindow(w);
     if (pane.hidden || !model) return;
-    askedAt = -Infinity;
     drawLines(); drawRows(); askTrends();
   }
   function drawWindow() {
@@ -166,7 +171,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   }
   function drawMenu() {
     if (menu.hidden) return;
-    const at = menu.contains?.(document.activeElement) ? document.activeElement.dataset.pick : null;
+    const focus = (menu.getRootNode?.() ?? document).activeElement, at = focus && menu.contains?.(focus) ? focus.dataset.pick : null;
     const list = tellingColumns(rows).filter(c => c.line), modeOf = c => modes[c.key] ?? c.mode;
     const line = (key, label, about, is, pick, note = '') => {
       const row = el('div', 'tp-pick'), group = el('div', 'tp-shape');
@@ -194,7 +199,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     // The buttons are new ones, and the focus stays where it was.
     if (at) [...menu.querySelectorAll('button')].find(b => b.dataset.pick === at)?.focus();
   }
-  function showMenu(on) {
+  function showMenu(on, from = columnsBtn) {
+    if (on) opener = from;
     menu.hidden = !on;
     columnsBtn.setAttribute('aria-expanded', String(on));
     drawMenu();
@@ -408,7 +414,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
         if (line) {
           const values = bars.of(c, r, whole), peak = Math.max(0, ...values);
           drawBars(line, peak > 0 || (whole ? value : c.known(r)) !== null ? values : null, peak);
-          cell.title = peak > 0 ? `Now ${text}, at most ${c.show(c.key === 'busy' && r.own.steps !== null && !whole ? Math.min(1, peak) : peak, {})} in the last ${WINDOW_NAMES[span]}` : '';
+          const unsure = c.dollars && bars.unpriced(r, whole), top = c.key === 'busy' && r.own.steps !== null && !whole ? Math.min(1, peak) : peak;
+          line.classList.toggle('unsure', unsure);
+          cell.title = [peak > 0 && (c.perMinute ? `At most ${c.perMinute(top)} per minute in the last ${WINDOW_NAMES[span]}`
+            : `Now ${text}, at most ${c.show(top, {})} in the last ${WINDOW_NAMES[span]}`), unsure && 'some calls told no price'].filter(Boolean).join('; ');
         }
         put(number, c.mode === 'line' ? '' : text);
         if (c.key === 'note') { cell.title = text; cell.classList.toggle('faint', r.unstated); }
@@ -479,7 +488,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       '<': () => sortTo(columns[i - 1]), '>': () => sortTo(columns[i + 1]),
       r: () => sortBy(view.sort, !view.down),
       '*': () => { if (view.tree && r?.kids.length && !isNarrowed(view)) openAll(r); },
-      w: () => setWindow(spans[(spans.indexOf(span) + 1) % spans.length]), c: () => showMenu(true),
+      w: () => setWindow(spans[(spans.indexOf(span) + 1) % spans.length]), c: () => showMenu(true, grid),
       t: () => setTree(!view.tree), i: () => setActiveOnly(!view.activeOnly),
     };
     if (!Object.hasOwn(keys, e.key)) return;
@@ -498,13 +507,13 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     sortBy(key, key === view.sort ? !view.down : !!c.number);
     grid.focus({ preventScroll: true }); // the button is a new one now
   });
-  head.addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu(true); });
+  head.addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu(true, grid); });
   const onOutside = (e) => { if (!menu.hidden && !menu.contains(e.target) && !columnsBtn.contains(e.target)) showMenu(false); };
   rootEl.addEventListener('pointerdown', onOutside);
   menu.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault(); e.stopPropagation();
-    showMenu(false); columnsBtn.focus();
+    showMenu(false); opener.focus({ preventScroll: true });
   });
   body.addEventListener('click', (e) => {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
@@ -524,7 +533,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     else return;
     e.preventDefault(); e.stopPropagation();
   });
-  drawShape(); drawWindow(); onWindow(span);
+  drawShape(); drawWindow();
+  if (loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
   observer?.observe(grid);
 
@@ -533,9 +543,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     toolbar: toggles,
     /** Takes a new model. Numbers are counted also while the table is hidden or paused. */
     render(next, isNewScope = false) {
-      if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); askedAt = -Infinity; asking++; view.collapsed.clear(); known.clear(); cursor = null; }
+      if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); asked.clear(); scopes++; view.collapsed.clear(); known.clear(); cursor = null; }
       if (next) {
-        for (const n of next.nodes.values()) { rates.add(n.id, n.stats); trends.add(n.id, n.stats); }
+        for (const n of next.nodes.values()) { rates.add(n.id, n.stats); if (!loaded.size) trends.add(n.id, n.stats); }
         for (const kept of [rates, trends]) kept.keep(id => next.nodes.has(id));
       }
       if (paused && next && !isNewScope) { waiting = next; return; }
