@@ -197,15 +197,7 @@ impl SkillCapsule {
                     });
                 }
                 Err(reason) => {
-                    residual = Some(CapsuleResidual {
-                        op: "llm.complete".into(),
-                        instructions: string(&self.trace["residual"]["instructions"])?.into(),
-                        source_skill: string(&self.trace["sourceSkill"])?.into(),
-                        region: i,
-                        reason: reason.into(),
-                        params: params.clone(),
-                        state: state.clone(),
-                    });
+                    residual = Some(self.residual(i, reason, &params, &state));
                     break;
                 }
             }
