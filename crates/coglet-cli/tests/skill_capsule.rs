@@ -278,6 +278,19 @@ fn mid_run_trips_hand_off_once_and_keep_the_last_confirmed_state() {
 }
 
 #[test]
+fn a_refused_model_grant_ends_the_invocation_without_wedging_the_guest() {
+    let mut sandbox = Sandbox::new(&["inventory.select", "inventory.stage"]);
+    let record = sandbox.invoke("elm", "oak");
+    assert_eq!(record["calls"][0]["op"], "llm");
+    assert_eq!(record["calls"][0]["result"], 2, "permission denied");
+    assert_eq!(sandbox.progress()["phase"], "refused");
+    assert!(sandbox.model_calls().is_empty());
+    let next = sandbox.invoke("elm", "elm");
+    assert_eq!(next["actions"][0]["capability"], "inventory.select");
+    sandbox.assert_replays();
+}
+
+#[test]
 fn an_ungranted_region_is_refused_by_the_host_and_handed_off() {
     let mut sandbox = Sandbox::new(&["inventory.select", "llm.complete"]);
     let first = sandbox.invoke("elm", "elm");
