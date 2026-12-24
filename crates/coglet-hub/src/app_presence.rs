@@ -8,6 +8,7 @@ pub mod clock;
 pub mod cogent;
 mod dispatcher;
 pub mod runtime;
+mod secret_talk;
 pub mod secrets;
 pub mod socket;
 mod turn_log;

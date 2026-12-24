@@ -388,9 +388,8 @@ fn clean(value: Value) -> Value {
     }
 }
 
-/// Takes out anything shaped like a key or token, and what follows a secret's
-/// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
-pub(super) fn scrub(text: &str) -> String {
+/// Whether this word looks like a key or token.
+pub(super) fn shaped(word: &str) -> bool {
     const SHAPES: [&str; 12] = [
         "sk-",
         "sk_",
@@ -405,13 +404,18 @@ pub(super) fn scrub(text: &str) -> String {
         "AIza",
         "eyJ",
     ];
+    word.len() >= 16 && SHAPES.iter().any(|s| word.starts_with(s))
+}
+
+/// Takes out anything shaped like a key or token, and what follows a secret's
+/// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
+pub(super) fn scrub(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '+' | '%');
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
         let (this, tail) = rest.split_at(rest.find(|c| !word(c)).unwrap_or(rest.len()));
-        let shaped = this.len() >= 16 && SHAPES.iter().any(|s| this.starts_with(s));
-        out += if shaped { HIDDEN } else { this };
+        out += if shaped(this) { HIDDEN } else { this };
         // "API key" is two words, and one name.
         let named = secret_name(this)
             || this.eq_ignore_ascii_case("key") && out.to_ascii_lowercase().ends_with("api key");
@@ -438,44 +442,6 @@ pub(super) fn scrub(text: &str) -> String {
         rest = &tail[next..];
     }
     out
-}
-
-/// Whether this talks about a password or the like. People say one in too many ways for `scrub` to
-/// find it ("it's, um, blue horse"), so what has to stay secret for sure is not passed on at all.
-pub(super) fn names_secret(text: &str) -> bool {
-    let lower = text.to_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    let named = |w: &str| {
-        ["password", "passwd", "passcode", "passphrase"]
-            .iter()
-            .any(|s| w.contains(s))
-            || matches!(
-                w,
-                "secret" | "secrets" | "token" | "otp" | "pin" | "cvv" | "cvc"
-            )
-    };
-    let pair = |w: &[&str]| {
-        matches!(
-            (w[0], w[1]),
-            ("pass", "word" | "words" | "code" | "codes" | "phrase")
-                | ("api" | "private" | "secret" | "recovery", "key" | "keys")
-                | (
-                    "access"
-                        | "security"
-                        | "verification"
-                        | "login"
-                        | "recovery"
-                        | "backup"
-                        | "door",
-                    "code" | "codes"
-                )
-                | ("social", "security")
-        )
-    };
-    words.iter().any(|w| named(w)) || words.windows(2).any(pair) || scrub(text) != text
 }
 
 /// Where the value that belongs to `name` starts in the text after it.
@@ -642,29 +608,6 @@ mod tests {
         }
         assert!(began.elapsed() < Duration::from_secs(1));
         drop(release);
-    }
-
-    #[test]
-    fn talk_of_a_password_is_noticed_however_it_is_said() {
-        for text in [
-            "My password is, uh, hunter2",
-            "the wifi pass word, it's blue horse",
-            "Passwords: a and b",
-            "my API key, um, abcd",
-            "The door code is 4 4 1 2",
-            "my PIN's 4412",
-            "use sk-proj-abcdefghijklmnop",
-        ] {
-            assert!(names_secret(text), "{text}");
-        }
-        for text in [
-            "open Claude Code",
-            "how many tokens was that",
-            "ask my secretary about the pinned tab",
-            "remind me at 4:15",
-        ] {
-            assert!(!names_secret(text), "{text}");
-        }
     }
 
     #[test]

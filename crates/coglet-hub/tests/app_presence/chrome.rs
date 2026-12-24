@@ -331,17 +331,15 @@ async fn naming_chrome_beats_the_game_in_front() {
     // Nor of one that talks about a password, which can be said in more ways than are found.
     for (told, private) in [(3, "The clinic."), (4, "hunter2")] {
         if told == 4 {
-            say(
-                &mut c,
-                "secret",
-                "Chrome asks, it's, um, hunter2, the password",
-            )
-            .await;
+            say(&mut c, "secret", "What does it say, Chrome?").await;
             screen(&mut app).await;
             let (stream, _) = request(&llm, "/v1/chat/completions").await;
-            let done = json!({"choices":[{"message":{"role":"assistant","content":"Thanks."}}]});
+            let done = json!({"choices":[{"message":{"role":"assistant","content":"The password, it's, um, hunter2."}}]});
             response(stream, "application/json", done.to_string().as_bytes()).await;
-            assert_eq!(finish(&mut c, "secret").await, "Thanks.");
+            assert_eq!(
+                finish(&mut c, "secret").await,
+                "The password, it's, um, hunter2."
+            );
         }
         for n in 1..=9 {
             let (turn, said) = (format!("after-{told}-{n}"), format!("Chrome {told} {n}"));

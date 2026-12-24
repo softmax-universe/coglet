@@ -337,10 +337,11 @@ impl Runtime {
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
                                 if let Some((text, reply)) = completed {
-                                    // Cogora can't forget. So what the app's own log hides and talk of a password don't go there, nor does
-                                    // an answer that can still repeat it from the conversation.
-                                    let private = log.read_private() || [&text, &reply].into_iter().any(|t| super::turn_log::names_secret(t));
+                                    // Cogora can't forget. What the app's own log hides doesn't go there, nor does talk of a
+                                    // password, nor an answer that can still repeat it from the conversation.
+                                    let private = log.read_private() || super::secret_talk::names_secret(&text, &reply);
                                     let withheld = private || private_before;
+                                    if withheld && cogent.is_some() { log.set("cogent_told", json!(false)); }
                                     if let Some(cogent) = cogent.filter(|_| !withheld) {
                                         // An app that starts again may use a turn's id again.
                                         let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
