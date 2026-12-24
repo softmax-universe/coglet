@@ -78,7 +78,7 @@ fn database_steps_do_not_accumulate_record_bytes_in_memory() {
     engine.allow_db();
     let module = NativeModule::new(3, 3, move || {
         let request = request.clone();
-        Box::new(ClosureGuest(move |_, _, cx: &mut Context<'_>| {
+        Box::new(ClosureGuest(move |_, _: &StepInput, cx: &mut Context<'_>| {
             cx.memory.write(1024, &request)?;
             let args = [1024, request.len() as u64, 65536, 65540];
             cx.call("coglet_v0", "db", &args)?;
