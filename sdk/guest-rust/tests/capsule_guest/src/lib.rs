@@ -135,8 +135,13 @@ fn hand_off<H: Host>(
             "sourceSkill":residual.source_skill,"region":residual.region,
             "reason":residual.reason,"context":context}}))
     .map_err(invalid)?;
-    ctx.llm(&request)?;
-    progress["phase"] = json!("handed_off");
+    // A refused model grant still ends the invocation: aborting here would leave
+    // it awaiting an outcome that already arrived, ignoring every later invoke.
+    progress["phase"] = match ctx.llm(&request) {
+        Ok(()) => json!("handed_off"),
+        Err(HostError::PermissionDenied) => json!("refused"),
+        Err(error) => return Err(error),
+    };
     save(ctx, &progress)
 }
 
