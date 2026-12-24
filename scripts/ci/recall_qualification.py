@@ -6,7 +6,7 @@ import subprocess
 from ci_inputs import HEX_OID_RE
 
 # First executable recall guest. Only older PR heads may defer this coverage;
-# merge_group/push/workflow_call always qualify the integrated recall guest.
+# merge_group/push/schedule/workflow_call always qualify the integrated recall guest.
 RECALL_INTRODUCTION = "c456d60b4267cc7613594367005c1c862ff745ed"
 RECALL_INPUTS = (
     "Cargo.toml", "Cargo.lock", "src/lib.rs", "src/commands.rs",
@@ -18,7 +18,7 @@ RECALL_INPUTS = (
 def recall_required(repo: Path, sha: str, event: str, *, introduction=RECALL_INTRODUCTION) -> bool:
     if not HEX_OID_RE.fullmatch(sha) or not HEX_OID_RE.fullmatch(introduction):
         raise ValueError("recall qualification requires immutable commit SHAs")
-    if event not in ("pull_request", "push", "merge_group", "workflow_call", "workflow_dispatch"):
+    if event not in ("pull_request", "push", "merge_group", "workflow_call", "workflow_dispatch", "schedule"):
         raise ValueError("unsupported qualification event")
     for rev in (sha, introduction):
         subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{rev}^{{commit}}"], check=True)

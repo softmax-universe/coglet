@@ -37,7 +37,7 @@ class RecallQualificationTests(unittest.TestCase):
     def test_only_old_pr_with_no_recall_can_defer(self):
         self.assertFalse(self.required(self.old))
         self.assertTrue(self.required(self.introduction))
-        for event in ('push', 'merge_group', 'workflow_call', 'workflow_dispatch'):
+        for event in ('push', 'merge_group', 'workflow_call', 'workflow_dispatch', 'schedule'):
             with self.subTest(event=event), self.assertRaisesRegex(ValueError, 'regular Git blob'):
                 self.required(self.old, event)
             self.assertTrue(self.required(self.introduction, event))
