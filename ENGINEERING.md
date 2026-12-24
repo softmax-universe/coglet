@@ -48,6 +48,6 @@ Extend these. Do not start a parallel contract directory.
   `conformance/tests`, within its 60s budget.
 - `rust.yml`: a small core subset of Rust tests.
 - `conformance-deep.yml` (on demand) and `rust-deep.yml` (on demand, and daily
-  on `main` from `stability.yml`): `cross_check.py`, registered suites and
+  on `main` from `rust-deep-daily.yml`): `cross_check.py`, registered suites and
   workspace tests. A green PR check does not imply these
   ran; see [local verification](AGENTS.md#local-verification).
