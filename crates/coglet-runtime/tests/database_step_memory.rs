@@ -64,8 +64,10 @@ fn frames(mut exported: &[u8]) -> Vec<Vec<u8>> {
 fn database_steps_do_not_accumulate_record_bytes_in_memory() {
     // Each step runs one read, so every record is a database record while the
     // database, outbox and effects stay the same size.
-    let request = cbor(&json!({"operation":"statement","statement":"scan","mode":"read",
-        "params":[],"max_rows":64,"max_bytes":65536}))
+    let request = cbor(
+        &json!({"operation":"statement","statement":"scan","mode":"read",
+        "params":[],"max_rows":64,"max_bytes":65536}),
+    )
     .unwrap();
     let code = wat::parse_str(
         r#"(module (import "coglet_v0" "db" (func (param i32 i32 i32 i32) (result i32)))
@@ -78,12 +80,14 @@ fn database_steps_do_not_accumulate_record_bytes_in_memory() {
     engine.allow_db();
     let module = NativeModule::new(3, 3, move || {
         let request = request.clone();
-        Box::new(ClosureGuest(move |_, _: &StepInput, cx: &mut Context<'_>| {
-            cx.memory.write(1024, &request)?;
-            let args = [1024, request.len() as u64, 65536, 65540];
-            cx.call("coglet_v0", "db", &args)?;
-            Ok(0)
-        }))
+        Box::new(ClosureGuest(
+            move |_, _: &StepInput, cx: &mut Context<'_>| {
+                cx.memory.write(1024, &request)?;
+                let args = [1024, request.len() as u64, 65536, 65540];
+                cx.call("coglet_v0", "db", &args)?;
+                Ok(0)
+            },
+        ))
     });
     engine.register(code.clone(), module.unwrap()).unwrap();
 
