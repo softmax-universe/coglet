@@ -493,13 +493,15 @@ fn pump<R: Channel, W: Channel>(
         if remaining.is_zero() {
             break TunnelEnd::Deadline;
         }
-        // Wait only for what is left of the idle limit: the other direction
-        // may have moved since this one last did.
-        let idle_left = limits
-            .idle_timeout
-            .saturating_sub(shared.idle_for())
+        // Wait in slices, and never past what is left of the idle limit (the
+        // other direction may have moved since this one last did). Reading
+        // again also picks up an EOF that did not wake a pending read, seen
+        // rarely on macOS after the peer's `shutdown`.
+        let idle_left = limits.idle_timeout.saturating_sub(shared.idle_for());
+        let wait = idle_left
+            .min(limits.idle_timeout / 4)
             .max(Duration::from_millis(1));
-        if bound_read(src, idle_left.min(remaining)).is_err() {
+        if bound_read(src, wait.min(remaining)).is_err() {
             break TunnelEnd::Io;
         }
         match src.read(&mut buf) {
