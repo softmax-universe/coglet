@@ -156,11 +156,7 @@ impl RuntimeService {
         // attributable current trace and refuse pending/unresolved/fault state.
         let mut stamps: BTreeSet<_> = self.private_status_gate(actor)?.into_iter().collect();
         let mut counts = BTreeMap::<u64, usize>::new();
-        for step in self
-            .store
-            .record_heads()
-            .iter()
-            .filter_map(|r| r["step"].as_u64())
+        for step in self.store.each_head().filter_map(|r| r["step"].as_u64())
         {
             *counts.entry(step).or_default() += 1;
         }
@@ -169,7 +165,7 @@ impl RuntimeService {
             if next <= end || next > self.store.log_highwater() {
                 return Err(deny());
             }
-            let record = self.store.record_heads().get(index).ok_or_else(deny)?;
+            let record = self.store.head(index).ok_or_else(deny)?;
             let step = record["step"].as_u64().ok_or_else(deny)?;
             // A boundary/legacy append has no step custody. Do not borrow a
             // later snapshot's provenance, even when its file bytes match.
@@ -210,16 +206,11 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.record_heads().last().ok_or_else(deny)?;
+        let record = self.store.last_head().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
+            || self.store.step_indices(step).count()
                 != 1
         {
             return Err(deny());
@@ -253,12 +244,7 @@ impl RuntimeService {
                 .ok_or_else(deny)?;
             // Step numbers restart at code cuts. The paging receiver chooses
             // the first numeric match, so ambiguity MUST NOT use newer custody.
-            if self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
+            if self.store.step_indices(step).count()
                 != 1
             {
                 return Err(deny());
@@ -287,16 +273,11 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.record_heads().last().ok_or_else(deny)?;
+        let record = self.store.last_head().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
+            || self.store.step_indices(step).count()
                 != 1
         {
             return Err(deny());
@@ -336,9 +317,8 @@ impl RuntimeService {
                 .any(|p| p.tainted || !p.sources.is_empty())
             || self
                 .store
-                .record_heads()
-                .iter()
-                .any(Self::record_has_private_content)
+                .each_head()
+                .any(|r| Self::record_has_private_content(&r))
             || self
                 .receiver_snapshot()
                 .files

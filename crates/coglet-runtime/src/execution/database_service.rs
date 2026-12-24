@@ -198,9 +198,13 @@ impl WalJournal<'_, '_> {
     /// Exact record AND artifact receipt must match. Legacy committed records
     /// without a receipt cannot establish identical artifacts; fail closed.
     fn already(&self, id: &StepId, record: &[u8], artifacts_hash: Option<&str>) -> Result<bool> {
-        for (index, existing) in self.store.record_heads().iter().enumerate().rev() {
-            if existing.get("step") == Some(&json!(id.step))
-                && existing["trace_id"] == id.trace_id
+        let mut same_step: Vec<usize> = match json!(id.step).as_u64() {
+            Some(step) => self.store.step_indices(step).collect(),
+            None => Vec::new(),
+        };
+        while let Some(index) = same_step.pop() {
+            let existing = self.store.head(index).ok_or("missing journal record")?;
+            if existing["trace_id"] == id.trace_id
                 && existing["coglet"] == id.coglet
             {
                 return match self.store.database_record_bytes(index) {

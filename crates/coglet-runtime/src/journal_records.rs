@@ -135,6 +135,8 @@ fn share(files: Map<String, Value>, known: &[&Tree]) -> Tree {
 struct Meta {
     step: Option<u64>,
     aborted: bool,
+    /// A committed step of a database coglet.
+    db_committed: bool,
 }
 
 /// The durable store's records. Single records are served without rebuilding
@@ -172,6 +174,7 @@ impl Journal {
         Arc::make_mut(&mut self.meta).push(Meta {
             step: record.get("step").and_then(Value::as_u64),
             aborted: record["status"] == "aborted",
+            db_committed: record["status"] == "committed" && record.get("db_after").is_some(),
         });
         self.rows.push(record);
         self.release();
@@ -219,14 +222,32 @@ impl super::DurableStore {
         self.journal.whole()
     }
     /// Every record without its `input_files` and `output_files`. Like
-    /// `records()`, reads the whole history until the next commit.
+    /// `records()`, holds the whole history until the next commit.
     pub(crate) fn record_heads(&self) -> &[Value] {
         self.journal.heads()
     }
     pub(crate) fn record_count(&self) -> usize {
         self.journal.len()
     }
+    /// The heads of `record_heads()`, each read when asked for and not retained.
+    pub(crate) fn each_head(&self) -> impl DoubleEndedIterator<Item = Value> + '_ {
+        self.journal.rows.heads()
+    }
+    /// The actions of every record, oldest first, read the same way.
+    pub(crate) fn each_action(&self) -> impl Iterator<Item = Value> + '_ {
+        self.each_head()
+            .flat_map(|mut head| match head.get_mut("actions").map(Value::take) {
+                Some(Value::Array(actions)) => actions,
+                _ => Vec::new(),
+            })
+    }
+    /// Indices of committed database step records.
+    pub(crate) fn db_committed_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        let meta = self.journal.meta.iter().enumerate();
+        meta.filter_map(|(index, m)| m.db_committed.then_some(index))
+    }
     /// The head of the newest record, which is always in memory.
+    #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn last_head(&self) -> Option<Value> {
         self.journal.rows.head(self.journal.len().checked_sub(1)?)
     }

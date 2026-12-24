@@ -171,15 +171,13 @@ impl RuntimeService {
         }
         let mut actions = self
             .store
-            .record_heads()
-            .iter()
-            .flat_map(|r| r["actions"].as_array().into_iter().flatten())
+            .each_action()
             .filter(|a| a["capability"] == "intent.request" && a["args"]["request"] == request);
         let action = actions.next().ok_or("original Work request missing")?;
-        if actions.next().is_some() || Self::work_request_binding_pin(action)? != pin {
+        if actions.next().is_some() || Self::work_request_binding_pin(&action)? != pin {
             return Err("original Work binding pin mismatch or ambiguous request".into());
         }
-        Ok(action.clone())
+        Ok(action)
     }
 
     pub(crate) fn original_work_action_pin(&self, id: &str, pin: &str) -> Result<Value> {
@@ -193,15 +191,13 @@ impl RuntimeService {
         }
         let mut actions = self
             .store
-            .record_heads()
-            .iter()
-            .flat_map(|r| r["actions"].as_array().into_iter().flatten())
+            .each_action()
             .filter(|a| a["id"] == id);
         let action = actions.next().ok_or("original Work action missing")?;
-        if actions.next().is_some() || digest(&cbor(action)?) != pin {
+        if actions.next().is_some() || digest(&cbor(&action)?) != pin {
             return Err("original Work action pin mismatch".into());
         }
-        Ok(action.clone())
+        Ok(action)
     }
 
     /// Resolve only an exact action actually emitted by this native instance.
@@ -237,14 +233,12 @@ impl RuntimeService {
         // action ID must not make a previously unique request ambiguous.
         let mut emitted = self
             .store
-            .record_heads()
-            .iter()
-            .flat_map(|r| r["actions"].as_array().into_iter().flatten())
+            .each_action()
             .filter(|a| {
                 a["capability"] == "intent.request"
                     && a["args"]["request"] == action["args"]["request"]
             });
-        if emitted.next() != Some(action) || emitted.next().is_some() {
+        if emitted.next().as_ref() != Some(action) || emitted.next().is_some() {
             return Err("original Work action differs from committed journal".into());
         }
         let remaining = action["args"]["deadline"]

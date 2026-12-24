@@ -155,7 +155,7 @@ impl RuntimeService {
             .clone();
         let state = if self.state.router.events().any(|e| *e == event) {
             PrivateIngressState::Queued
-        } else if self.store.record_heads().iter().any(|r| {
+        } else if self.store.each_head().any(|r| {
             r["status"] == "committed"
                 && r["events"].as_array().is_some_and(|es| es.contains(&event))
         }) {
