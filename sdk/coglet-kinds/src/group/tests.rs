@@ -134,7 +134,7 @@ fn next_beat(effects: &[Effect]) -> Option<u64> {
 }
 
 #[test]
-fn beats_are_rare_while_there_is_nothing_to_do() {
+fn beats_are_rare_while_all_is_well() {
     let (busy, idle) = (60 * SECOND, 600 * SECOND);
     let mut state = up();
     let beat = || Input::Timer(BEAT.into());
@@ -147,20 +147,26 @@ fn beats_are_rare_while_there_is_nothing_to_do() {
     let job = |id| message("/me", "worker.job", json!({"id": id, "spec": 1}));
     assert_eq!(next_beat(&feed(&mut state, job("x"))), Some(busy));
     assert_eq!(next_beat(&feed(&mut state, job("y"))), None);
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
+    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
     feed(&mut state, pong("/a"));
     feed(&mut state, pong("/b"));
+    // What members say about it does not.
     for (member, id) in [("/a", "0"), ("/b", "1")] {
-        let answer = json!({"id": id, "result": {}});
-        feed(&mut state, message(member, "worker.done", answer));
+        for kind in ["worker.progress", "worker.done"] {
+            let news = json!({"id": id, "update": {}, "result": {}});
+            assert_eq!(
+                next_beat(&feed(&mut state, message(member, kind, news))),
+                None
+            );
+        }
     }
     assert!(state.requests.is_empty());
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
 
-    // So does a message that leaves no open request, such as a stream item.
+    // A message that leaves no open request does, such as a stream item.
     feed(&mut state, pong("/a"));
     feed(&mut state, pong("/b"));
-    let other = message("/a", "x.y", json!({"id": "n"}));
+    let other = message("/me", "x.y", json!({"id": "n"}));
     assert_eq!(next_beat(&feed(&mut state, other)), Some(busy));
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
 
@@ -170,6 +176,36 @@ fn beats_are_rare_while_there_is_nothing_to_do() {
     feed(&mut state, pong("/a"));
     assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
     assert_eq!(state.members["b"].status, Status::Starting);
+}
+
+#[test]
+fn a_request_is_taken_back_in_time_also_between_rare_beats() {
+    let mut group = group();
+    let patience = 200 * SECOND;
+    group.config.policy.patience_us = patience;
+    let mut state = up();
+    let at = |state: &mut State, now, input| {
+        let mut cx = Cx::at(now);
+        group.handle(state, input, &mut cx).unwrap();
+        sent(cx.effects)
+    };
+    let given = SECOND;
+    let job = message("/me", "worker.job", json!({"id": "x", "spec": 1}));
+    at(&mut state, given, job);
+    let mut beats = 0;
+    loop {
+        let now = state.next_beat;
+        assert!(now <= given + patience + 1, "too late");
+        beats += 1;
+        let effects = at(&mut state, now, Input::Timer(BEAT.into()));
+        if effects.iter().any(|(_, kind, _)| kind == "worker.job") {
+            break;
+        }
+        for member in ["/a", "/b"] {
+            at(&mut state, now, message(member, PONG, json!({"id": BEAT})));
+        }
+    }
+    assert_eq!(beats, 2, "one after the job came, one to take it back");
 }
 
 #[test]
