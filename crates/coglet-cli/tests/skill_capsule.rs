@@ -206,8 +206,7 @@ impl Sandbox {
         assert_eq!(self.progress()["phase"], "handed_off");
         let data = self.file("/data/capsule.json");
         let actions = self.actions();
-        let reply = json!({"request_id":request["id"],"correlation_id":request["correlation_id"],
-            "status":"succeeded","output":{}});
+        let reply = json!({"request_id":request["id"],"status":"succeeded","output":{}});
         let sender = format!("hub:{}", "b".repeat(64));
         let after = self.deliver("hub.inbox", &sender, "llm.reply", reply);
         assert_eq!(after["actions"], json!([]));
