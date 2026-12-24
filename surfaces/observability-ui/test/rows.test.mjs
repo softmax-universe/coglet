@@ -121,6 +121,9 @@ test('a line counts as its number does', () => {
   assert.deepEqual(lines.of(column('ms'), rows.get('f'), true), [100], 'the time of a program is not divided by the steps of others');
   assert.deepEqual(lines.of(column('tokens'), rows.get('c'), false), [100], 'told twice, counted once');
   assert.deepEqual([lines.unpriced(rows.get('f'), true), lines.unpriced(rows.get('p'), false)], [true, false]);
+  assert.equal(lines.unpriced(), true);
+  const odd = minute({ c: { steps: [10], costUsd: null, unpriced: 3 }, p: { busySeconds: 'x' } });
+  assert.deepEqual([odd.of(column('rate'), rows.get('f'), true), odd.unpriced()], [[10], false], 'what is no list is left out');
   const good = { step: 1, count: 1, end: 1, now: 1, since: 0, nodes: {} };
   assert.deepEqual([good, null, 'x', { error: 'x' }, { ...good, nodes: null }, { ...good, count: NaN }].map(isHistory), [true, false, false, false, false, false]);
 });

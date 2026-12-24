@@ -39,6 +39,8 @@ function keptModes() {
   return Object.fromEntries(COLUMNS.filter(c => c.line && MODES.includes(modes?.[c.key])).map(c => [c.key, modes[c.key]]));
 }
 /** How often a host is asked for its history: a few times per bar. */
+/** How long a host's answer is drawn if no other comes, in ms: its bars would soon tell of another time. */
+const goodFor = window => Math.max(120_000, WINDOWS[window][0]);
 const askAgain = window => Math.min(60_000, Math.max(10_000, WINDOWS[window][0] / 3));
 
 /** `loadTrends(window)` promises the history of all nodes, see `linesOf`. Without it, the lines have what the page saw. */
@@ -108,7 +110,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   const rates = new Rates();
   const view = { sort: 'busy', down: true, tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
-  const trends = new Trends(), loaded = new Map(); // window -> the host's history
+  const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
   let bars = null, scopes = 0, opener = null;
@@ -132,7 +134,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   /** Works the sparklines out again; the rows are drawn after it. */
   function drawLines() {
-    bars = linesOf(loaded.get(span) ?? trends.view(span), rows);
+    bars = linesOf(loaded.get(span)?.history ?? trends.view(span), rows);
     drawSummary();
   }
 
@@ -147,7 +149,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     try { answer = await loadTrends(window); } catch { /* what there is stays, and the next time may be better */ }
     mine.open = false;
     if (scope !== scopes || !isHistory(answer)) return;
-    loaded.set(window, answer);
+    loaded.set(window, { history: answer, at: performance.now() });
     trends.clear(); // the host knows more than the page
     if (pane.hidden || !model || window !== span) return;
     drawLines(); drawRows();
@@ -317,7 +319,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       ['failed', 'failed/min', sum.failRate === null ? null : short(sum.failRate), 'Failed steps per minute, over the last minute', sum.failRate > 0],
       ['waiting', 'waiting', 0, 'Events waiting to be handled'],
       ['tokens', 'tokens/min', 0, 'Model tokens per minute, in and out, over the last minute'],
-      ['cost', '$/min', 0, 'Dollars per minute for model calls, over the last minute. + or ?: some calls told no price'],
+      ['cost', '$/min', 0, 'Estimated dollars per minute for model calls, over the last minute. + or ?: some calls told no price'],
     ];
     const telling = new Set(tellingColumns(rows).map(c => c.key));
     sums.replaceChildren(...facts.flatMap(([key, label, text, about, bad]) => {
@@ -328,6 +330,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       f.title = about;
       if (mode !== 'number') {
         const line = el('span', `tp-line ${key}`);
+        line.classList.toggle('unsure', !!c.dollars && bars.unpriced());
         drawBars(line, bars.total(c));
         f.append(line);
       }
@@ -545,7 +548,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     render(next, isNewScope = false) {
       if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); asked.clear(); scopes++; view.collapsed.clear(); known.clear(); cursor = null; }
       if (next) {
-        for (const n of next.nodes.values()) { rates.add(n.id, n.stats); if (!loaded.size) trends.add(n.id, n.stats); }
+        for (const [w, { at }] of loaded) if (performance.now() - at > goodFor(w)) loaded.delete(w);
+        for (const n of next.nodes.values()) { rates.add(n.id, n.stats); if (!loaded.has(span)) trends.add(n.id, n.stats); }
         for (const kept of [rates, trends]) kept.keep(id => next.nodes.has(id));
       }
       if (paused && next && !isNewScope) { waiting = next; return; }

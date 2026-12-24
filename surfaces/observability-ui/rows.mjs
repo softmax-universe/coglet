@@ -143,14 +143,16 @@ export function linesOf({ step, count, end, now, since, nodes }, rows) {
   const own = (id) => {
     const seen = Object.hasOwn(nodes, id) ? nodes[id] : null;
     if (!seen || typeof seen !== 'object') return null;
-    const { own: v } = rows.get(id), series = { ...seen };
+    const { own: v } = rows.get(id);
+    const series = Object.fromEntries(Object.entries(seen).filter(([, s]) => Array.isArray(s)));
     // As for the numbers: processor time is not divided by the steps of others, and tokens count once.
-    if (v.steps !== null && seen.busySeconds) series.stepSeconds = seen.busySeconds;
+    if (v.steps !== null && series.busySeconds) series.stepSeconds = series.busySeconds;
     if (v.tokensEver !== null) delete series.tokensPerMin;
     return series;
   };
   const sums = new Map();
-  let all;
+  let every;
+  const all = () => (every === undefined ? every = sumOf([...rows.values()].filter(r => r.counted).map(r => own(r.id))) : every);
   const below = (r) => {
     if (!sums.has(r.id)) {
       const kids = sumOf(r.kids.map(k => below(rows.get(k))));
@@ -162,12 +164,9 @@ export function linesOf({ step, count, end, now, since, nodes }, rows) {
   return {
     /** The bars of a row, `whole` with everything below it. */
     of: (column, r, whole) => draw(column, whole ? below(r) : own(r.id)),
-    total(column) {
-      if (all === undefined) all = sumOf([...rows.values()].filter(r => r.counted).map(r => own(r.id)));
-      return draw(column, all);
-    },
-    /** Whether a call in this time told no price. */
-    unpriced: (r, whole) => !!(whole ? below(r) : own(r.id))?.unpriced?.some(n => n > 0),
+    total: column => draw(column, all()),
+    /** Whether a call in this time told no price; without a row, any call at all. */
+    unpriced: (r, whole) => !!(!r ? all() : whole ? below(r) : own(r.id))?.unpriced?.some(n => n > 0),
   };
 }
 
@@ -420,14 +419,14 @@ export const COLUMNS = Object.freeze([
   number('failed', 'FAILED', 7, 4, 'Failed steps since the counters began. The line has them per minute', (n, m) => n('failed') / m, { perMinute: short }),
   number('tokens', 'TOK/M', 7, 5, 'Model tokens per minute, in and out, over the last minute',
     (n, m) => n('tokensPerMin') + (n('tokensIn') + n('tokensOut')) / m, { known: r => (r.own.tokensEver === null ? r.own.tokens : r.own.tokensEver || null) }),
-  number('cost', '$/M', 7, 2.5, 'Dollars per minute for model calls, over the last minute. + or ?: some calls told no price',
+  number('cost', '$/M', 7, 2.5, 'Estimated dollars per minute for model calls, over the last minute. + or ?: some calls told no price',
     (n, m) => n('costUsd') / m, { dollars: true, show: cost('unpriced'), known: r => r.own.spent || r.own.unpricedEver || null }),
   number('rss', 'MEM', 6, 7, 'Memory in use', n => n('rssBytes'), { show: bytes }),
   number('sent', 'SENT/M', 7, 11, 'Messages sent to other coglets per minute, over the last minute', (n, m) => n('sent') / m, { known: r => r.own.sentTotal }),
   number('steps', 'STEPS', 7, 12, 'Steps done since the counters began. The line has them per minute', (n, m) => n('steps') / m, { mode: 'number', perMinute: short }),
   number('time', 'TIME+', 9, 10, 'Time spent in steps since the counters began. For a program on this computer, its processor time. The line has the seconds per minute',
     (n, m) => n('busySeconds') / m, { show: clock, mode: 'number', perMinute: v => `${short(v)} s` }),
-  number('spent', 'COST', 7, 9.9, 'Dollars for model calls since the counters began. + or ?: some calls told no price. The line has them per minute',
+  number('spent', 'COST', 7, 9.9, 'Estimated dollars for model calls since the counters began. + or ?: some calls told no price. The line has them per minute',
     (n, m) => n('costUsd') / m, { dollars: true, show: cost('unpricedEver'), known: r => r.own.spent || r.own.unpricedEver || null, mode: 'number', perMinute: money }),
   word('pid', 'PID', 7, 13, 'Process number', { number: true }),
   word('type', 'TYPE', 10, 14, 'What it is', { varied: true }),

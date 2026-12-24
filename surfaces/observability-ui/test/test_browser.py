@@ -191,12 +191,12 @@ def main():
                 spark.evaluate("""async () => {
                     const { createObservabilityUI } = await import('./index.mjs');
                     __obsUI.destroy();
-                    window.asked = [];
+                    window.asked = []; window.away = false;
                     const at = 1_800_000_000_000, step = 180_000;
                     window.ui = createObservabilityUI(document.getElementById('app'), { overview: true,
                         loadTrends: async (window_) => {
                             asked.push(window_);
-                            if (window_ === '6h') throw new Error('away');
+                            if (window_ === '6h' || window.away) throw new Error('away');
                             if (window_ === '24h') return { error: 'x' };
                             return { step, count: 20, end: at + step, now: at + step / 2, since: at - 5 * step, nodes: { a: { steps: Array(20).fill(3) } } };
                         } });
@@ -214,13 +214,17 @@ def main():
                 spark.keyboard.press('w')
                 expect(spark.locator('[data-window="6h"]')).to_have_attribute('aria-pressed', 'true')
                 spark.evaluate('poll(1)')
-                expect(bars('a', 'rate')).to_have_count(0)  # the host did not say
+                expect(bars('a', 'rate')).to_have_count(1)  # the host did not say, so the page begins to count: no growth yet
                 spark.keyboard.press('w')
                 expect(spark.locator('[data-window="24h"]')).to_have_attribute('aria-pressed', 'true')
                 expect(spark.locator('.obs-error-banner')).to_have_count(0)  # an answer that makes no sense does no harm
                 spark.keyboard.press('w'); spark.keyboard.press('w')
                 expect(bars('a', 'rate')).to_have_count(2)
                 assert spark.evaluate('asked') == ['1h', '6h', '24h', '5m']
+                spark.evaluate('{ const now = performance.now.bind(performance); window.later = 0; performance.now = () => now() + later; away = true; later = 200_000; poll(2); }')
+                expect(bars('a', 'rate')).to_have_count(1)  # bars of long ago are not drawn as those of now
+                spark.evaluate('away = false; later = 400_000; poll(3)')
+                expect(bars('a', 'rate')).to_have_count(2)
                 head = spark.locator('.tp-head [role="columnheader"]:has-text("STEP/M")')
                 wide = head.bounding_box()['width']
                 spark.keyboard.press('c')
