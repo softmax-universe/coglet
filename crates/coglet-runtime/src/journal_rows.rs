@@ -293,6 +293,14 @@ impl Spill {
         })
     }
 
+    fn write_exact(&self, bytes: &[u8]) -> Option<Span> {
+        let mut disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
+        if disk.file.is_none() {
+            disk.file = Some(create_unlinked(&self.wal)?);
+        }
+        disk.append(bytes)
+    }
+
     fn read(&self, offset: u64, length: u32) -> Vec<u8> {
         let disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
         #[cfg(test)]
