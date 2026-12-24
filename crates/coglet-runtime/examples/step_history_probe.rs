@@ -3,6 +3,8 @@
 //! cargo run --release --locked -p coglet-runtime --features native-engine \
 //!   --example step_history_probe -- history.jsonl 1200
 //! Steps are paced at 10 Hz, or run back to back once a step overruns its slot.
+//! A trailing `receipts` argument returns each dispatch's accept and outcome;
+//! the receipt wake then drives the next step instead of a new event.
 
 #[cfg(feature = "native-engine")]
 #[allow(dead_code)]
@@ -167,7 +169,7 @@ mod history {
         Ok(String::from_utf8(output.stdout)?.trim().to_owned())
     }
 
-    pub fn run(out: &Path, steps: usize) -> Result<()> {
+    pub fn run(out: &Path, steps: usize, receipts: bool) -> Result<()> {
         ensure!((1..=MAX_STEPS).contains(&steps), "steps must be 1..=30000");
         let commit = command("git", &["rev-parse", "HEAD"])?;
         ensure!(is_hex(&commit, 40), "invalid source commit");
@@ -217,7 +219,10 @@ mod history {
             let id = format!("{:032x}", index + 1);
 
             let started = Instant::now();
-            service.enqueue(event).map_err(anyhow::Error::msg)?;
+            // With receipts, the previous outcome already queued this wake.
+            if !receipts || index == 0 {
+                service.enqueue(event).map_err(anyhow::Error::msg)?;
+            }
             let enqueued = Instant::now();
             let result = service
                 .run_next(&context, &mut engine)
@@ -242,18 +247,41 @@ mod history {
                 envelope["type"] == "act" && observed == want,
                 "step {index}: adapter effect differs"
             );
+            let dispatched = Instant::now();
+            if receipts {
+                let correlation = &want["correlation_id"];
+                service
+                    .record_surface_accept(
+                        &adapter,
+                        &json!({"id":id,"correlation_id":correlation,"accepted":true}),
+                        logical_time,
+                    )
+                    .map_err(anyhow::Error::msg)?;
+                let outcome = json!({"source":SURFACE,"kind":"action.outcome","seq":index + 1,
+                    "logical_time":logical_time,"correlation_id":correlation,
+                    "payload":{"id":id,"correlation_id":correlation,"status":"succeeded","result":{}}});
+                ensure!(
+                    service
+                        .record_surface_outcome(&adapter, &outcome, logical_time)
+                        .map_err(anyhow::Error::msg)?,
+                    "step {index}: outcome ignored"
+                );
+            }
             let completed = Instant::now();
 
-            let row = json!({"format":"step-history-v1","run_id":run_id,"source_commit":commit,
+            let mut row = json!({"format":"step-history-v1","run_id":run_id,"source_commit":commit,
                 "host":host,"sample_index":index,
                 "step_ns":ns(completed - started)?,
                 "enqueue_ns":ns(enqueued - started)?,
                 "before_guest_ns":ns(engine.entered - enqueued)?,
                 "guest_ns":ns(engine.left - engine.entered)?,
                 "after_guest_ns":ns(ran - engine.left)?,
-                "dispatch_ns":ns(completed - ran)?,
+                "dispatch_ns":ns(dispatched - ran)?,
                 "wal_bytes":fs::metadata(&wal)?.len(),
                 "state_hash":record["output_hash"]});
+            if receipts {
+                row["receipts_ns"] = json!(ns(completed - dispatched)?);
+            }
             serde_json::to_writer(&mut out, &row)?;
             out.write_all(b"\n")?;
             out.flush()?;
@@ -301,9 +329,18 @@ mod history {
         fn history_longer_than_the_frozen_probe_commits_and_replays() {
             let dir = tempfile::tempdir().unwrap();
             let out = dir.path().join("history.jsonl");
-            super::run(&out, 130).unwrap();
+            super::run(&out, 130, false).unwrap();
             let rows = std::fs::read_to_string(out).unwrap();
             assert_eq!(rows.lines().count(), 130);
+        }
+
+        #[test]
+        fn returned_receipts_drive_the_next_step_and_replay() {
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("history.jsonl");
+            super::run(&out, 30, true).unwrap();
+            let rows = std::fs::read_to_string(out).unwrap();
+            assert_eq!(rows.lines().count(), 30);
         }
     }
 }
@@ -311,8 +348,12 @@ mod history {
 #[cfg(feature = "native-engine")]
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    anyhow::ensure!(args.len() == 2, "usage: step_history_probe OUT.jsonl STEPS");
-    history::run(args[0].as_ref(), args[1].parse()?)
+    let receipts = args.len() == 3 && args[2] == "receipts";
+    anyhow::ensure!(
+        args.len() == 2 || receipts,
+        "usage: step_history_probe OUT.jsonl STEPS [receipts]"
+    );
+    history::run(args[0].as_ref(), args[1].parse()?, receipts)
 }
 
 #[cfg(not(feature = "native-engine"))]

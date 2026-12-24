@@ -1,0 +1,3 @@
+step_history_probe: 450 steps; effects checked
+step_history_probe: reopen 11400 ms
+step_history_probe: replay 1902 ms; reopen and replay passed
