@@ -54,7 +54,7 @@ Add a **trace-to-capsule compilation target** in the Code Optimizer → `Factory
 
 ## Acceptance Criteria
 
-- [ ] Capsule schema + pure-step executor test: a compiled capsule with deterministic regions, guard checks, and a residual `llm.complete` branch replays deterministically to the same state hash via `coglet replay` with zero model calls on the warm deterministic path.
+- [x] Capsule schema + pure-step executor test: a compiled capsule with deterministic regions, guard checks, and a residual `llm.complete` branch replays deterministically to the same state hash via `coglet replay` with zero model calls on the warm deterministic path. (`crates/coglet-cli/tests/skill_capsule.rs`)
 - [ ] Guard-trip & fallback test: when a runtime observation violates a region precondition, execution hands off cleanly to the residual `llm.complete` step (or falls back to the pinned source skill) without corrupting coglet `/data` state or bypassing adapter grants.
 - [x] Trace-to-capsule promotion test: `FactoryCoglet` compiles a recorded multi-step trace into a parameterized capsule delivered via signed `manage.patch` into `/code/skills/`, and rejects unsigned or unparameterized/out-of-grant capsules fail-closed. (`coglets/factory/host/src/promotion.rs`, `coglets/factory/tests/capsule_promotion.rs`; staging is unsigned and pure, the manager signs, admission verifies signature, parameterization and grant before `Patch::prepare`.)
 - [ ] Cross-model efficiency benchmark: warm capsule replay on a smaller/cheaper executor model reduces LLM calls and token usage by >= 50% vs. uncompiled skill execution on at least one multi-step reference coglet without regressing task completion.
