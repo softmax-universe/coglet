@@ -96,7 +96,7 @@ impl RuntimeService {
 
     pub(super) fn validate_gateway_origin(
         state: &ServiceState,
-        records: &[Value],
+        records: impl Iterator<Item = Value>,
         policy: Option<&GatewayOriginPin>,
     ) -> Result<()> {
         if state
