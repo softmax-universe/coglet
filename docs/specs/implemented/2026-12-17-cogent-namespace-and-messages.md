@@ -11,7 +11,7 @@ requires_human_choice: true
 # Cogent Namespace, Coglet Messages & Routes by Name
 
 - **Related contracts:** [ADR-0040](../../adr/0040-hubs-and-coglets-on-unforged.md), [spec/hub-protocol.md](../../../spec/hub-protocol.md), [spec/abi.md](../../../spec/abi.md), [spec/conventions.md](../../../spec/conventions.md), [coglets and runtime](../../cogent-design/coglets-and-runtime.md)
-- **Builds on:** [Erlang mail routing & external worker capabilities](../implemented/2026-12-14-erlang-mail-routing-and-worker-capabilities.md). This spec reuses its table language and revision checks for coglets on one runtime, with names as targets. The hub's own tables and operations do not change.
+- **Builds on:** [Erlang mail routing & external worker capabilities](2026-12-14-erlang-mail-routing-and-worker-capabilities.md). This spec reuses its table language and revision checks for coglets on one runtime, with names as targets. The hub's own tables and operations do not change.
 
 ## 1. Problem & Measurable Target
 
