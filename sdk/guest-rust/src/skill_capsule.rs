@@ -116,6 +116,64 @@ impl SkillCapsule {
         &self.trace_digest
     }
 
+    /// Strictly decode and type-check one invocation: (params, object state).
+    pub fn inputs(&self, params: &[u8], state: &[u8]) -> Checked<(Value, Value)> {
+        let params = decode(params)?;
+        parameters(&self.trace["parameters"], &params)?;
+        let state = decode(state)?;
+        object(&state)?;
+        Ok((params, state))
+    }
+
+    /// The action region `index` would take from `state`, for an executor that
+    /// advances one region per observed outcome. `None` once every region is
+    /// done. A tripped guard or binding yields the residual reason instead.
+    pub fn action(
+        &self,
+        index: usize,
+        params: &Value,
+        state: &Value,
+    ) -> Option<Result<CapsuleAction, &'static str>> {
+        let region = &self.trace["steps"].as_array()?.get(index)?["region"];
+        Some(advance(region, params, state).and_then(|(_, args)| {
+            Ok(CapsuleAction {
+                op: string(&region["op"]).map_err(|_| "state binding")?.into(),
+                args,
+            })
+        }))
+    }
+
+    /// Accept an observed state only if it satisfies region `index`'s postconditions.
+    pub fn observe(&self, index: usize, params: &Value, observed: &[u8]) -> Checked<Value> {
+        let observed = decode(observed)?;
+        object(&observed)?;
+        let steps = self.trace["steps"].as_array().ok_or(CapsuleError)?;
+        let region = &steps.get(index).ok_or(CapsuleError)?["region"];
+        matches(&region["post"], params, &observed)?;
+        Ok(observed)
+    }
+
+    /// The single handoff to the residual step and pinned source skill.
+    pub fn residual(
+        &self,
+        index: usize,
+        reason: &str,
+        params: &Value,
+        state: &Value,
+    ) -> CapsuleResidual {
+        // Both strings were validated by `compile`.
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        CapsuleResidual {
+            op: "llm.complete".into(),
+            instructions: text(&self.trace["residual"]["instructions"]),
+            source_skill: text(&self.trace["sourceSkill"]),
+            region: index,
+            reason: reason.into(),
+            params: params.clone(),
+            state: state.clone(),
+        }
+    }
+
     /// Pure replay using new typed parameters and an object snapshot. Invalid
     /// inputs return an error; tripped guards/bindings yield an explicit residual.
     /// All RHS expressions see the region entry state (parallel assignment).
