@@ -21,7 +21,7 @@ const provider = createServer(async (from, to) => {
   let body = "";
   for await (const part of from) body += part;
   asked.push(JSON.parse(body).messages);
-  to.end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
+  to.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
 });
 await once(provider.listen(0, "127.0.0.1"), "listening");
 writeFileSync(`${dir}/key`, "test-key\n");

@@ -31,7 +31,7 @@ const model = await site(async (url, { messages }, response) => {
   asked.push(messages);
   const content = answer;
   await new Promise((resolve) => setTimeout(resolve, takes));
-  response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
 let account = "ann";
 const softmax = await site((url, body, response, request) => {

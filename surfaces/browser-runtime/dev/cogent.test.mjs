@@ -13,7 +13,7 @@ const provider = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
   asked.push(JSON.parse(body).messages);
-  response.end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
 }).listen(0, "127.0.0.1");
 await once(provider, "listening");
 const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);

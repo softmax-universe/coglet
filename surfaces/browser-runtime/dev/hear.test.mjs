@@ -22,7 +22,7 @@ const model = createServer(async (request, response) => {
   for await (const part of request) body += part;
   asked.push(JSON.parse(body).messages.at(-1).content);
   await new Promise((resolve) => setTimeout(resolve, thinks));
-  response.end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
 }).listen(0, "127.0.0.1");
 await once(model, "listening");
 const heard = await ears();

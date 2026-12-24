@@ -259,7 +259,8 @@ await check("a question under way while Cogora restarts is asked again", async (
   const before = asked.length;
   answers = async (say) => { await wait(60_000); say("Never."); };
   await page.ask("Are you there?");
-  await until(() => asked.length === before + 1, "it is asked");
+  // A debug build of Cogora compiles the Cogent again after the last restart.
+  await until(() => asked.length === before + 1, "it is asked", 45_000);
   answers = async (say) => say("Here I am.");
   await cogora.stop();
   await page.says("I lost the connection for a moment. I will ask again.");
