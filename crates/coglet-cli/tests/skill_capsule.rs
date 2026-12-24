@@ -278,6 +278,20 @@ fn mid_run_trips_hand_off_once_and_keep_the_last_confirmed_state() {
 }
 
 #[test]
+fn an_action_the_runtime_rejects_is_handed_off_once() {
+    let mut sandbox = Sandbox::new(ALL);
+    let first = sandbox.invoke("elm", "elm");
+    let action = &first["actions"][0];
+    let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],
+        "accepted":false,
+        "error":{"code":"permission_denied","message":"no","retryable":false}});
+    let kind = "runtime.action_rejected";
+    let record = sandbox.deliver("runtime.receipt", &coglet_id(), kind, payload);
+    assert_eq!(sandbox.actions(), ["inventory.select"]);
+    sandbox.assert_handed_off(&record, 0, "action failed");
+}
+
+#[test]
 fn a_refused_model_grant_ends_the_invocation_without_wedging_the_guest() {
     let mut sandbox = Sandbox::new(&["inventory.select", "inventory.stage"]);
     let record = sandbox.invoke("elm", "oak");
