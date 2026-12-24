@@ -117,16 +117,10 @@ async fn failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconcile
     std::fs::remove_file(&stall).unwrap();
     let second = wait_act(&mut link).await;
     for act in [&first, &second] {
-        assert_eq!(
-            act["body"]["action"]["capability"], "speech.speak_chunk",
-            "{act}"
-        );
+        assert_eq!(act["body"]["action"]["capability"], "speech.speak_chunk", "{act}");
         assert_eq!(act["body"]["action"]["coglet"], d.env.coglet, "{act}");
     }
-    assert_ne!(
-        first["body"]["action"]["id"],
-        second["body"]["action"]["id"]
-    );
+    assert_ne!(first["body"]["action"]["id"], second["body"]["action"]["id"]);
     let quiet = d.health(&a).await;
     assert_eq!(quiet["ok"], true, "{quiet}");
     assert_eq!(quiet["result"]["attempt_fence"], "clear", "{quiet}");
@@ -242,13 +236,8 @@ async fn queued_code_change_cannot_advance_attestation_before_cut() {
           SELECT hub,target,abs(-9223372036854775808) AS generation FROM test_saved_patch_watermarks
           UNION ALL SELECT hub,target,abs(-9223372036854775808) AS generation FROM proto_patch_staging;
         COMMIT;").unwrap();
-    let fault = db
-        .query_row(
-            "SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
-            rusqlite::params![d.env.hub.id().to_string(), d.env.coglet],
-            |r| r.get::<_, String>(0),
-        )
-        .unwrap_err();
+    let fault = db.query_row("SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
+        rusqlite::params![d.env.hub.id().to_string(), d.env.coglet], |r| r.get::<_, String>(0)).unwrap_err();
     assert!(fault.to_string().contains("integer overflow"), "{fault}");
     let b = d.env.bundle(2, Some(&a.tip), &[("revision", b"B")]);
     let (push_id, pushing) = begin_push(&mut d.env, &b);
@@ -268,42 +257,26 @@ async fn queued_code_change_cannot_advance_attestation_before_cut() {
         d.env.simple("hub.status").await["result"]["live_tree"],
         a.tip
     );
-    assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
-            [&push_id],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
-    db.execute_batch(
-        "BEGIN IMMEDIATE; DROP VIEW proto_patch_watermarks;
-        ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks; COMMIT;",
-    )
-    .unwrap();
+    assert_eq!(db.query_row("SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+        [&push_id], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    db.execute_batch("BEGIN IMMEDIATE; DROP VIEW proto_patch_watermarks;
+        ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks; COMMIT;").unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match d.receipt(&push_id).await {
                 Some(receipt) => {
                     let receipt = result_of(&receipt);
-                    if receipt["state"] == "applied" {
-                        break;
-                    }
+                    if receipt["state"] == "applied" { break; }
                     assert_eq!(receipt["state"], "queued", "{receipt}");
                 }
                 // No receipt to poll: wait for the producer to see the cut.
                 None => {
-                    if d.local("attest_applied", d.pins(&b)).await["ok"] == true {
-                        break;
-                    }
+                    if d.local("attest_applied", d.pins(&b)).await["ok"] == true { break; }
                 }
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    })
-    .await
-    .expect("autonomous original-ID completion after fault release");
+    }).await.expect("autonomous original-ID completion after fault release");
     let after = d.local("attest_applied", d.pins(&b)).await;
     assert_eq!(after["ok"], true, "{after}");
     assert_eq!(after["result"]["generation"], 2);
@@ -509,10 +482,7 @@ async fn order_exhaustion_after_real_wal_reopen_refuses_without_wrapping() {
     )
     .await;
     let last = d.health(&a).await;
-    assert_eq!(
-        last["ok"], true,
-        "recovery rejected the seeded frame: {last}"
-    );
+    assert_eq!(last["ok"], true, "recovery rejected the seeded frame: {last}");
     assert_eq!(last["result"]["observation_sequence"], u64::MAX);
     assert_eq!(last["result"]["counters"], baseline["result"]["counters"]);
     for _ in 0..2 {
@@ -576,12 +546,7 @@ async fn forged_near_limit_counters_are_refused_by_real_wal_recovery() {
         log.contains("recovered policy counters differ from actual boundaries"),
         "{log}"
     );
-    assert!(
-        !d.private.path().join("p").exists()
-            || UnixStream::connect(d.private.path().join("p"))
-                .await
-                .is_err()
-    );
+    assert!(!d.private.path().join("p").exists() || UnixStream::connect(d.private.path().join("p")).await.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -610,10 +575,7 @@ async fn stop_applied_but_custody_unrecorded_reconciles_once_and_refuses_id_reus
     assert_eq!(refused["type"], "error", "{refused}");
     drop(link);
     let records = d.restart().await;
-    assert_eq!(
-        d.env.simple("hub.status").await["result"]["state"],
-        "stopped"
-    );
+    assert_eq!(d.env.simple("hub.status").await["result"]["state"], "stopped");
     // Receipt exists and is applied, but custody still holds the unresolved
     // obligation until reconciliation: a new lease must be refused.
     let attested = d.local("attest_applied", d.pins(&a)).await;
