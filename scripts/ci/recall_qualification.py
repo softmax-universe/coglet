@@ -6,7 +6,7 @@ import subprocess
 from ci_inputs import HEX_OID_RE
 
 # First executable recall guest. Only older PR heads may defer this coverage;
-# merge_group/push/workflow_call always qualify the integrated recall guest.
+# merge_group/push/schedule/workflow_call always qualify the integrated recall guest.
 RECALL_INTRODUCTION = "c456d60b4267cc7613594367005c1c862ff745ed"
 RECALL_INPUTS = (
     "Cargo.toml", "Cargo.lock", "src/lib.rs", "src/commands.rs",
