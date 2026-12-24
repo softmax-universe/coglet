@@ -396,6 +396,30 @@ class MacPathsTests(unittest.TestCase):
         # Always execute native tests/rendering; a cache hit is never qualification.
         self.assertNotIn('cache-hit', snapshots)
 
+    def test_pull_request_runs_restore_caches_without_saving(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        guard = "github.event_name != 'pull_request'"
+        # actions/cache saves in its post step, so only the split actions are allowed.
+        self.assertNotIn('uses: actions/cache@', workflow)
+        steps = re.split(r'(?m)^(?=      - |  [a-z][\w-]*:$)', workflow)
+        counts = {}
+        for action, required in (
+            ('actions/cache/save@', f'if: {guard} && '),
+            ('astral-sh/setup-uv@', 'save-cache: ${{ ' + guard + ' }}'),
+            ('./.github/actions/rust-cache', 'save-if: ${{ ' + guard + ' }}'),
+        ):
+            matching = [step for step in steps if f'uses: {action}' in step]
+            counts[action] = len(matching)
+            for step in matching:
+                with self.subTest(step=step):
+                    if action == 'actions/cache/save@':
+                        step = step.replace("needs.changes.outputs.xcframework == 'true' && ", '')
+                    self.assertIn(required, step)
+        self.assertEqual(counts['actions/cache/save@'], workflow.count('uses: actions/cache/restore@'))
+        self.assertTrue(all(counts.values()), counts)
+        shared = (ROOT / '.github/actions/rust-cache/action.yml').read_text()
+        self.assertIn('save-if: ${{ inputs.save-if }}', shared)
+
     def test_ui_toolchain_fingerprint_is_bound_to_checkout_root(self):
         script = ROOT / 'apps/softmax-mac/scripts/ui-test-toolchain.sh'
         env_base = {
