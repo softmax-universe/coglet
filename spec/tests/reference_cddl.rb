@@ -22,6 +22,12 @@ class ReferenceParser < CDDL::Parser
   end
 end
 
+# A parsed schema takes over a thousand times its text: about 105 MB for all the
+# contracts together (66 KB). Even a tiny one takes about 2.5 MB. Bound both the
+# text and the number kept, so one worker stays near 1 GB.
+CACHE_BYTES = 512 * 1024
+CACHE_SCHEMAS = 256
+
 STDOUT.sync = true
 parsers = {}
 STDIN.each_line do |line|
@@ -31,7 +37,8 @@ STDIN.each_line do |line|
     parser = parsers.delete(source) || ReferenceParser.new(source)
     parser.rules # schema/tool errors must never become instance rejections
     parsers[source] = parser
-    parsers.shift if parsers.size > 256
+    parsers.shift while parsers.size > CACHE_SCHEMAS ||
+                        (parsers.size > 1 && parsers.each_key.sum(&:bytesize) > CACHE_BYTES)
     if request.fetch('op') == 'compile'
       response = {'ok' => true}
     elsif request['op'] == 'validate'

@@ -75,7 +75,13 @@ class _Worker:
                         chunk = os.read(self.process.stdout.fileno(), 65536)
                         if not chunk:
                             self.stderr.seek(0)
-                            raise ReferenceError('Ruby CDDL worker exited: ' + self.stderr.read(4096).decode(errors='replace'))
+                            detail = self.stderr.read(4096).decode(errors='replace')
+                            try:
+                                status = self.process.wait(timeout=2)
+                            except subprocess.TimeoutExpired:
+                                status = 'unknown'
+                            # A negative status is a signal: -9 usually means out of memory.
+                            raise ReferenceError(f'Ruby CDDL worker exited with status {status}: {detail}')
                         data.extend(chunk)
                         if len(data) > 65536:
                             raise ReferenceError('Ruby CDDL response too large')
