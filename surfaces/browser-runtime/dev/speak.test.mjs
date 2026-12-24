@@ -76,13 +76,12 @@ async function until(test, what, ms = 15_000) {
 /** Notes what is heard, from Cogora in `heard`, `{at, seconds}` with when it begins, and
  *  from the browser's own voice in `system`. */
 function prepare() {
-  window.heard = []; window.system = []; window.stopped = 0; window.looks = [];
-  const start = AudioBufferSourceNode.prototype.start, stop = AudioBufferSourceNode.prototype.stop;
+  window.heard = []; window.system = []; window.looks = [];
+  const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (at) {
     window.heard.push({ at, seconds: this.buffer.duration, loud: Math.max(...this.buffer.getChannelData(0)), now: performance.now() });
     return start.call(this, at);
   };
-  AudioBufferSourceNode.prototype.stop = function () { window.stopped++; return stop.call(this); };
   const synthesis = { speak(utterance) { window.system.push(utterance.text); utterance.onstart(); setTimeout(() => utterance.onend?.(), 300); }, cancel() {} };
   Object.defineProperty(window, "speechSynthesis", { value: synthesis });
   Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
@@ -155,6 +154,18 @@ await check("the first sentence shows and is heard while the model writes the re
   assert.deepEqual(await page.get("system"), [], "the browser says nothing");
   await page.close();
 });
+await check("a line's end that comes alone does not make it say everything again", async () => {
+  const page = await open();
+  for (const [pieces, last] of [[["One. ", "Two.", "\n", "> hop"], "One. Two."], [["Three. ", "Four.\n"], "Three. Four."]]) {
+    answers = async (say) => { for (const piece of pieces) { say(piece); await wait(250); } };
+    await page.ask("Count");
+    await page.looks("speaking");
+    await page.says(last);
+    await page.looks("idle");
+  }
+  assert.deepEqual(spoken.map(({ input }) => input), ["One.", "Two.", "Three.", "Four."]);
+  await page.close();
+});
 await check("without a gap between the pieces of a sentence", async () => {
   const page = await open();
   voice.slow = 20;
@@ -175,7 +186,11 @@ await check("Escape, the speaker button and the next question end what is said",
     if (end === "sound") await page.bear.locator("#sound").click();
     if (end === "ask") { answers = async (say) => say("Three."); await page.ask("Go on"); }
     await until(() => spoken[before].ended, "the voice ends");
-    assert.ok(await page.get("stopped") > 0);
+    if (end !== "ask") {
+      const heard = (await page.get("heard")).length;
+      await wait(300);
+      assert.equal((await page.get("heard")).length, heard, "nothing more is heard");
+    }
     if (end === "ask") { await page.says("Three."); await page.looks("speaking"); await page.looks("idle"); break; }
     await page.says("One. Two.");
     await wait(300); await page.looks("idle");

@@ -42,7 +42,7 @@ export function speak(speaking) {
     write(now, all = false) {
       if (current !== mine) return true; // Nobody wants to hear it any more.
       if (cogoras && !cogoras.write(now, all)) return false;
-      if (!cogoras && !now.startsWith(text.slice(0, from))) return false;
+      if (!cogoras && !now.startsWith(text.slice(0, from).trimEnd())) return false;
       text = now;
       whole = all;
       if (!cogoras) browsers();

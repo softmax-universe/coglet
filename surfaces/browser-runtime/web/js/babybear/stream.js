@@ -108,7 +108,7 @@ async function open(takes, wants) {
     granted = true;
     if (!wants()) throw new Error("it was cancelled");
     await Promise.race([warm, late(PATIENCE)]);
-    source = await sourceOf(stream);
+    source = await Promise.race([sourceOf(stream), late(PATIENCE)]);
     node = new AudioWorkletNode(source.context, "mic", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
     const began = new Promise((resolve) => {
       node.port.onmessage = ({ data }) => {

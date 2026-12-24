@@ -143,6 +143,8 @@ export function utter({ heard, fails }) {
     news?.();
     if (--users === 0) context?.suspend();
   };
+  /** When all of it was heard. A sound that the browser holds never ends. */
+  const end = () => last && Promise.race([last.ended, wait(1000 * Math.max(0, next - context.currentTime) + 3000)]);
   async function ask(words) {
     const response = await Promise.race([post(SPEAK, { text: words }, gone.signal), late(PATIENCE)]);
     if (!response.ok) throw new Error(`Cogora answered ${response.status}`);
@@ -208,7 +210,7 @@ export function utter({ heard, fails }) {
         parts.shift();
         take();
       }
-      await last?.ended;
+      await end();
       if (over) return;
       leave();
       heard(false);
@@ -216,7 +218,7 @@ export function utter({ heard, fails }) {
       if (over) return;
       console.warn(`Babybear cannot speak through Cogora: ${error}`);
       if (error.message !== NOT_ALLOWED) giveUp(); // Then Cogora is fine.
-      await last?.ended;
+      await end();
       if (over) return;
       leave();
       fails(parts[0].from);
@@ -225,7 +227,8 @@ export function utter({ heard, fails }) {
   return {
     /** The text so far, all of it if `all`. False if it is another one than what was said. */
     write(now, all) {
-      if (!now.startsWith(text.slice(0, taken))) return false;
+      // A newline at the end was said too, but the whole answer comes without it.
+      if (!now.startsWith(text.slice(0, taken).trimEnd())) return false;
       text = now;
       whole = all;
       take();
