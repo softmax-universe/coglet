@@ -108,7 +108,11 @@ fn allowlisted_connect_tunnels_bytes_and_audits_allow() {
         .as_bytes(),
     )
     .unwrap();
-    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    // Exactly the status line and blank line: no framing headers on a tunnel.
+    let established = b"HTTP/1.1 200 Connection Established\r\n\r\n";
+    let mut reply = vec![0u8; established.len()];
+    w.read_exact(&mut reply).unwrap();
+    assert_eq!(reply, established);
     let mut got = [0u8; 5];
     w.read_exact(&mut got).unwrap();
     assert_eq!(&got, b"hello");
@@ -490,6 +494,46 @@ fn stalled_reader_cannot_stretch_the_tunnel_past_idle() {
         panic!("expected tunnel");
     };
     assert_eq!(r.end, TunnelEnd::Idle);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(w);
+}
+
+#[test]
+fn refused_request_text_never_reaches_the_audit_record() {
+    for req in [
+        "GET http://u:hunter2@example.com/?t=hunter2 HTTP/1.1",
+        "CONNECT u:hunter2@example.com:443 HTTP/1.1",
+        "CONNECT hunter2@example.com:443 HTTP/1.1",
+    ] {
+        let guard = Arc::new(open_guard(443));
+        let (mut w, h) = serve(guard.clone(), quick());
+        w.write_all(format!("{req}\r\n\r\n").as_bytes()).unwrap();
+        assert_eq!(status_line(&mut w), "HTTP/1.1 400 Bad Request", "{req}");
+        h.join().unwrap();
+        let rec = guard.sink().records();
+        assert_eq!(rec.len(), 1, "{req}");
+        assert!(!format!("{rec:?}").contains("hunter2"), "{rec:?}");
+    }
+}
+
+#[test]
+fn blocked_write_cannot_outlive_the_deadline() {
+    let port = firehose(64 * 1024 * 1024);
+    let guard = Arc::new(open_guard(port));
+    let limits = ProxyLimits {
+        idle_timeout: Duration::from_secs(20),
+        max_duration: Duration::from_millis(500),
+        ..quick()
+    };
+    let (mut w, h) = serve(guard, limits);
+    let started = Instant::now();
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    assert_eq!(r.end, TunnelEnd::Deadline);
     assert!(started.elapsed() < Duration::from_secs(5));
     drop(w);
 }

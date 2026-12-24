@@ -62,8 +62,6 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
-/// Longest request-line text kept in an audit target.
-const MAX_TARGET_TEXT: usize = 80;
 const CHUNK: usize = 16 * 1024;
 
 /// A bidirectional byte stream the relay can split across two threads and
@@ -182,8 +180,13 @@ fn status_for(kind: RejectKind) -> (u16, &'static str) {
 }
 
 fn reply<C: Channel>(client: &mut C, status: u16, text: &str) -> io::Result<()> {
-    let head =
-        format!("HTTP/1.1 {status} {text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    // A 2xx reply to CONNECT starts the tunnel, so it carries no headers.
+    let headers = if status == 200 {
+        ""
+    } else {
+        "Connection: close\r\nContent-Length: 0\r\n"
+    };
+    let head = format!("HTTP/1.1 {status} {text}\r\n{headers}\r\n");
     client.write_all(head.as_bytes())?;
     client.flush()
 }
@@ -256,6 +259,10 @@ fn parse_connect(head: &[u8]) -> Result<(String, u16), &'static str> {
         }
         (host, port)
     };
+    // Userinfo would otherwise be quoted by the guard's invalid-host record.
+    if host.contains('@') {
+        return Err("userinfo is not allowed");
+    }
     if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid port");
     }
@@ -264,21 +271,6 @@ fn parse_connect(head: &[u8]) -> Result<(String, u16), &'static str> {
         return Err("empty host or port 0");
     }
     Ok((host.to_string(), port))
-}
-
-/// Printable, clipped rendering of untrusted request text for an audit target.
-fn describe(head: &[u8]) -> String {
-    let line = head.split(|b| *b == b'\r').next().unwrap_or_default();
-    line.iter()
-        .take(MAX_TARGET_TEXT)
-        .map(|b| {
-            if b.is_ascii_graphic() {
-                *b as char
-            } else {
-                '?'
-            }
-        })
-        .collect()
 }
 
 /// Serve one worker channel: read a `CONNECT`, authorise it, and either refuse
@@ -312,10 +304,7 @@ where
     };
     let (host, port) = match parse_connect(&head) {
         Ok(target) => target,
-        Err(why) => {
-            let shown = describe(&head);
-            return refuse_malformed(guard, worker, &mut client, &format!("{why}: {shown}"));
-        }
+        Err(why) => return refuse_malformed(guard, worker, &mut client, why),
     };
     match guard.connect(worker, &host, port) {
         Err(r) => refuse(&mut client, &r),
@@ -337,21 +326,16 @@ fn refuse<W: Channel>(client: &mut W, r: &Rejection) -> ProxyOutcome {
     }
 }
 
-/// Audit a request that never named a usable destination. Port 0 and the
-/// sanitised text make the guard record a `Malformed` rejection; it can never
-/// authorise.
+/// Audit a request that never named a usable destination. `why` is a fixed
+/// reason, never request text, which may hold credentials. The space in the
+/// target and port 0 make the guard record a `Malformed` rejection.
 fn refuse_malformed<S: AuditSink, C: Connector, W: Channel>(
     guard: &EgressGuard<S, C>,
     worker: &str,
     client: &mut W,
-    why: &str,
+    why: &'static str,
 ) -> ProxyOutcome {
-    let text: String = why
-        .chars()
-        .take(MAX_TARGET_TEXT)
-        .map(|c| if c.is_ascii_graphic() { c } else { '?' })
-        .collect();
-    let rejection = match guard.authorize(worker, &format!("invalid request: {text}"), 0) {
+    let rejection = match guard.authorize(worker, &format!("invalid request: {why}"), 0) {
         Err(r) => r,
         // Unreachable: port 0 is always malformed. Refuse rather than assume.
         Ok(_) => Rejection {
@@ -429,13 +413,22 @@ fn write_bounded<W: Channel>(
     limits: &ProxyLimits,
 ) -> Result<(), TunnelEnd> {
     while !data.is_empty() {
-        if shared.start.elapsed() >= limits.max_duration {
+        let remaining = limits.max_duration.saturating_sub(shared.start.elapsed());
+        if remaining.is_zero() {
             return Err(TunnelEnd::Deadline);
         }
+        dst.set_write_timeout(Some(limits.idle_timeout.min(remaining)))
+            .map_err(|_| TunnelEnd::Io)?;
         match dst.write(data) {
             Ok(0) => return Err(TunnelEnd::Io),
             Ok(n) => data = &data[n..],
-            Err(e) if is_timeout(&e) => return Err(TunnelEnd::Idle),
+            Err(e) if is_timeout(&e) => {
+                return Err(if shared.start.elapsed() >= limits.max_duration {
+                    TunnelEnd::Deadline
+                } else {
+                    TunnelEnd::Idle
+                });
+            }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(_) => return Err(TunnelEnd::Io),
         }
@@ -453,7 +446,6 @@ fn pump<R: Channel, W: Channel>(
 ) -> (u64, TunnelEnd) {
     let mut buf = vec![0u8; CHUNK];
     let mut total = 0u64;
-    let _ = dst.set_write_timeout(Some(limits.idle_timeout));
     let end = loop {
         let Some(remaining) = limits.max_duration.checked_sub(shared.start.elapsed()) else {
             break TunnelEnd::Deadline;
