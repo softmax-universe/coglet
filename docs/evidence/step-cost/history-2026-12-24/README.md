@@ -103,5 +103,8 @@ TAG=-p bash zz/run.sh 300 before after after before before after
 (rustc 1.100.0). Hosts: virtualized Linux x86_64, Xeon Platinum 8488C, 16 CPUs.
 Binary SHA256 prefixes: before `20f4429b`, after `c6a27b28`, inst `4b9c6e62`.
 The `host` and `source_commit` fields of the rows name the container and base
-commit; the after binary is that commit plus this change. Raw rows and stderr
-are in [`data/`](data/).
+commit; the after binary is that commit plus this change. Raw rows are in
+[`data/`](data/), gzipped (`gunzip -k data/*.jsonl.gz`), with the stderr of the
+before and after runs. The two instrumented runs' stderr (42,723 lines of timer
+output, summarized in the breakdown above) is left out for size; it is in this
+branch's history at commit `38b1da1e23154af0a6bcd28eb285feeb6cdbe5c1`.
