@@ -407,3 +407,53 @@ async fn authenticated_journal_cancel_deadline_and_consumer_failure_never_advanc
     f.device.close().await;
     f.hub.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_journal_waits_out_a_briefly_busy_session_registry() {
+    let f = Fixture::new().await;
+    let stop = AtomicBool::new(false);
+    let device = f.device.id().to_string();
+    // Another Hub task holds the registry while `run` executes.
+    let contended = |run: &dyn Fn()| {
+        std::thread::scope(|scope| {
+            let (held_tx, held_rx) = std::sync::mpsc::sync_channel(1);
+            let service = &f.service;
+            scope.spawn(move || {
+                service.while_sessions_held(|| {
+                    held_tx.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(100));
+                });
+            });
+            held_rx.recv().unwrap();
+            run();
+        });
+    };
+    // The fence for provider effects still refuses at once.
+    contended(&|| assert!(f.service.pin_gateway_session(&device).is_err()));
+    contended(&|| drop(f.journal()));
+    let j = f.journal();
+    contended(&|| j.check(Instant::now() + Duration::from_secs(3)).unwrap());
+    // Waiting stays bounded, and is not reported as a lost connection.
+    contended(&|| {
+        assert_eq!(
+            j.check(Instant::now() + Duration::from_millis(10))
+                .unwrap_err(),
+            "gateway read deadline"
+        )
+    });
+    contended(&|| {
+        stop.store(true, Ordering::SeqCst);
+        let control = Control {
+            deadline: Instant::now() + Duration::from_secs(3),
+            cancelled: &stop,
+        };
+        assert_eq!(
+            f.service
+                .pin_gateway_session_waiting(&device, &control)
+                .err(),
+            Some(coglet_llm::pool_http::Error::Cancelled)
+        );
+    });
+    f.device.close().await;
+    f.hub.close().await;
+}

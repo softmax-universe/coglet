@@ -279,7 +279,9 @@ one synchronous bounded callback and checks exact current token, local/peer,
 role, TLS channel binding, lifetime and caller cancellation/deadline before and
 after it. Replacement/detach therefore cannot interleave with that callback.
 Contention/poison refuses immediately; there is no lock wait while a Store writer
-is held. Equal-token reattachment conservatively retires old pins; lower-token
+is held. Only the gateway's read-only journal acquisition, on its own blocking
+worker with no other lock held, waits out contention until its deadline.
+Equal-token reattachment conservatively retires old pins; lower-token
 attachment and stale-token detach leave the selected successor intact. The
 lifetime map has one entry per selected connection, bounded by the existing
 128-peer registry; it is not persistent authority or a second database.
