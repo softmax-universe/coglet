@@ -3,6 +3,12 @@ use coglet_fast_loop_reference::{AUTHORITY, COGLET, USER, attention::*, wake};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::rc::Rc;
+
+#[path = "attention_context/compiled.rs"]
+mod compiled;
+mod support;
+
 const MEMORY: &str = "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 fn f(s: &str) -> Fragment {
     Fragment {
@@ -39,6 +45,8 @@ struct Rig {
     refuse: bool,
     requests: Vec<LlmRequest>,
     trace: Vec<(u64, String, String, Value, String)>,
+    /// Wakes run in this compiled guest instead of the native test host.
+    guest: Option<Rc<compiled::Guest>>,
 }
 impl Host for Rig {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
@@ -109,11 +117,17 @@ impl Rig {
         let bytes = self.files.entry("/data/inbox.jsonl".into()).or_default();
         bytes.extend(serde_json::to_vec(&row).unwrap());
         bytes.push(b'\n');
-        let e: Event = serde_json::from_value(json!({"kind":"runtime.inbox","source":COGLET,
-            "seq":self.step,"logical_time":now,"correlation_id":correlation,"payload":{"index":index,"id":id}})).unwrap();
+        let event = json!({"kind":"runtime.inbox","source":COGLET,
+            "seq":self.step,"logical_time":now,"correlation_id":correlation,
+            "payload":{"index":index,"id":id}});
         self.effects.clear();
         let step = self.step;
-        wake(&mut Context::new(self, step, now, 42), &[e]).unwrap();
+        if let Some(guest) = self.guest.clone() {
+            guest.wake(self, step, now, event);
+        } else {
+            let e: Event = serde_json::from_value(event).unwrap();
+            wake(&mut Context::new(self, step, now, 42), &[e]).unwrap();
+        }
         self.outputs()
     }
     fn outputs(&self) -> Vec<Output> {
@@ -520,9 +534,9 @@ fn router_keeps_the_concierge_request_unless_opted_in() {
     assert!(input["user"].as_text().unwrap().contains("OUTSIDE mood"));
 }
 
-#[test]
-fn router_voice_timeline_p99_while_note_is_in_flight() {
-    let mut rig = Rig::routed();
+/// 1,000 scripted utterances (window event plus router step) with a note
+/// outstanding. Returns the sorted per-utterance times in microseconds.
+fn router_voice_timeline(rig: &mut Rig) -> Vec<u128> {
     rig.event(0, "earlier goal\n");
     let first = rig.begin(0);
     rig.note(0, first);
@@ -542,6 +556,16 @@ fn router_voice_timeline_p99_while_note_is_in_flight() {
     }
     rig.checked_request(20_000_000);
     samples.sort_unstable();
+    assert_eq!(
+        rig.note(20_000_001, generation),
+        Output::Noted { generation }
+    );
+    samples
+}
+
+#[test]
+fn router_voice_timeline_p99_while_note_is_in_flight() {
+    let samples = router_voice_timeline(&mut Rig::routed());
     println!(
         "TEST HOST router step only: n={} p50={}us p99={}us max={}us; no Wasm, provider, model or real voice",
         samples.len(),
@@ -550,8 +574,4 @@ fn router_voice_timeline_p99_while_note_is_in_flight() {
         samples[999]
     );
     assert!(samples[989] < 200_000, "router step exceeded 200ms");
-    assert_eq!(
-        rig.note(20_000_001, generation),
-        Output::Noted { generation }
-    );
 }
