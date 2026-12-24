@@ -99,7 +99,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertEqual(run({}, recall='false'), 0)
         for recall in ('', 'bogus', 'TRUE'):
             self.assertNotEqual(run({}, recall=recall), 0)
-        for event in ('merge_group', 'push', 'workflow_call'):
+        for event in ('merge_group', 'push', 'workflow_call', 'schedule'):
             self.assertNotEqual(run({}, event=event, recall='false'), 0)
         for dep in dependencies:
             for result in ('failure', 'cancelled', 'skipped', ''):
