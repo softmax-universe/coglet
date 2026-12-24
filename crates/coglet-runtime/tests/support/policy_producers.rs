@@ -566,7 +566,24 @@ impl Daemon {
             attested["result"]["initial"]["code"]["scope"]["ticket"],
             TICKET
         );
+        if cfg!(feature = "private-ownership-foundation") {
+            self.provision_speech_owner().await;
+        }
         bundle
+    }
+    /// With the foundation on, `speech.*` ingress needs an explicit Owner
+    /// binding for this source and kind. `cogletd` has no control that creates
+    /// one, so write the initial pin (epoch one, no export actors) into the
+    /// installed target's WAL while the daemon is dead, before any guest step.
+    async fn provision_speech_owner(&mut self) {
+        let surface = self.surface.clone();
+        self.restart_without_attempts(|store| {
+            let mut state = store.state().unwrap().clone();
+            state["private_bindings"][surface] = json!({"epoch":1,
+                "role":{"role":"owner","kinds":["speech.start"],"actors":[]}});
+            store.commit(&state, None).unwrap();
+        })
+        .await;
     }
     async fn enable(&mut self, bundle: &PatchFixture) -> Value {
         let attested = self.local("attest_applied", self.pins(bundle)).await;
