@@ -566,9 +566,6 @@ impl Daemon {
             attested["result"]["initial"]["code"]["scope"]["ticket"],
             TICKET
         );
-        if cfg!(feature = "private-ownership-foundation") {
-            self.provision_speech_owner().await;
-        }
         bundle
     }
     /// With the foundation on, `speech.*` ingress needs an explicit Owner
