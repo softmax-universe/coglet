@@ -1,5 +1,7 @@
 //! Actual Rust Wasm, restricted transactional WASI, fresh instance on every wake.
 mod support;
+#[path = "support/wasm.rs"]
+mod guest;
 #[path = "../../fast-loop/tests/support/mod.rs"]
 mod wasi;
 use coglet_engine::{Engine, Instance, Limits, StepInput};
@@ -9,10 +11,9 @@ use coglet_narrator::{CURSOR, DIARY, TRACE, output_path};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
-    process::Command,
     time::{Duration, Instant},
 };
+use guest::wasm;
 use support::*;
 fn profile(v: &Value) -> coglet_types::Value {
     use coglet_types::Value as C;
@@ -228,19 +229,19 @@ fn summarize_replay<E: Engine>(engine: E, code: &[u8]) -> (BTreeMap<String, Vec<
 #[test]
 fn compiled_summarization_replay_matches_native_bytes_and_effects() {
     let code = wasm();
-    let wamr = summarize_replay(Wamr::interpreter(), &code);
-    assert_eq!(wamr, summarize_replay(Wamr::interpreter(), &code));
-    assert_eq!(wamr, summarize_replay(Wasmtime::default(), &code));
+    let wamr = summarize_replay(Wamr::interpreter(), code);
+    assert_eq!(wamr, summarize_replay(Wamr::interpreter(), code));
+    assert_eq!(wamr, summarize_replay(Wasmtime::default(), code));
 }
 
 #[test]
 fn compiled_replay_matches_diary_trace_and_request_bytes() {
     let code = wasm();
-    let wamr = replay(Wamr::interpreter(), &code);
+    let wamr = replay(Wamr::interpreter(), code);
     assert_eq!(
         wamr,
-        replay(Wamr::interpreter(), &code),
+        replay(Wamr::interpreter(), code),
         "WAMR deterministic replay"
     );
-    assert_eq!(wamr, replay(Wasmtime::default(), &code), "Wasmtime parity");
+    assert_eq!(wamr, replay(Wasmtime::default(), code), "Wasmtime parity");
 }

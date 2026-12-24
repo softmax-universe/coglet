@@ -20,3 +20,7 @@ coglet-engine = { path = "../../crates/coglet-engine" }
 coglet-engine-wamr = { path = "../../crates/coglet-engine-wamr" }
 coglet-engine-wasmtime = { path = "../../crates/coglet-engine-wasmtime" }
 coglet-transform = { path = "../../crates/coglet-transform" }
+coglet-hub = { path = "../../crates/coglet-hub" }
+coglet-runtime = { path = "../../crates/coglet-runtime", features = ["native-engine"] }
+hex = "0.4"
+tempfile = "3"
