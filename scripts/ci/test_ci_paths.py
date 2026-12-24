@@ -70,6 +70,20 @@ class PathClassificationTests(unittest.TestCase):
                 self.assertTrue(ci_paths.needs_suite(suite, ["surfaces/aide/coglet_aide/surface.py"]))
                 self.assertFalse(ci_paths.needs_suite(suite, ["surfaces/face-mac/Sources/Face.swift"]))
 
+    def test_standalone_crate_inputs_select_rust(self):
+        for path in (
+            "coglets/skills/manifest.json",
+            "coglets/skills/check.sh",
+            "coglets/standing-rules/installed.example.json",
+            "coglets/standing-rules/tests/replay.sh",
+            "coglets/browser-work/src/lib.rs",
+            "surfaces/browser-runtime/core/src/page.catalog.json",
+            "tools/arc-eval/fixtures/kit.json",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(ci_paths.needs_suite("rust", [path]))
+        self.assertFalse(ci_paths.needs_suite("rust", ["surfaces/browser-runtime/web/index.html"]))
+
     def test_standalone_rust_sources_cannot_skip_recursive_dependency_audit(self):
         for prefix in (
             "apps/softmax-mac/HubTransport/",

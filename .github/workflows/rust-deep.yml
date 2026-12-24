@@ -308,6 +308,23 @@ jobs:
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
           cargo clippy --locked --no-deps --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
           cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
+      # Crates outside the root workspace: `cargo test --workspace` never reaches them.
+      - name: Standalone browser and arc-eval crate tests (required)
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          cargo test --locked --manifest-path tools/arc-eval/Cargo.toml
+          cargo test --locked --manifest-path coglets/browser-work/Cargo.toml
+          cargo test --locked --manifest-path surfaces/browser-runtime/core/Cargo.toml
+      - name: Standing-rules guest native tests and WAMR/Wasmtime replay (required)
+        run: |
+          rustup target add wasm32-wasip1
+          CARGO_TARGET_DIR="$PWD/target" cargo test --locked --manifest-path coglets/standing-rules/Cargo.toml --test native
+          # The replay runner resolves offline against the root lock's dependencies.
+          cargo fetch --locked
+          bash coglets/standing-rules/tests/replay.sh
+      - name: Skills guest R3, engine parity, clippy and format (required)
+        run: bash coglets/skills/check.sh
       - name: Retain standalone memory native evidence
         if: always()
         uses: actions/upload-artifact@v4
