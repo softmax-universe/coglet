@@ -178,6 +178,13 @@ Optional application-only L9 grounding (not ADR-0051 Work or a wire extension):
   the pending type and offered candidate. Once grounded, opening another slot
   requires a fresh router-selected request. Speech text cannot resolve a slot.
 - Grounded reports clear question prose and add no model/clarification calls.
+  The user's typed answer goes from the surface straight to the App
+  ([ADR-0059](../../docs/adr/0059-grounding-answer-path.md)), as the
+  `grounding.answer` event of the
+  [`grounding` catalog](catalogs/grounding.catalog.v1.json). The App validates it
+  and reports `grounded` with `answer`, then again without it. Face republishes
+  the value on `face.deck`, so do not use this path for secrets. No installed
+  component yet routes the App's report back to Face.
   Fixed-schema reports omit both focus `request` and report `grounding` to bypass
   this gate. Neither path executes work or grants authority. Request/mission and
   source-sequence fences survive restart; barge-in only affects speech.

@@ -1,0 +1,16 @@
+{
+  "valid": [
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": "North"},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": -7},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": true}
+  ],
+  "invalid": [
+    {"request": "short", "slot_name": "destination", "value": "North"},
+    {"request": "11111111111111111111111111111111", "slot_name": "", "value": "North"},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination"},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": null},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": ["North"]},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+    {"request": "11111111111111111111111111111111", "slot_name": "destination", "value": "North", "extra": true}
+  ]
+}
