@@ -39,6 +39,8 @@ def _needs_wamr(packages, name, features=(), default=True, seen=None):
             forwarded.setdefault(dependency.rstrip("?"), set()).add(wanted)
             if not dependency.endswith("?"):
                 enabled.add(f"dep:{dependency}")
+                if dependency in package["features"]:
+                    pending.append(dependency)
         else:
             pending += package["features"].get(feature, [])
     for dep in package["dependencies"]:

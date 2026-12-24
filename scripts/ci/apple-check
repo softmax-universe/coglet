@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux CI only (bash 4+). Type-check every workspace crate for an Apple target, so Apple-only
+# Linux CI only (bash 4.4+). Type-check every workspace crate for an Apple target, so Apple-only
 # breaks (libc::getrandom, nix waitid, ...) fail a PR without a macOS runner.
 # Build scripts that compile C use Zig as the Apple C compiler. Each crate is
 # checked on its own, so workspace feature unification does not pull in
