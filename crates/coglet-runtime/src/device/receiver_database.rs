@@ -360,13 +360,27 @@ impl DeviceHandler {
                     recheck()?;
                     self.require_kill_clear()
                 };
-                let preflight = gate().and_then(|()| {
-                    locked.managed_verify_code(setup)?;
-                    self.admit_target_manifest(coglet, setup)
-                });
+                let mut kill_refused = false;
+                let preflight = recheck()
+                    .and_then(|_| {
+                        self.require_kill_clear()
+                            .inspect_err(|_| kill_refused = true)
+                    })
+                    .and_then(|()| {
+                        locked.managed_verify_code(setup)?;
+                        self.admit_target_manifest(coglet, setup)
+                    });
                 if let Err(error) = preflight {
                     if locked.has_unresolved_attempt() {
-                        return Err(error);
+                        // The step stays queued and applies once the kill
+                        // switch clears. Whoever finds it held, this request or
+                        // the retry driver having run it first, must say so
+                        // with the same retryable refusal.
+                        return Err(if kill_refused {
+                            "unavailable".into()
+                        } else {
+                            error
+                        });
                     }
                     locked.receiver_apply(id, &|| Err(error.clone()))?;
                     return Ok(());
