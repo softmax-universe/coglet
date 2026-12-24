@@ -52,9 +52,9 @@
 //! assert!(reply.starts_with("HTTP/1.1 403 "));
 //! assert_eq!(guard.sink().records().len(), 1);
 //! ```
-use crate::egress::{AuditSink, Connector, EgressGuard, RejectKind, Rejection};
+use crate::egress::{AuditSink, Connector, EgressGuard, RejectKind, Rejection, normalize_host};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Ipv6Addr, Shutdown, TcpStream};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -194,7 +194,10 @@ fn reply<C: Channel>(client: &mut C, status: u16, text: &str) -> io::Result<()> 
 enum HeadError {
     TooLarge,
     TimedOut,
+    /// The channel ended before any byte of a request.
     Closed,
+    /// The channel ended part-way through a head.
+    Truncated,
 }
 
 /// Read up to and including the blank line, one byte at a time so no tunnel
@@ -203,16 +206,27 @@ fn read_head<C: Channel>(client: &mut C, limits: &ProxyLimits) -> Result<Vec<u8>
     let started = Instant::now();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
+    let ended = |head: &[u8]| {
+        if head.is_empty() {
+            HeadError::Closed
+        } else {
+            HeadError::Truncated
+        }
+    };
     loop {
         let remaining = limits.request_timeout.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             return Err(HeadError::TimedOut);
         }
-        client
-            .set_read_timeout(Some(remaining))
-            .map_err(|_| HeadError::Closed)?;
+        // macOS answers `InvalidInput` once the peer has gone. The read below
+        // then cannot block, and bytes already sent must still be seen.
+        if let Err(e) = client.set_read_timeout(Some(remaining))
+            && e.kind() != ErrorKind::InvalidInput
+        {
+            return Err(ended(&head));
+        }
         match client.read(&mut byte) {
-            Ok(0) => return Err(HeadError::Closed),
+            Ok(0) => return Err(ended(&head)),
             Ok(_) => {
                 head.push(byte[0]);
                 if head.ends_with(b"\r\n\r\n") {
@@ -224,7 +238,7 @@ fn read_head<C: Channel>(client: &mut C, limits: &ProxyLimits) -> Result<Vec<u8>
             }
             Err(e) if is_timeout(&e) => return Err(HeadError::TimedOut),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return Err(HeadError::Closed),
+            Err(_) => return Err(ended(&head)),
         }
     }
 }
@@ -259,16 +273,22 @@ fn parse_connect(head: &[u8]) -> Result<(String, u16), &'static str> {
         }
         (host, port)
     };
-    // Userinfo would otherwise be quoted by the guard's invalid-host record.
-    if host.contains('@') {
-        return Err("userinfo is not allowed");
+    // The guard quotes a bad host in its audit record, so anything it would
+    // reject (userinfo, path, query) is refused here with a fixed reason.
+    let valid_host = if authority.starts_with('[') {
+        host.parse::<Ipv6Addr>().is_ok()
+    } else {
+        normalize_host(host).is_ok()
+    };
+    if !valid_host {
+        return Err("invalid host");
     }
     if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid port");
     }
     let port: u16 = port.parse().map_err(|_| "invalid port")?;
-    if host.is_empty() || port == 0 {
-        return Err("empty host or port 0");
+    if port == 0 {
+        return Err("port 0");
     }
     Ok((host.to_string(), port))
 }
@@ -297,6 +317,7 @@ where
         Err(e) => {
             let what = match e {
                 HeadError::TooLarge => "request head too large",
+                HeadError::Truncated => "request head truncated",
                 _ => "request head timed out",
             };
             return refuse_malformed(guard, worker, &mut client, what);
@@ -404,30 +425,38 @@ fn relay<A: Channel, B: Channel>(client: A, upstream: B, limits: &ProxyLimits) -
     }
 }
 
-/// `write_all` that re-checks the tunnel deadline between partial writes, so a
-/// peer draining a few bytes per idle period cannot stretch `max_duration`.
+/// `write_all` that counts and marks activity on every partial write. It waits
+/// in slices of the idle limit, re-checking the deadline each time, and gives up
+/// as idle only when neither direction has moved a byte for that long.
 fn write_bounded<W: Channel>(
     dst: &mut W,
     mut data: &[u8],
     shared: &Shared,
     limits: &ProxyLimits,
+    total: &mut u64,
 ) -> Result<(), TunnelEnd> {
+    let slice = (limits.idle_timeout / 4).max(Duration::from_millis(1));
     while !data.is_empty() {
         let remaining = limits.max_duration.saturating_sub(shared.start.elapsed());
         if remaining.is_zero() {
             return Err(TunnelEnd::Deadline);
         }
-        dst.set_write_timeout(Some(limits.idle_timeout.min(remaining)))
+        dst.set_write_timeout(Some(slice.min(remaining)))
             .map_err(|_| TunnelEnd::Io)?;
         match dst.write(data) {
             Ok(0) => return Err(TunnelEnd::Io),
-            Ok(n) => data = &data[n..],
+            Ok(n) => {
+                data = &data[n..];
+                *total += n as u64;
+                shared.touch();
+            }
             Err(e) if is_timeout(&e) => {
-                return Err(if shared.start.elapsed() >= limits.max_duration {
-                    TunnelEnd::Deadline
-                } else {
-                    TunnelEnd::Idle
-                });
+                if shared.start.elapsed() >= limits.max_duration {
+                    return Err(TunnelEnd::Deadline);
+                }
+                if shared.idle_for() >= limits.idle_timeout {
+                    return Err(TunnelEnd::Idle);
+                }
             }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(_) => return Err(TunnelEnd::Io),
@@ -467,14 +496,10 @@ fn pump<R: Channel, W: Channel>(
             Ok(n) => {
                 let room = limits.max_bytes_per_direction.saturating_sub(total);
                 let take = usize::try_from(room).map_or(n, |room| room.min(n));
-                if take > 0 {
-                    match write_bounded(dst, &buf[..take], shared, limits) {
-                        Ok(()) => {
-                            total += take as u64;
-                            shared.touch();
-                        }
-                        Err(end) => break end,
-                    }
+                if take > 0
+                    && let Err(end) = write_bounded(dst, &buf[..take], shared, limits, &mut total)
+                {
+                    break end;
                 }
                 if take < n {
                     break TunnelEnd::ByteCap;

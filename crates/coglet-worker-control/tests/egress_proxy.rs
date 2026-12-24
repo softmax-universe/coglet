@@ -15,7 +15,7 @@ type Guard = EgressGuard<MemoryAudit, TcpConnector>;
 
 fn quick() -> ProxyLimits {
     ProxyLimits {
-        max_request_bytes: 256,
+        max_request_bytes: 512,
         request_timeout: Duration::from_millis(300),
         idle_timeout: Duration::from_millis(300),
         max_duration: Duration::from_secs(10),
@@ -495,7 +495,10 @@ fn stalled_reader_cannot_stretch_the_tunnel_past_idle() {
     };
     assert_eq!(r.end, TunnelEnd::Idle);
     assert!(started.elapsed() < Duration::from_secs(5));
-    drop(w);
+    // Partly written chunks are counted too.
+    let mut delivered = Vec::new();
+    w.read_to_end(&mut delivered).unwrap();
+    assert_eq!(r.to_worker, delivered.len() as u64);
 }
 
 #[test]
@@ -504,6 +507,11 @@ fn refused_request_text_never_reaches_the_audit_record() {
         "GET http://u:hunter2@example.com/?t=hunter2 HTTP/1.1",
         "CONNECT u:hunter2@example.com:443 HTTP/1.1",
         "CONNECT hunter2@example.com:443 HTTP/1.1",
+        "CONNECT example.com/?token=hunter2:443 HTTP/1.1",
+        "CONNECT example.com?token=hunter2:443 HTTP/1.1",
+        "CONNECT [a/token=hunter2]:443 HTTP/1.1",
+        &format!("CONNECT hunter2{}:443 HTTP/1.1", ".a".repeat(130)),
+        &format!("CONNECT hunter2{}:443 HTTP/1.1", "a".repeat(60)),
     ] {
         let guard = Arc::new(open_guard(443));
         let (mut w, h) = serve(guard.clone(), quick());
@@ -536,4 +544,56 @@ fn blocked_write_cannot_outlive_the_deadline() {
     assert_eq!(r.end, TunnelEnd::Deadline);
     assert!(started.elapsed() < Duration::from_secs(5));
     drop(w);
+}
+
+#[test]
+fn truncated_head_is_refused_and_audited() {
+    for half_close in [true, false] {
+        let guard = Arc::new(open_guard(443));
+        let (mut w, host_end) = UnixStream::pair().unwrap();
+        w.write_all(b"GET http://example.com/ HTTP/1.1\r\n").unwrap();
+        // Hang up before the relay runs, either the sending side only or both.
+        let w = if half_close {
+            w.shutdown(std::net::Shutdown::Write).unwrap();
+            Some(w)
+        } else {
+            drop(w);
+            None
+        };
+        let out = serve_connection(&*guard, "w1", host_end, &quick());
+        assert_eq!(
+            out,
+            ProxyOutcome::Refused {
+                status: 400,
+                kind: RejectKind::Malformed
+            }
+        );
+        if let Some(mut w) = w {
+            assert_eq!(status_line(&mut w), "HTTP/1.1 400 Bad Request");
+        }
+        assert_eq!(guard.sink().records().len(), 1);
+    }
+}
+
+#[test]
+fn blocked_write_is_not_idle_while_the_other_direction_moves() {
+    let port = firehose(64 * 1024 * 1024);
+    let guard = Arc::new(open_guard(port));
+    let limits = ProxyLimits {
+        idle_timeout: Duration::from_millis(300),
+        max_duration: Duration::from_millis(1200),
+        ..quick()
+    };
+    let (mut w, h) = serve(guard, limits);
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    // Never read, but keep sending.
+    while !h.is_finished() && w.write_all(b"x").is_ok() {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    assert_eq!(r.end, TunnelEnd::Deadline);
 }
