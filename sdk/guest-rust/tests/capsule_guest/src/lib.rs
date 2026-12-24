@@ -6,7 +6,7 @@
 //! ends the invocation. One invocation runs at a time.
 //!
 //! Run: cargo test --locked -p coglet-cli --test skill_capsule
-use coglet_guest_rust::skill_capsule::{CapsuleError, SkillCapsule};
+use coglet_guest_rust::skill_capsule::SkillCapsule;
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde_json::{Map, Value, json};
 
