@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`, `music.*`, `reminders.*`, `calendar.events`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `music.*`, `reminders.*`, `calendar.events`, `slack.search`, `github.notifications`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -13,13 +13,14 @@ public enum AgentToolName {
     public static let screenShareConnect = "screen_share.connect"
     public static let musicNowPlaying = "music.now_playing"
     public static let musicControl = "music.control"
+    public static let musicPlay = "music.play"
     public static let remindersSet = "reminders.set"
     public static let remindersList = "reminders.list"
     public static let remindersCancel = "reminders.cancel"
     public static let calendarEvents = "calendar.events"
     public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
-                                       musicNowPlaying, musicControl, remindersSet, remindersList, remindersCancel,
-                                       calendarEvents]
+                                       musicNowPlaying, musicControl, musicPlay, remindersSet, remindersList, remindersCancel,
+                                       calendarEvents] + AccountService.allCases.map(\.tool)
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -108,7 +109,7 @@ struct LocalTime {
         return date
     }
 
-    /// Clocks can skip a time, in some places midnight itself. That means the first moment after it.
+    /// Clocks can skip a time, in some places midnight itself. That means the same span after the skip: 00:30 becomes 01:30.
     func dateOrNext(_ raw: Any?) -> Date? {
         guard let utc = TimeZone(secondsFromGMT: 0), let written = LocalTime(timeZone: utc).date(raw) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
@@ -137,7 +138,8 @@ public enum AgentToolCatalog {
     private static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
 
     public static func entries(displayEnabled: Bool, appLauncherEnabled: Bool, screenSharingEnabled: Bool,
-                               musicEnabled: Bool, remindersEnabled: Bool, calendarEnabled: Bool) -> [[String: Any]] {
+                               musicEnabled: Bool, remindersEnabled: Bool, calendarEnabled: Bool,
+                               accounts: [AccountService] = []) -> [[String: Any]] {
         var tools: [[String: Any]] = []
         if displayEnabled {
             tools.append(entry(AgentToolName.displayShow,
@@ -165,11 +167,17 @@ public enum AgentToolCatalog {
                 "What Spotify or Apple Music is playing, and its volume. Leave player out unless the person names one. Not for sound in a Chrome tab.",
                 ["player": player]))
             tools.append(entry(AgentToolName.musicControl,
-                "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. It cannot pick a song, artist or playlist. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. For a song, album, artist or playlist by name use music_play. Leave player out unless the person names one. Not for sound in a Chrome tab.",
                 ["action": ["type": "string", "enum": ["play", "pause", "next", "previous", "set_volume"]] as [String: Any],
                  "volume": ["type": "integer", "minimum": 0, "maximum": 100,
                             "description": "Only with set_volume, where it is required."] as [String: Any],
                  "player": player], required: ["action"]))
+            tools.append(entry(AgentToolName.musicPlay,
+                "Find a song, album, artist or playlist by name in Spotify and play the best match, which it returns. Only when the person asks for that music. It looks through the person's own playlists first. Say what is playing. If found is not what they asked for, say so.",
+                ["query": ["type": "string", "maxLength": AgentToolArguments.maxNameBytes,
+                           "description": "Just the name, with the artist for a song or album when known, for example \"Karma Police Radiohead\"."] as [String: Any],
+                 "kind": ["type": "string", "enum": SpotifyKind.allCases.map(\.rawValue)] as [String: Any]],
+                required: ["query", "kind"]))
         }
         if remindersEnabled {
             tools.append(entry(AgentToolName.remindersSet,
@@ -188,6 +196,20 @@ public enum AgentToolCatalog {
             tools.append(entry(AgentToolName.calendarEvents,
                 "Titles and times of the events on the person's calendar, in this Mac's local time, earliest first. Leave both out for the next 7 days. For one day, give its midnight and the next. At most 31 days. An event that has already started is included. It cannot add or change events.",
                 ["from": time, "to": time]))
+        }
+        for account in accounts {
+            switch account {
+            case .slack:
+                tools.append(entry(account.tool,
+                    "Search the person's Slack messages, in channels and direct messages they can see, at most 20. Use a few words or a question. It cannot tell which messages are unread, and cannot send or change anything.",
+                    ["query": ["type": "string", "maxLength": 500, "description": "What to look for."] as [String: Any],
+                     "hours": ["type": "integer", "minimum": 1, "maximum": 8760,
+                               "description": "Only messages from the last this many hours, newest first. Leave out to search all of them for the best match."] as [String: Any]],
+                    required: ["query"]))
+            case .github:
+                tools.append(entry(account.tool,
+                    "The person's unread GitHub notifications, at most 20: repository, title, and why they got each one. It cannot open, answer or mark them.", [:]))
+            }
         }
         return tools
     }
@@ -212,12 +234,12 @@ public enum AgentToolCatalog {
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
-                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, reminders: RemindersCore,
+                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
-        self.music = MusicControlCore(controller: music)
+        self.music = MusicControlCore(controller: music, spotify: spotify)
         self.reminders = reminders
         self.calendar = calendar
         self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
@@ -229,12 +251,14 @@ public enum AgentToolCatalog {
     public var musicEnabled: Bool { isEnabled(MusicControlCore.pluginID) }
     public var remindersEnabled: Bool { isEnabled(RemindersCore.pluginID) }
     public var calendarEnabled: Bool { isEnabled(CalendarCore.pluginID) }
+    public var accounts: [AccountService] { AccountService.allCases.filter { isEnabled($0.pluginID) } }
 
     /// The catalog to register: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
         AgentToolCatalog.entries(displayEnabled: displayEnabled, appLauncherEnabled: appLauncherEnabled,
                                  screenSharingEnabled: screenSharingEnabled, musicEnabled: musicEnabled,
-                                 remindersEnabled: remindersEnabled, calendarEnabled: calendarEnabled)
+                                 remindersEnabled: remindersEnabled, calendarEnabled: calendarEnabled,
+                                 accounts: accounts)
     }
 
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
@@ -262,6 +286,9 @@ public enum AgentToolCatalog {
             case AgentToolName.musicControl:
                 guard musicEnabled else { return ["error": "Unavailable"] }
                 return try await music.control(args)
+            case AgentToolName.musicPlay:
+                guard musicEnabled else { return ["error": "Unavailable"] }
+                return try await music.play(args)
             case AgentToolName.remindersSet, AgentToolName.remindersList, AgentToolName.remindersCancel:
                 guard remindersEnabled else { return ["error": "Unavailable"] }
                 switch name {
@@ -272,6 +299,8 @@ public enum AgentToolCatalog {
             case AgentToolName.calendarEvents:
                 guard calendarEnabled else { return ["error": "Unavailable"] }
                 return try await calendar.events(args)
+            // The hub reads accounts itself and never passes such a call on.
+            case AccountService.slack.tool, AccountService.github.tool: return ["error": "Unavailable"]
             default:
                 return ["error": "Unsupported"]
             }

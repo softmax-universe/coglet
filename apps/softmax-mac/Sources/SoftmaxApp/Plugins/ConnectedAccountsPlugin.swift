@@ -1,0 +1,82 @@
+import Darwin
+import Foundation
+import SoftmaxAppSurface
+import SoftmaxCore
+import SwiftUI
+
+/// Asks the hub about an account, over its private socket.
+enum HubAccounts {
+    /// Signing in or out takes the hub a few requests to Composio.
+    private static let limit: TimeInterval = 60
+
+    static func ask(_ service: AccountService, _ action: AccountAction, root: URL) async -> AccountAnswer {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: exchange(service, action, root: root))
+            }
+        }
+    }
+
+    private static func exchange(_ service: AccountService, _ action: AccountAction, root: URL) -> AccountAnswer {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return .failed }
+        defer { close(fd) }
+        do {
+            try ComputerDomainBridge.connect(fd, root: root)
+            try ComputerDomainBridge.write(["kind": "account", "service": service.rawValue, "do": action.rawValue], fd: fd)
+            return AccountAnswer(try ComputerDomainBridge.read(fd: fd, deadline: Date().addingTimeInterval(limit)), for: service)
+        } catch { return .failed }
+    }
+}
+
+/// Under an account's switch: whether the person has signed in, and the button for it.
+struct AccountRow: View {
+    @ObservedObject var accounts: ConnectedAccounts
+    let service: AccountService
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+
+    var body: some View {
+        let state = accounts.state(service)
+        SettingsRow(title: Self.title(service, state), subtitle: Self.subtitle(service, state)) {
+            Button(Self.button(state)) {
+                switch state {
+                case .connected: accounts.disconnect(service)
+                case .failed, .noKey, .unknown: accounts.look(service)
+                case .notConnected, .signingIn, .asking: accounts.connect(service)
+                }
+            }
+            .disabled(state == .asking)
+            .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
+                route: "plugins", label: "\(service.name) account", failure: failure)
+        }
+        .onAppear { accounts.look(service) }
+    }
+
+    static func button(_ state: ConnectedAccounts.State) -> String {
+        switch state {
+        case .connected: return "Disconnect"
+        case .failed, .noKey, .unknown: return "Try again"
+        case .signingIn: return "Open sign-in again"
+        case .notConnected, .asking: return "Connect\u{2026}"
+        }
+    }
+    static func title(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
+        switch state {
+        case .connected: return "\(service.name) is connected"
+        case .notConnected: return "\(service.name) is not connected"
+        case .signingIn: return "Finish signing in to \(service.name) in your browser"
+        case .unknown, .asking: return "Asking \(service.name)\u{2026}"
+        case .noKey: return "Softmax can't reach Composio"
+        case .failed: return "Couldn't check \(service.name)"
+        }
+    }
+    static func subtitle(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
+        switch state {
+        case .noKey: return "The Composio key is missing or was refused on this Mac."
+        case .failed: return "Check that Softmax's runtime is running and that you are online."
+        case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
+        default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."
+        }
+    }
+}
