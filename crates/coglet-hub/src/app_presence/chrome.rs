@@ -116,7 +116,7 @@ mod graph {
             let mut text = self.task.to_owned();
             if self.task != self.words {
                 let heard = if self.spoken {
-                    " (as speech recognition heard them, so the task above wins where they differ)"
+                    " (as speech recognition heard them: the task above has the corrected names and amounts)"
                 } else {
                     ""
                 };
