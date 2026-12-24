@@ -61,13 +61,19 @@ const late = (ms) => new Promise((_, reject) => setTimeout(reject, ms, new Error
 
 let rate = { sampleRate: 16_000 };
 
-async function worklet() {
+/** Loads what takes the sound, and starts it unless the browser does not allow that yet. */
+async function load() {
   if (!context) {
     const made = new AudioContext(rate);
     context = made.audioWorklet.addModule(new URL("./mic.js", import.meta.url)).then(() => made);
     context.catch(() => { context = undefined; });
   }
   const made = await context;
+  made.resume().catch(() => {});
+  return made;
+}
+async function worklet() {
+  const made = await load();
   await made.resume();
   return made;
 }
@@ -95,7 +101,9 @@ async function open(takes, wants) {
   const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
     // The person may take their time to say yes. Only what comes then has to be quick.
-    const warm = worklet().catch(() => {});
+    // Holding Option alone does not let a page start sound, but an open microphone does. So
+    // `load` does not wait for that.
+    const warm = load().catch(() => {});
     stream = await navigator.mediaDevices.getUserMedia({ audio });
     granted = true;
     if (!wants()) throw new Error("it was cancelled");

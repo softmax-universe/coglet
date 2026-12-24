@@ -1,6 +1,7 @@
 // The two ways a Worker connects to Cogora. Both send `register` first, call
 // `frame` with each frame from Cogora and `closed` once at the end, with "signed-out"
 // if that is known to be why and else "lost", and return a function that sends a frame.
+// Its `end` gives the connection up.
 
 /** For a page of Cogora's host. */
 export function openSocket(cogora, register, { frame, closed }) {
@@ -8,9 +9,12 @@ export function openSocket(cogora, register, { frame, closed }) {
   url.protocol = url.protocol.replace("http", "ws");
   const socket = new WebSocket(url);
   const send = (message) => socket.send(JSON.stringify(message));
+  let over = false;
+  // One that is dead already takes its time to close.
+  send.end = () => { if (!over) { over = true; socket.close(); closed("lost"); } };
   socket.onopen = () => send(register);
-  socket.onmessage = ({ data }) => frame(JSON.parse(data));
-  socket.onclose = () => closed("lost");
+  socket.onmessage = ({ data }) => { if (!over) frame(JSON.parse(data)); };
+  socket.onclose = send.end;
   return send;
 }
 
@@ -89,8 +93,10 @@ export function openStream(cogora, register, { frame, closed }) {
     }
   }
   listen().catch(() => {}).then(() => end());
-  return (message) => {
+  const send = (message) => {
     waiting.push(JSON.stringify(message));
     flush().catch(() => end());
   };
+  send.end = () => end();
+  return send;
 }

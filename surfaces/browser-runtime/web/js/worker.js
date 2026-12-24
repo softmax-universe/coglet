@@ -11,11 +11,14 @@ const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
 const ELSEWHERE = COGORA.origin !== self.location.origin;
 const open = ELSEWHERE ? openStream : openSocket;
 const LONGEST_WAIT = 30_000; // Between two tries to connect.
+const CHECK_AGAIN = 3000;
 const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 
 const coglets = new Map(); // id -> {name, wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
 let core, send;
+let runtime; // The id here, while Cogora knows it.
+let checked = -Infinity; // When that was last looked up.
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
@@ -107,7 +110,10 @@ const calls = {
 };
 
 const fromCogora = {
-  registered: ({ runtime_id, path, owner }) => status("connected", { runtime: runtime_id, path, owner }),
+  registered({ runtime_id, path, owner }) {
+    runtime = runtime_id;
+    status("connected", { runtime, path, owner });
+  },
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
@@ -142,6 +148,18 @@ const fromPage = {
     core.command({ op: "outcome", coglet: id, outcome, now: now() });
     run(id);
   },
+  /** A computer that slept, or that is on another network now, can go on for minutes with a
+   *  connection that Cogora gave up. Nothing says so, and what is sent is gone. */
+  async check() {
+    const mine = send, id = runtime;
+    if (!id || performance.now() - checked < CHECK_AGAIN) return;
+    checked = performance.now();
+    const response = await fetch(new URL("/v1/runtimes", COGORA), { cache: "no-store", credentials: "include", redirect: "manual" });
+    if (!response.ok) return;
+    const { runtimes } = await response.json();
+    if (send === mine && !runtimes.some(({ runtime_id }) => runtime_id === id)) mine.end();
+  },
+  renew() { if (runtime) send.end(); },
   command({ request, reply }) {
     try {
       post({ type: "reply", reply, ok: core.command({ now: now(), ...request }) });
@@ -162,6 +180,8 @@ function connection() {
         fromCogora[message.type]?.(message);
       },
       closed(reason) {
+        runtime = undefined;
+        checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.
         for (const id of [...coglets.keys()]) stop(id);
         status("disconnected", { reason });
@@ -196,7 +216,7 @@ async function start() {
   core = await loadCore(await WebAssembly.compileStreaming(fetch(new URL("../core.wasm", import.meta.url))),
     (error) => post({ type: "broken", error: String(error) }));
   if (ELSEWHERE) await onlyPackaged();
-  self.onmessage = ({ data }) => fromPage[data.type]?.(data);
+  self.onmessage = ({ data }) => fromPage[data.type]?.(data)?.catch(() => {});
   early.forEach((data) => fromPage[data.type]?.(data));
   for (let wait = 1000; ; wait = Math.min(2 * wait, LONGEST_WAIT)) {
     const { registered, reason } = await connection();

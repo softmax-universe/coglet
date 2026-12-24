@@ -98,6 +98,12 @@ document.addEventListener("submit", (event) => {
   emit("page.submit", { target: form.dataset.cogletSubmit, text: form.elements[0].value });
 });
 
+/** Look whether Cogora still knows this runtime, and connect again if not. */
+export function check() { worker.postMessage({ type: "check" }); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+// The connection of the last network is dead, but nobody says so.
+addEventListener("online", () => worker.postMessage({ type: "renew" }));
+
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 

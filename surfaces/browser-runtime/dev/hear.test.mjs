@@ -44,6 +44,7 @@ const cogora = await serve({ cogorad, chat: {
 await store(cogora.call, `/user/${USER}/cogent`, demos.cogent, { route_targets: [`/user/${USER}/runtimes`] });
 await cogora.call("POST", `/v1/coglets/user/${USER}/cogent:start`);
 const browser = await chromium.launch({ args: [
+  "--autoplay-policy=document-user-activation-required", // As Chrome has it, and not Playwright.
   "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${dir}/tone.wav`,
 ] });
 

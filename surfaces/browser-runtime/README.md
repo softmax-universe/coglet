@@ -147,10 +147,19 @@ Everywhere else the element is hidden and its coglet is stopped.
   the screen, open apps or control Chrome.
 - **Voice**: hold Option (Alt) anywhere on the page, talk once the
   bear listens, and let go. The
-  microphone button does the same until a pause. The browser reads the answers
-  aloud with a system voice, not the app's. Submitting, talking and Escape
+  microphone button does the same until a pause. Submitting, talking and Escape
   interrupt an answer. The app's own key, the right Option, reaches the page too, so
   while the app runs use the left one.
+- **Its voice** comes from Cogora, if the user's own Cogent is bound to a chat adapter
+  registered with `--speaks`. Then the bubble shows the answer while the model writes it, and
+  each sentence is said as soon as it is there (`web/js/babybear/aloud.js`). What the coglet
+  renders at the end is what counts, and only then the page's actions happen. Without that, or
+  for two minutes once it failed, the browser reads the whole answer with a system voice.
+  Neither is the app's voice, which OpenRouter does not have.
+- **If the connection breaks** while an answer is awaited, the next one asks the question
+  again. A question without any answer for a minute ends with a line that says so. The page
+  looks whether Cogora still knows it when somebody asks something or comes back to the tab,
+  because a computer that slept does not notice that its connection is gone.
 - **What it heard** shows above the bear while you talk. If nothing came of it, the
   bear says why.
 - **Where the sound goes**: to Cogora while you talk, if the user's own Cogent
@@ -335,6 +344,9 @@ extension, one of them hidden, behind a stand-in for Cloudflare Access.
 
 `node dev/hear.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests talking with Cogora
 hearing it, from a made-up microphone to a stand-in for the transcription.
+
+`node dev/speak.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests answers with Cogora's
+voice, and questions while the connection breaks. A word of a test's name runs only that one.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 
