@@ -650,7 +650,12 @@ impl DurableStore {
                 }
             }
             Self::push_log_fields(&mut map, delta)?;
-            let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
+            // Hash the frame without copying the state it carries.
+            let body = V::Map(map);
+            let hash = digest(&coglet_types::encode_profile(&body)?);
+            let V::Map(mut map) = body else {
+                return Err("WAL frame is not a map".into());
+            };
             #[cfg(all(test, feature = "native-engine"))]
             if let Some(hook) = &self.during_encode {
                 hook();
