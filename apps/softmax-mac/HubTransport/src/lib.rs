@@ -28,12 +28,6 @@ pub struct Link {
     pub connection: Connection,
     pub session: Session,
 }
-impl Link {
-    /// True only when the router selected Router 2.2 for this connection.
-    pub fn realtime_supported(&self) -> bool {
-        self.session.selected_version() == Some(realtime::VERSION)
-    }
-}
 
 /// Offer every version this app can use; the router selects the greatest it
 /// serves. An older router selects the frozen `0.1` and the app then simply has

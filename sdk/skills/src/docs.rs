@@ -416,11 +416,6 @@ pub struct ResolvedDeps {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PackSkill {
-    pub record: SkillRecord,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     pub pack_id: String,
