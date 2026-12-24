@@ -614,6 +614,7 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
             );
         }
     }));
+    std::thread::sleep(Duration::from_millis(1600)); // forced reproduction
     let result = serve_session_until(
         &mut stream,
         &mut session,
