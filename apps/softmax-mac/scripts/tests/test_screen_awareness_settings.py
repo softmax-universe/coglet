@@ -42,7 +42,9 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         self.assertIn("override func accessibilityPerformPress()", surface)
 
     def test_switches_with_a_hidden_label_have_a_native_press(self):
-        """SwiftUI's own switch has no press for assistive tools once its label is hidden."""
+        """SwiftUI's own switch has no press for assistive tools once its label is hidden.
+
+        This catches only the plain form early. The native accessibility audit is the real check."""
         for path in APP.rglob("*.swift"):
             if path.name == "ContrastCalibration.swift":
                 continue

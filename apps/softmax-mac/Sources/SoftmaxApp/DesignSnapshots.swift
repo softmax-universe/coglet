@@ -105,7 +105,8 @@ import SoftmaxCore
                 }
                 for tab in SettingsTab.allCases {
                     model.selectedTab = tab
-                    try capture("settings-\(tab.route)", NSSize(width: 760, height: 540), SettingsView(model: model))
+                    // All of Plugins, because its widest rows are far down the page.
+                    try capture("settings-\(tab.route)", NSSize(width: 760, height: tab == .plugins ? 1120 : 540), SettingsView(model: model))
                     try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))
                 }
                 for state in HUDPresentation.allCases {

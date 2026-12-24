@@ -61,18 +61,18 @@ struct ScreenSharingSettings: View {
 
     private func editor(_ computer: Binding<RemoteComputer>) -> some View {
         let id = computer.wrappedValue.id
-        return SettingsRow(title: computer.wrappedValue.name, subtitle: computer.wrappedValue.host) {
+        return VStack(alignment: .leading, spacing: 6) {
+            SettingsRow(title: computer.wrappedValue.name, subtitle: computer.wrappedValue.host) { EmptyView() }
             HStack(spacing: 8) {
-                TextField("Name", text: computer.name).frame(width: 120)
+                field("Name", text: computer.name)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer name", failure: model.appControlFailure)
-                TextField("Aliases (comma separated)", text: Binding(
+                field("Aliases, with commas", text: Binding(
                     get: { computer.wrappedValue.aliases.joined(separator: ", ") },
                     set: { computer.wrappedValue.aliases = Self.splitAliases($0) }))
-                    .frame(width: 150)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).aliases", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer aliases", failure: model.appControlFailure)
-                TextField("Host", text: computer.host).frame(width: 150)
+                field("Host", text: computer.host)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).host", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer host", failure: model.appControlFailure)
                 Button("Save") { persist() }
@@ -88,15 +88,16 @@ struct ScreenSharingSettings: View {
     }
 
     private var addRow: some View {
-        SettingsRow(title: "Add a computer", subtitle: "Host: name, name.local, or an IP address") {
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsRow(title: "Add a computer", subtitle: "Host: name, name.local, or an IP address") { EmptyView() }
             HStack(spacing: 8) {
-                TextField("Name", text: $newName).frame(width: 120)
+                field("Name", text: $newName)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer name", failure: model.appControlFailure)
-                TextField("Aliases", text: $newAliases).frame(width: 120)
+                field("Aliases, with commas", text: $newAliases)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.aliases", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer aliases", failure: model.appControlFailure)
-                TextField("Host", text: $newHost).frame(width: 150)
+                field("Host", text: $newHost)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.host", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer host", failure: model.appControlFailure)
                 Button("Add") {
@@ -108,6 +109,12 @@ struct ScreenSharingSettings: View {
                     route: "plugins", label: "Add computer", failure: model.appControlFailure)
             }
         }
+    }
+
+    /// Fields share the row's width. Fixed widths made the whole page wider than its window.
+    private func field(_ title: String, text: Binding<String>) -> some View {
+        TextField(title, text: text, prompt: Text(title)).labelsHidden()
+            .frame(minWidth: 60, maxWidth: .infinity)
     }
 
     private static func splitAliases(_ text: String) -> [String] {
