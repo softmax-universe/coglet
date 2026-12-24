@@ -798,6 +798,7 @@ dependencies = [
  "iroh",
  "iroh-tickets",
  "libc",
+ "mach2",
  "nix",
  "reqwest",
  "rusqlite",
