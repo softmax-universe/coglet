@@ -135,7 +135,13 @@ def test_heard_truncation_items_are_the_admitted_action_id(wire, aid, correlatio
 
 def test_stop_before_playback_cancels_the_pending_speak(wire):
     w = wire()
+    # Freeze the device clock: a busy runner could pass the 20 ms render latency
+    # between speak and stop, so playback had already started.
+    clock = [w.device.now_ms()]
+    w.device.now_ms = lambda: clock[0]
     w.speak('1' * 32, 0, 'hello', True)
+    time.sleep(0.05)  # forced late stop: past the 20 ms render latency
+    w.pump()
     w.act('3' * 32, 'speech.stop', {'stream': STREAM})
     outcomes = w.outcomes()
     assert outcomes['1' * 32]['status'] == 'cancelled'
@@ -144,7 +150,8 @@ def test_stop_before_playback_cancels_the_pending_speak(wire):
     order = [e['payload']['id'] for e in w.events('action.outcome')]
     assert order == ['1' * 32, '3' * 32]
     assert w.pending() == []
-    w.settle(0.15)  # the queued render callback is fenced: nothing ever plays
+    clock[0] += 1_000  # the queued render callback is now due, and fenced: nothing plays
+    w.pump()
     assert w.events('speech.position') == []
     w.act('5' * 32, 'speech.stop', {'stream': STREAM})  # idempotent on a known stopped stream
     assert w.outcomes()['5' * 32]['status'] == 'succeeded'

@@ -64,7 +64,7 @@ and the other ADR status decisions remain separate.
 | 0056 | [Pair the browser extension automatically](0056-automatic-browser-pairing.md) | Proposed; amends ADR-0049's opt-in for Native Messaging only |
 | 0057 | [Chrome tools for the paired router](0057-chrome-tools-for-the-paired-router.md) | Accepted; the paired local router asks, the Mac app's browser bridge enforces the site list and Stop |
 | 0058 | [Where Babybear conversation send and reply run](0058-babybear-conversation-placement.md) | Accepted for placement only (installed Work host); reply text open; not implemented |
-| 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Proposed; decision request, nothing installed |
+| 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Accepted (option A); catalog and reference round-trip test only, no surface control or return route |
 | 0060 | [Use every site the person allows in Chrome](0060-every-site-chrome-allows.md) | Accepted; replaces the default site list of ADR-0056 and ADR-0057 with Chrome's own permission and a blocked list |
 | 0061 | [Work in Chrome tabs that are already open](0061-chrome-tabs-that-are-already-open.md) | Accepted; amends ADR-0057 so a request can use the person's open tab or go on in an earlier one |
 | 0062 | [Page queries and code for Chrome tasks](0062-page-queries-and-code-for-chrome-tasks.md) | Accepted; amends ADR-0049 and ADR-0057 with XPath over a redacted copy of the page and a sandboxed script that calls the Chrome tools |

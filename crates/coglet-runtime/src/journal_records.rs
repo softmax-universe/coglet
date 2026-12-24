@@ -211,6 +211,11 @@ impl Journal {
         self.rows.len()
     }
 
+    /// Empty exact-byte entries that spill where these records do.
+    pub(crate) fn exact(&self) -> rows::Exact {
+        rows::Exact::new(self.rows.spill())
+    }
+
     /// Every record without its `input_files` and `output_files`.
     pub(crate) fn heads(&self) -> &[Value] {
         self.heads.get_or_init(|| self.rows.heads().collect())

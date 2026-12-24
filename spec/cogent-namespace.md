@@ -5,7 +5,7 @@ MUST/SHOULD follow RFC 2119. Grammars come from
 [common conventions](conventions.md). The guest ABI, the
 [router protocol](hub-protocol.md) and the manifest schema do not change.
 Approval and rationale:
-[cogent namespace and messages](../docs/specs/proposed/2026-12-17-cogent-namespace-and-messages.md).
+[cogent namespace and messages](../docs/specs/implemented/2026-12-17-cogent-namespace-and-messages.md).
 
 ## A. The operator's file is the namespace
 

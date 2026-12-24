@@ -66,7 +66,7 @@ pub struct DurableStore {
     initial_state: Option<Value>,
     pending_repair: Option<u64>,
     journal: records::Journal,
-    raw: Arc<Vec<Option<Vec<u8>>>>,
+    raw: records::rows::Exact,
     db_artifacts_hashes: Arc<Vec<Option<String>>>,
     previous: Value,
     poisoned: bool,
@@ -299,7 +299,7 @@ impl DurableStore {
         } else {
             records::Journal::beside(path)
         };
-        let mut raw_records: Vec<Option<Vec<u8>>> = Vec::new();
+        let mut raw_records = journal.exact();
         let mut db_artifacts_hashes = Vec::new();
         let mut previous = Value::Null;
         let mut complete = 0;
@@ -506,7 +506,7 @@ impl DurableStore {
                     return Err("WAL artifacts receipt on non-committed record".into());
                 }
                 journal.push(projection);
-                raw_records.push(Some(bytes));
+                raw_records.push(Some(&bytes));
                 db_artifacts_hashes.push(db_artifacts_hash);
             } else if !record.is_null() {
                 let profile = crate::ContractProfile::from_setup(&transaction["state"])?;
@@ -551,7 +551,7 @@ impl DurableStore {
             initial_state,
             pending_repair: pending.then_some(complete),
             journal,
-            raw: Arc::new(raw_records),
+            raw: raw_records,
             db_artifacts_hashes: Arc::new(db_artifacts_hashes),
             previous,
             poisoned: false,
@@ -740,7 +740,7 @@ impl DurableStore {
                 .push((self.logs.highwater(), self.journal.len()));
         }
         self.journal.push(projection);
-        Arc::make_mut(&mut self.raw).push(Some(record.to_vec()));
+        self.raw.push(Some(record));
         Arc::make_mut(&mut self.db_artifacts_hashes).push(artifacts_hash);
         Ok(())
     }
@@ -838,8 +838,9 @@ impl DurableStore {
         !self.poisoned
     }
     /// Exact ABI 0.2 bytes for entry `index` of `records()`, if it is one.
-    pub fn database_record_bytes(&self, index: usize) -> Option<&[u8]> {
-        self.raw.get(index).and_then(|r| r.as_deref())
+    /// Borrowed for the newest entry, read back from the scratch file otherwise.
+    pub fn database_record_bytes(&self, index: usize) -> Option<Cow<'_, [u8]>> {
+        self.raw.get(index)
     }
 
     /// Exact committed-publication artifact digest, absent on legacy/abort entries.
@@ -851,10 +852,10 @@ impl DurableStore {
 
     /// Standard u32be + deterministic CBOR ABI journal framing.
     pub fn export_journal(&self, mut output: impl Write) -> Result<()> {
-        for (index, exact) in self.raw.iter().enumerate() {
-            let raw = match exact {
-                Some(exact) => exact.clone(),
-                None => cbor(&self.journal.record(index).ok_or("missing journal record")?)?,
+        for index in 0..self.raw.len() {
+            let raw = match self.raw.get(index) {
+                Some(exact) => exact,
+                None => cbor(&self.journal.record(index).ok_or("missing journal record")?)?.into(),
             };
             let n = u32::try_from(raw.len()).map_err(|_| "journal frame too large")?;
             output

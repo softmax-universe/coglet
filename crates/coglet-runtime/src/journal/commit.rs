@@ -66,7 +66,7 @@ impl DurableStore {
         }
         if let Some(record) = record {
             self.journal.push(record.clone());
-            Arc::make_mut(&mut self.raw).push(None);
+            self.raw.push(None);
             Arc::make_mut(&mut self.db_artifacts_hashes).push(None);
         }
         Ok(())

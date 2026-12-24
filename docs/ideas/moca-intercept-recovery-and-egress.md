@@ -50,11 +50,21 @@ spawn check that refuses credential-shaped env names/values and credential mount
 without logging the value. The check is a best-effort name/prefix lint, not a
 secret scanner.
 
+`crates/coglet-worker-control/src/egress_proxy.rs` adds the data path in front of that guard,
+qualified by `cargo test --locked -p coglet-worker-control --test egress_proxy`: a library
+`serve_connection` that accepts one `CONNECT host:port` on a caller-supplied worker channel
+(Unix socket or TCP stream), authorises it only through `EgressGuard::connect`, and otherwise
+replies `400/403/502/503` with a status line only (no internal detail). Tunnels are bounded by
+request-head size and time, idle time, total duration and bytes per direction; request headers
+are never forwarded, and credential injection is not done (tunnels are opaque). It opens no
+listener and runs no service; the caller owns accept-loop and concurrency.
+
 It does **not** launch workers or prove the absence of a guest NIC: that needs the
 CAOS launcher / protected executor in `daveey-hermes-worker-daemon`, which must
 route the worker's only channel through `EgressGuard` and call `check_spawn`
 before start. Acceptance 3 therefore stays open until that executor hook lands
-(tracked by a linked follow-up card).
+(tracked by a linked follow-up card); it must also hand each worker's single channel to
+`serve_connection`.
 
 ## Proposed Design
 

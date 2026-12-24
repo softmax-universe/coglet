@@ -40,11 +40,13 @@ pub struct Config<P> {
     /// How often members are asked whether they still take steps.
     #[serde(default = "a_minute")]
     pub heartbeat_us: u64,
-    /// The same while there is no work and nothing to repair, because every question
-    /// costs both sides steps. A new configuration, new code of the guarded coglet and
-    /// a member somebody stopped are noticed on a beat, too, so a group whose members
-    /// wait for messages from outside may want this as short as `heartbeat_us`. Ten
-    /// times that if left out; a smaller value counts as `heartbeat_us`.
+    /// The same once everybody has answered, nothing is to repair and no member got
+    /// work since the last beat, because every question costs both sides steps. The host reports a member that
+    /// fails by itself, so beats only find one that is silent. A new configuration, new
+    /// code of the guarded coglet and a member somebody stopped are noticed on a beat,
+    /// too. A group that has to notice these sooner, or whose requests should not wait
+    /// so long for a silent member, may want this as short as `heartbeat_us`. Ten times
+    /// that if left out; a smaller value counts as `heartbeat_us`.
     #[serde(default)]
     pub idle_heartbeat_us: Option<u64>,
     /// Open requests are saved, and read back on every wake. Beyond this many
@@ -164,7 +166,7 @@ pub struct State {
     /// Coglets that are no longer members, until the host has stopped them.
     stopping: BTreeSet<String>,
     next_beat: u64,
-    /// Whether anything but answered questions arrived since the last beat.
+    /// Whether a member got work since the last beat.
     #[serde(default)]
     active: bool,
     /// What members did with requests in this step.
@@ -227,6 +229,11 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
 
 impl<P: Policy> Group<P> {
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
+        let asked = |state: &State| {
+            let mut members = state.members.values();
+            members.any(|m| m.status == Status::Up && m.unanswered > 0)
+        };
+        let waited = asked(state);
         self.follow_config(state, cx);
         match input {
             Input::Message(m) => self.message(state, m, cx),
@@ -267,8 +274,11 @@ impl<P: Policy> Group<P> {
         }
         self.hand_out(state, cx);
         // Work or trouble that came between two idle beats.
-        let wait = self.pace(state);
-        if state.next_beat > cx.now.saturating_add(wait) {
+        let wait = self.pace(state, cx.now);
+        // The last answer to a beat puts off the next one, which was to come soon in
+        // case somebody is silent.
+        let all_answered = waited && !asked(state) && wait > self.config.heartbeat_us;
+        if all_answered || state.next_beat > cx.now.saturating_add(wait) {
             next_beat(state, wait, cx);
         }
     }
@@ -351,7 +361,6 @@ impl<P: Policy> Group<P> {
             }
             return;
         }
-        state.active = true;
         // The guarded coglet may ask for work like any other caller.
         let member = member.filter(|(name, _)| *name != GUARDED);
         let role = self.contract.role(&m.kind);
@@ -473,6 +482,7 @@ impl<P: Policy> Group<P> {
         for (kind, body) in std::mem::take(&mut state.items) {
             match self.keeper(&state.members, &body) {
                 Some(name) if !state.members[&name].path.is_empty() => {
+                    state.active = true;
                     cx.send(&state.members[&name].path, &kind, body);
                 }
                 _ => state.items.push((kind, body)),
@@ -511,6 +521,7 @@ impl<P: Policy> Group<P> {
                 continue;
             };
             candidates[i].open_requests += 1;
+            state.active = true;
             let member = &state.members[candidates[i].name];
             request.member = Some((candidates[i].name.into(), member.have.clone()));
             request.attempts += 1;
@@ -789,31 +800,33 @@ impl<P: Policy> Group<P> {
     }
 
     /// How long to wait for the next beat.
-    fn pace(&self, state: &State) -> u64 {
+    fn pace(&self, state: &State, now: u64) -> u64 {
         let Config {
             heartbeat_us: busy,
             idle_heartbeat_us: idle,
             ..
         } = self.config;
-        // The questions of the last beat may still be open, older ones should not.
         // Beats have to prove the guarded coglet's code and find out when it is free.
         let well = |(name, m): (&String, &Member)| match m.status {
             Status::Up => {
-                m.unanswered <= 1 && (name != GUARDED || m.good.as_ref() == Some(&m.have))
+                m.unanswered == 0 && (name != GUARDED || m.good.as_ref() == Some(&m.have))
             }
             Status::GivenUp => name != GUARDED,
             Status::Creating | Status::Starting => false,
         };
         let quiet = !state.active
-            && state.requests.is_empty()
             && state.items.is_empty()
             && state.stopping.is_empty()
             && state.members.iter().all(well);
-        if quiet {
-            idle.unwrap_or(busy.saturating_mul(10)).max(busy)
-        } else {
-            busy
+        if !quiet {
+            return busy;
         }
+        // A request that takes too long is taken back on a beat.
+        let given = state.requests.values().filter(|r| r.member.is_some());
+        let patience = self.config.policy.patience().saturating_add(1);
+        let late = given.map(|r| r.given_at.saturating_add(patience)).min();
+        let late = late.map_or(u64::MAX, |at| at.saturating_sub(now));
+        idle.unwrap_or(busy.saturating_mul(10)).min(late).max(busy)
     }
 
     fn beat(&self, state: &mut State, cx: &mut Cx) {
@@ -842,7 +855,7 @@ impl<P: Policy> Group<P> {
             self.look(state, &name, cx);
         }
         state.active = false;
-        next_beat(state, self.pace(state), cx);
+        next_beat(state, self.pace(state, cx.now), cx);
     }
 }
 
