@@ -316,7 +316,9 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             ("hermetic-text", Source::Text, false),
         ] {
         conversation::write(&mut c.send, &Message::ConversationTurn {
-            text:"Show a card".into(), turn_id:turn.into(), source, focus_seq:None
+            // Speech recognition is known to invent this prefix.
+            text:if expect_audio { "ChatGPT, Show a card" } else { "Show a card" }.into(),
+            turn_id:turn.into(), source, focus_seq:None
         }).await.unwrap();
         let call = socket::read(&mut computer).await.unwrap();
         assert_eq!(call["kind"], "tool_call");

@@ -387,7 +387,7 @@ impl Planner {
             .unwrap_or_else(|| "unavailable; do not guess the current time".into());
         let modality_context = match modality {
             TurnModality::Voice => {
-                "The user spoke aloud into their Mac microphone, and the Mac host transcribed their speech to text for this turn. Your reply is spoken aloud via text-to-speech. If asked whether you can hear them, confirm yes, via live speech transcription. You do not receive raw audio: do not claim perception of raw tone, pitch, or ambient background noise. The transcript is exactly as heard: ignore filler words and stutters, follow a self-correction (\"five, no wait, six\") to its final version, and read a word that was clearly misheard as the one that fits. If two readings would lead to different actions, ask."
+                "The user spoke aloud into their Mac microphone, and the Mac host transcribed their speech to text for this turn. Your reply is spoken aloud via text-to-speech. If asked whether you can hear them, confirm yes, via live speech transcription. You do not receive raw audio: do not claim perception of raw tone, pitch, or ambient background noise. The transcript is exactly as heard: ignore filler words and stutters, follow a self-correction (\"five, no wait, six\") to its final version, and read a word that was clearly misheard as the one that fits. When it matters which of two readings is meant and a wrong guess could not be put right, ask."
             }
             TurnModality::Text => {
                 "The user typed this turn on their Mac. They can also speak aloud to Babybear via microphone speech transcription. Your reply is spoken/shown on their Mac. Do not describe this typed turn as microphone speech."

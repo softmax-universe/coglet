@@ -269,9 +269,9 @@ impl Runtime {
                                     let cancelled = cancelled.clone();
                                     let stopped = stopped.clone();
                                     let cleaned = tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
-                                        .await.unwrap_or_else(|_| text.clone());
-                                    log.step("clean", json!({"took_ms":asked.elapsed().as_millis() as u64,"changed":cleaned != text}));
-                                    cleaned
+                                        .await.ok().flatten();
+                                    log.step("clean", json!({"took_ms":asked.elapsed().as_millis() as u64,"changed":cleaned.as_ref().is_some_and(|c| *c != text),"fallback":cleaned.is_none()}));
+                                    cleaned.unwrap_or(text)
                                 };
                                 log.set("text", json!(text));
                                 if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
@@ -671,6 +671,7 @@ async fn run_turn(
                                 key: &key,
                                 task: args["task"].as_str().unwrap_or(&text),
                                 words: &text,
+                                spoken: matches!(modality, TurnModality::Voice),
                                 facts: facts.clone(),
                                 language: coglet_language.as_deref(),
                                 left: left.saturating_sub(TO_REPORT),
@@ -879,7 +880,7 @@ mod cleaner_cancellation_tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            "private transcript"
+            None
         );
         assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
     }
