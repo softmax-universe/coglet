@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "namespace": "grounding",
+  "entries": {
+    "grounding.answer": [],
+    "grounding.report": []
+  },
+  "schemas": {
+    "https://example.invalid/grounding/1#answer": "answer-event",
+    "https://example.invalid/grounding/1#report": "report",
+    "https://example.invalid/grounding/1#empty": "empty"
+  },
+  "operations": {
+    "grounding.answer": {"entry":"grounding.answer","direction":"event","input":"https://example.invalid/grounding/1#answer","resources":[],"single_owner":true},
+    "grounding.report": {"entry":"grounding.report","direction":"action","input":"https://example.invalid/grounding/1#report","output":"https://example.invalid/grounding/1#empty","resources":[],"single_owner":true}
+  },
+  "rules": {
+    "empty": {"op":"record","fields":[]},
+    "request": {"op":"regexp","pattern":"[0-9a-f]{32}"},
+    "count": {"op":"range","min":0,"max":18446744073709551615},
+    "slot-name": {"op":"size","min":1,"max":32},
+    "label": {"op":"size","min":0,"max":128},
+    "value": {"op":"union","items":[
+      {"op":"size","min":0,"max":64},
+      {"op":"range","min":-9223372036854775808,"max":9223372036854775807},
+      {"op":"primitive","name":"bool"}
+    ]},
+    "answer-event": {"op":"record","fields":[
+      {"name":"request","optional":false,"type":{"op":"ref","name":"request"}},
+      {"name":"slot_name","optional":false,"type":{"op":"ref","name":"slot-name"}},
+      {"name":"value","optional":false,"type":{"op":"ref","name":"value"}}
+    ]},
+    "answer": {"op":"record","fields":[
+      {"name":"slot_name","optional":false,"type":{"op":"ref","name":"slot-name"}},
+      {"name":"value","optional":false,"type":{"op":"ref","name":"value"}}
+    ]},
+    "slot": {"op":"record","fields":[
+      {"name":"slot_name","optional":false,"type":{"op":"ref","name":"slot-name"}},
+      {"name":"expected_type","optional":false,"type":{"op":"union","items":[{"op":"literal","value":"text"},{"op":"literal","value":"integer"},{"op":"literal","value":"boolean"}]}},
+      {"name":"required","optional":false,"type":{"op":"primitive","name":"bool"}},
+      {"name":"candidates","optional":false,"type":{"op":"array","min":0,"max":8,"item":{"op":"ref","name":"value"}}}
+    ]},
+    "grounding": {"op":"union","items":[
+      {"op":"record","fields":[
+        {"name":"state","optional":false,"type":{"op":"literal","value":"grounded"}},
+        {"name":"request","optional":false,"type":{"op":"ref","name":"request"}},
+        {"name":"answer","optional":true,"type":{"op":"ref","name":"answer"}}
+      ]},
+      {"op":"record","fields":[
+        {"name":"state","optional":false,"type":{"op":"union","items":[{"op":"literal","value":"missing"},{"op":"literal","value":"ambiguous"}]}},
+        {"name":"request","optional":false,"type":{"op":"ref","name":"request"}},
+        {"name":"slot","optional":false,"type":{"op":"ref","name":"slot"}}
+      ]}
+    ]},
+    "progress": {"op":"record","fields":[
+      {"name":"done","optional":false,"type":{"op":"ref","name":"count"}},
+      {"name":"total","optional":false,"type":{"op":"ref","name":"count"}},
+      {"name":"unit","optional":false,"type":{"op":"ref","name":"label"}},
+      {"name":"phase","optional":false,"type":{"op":"ref","name":"label"}}
+    ]},
+    "report": {"op":"record","fields":[
+      {"name":"mission","optional":false,"type":{"op":"size","min":1,"max":128}},
+      {"name":"intent","optional":false,"type":{"op":"size","min":0,"max":4096}},
+      {"name":"status","optional":false,"type":{"op":"union","items":[{"op":"literal","value":"working"},{"op":"literal","value":"done"},{"op":"literal","value":"failed"},{"op":"literal","value":"needs_help"}]}},
+      {"name":"progress","optional":false,"type":{"op":"ref","name":"progress"}},
+      {"name":"question","optional":false,"type":{"op":"primitive","name":"null"}},
+      {"name":"grounding","optional":false,"type":{"op":"ref","name":"grounding"}}
+    ]}
+  }
+}
