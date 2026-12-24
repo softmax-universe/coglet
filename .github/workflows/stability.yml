@@ -133,6 +133,14 @@ jobs:
             target/sandbox/pytest/**/daemon.log
             target/sandbox/pytest/**/native-failure.json
           if-no-files-found: error
+  # Daily full Rust qualification of main. Scheduled runs only: a dispatch or a
+  # quarantine push does not start it; dispatch rust-deep.yml for that.
+  rust-deep:
+    if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rust-deep.yml
   # Acquisition recurrence only. The mandatory rust workflow stays unchanged;
   # these 20 samples neither prove a cause nor automatically close the incident.
   # This deliberately shares stability's serialized concurrency group.
