@@ -590,6 +590,8 @@ async fn stop_applied_but_custody_unrecorded_reconciles_once_and_refuses_id_reus
     assert_eq!(reconciled["ok"], true, "{reconciled}");
     assert_eq!(reconciled["result"]["state"], "stopped");
     assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
+    // With `private-ownership-foundation` on, both sides are `None` (the
+    // receipt is refused), so this compares nothing in that configuration.
     assert_eq!(
         d.receipt(&correlation(0xeeee))
             .await
