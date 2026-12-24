@@ -164,6 +164,7 @@ fn producer_code(reply: &Value) -> &str {
 
 impl Daemon {
     async fn start_enabled(&mut self, bundle: &PatchFixture) {
+        self.provision_speech_owner().await;
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
     }
