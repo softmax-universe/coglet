@@ -935,9 +935,10 @@ dependencies = [
  "coglet-runtime",
  "coglet-transform",
  "coglet-types",
- "coglet-types",
+ "hex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
