@@ -135,47 +135,73 @@ fn next_beat(effects: &[Effect]) -> Option<u64> {
 
 #[test]
 fn beats_are_rare_while_all_is_well() {
-    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let (busy, idle) = (Some(60 * SECOND), Some(600 * SECOND));
     let mut state = up();
     let beat = || Input::Timer(BEAT.into());
     let pong = |from| message(from, PONG, json!({"id": BEAT}));
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
-    feed(&mut state, pong("/a"));
-    feed(&mut state, pong("/b"));
-
-    // Work brings the next beat closer, once.
     let job = |id| message("/me", "worker.job", json!({"id": id, "spec": 1}));
-    assert_eq!(next_beat(&feed(&mut state, job("x"))), Some(busy));
+    // The next one is close until the last member has answered.
+    let quiet = |state: &mut State| {
+        assert_eq!(next_beat(&feed(state, beat())), busy);
+        assert_eq!(next_beat(&feed(state, pong("/a"))), None);
+        assert_eq!(next_beat(&feed(state, pong("/b"))), idle);
+        assert_eq!(next_beat(&feed(state, pong("/b"))), None, "nobody asked");
+    };
+    quiet(&mut state);
+
+    // Work that a member gets brings it closer, once.
+    assert_eq!(next_beat(&feed(&mut state, job("x"))), busy);
     assert_eq!(next_beat(&feed(&mut state, job("y"))), None);
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
-    feed(&mut state, pong("/a"));
-    feed(&mut state, pong("/b"));
-    // What members say about it does not.
-    for (member, id) in [("/a", "0"), ("/b", "1")] {
-        for kind in ["worker.progress", "worker.done"] {
-            let news = json!({"id": id, "update": {}, "result": {}});
-            assert_eq!(
-                next_beat(&feed(&mut state, message(member, kind, news))),
-                None
-            );
-        }
+    assert_eq!(next_beat(&feed(&mut state, job("waits"))), None);
+    quiet(&mut state);
+    // What members say about it does not, but work that waited does.
+    let news = |kind, id| {
+        let body = json!({"id": id, "update": {}, "result": {}});
+        message(if id == "1" { "/b" } else { "/a" }, kind, body)
+    };
+    assert_eq!(
+        next_beat(&feed(&mut state, news("worker.progress", "0"))),
+        None
+    );
+    assert_eq!(next_beat(&feed(&mut state, news("worker.done", "0"))), busy);
+    quiet(&mut state);
+    for id in ["1", "2"] {
+        assert_eq!(next_beat(&feed(&mut state, news("worker.done", id))), None);
     }
     assert!(state.requests.is_empty());
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
+    quiet(&mut state);
 
-    // A message that leaves no open request does, such as a stream item.
+    // An answer does not put off the look at new work.
+    feed(&mut state, beat());
     feed(&mut state, pong("/a"));
-    feed(&mut state, pong("/b"));
-    let other = message("/me", "x.y", json!({"id": "n"}));
-    assert_eq!(next_beat(&feed(&mut state, other)), Some(busy));
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(idle));
+    feed(&mut state, job("z"));
+    assert_eq!(next_beat(&feed(&mut state, pong("/b"))), None);
+    quiet(&mut state);
+}
 
-    // Whoever did not answer is asked again soon.
-    feed(&mut state, pong("/a"));
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
-    feed(&mut state, pong("/a"));
-    assert_eq!(next_beat(&feed(&mut state, beat())), Some(busy));
-    assert_eq!(state.members["b"].status, Status::Starting);
+#[test]
+fn a_silent_member_with_a_request_is_noticed_in_time() {
+    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let group = group();
+    let mut state = up();
+    let at = |state: &mut State, now, input| {
+        group.handle(state, input, &mut Cx::at(now)).unwrap();
+    };
+    let job = message("/me", "worker.job", json!({"id": "x", "spec": 1}));
+    at(&mut state, SECOND, job);
+    let mut silent = None;
+    while state.members["a"].status == Status::Up {
+        let now = state.next_beat;
+        at(&mut state, now, Input::Timer(BEAT.into()));
+        for member in ["/a", "/b"] {
+            if member == "/b" || silent.is_none() {
+                at(&mut state, now, message(member, PONG, json!({"id": BEAT})));
+            }
+        }
+        // Right after it answered for the last time.
+        let since = *silent.get_or_insert(now);
+        assert!(now <= since + idle + 2 * busy, "too late");
+    }
 }
 
 #[test]
@@ -241,8 +267,8 @@ fn new_code_of_the_guarded_coglet_proves_itself_at_the_normal_pace() {
         let now = state.next_beat;
         let beat = Input::Timer(BEAT.into());
         group.handle(&mut state, beat, &mut Cx::at(now)).unwrap();
-        assert_eq!(state.next_beat, now + idle);
         group.handle(&mut state, pong(), &mut Cx::at(now)).unwrap();
+        assert_eq!(state.next_beat, now + idle);
     }
 }
 
