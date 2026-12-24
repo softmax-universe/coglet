@@ -87,6 +87,12 @@ test('a sparkline makes nothing up when a reading lacks a counter or a program b
   assert.equal(seen([0, { pid: 1, busySeconds: 1 }], [14, { pid: 2, busySeconds: 9 }])('busySeconds'), null);
 });
 
+test('a sparkline counts no growth across a restart, also when the counter is first missing', () => {
+  const of = seen([0, { pid: 1, steps: 10 }], [15, { pid: 2 }], [30, { pid: 2, steps: 5000 }]);
+  for (const window of ['5m', '1h', '6h', '24h']) assert.equal(of('steps', window), null, window);
+  assert.deepEqual(seen([0, { pid: 1, steps: 10 }], [15, { pid: 1 }], [30, { pid: 1, steps: 16 }])('steps').slice(-3), [3, 3, 0], 'the same program kept counting');
+});
+
 test('other numbers are the most they were, and old bars go', () => {
   const of = seen([0, { waiting: 2 }], [5, { waiting: 7 }], [10, { waiting: 0 }], [20, { waiting: 1 }]);
   assert.deepEqual(of('waiting').slice(-2), [7, 1]);
