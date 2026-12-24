@@ -11,6 +11,7 @@
 //! a written row back cannot fail short of a disk fault, which panics.
 use super::{Snapshots, Tree};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
