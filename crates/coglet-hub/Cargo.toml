@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 # Does Chrome tasks with the coglets in app_presence/chrome, when the app asks for it.
+# Not together with private-ownership-foundation, which refuses their checkpoints.
 chrome-coglets = ["dep:coglet-graph"]
 default = []
 # Fixture-only arbitrary clock samples; never enabled in production.

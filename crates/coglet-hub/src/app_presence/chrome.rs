@@ -60,6 +60,8 @@ mod graph {
         /// What the planner asks for, and the person's own words.
         pub task: &'a str,
         pub words: &'a str,
+        /// The words are a transcript of speech, as it was heard.
+        pub spoken: bool,
         /// What the person was looking at, if the app says so.
         pub facts: Option<Value>,
         /// Host-validated tag of the person's language.
@@ -113,7 +115,12 @@ mod graph {
             let mut graph = Graph::open(members(self.offered)?)?;
             let mut text = self.task.to_owned();
             if self.task != self.words {
-                text += &format!("\n\nThe person's own words: {}", self.words);
+                let heard = if self.spoken {
+                    " (as speech recognition heard them: the task above has the corrected names and amounts)"
+                } else {
+                    ""
+                };
+                text += &format!("\n\nThe person's own words{heard}: {}", self.words);
             }
             if let Some(time) = local_wall_clock(SystemTime::now()) {
                 text += &format!("\n\nLocal time as they asked: {time}");
@@ -329,6 +336,7 @@ mod graph {
                 key: "fixture",
                 task: "Send it on https://a.example/",
                 words: "send it",
+                spoken: false,
                 facts: Some(json!({"app_in_front": "Chrome"})),
                 language: Some("en-US"),
                 left: Duration::from_secs(200),
