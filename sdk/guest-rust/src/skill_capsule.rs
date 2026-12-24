@@ -178,10 +178,7 @@ impl SkillCapsule {
     /// inputs return an error; tripped guards/bindings yield an explicit residual.
     /// All RHS expressions see the region entry state (parallel assignment).
     pub fn replay(&self, params: &[u8], initial_state: &[u8]) -> Checked<CapsuleResult> {
-        let params = decode(params)?;
-        parameters(&self.trace["parameters"], &params)?;
-        let mut state = decode(initial_state)?;
-        object(&state)?;
+        let (params, mut state) = self.inputs(params, initial_state)?;
         let mut actions = Vec::new();
         let mut residual = None;
         for (i, step) in self.trace["steps"]
