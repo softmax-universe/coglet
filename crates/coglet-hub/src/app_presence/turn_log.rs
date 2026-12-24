@@ -679,7 +679,7 @@ mod tests {
 
     #[test]
     fn what_an_account_holds_stays_out_of_everything_after_it() {
-        for tool in ["slack.search", "github.notifications"] {
+        for tool in ["slack.search", "github.notifications", "gmail.search"] {
             let lines = logged(|logs| {
                 let log = logs.begin("t");
                 log.step(

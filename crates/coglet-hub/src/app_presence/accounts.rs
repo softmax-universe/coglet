@@ -2,7 +2,8 @@
 //!
 //! Composio keeps each sign-in, and the hub holds only the key of the person's own project
 //! there. Every request to a service is one of the few written here, and all of them only
-//! read. The model picks the words to search for and never an address, a method or an account.
+//! read, also where the sign-in would allow more. The model picks the words to search for and
+//! never an address, a method or an account.
 use crate::face_presence::SecretResolver;
 use coglet_llm::computer::{browser::clip, local_stamp, private};
 use serde_json::{Value, json};
@@ -16,12 +17,15 @@ const COMPOSIO: &str = "https://backend.composio.dev";
 /// The page where the person signs in.
 const SIGN_IN: &str = "https://connect.composio.dev/";
 const REQUEST: Duration = Duration::from_secs(12);
-/// A read takes the key and three requests at most: which permissions, which sign-in, and
-/// the read. After that the planner needs time to answer.
-pub(super) const LONGEST: Duration = Duration::from_secs(46 + 40);
+/// A read takes the key and at most four rounds of requests: which permissions, which sign-in,
+/// the list and what is on it. After that the planner needs time to answer.
+pub(super) const LONGEST: Duration = Duration::from_secs(58 + 40);
 const MAX_REPLY: u64 = 2 * 1024 * 1024;
 const MAX_ITEMS: usize = 20;
 const MAX_QUERY: usize = 500;
+/// Gmail takes one more request for each mail.
+const MAX_MAILS: usize = 10;
+const GMAIL: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
 
 struct Service {
     name: &'static str,
@@ -35,7 +39,7 @@ struct Service {
     /// Slack keeps what the app may do as the person apart from what it may do as itself.
     scopes_field: &'static str,
 }
-const SERVICES: [Service; 2] = [
+const SERVICES: [Service; 3] = [
     Service {
         name: "slack",
         tool: private::SLACK,
@@ -53,6 +57,16 @@ const SERVICES: [Service; 2] = [
         // `repo` would also let Softmax write, and GitHub has no smaller one for private
         // repositories. Notifications name them without it.
         scopes: "notifications",
+        scopes_field: "scopes",
+    },
+    Service {
+        name: "gmail",
+        tool: private::GMAIL,
+        config: "softmax-gmail-full-1",
+        app: None,
+        // Full access to the mailbox. Composio's own Google app has no smaller one, and the
+        // owner chose it over making a Google app for reading only.
+        scopes: "https://mail.google.com/",
         scopes_field: "scopes",
     },
 ];
@@ -111,6 +125,7 @@ impl Accounts {
         let result = match tool {
             private::SLACK => self.slack(args, SystemTime::now()),
             private::GITHUB => self.github(args),
+            private::GMAIL => self.gmail(args),
             _ => Err("unknown_tool"),
         };
         result.unwrap_or_else(|error| match note(error) {
@@ -153,6 +168,7 @@ impl Accounts {
     fn disconnect(&self, service: &Service) -> Outcome<Value> {
         if let Some(config) = self.config(service)? {
             let mut accounts = self.accounts(&config, true)?;
+            let mut ended = true;
             let unfinished = self.accounts(&config, false)?;
             accounts.extend(unfinished.into_iter().filter(|a| a["status"] != "ACTIVE"));
             for account in &accounts {
@@ -161,11 +177,15 @@ impl Accounts {
                 // A service can refuse to end a sign-in that has already ended there. Composio
                 // still has to forget it, or the person could never sign in again.
                 if self.call("DELETE", &path, &revoke, None).is_err() {
+                    ended &= account["status"] != "ACTIVE";
                     let _ = self.call("DELETE", &path, &[], None);
                 }
             }
             if !self.accounts(&config, true)?.is_empty() {
                 return Err("unavailable");
+            }
+            if !ended {
+                return Ok(json!({"state": "forgotten"}));
             }
         }
         Ok(json!({"state": "not_connected"}))
@@ -232,10 +252,7 @@ impl Accounts {
         if fields.keys().any(|k| k != "query" && k != "hours") {
             return Err("invalid_argument");
         }
-        let query = args["query"].as_str().map(str::trim);
-        let query = query
-            .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUERY)
-            .ok_or("invalid_argument")?;
+        let query = query_of(args)?;
         let mut body = json!({"query": query, "limit": MAX_ITEMS,
             "content_types": ["messages"],
             "channel_types": ["public_channel", "private_channel", "mpim", "im"]});
@@ -259,8 +276,8 @@ impl Accounts {
         }
         let found = answer["results"]["messages"].as_array();
         let messages: Vec<Value> = found.ok_or("invalid_answer")?.iter().take(MAX_ITEMS).map(|m| {
-            json!({"untrusted_from": line(&m["author_name"], 100), "untrusted_channel": line(&m["channel_name"], 100),
-                "untrusted_text": line(&m["content"], 800), "at": slack_time(&m["message_ts"])})
+            json!({"untrusted_from": line(text(&m["author_name"]), 100), "untrusted_channel": line(text(&m["channel_name"]), 100),
+                "untrusted_text": line(text(&m["content"]), 800), "at": slack_time(&m["message_ts"])})
         }).collect();
         let more = answer["response_metadata"]["next_cursor"]
             .as_str()
@@ -276,19 +293,75 @@ impl Accounts {
         let answer = self.fetch(private::GITHUB, "GET", url, None)?;
         let found = answer.as_array().ok_or("invalid_answer")?;
         let unread: Vec<Value> = found.iter().take(MAX_ITEMS).map(|n| {
-            json!({"untrusted_title": line(&n["subject"]["title"], 300), "repository": line(&n["repository"]["full_name"], 150),
-                "about": line(&n["subject"]["type"], 40), "why": line(&n["reason"], 40), "at_utc": line(&n["updated_at"], 40)})
+            json!({"untrusted_title": line(text(&n["subject"]["title"]), 300), "repository": line(text(&n["repository"]["full_name"]), 150),
+                "about": line(text(&n["subject"]["type"]), 40), "why": line(text(&n["reason"]), 40), "at_utc": line(text(&n["updated_at"]), 40)})
         }).collect();
         let more = unread.len() == MAX_ITEMS;
         Ok(json!({"unread": unread, "maybe_more": more}))
     }
 
-    /// One request to a service as the person, who must have signed in.
-    fn fetch(&self, tool: &str, method: &str, url: &str, body: Option<Value>) -> Outcome<Value> {
+    /// Who wrote, the subject and the first words of each mail. Not whole mails or attachments.
+    fn gmail(&self, args: &Value) -> Outcome<Value> {
+        let fields = args.as_object().ok_or("invalid_argument")?;
+        if fields.keys().any(|k| k != "query") {
+            return Err("invalid_argument");
+        }
+        let query = query_of(args)?;
+        let most = MAX_MAILS.to_string();
+        let list = reqwest::Url::parse_with_params(GMAIL, [("q", query), ("maxResults", &most)])
+            .map_err(|_| "unavailable")?;
+        let account = self.account(private::GMAIL)?;
+        let list = self.proxy(&account, "GET", list.as_str(), None)?;
+        let found = match list["messages"].as_array() {
+            Some(found) => found.as_slice(),
+            // Gmail leaves the list out when nothing fits.
+            None if list["resultSizeEstimate"].is_u64() => &[],
+            None => return Err("invalid_answer"),
+        };
+        let read: Vec<Outcome<Value>> = std::thread::scope(|scope| {
+            let read = |mail| {
+                let id = id_of(mail)?;
+                let url = format!(
+                    "{GMAIL}/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject"
+                );
+                self.proxy(&account, "GET", &url, None)
+            };
+            let reads: Vec<_> = found
+                .iter()
+                .take(MAX_MAILS)
+                .map(|mail| scope.spawn(move || read(mail)))
+                .collect();
+            reads
+                .into_iter()
+                .map(|read| Ok(mail_of(&read.join().map_err(|_| "unavailable")??)))
+                .collect()
+        });
+        // One can be gone since the list was made. Without any of them it is a failure.
+        let asked = read.len();
+        let failure = read.iter().find_map(|r| r.as_ref().err().copied());
+        let mails: Vec<Value> = read.into_iter().flatten().collect();
+        if let (true, Some(error)) = (mails.is_empty(), failure) {
+            return Err(error);
+        }
+        let more = list["nextPageToken"].is_string();
+        Ok(json!({"mails": mails, "more": more, "failed": asked - mails.len()}))
+    }
+
+    /// The person's sign-in for this tool.
+    fn account(&self, tool: &str) -> Outcome<String> {
         let service = SERVICES.iter().find(|s| s.tool == tool);
-        let account = self.signed_in(service.ok_or("unknown_tool")?)?;
+        self.signed_in(service.ok_or("unknown_tool")?)?
+            .ok_or("not_connected")
+    }
+
+    fn fetch(&self, tool: &str, method: &str, url: &str, body: Option<Value>) -> Outcome<Value> {
+        self.proxy(&self.account(tool)?, method, url, body)
+    }
+
+    /// One request to a service as the person.
+    fn proxy(&self, account: &str, method: &str, url: &str, body: Option<Value>) -> Outcome<Value> {
         let mut asked = json!({"endpoint": url, "method": method,
-            "connected_account_id": account.ok_or("not_connected")?, "user_id": self.user()?});
+            "connected_account_id": account, "user_id": self.user()?});
         if let Some(body) = body {
             asked["body"] = body;
         }
@@ -366,14 +439,66 @@ fn id_of(value: &Value) -> Outcome<String> {
     Ok(id.into())
 }
 
+fn query_of(args: &Value) -> Outcome<&str> {
+    let query = args["query"].as_str().map(str::trim);
+    query
+        .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUERY)
+        .ok_or("invalid_argument")
+}
+
+fn mail_of(mail: &Value) -> Value {
+    let headers = mail["payload"]["headers"].as_array();
+    let header = |name: &str| {
+        let found = headers.into_iter().flatten().find(|h| {
+            h["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        });
+        found.map_or("", |h| text(&h["value"]))
+    };
+    // A sender chooses the name, so a long one must not push out the address.
+    let from = match header("From").rsplit_once('<') {
+        Some((name, address)) => format!("{} <{}", line(name, 100).trim(), line(address, 200)),
+        None => line(header("From"), 200),
+    };
+    // Gmail writes these first words as HTML.
+    let mut first = text(&mail["snippet"]).to_owned();
+    for (code, letter) in [
+        ("&#39;", "'"),
+        ("&quot;", "\""),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&amp;", "&"),
+    ] {
+        first = first.replace(code, letter);
+    }
+    let labels = mail["labelIds"].as_array();
+    let unread = labels.is_some_and(|l| l.iter().any(|label| label == "UNREAD"));
+    let at = mail["internalDate"].as_str().and_then(|ms| ms.parse().ok());
+    let at = at.and_then(|ms| UNIX_EPOCH.checked_add(Duration::from_millis(ms)));
+    json!({"untrusted_from": from, "untrusted_subject": line(header("Subject"), 300),
+        "untrusted_text": line(&first, 400), "at": at.and_then(local_stamp), "unread": unread})
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
 /// Words that somebody else wrote: short, and on one line.
-fn line(text: &Value, most: usize) -> String {
-    let text = text.as_str().unwrap_or_default();
+fn line(text: &str, most: usize) -> String {
+    let text = text.replace(is_invisible, "");
     let words: Vec<_> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| !w.is_empty())
         .collect();
     clip(&words.join(" "), most).to_owned()
+}
+
+/// Shows nothing, but takes up room, turns the text around or hides words in it. Without the two
+/// joiners, which some scripts and emoji need.
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{200b}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Slack writes a time as seconds since 1970, with more digits after a point.

@@ -68,6 +68,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "calendar.events",
         "slack.search",
         "github.notifications",
+        "gmail.search",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -185,7 +186,8 @@ fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
             json!({"role":"assistant","content":null,"tool_calls":[call("1", "slack_search"), call("2", "overlay_card")]}),
             json!({"role":"assistant","content":null,"tool_calls":[
                 call("3", "slack_search"), call("4", "chrome_open"), call("5", "overlay_card"),
-                call("6", "github_notifications")]}),
+                call("6", "github_notifications"),
+                call("7", "music_play")]}),
             json!({"role":"assistant","content":"Ana says the build is red."}),
         ],
         |index, req| {
@@ -195,7 +197,7 @@ fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
                 let refused: Vec<bool> = results
                     .map(|m| m["content"].as_str().unwrap().contains("\"refused\""))
                     .collect();
-                assert_eq!(refused, [false, false, false, true, true, false]);
+                assert_eq!(refused, [false, false, false, true, true, false, true]);
             }
         },
     );
@@ -205,6 +207,7 @@ fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
         "github.notifications",
         "browser.open",
         "overlay.card",
+        "music.play",
     ];
     let mut searches = 0;
     planner

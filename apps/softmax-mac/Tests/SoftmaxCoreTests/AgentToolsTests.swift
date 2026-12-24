@@ -63,8 +63,8 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        let optional = [CalendarCore.pluginID, "slack", "github"]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications"]),
+        let optional = [CalendarCore.pluginID, "slack", "github", "gmail"]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications", "gmail.search"]),
                        "the calendar and accounts are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))

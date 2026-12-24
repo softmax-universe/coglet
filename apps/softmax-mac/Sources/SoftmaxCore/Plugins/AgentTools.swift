@@ -1,7 +1,7 @@
 import Foundation
 
 /// Plugin tools offered to the hub's Computer planner (`display.*`, `apps.launch`,
-/// `screen_share.connect`, `music.*`, `reminders.*`, `calendar.events`, `slack.search`, `github.notifications`). They are deliberately *not* in the frozen surface catalog
+/// `screen_share.connect`, `music.*`, `reminders.*`, `calendar.events`, `slack.search`, `github.notifications`, `gmail.search`). They are deliberately *not* in the frozen surface catalog
 /// (`apps/softmax-mac/Surface/catalog.v1.*`): arguments are checked by `AgentToolArguments`
 /// (closed objects, types, byte limits) before any native effect, and a tool is offered only
 /// while its plugin is enabled. See docs/design/softmax-mac-plugins.md ("Agent tools").
@@ -209,6 +209,12 @@ public enum AgentToolCatalog {
             case .github:
                 tools.append(entry(account.tool,
                     "The person's unread GitHub notifications, at most 20: repository, title, and why they got each one. It cannot open, answer or mark them.", [:]))
+            case .gmail:
+                tools.append(entry(account.tool,
+                    "Search the person's Gmail, newest first, at most 10: sender, subject, first words, time, and whether it is unread. It cannot open whole mails, send, or change anything.",
+                    ["query": ["type": "string", "maxLength": 500,
+                               "description": "As in Gmail's search box, for example \"from:ana newer_than:7d\" or \"is:unread in:inbox\"."] as [String: Any]],
+                    required: ["query"]))
             }
         }
         return tools
@@ -300,7 +306,7 @@ public enum AgentToolCatalog {
                 guard calendarEnabled else { return ["error": "Unavailable"] }
                 return try await calendar.events(args)
             // The hub reads accounts itself and never passes such a call on.
-            case AccountService.slack.tool, AccountService.github.tool: return ["error": "Unavailable"]
+            case AccountService.slack.tool, AccountService.github.tool, AccountService.gmail.tool: return ["error": "Unavailable"]
             default:
                 return ["error": "Unsupported"]
             }
