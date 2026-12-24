@@ -385,17 +385,10 @@ impl RuntimeService {
     ) {
         // Every journal includes full input/output file snapshots. Carry all
         // earlier dependencies, even when this turn only receives a timer.
-        let mut entry = if let Some(previous) = self.store.record_heads().last() {
+        let mut entry = if let Some(previous) = self.store.last_head() {
             previous["step"]
                 .as_u64()
-                .filter(|step| {
-                    self.store
-                        .record_heads()
-                        .iter()
-                        .filter(|r| r["step"].as_u64() == Some(*step))
-                        .count()
-                        == 1
-                })
+                .filter(|step| self.store.step_indices(*step).count() == 1)
                 .and_then(|step| self.state.private_step_provenance.get(&step))
                 .cloned()
                 .unwrap_or(FileProvenance {

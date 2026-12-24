@@ -48,8 +48,33 @@ fn split_records_restore_to_the_exact_value_and_bytes() {
     assert!(journal.heads()[0].get("output_files").is_none());
     assert_eq!(journal.heads()[3], records[3]);
     assert_eq!(journal.heads()[5], records[5]);
-    let adopted: Vec<_> = journal.rows(1).map(|(h, s)| s.restore(&h)).collect();
+    let tail = journal.rows.tail(1);
+    let adopted: Vec<_> = (0..tail.len()).map(|i| tail.record(i).unwrap()).collect();
     assert_eq!(adopted, records[1..]);
+}
+
+#[cfg(unix)]
+#[test]
+fn spilled_records_read_back_exactly_and_only_the_newest_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut journal = Journal::beside(&dir.path().join("state.wal"));
+    let code = "ab".repeat(4096);
+    let records = [
+        step(0, json!({"/a":code,"/n":7}), json!({"/a":code,"/n":{"k":[1]}})),
+        json!({"boundary":[],"output_files":{"/a":code}}),
+        json!("not a record"),
+        step(3, json!({}), json!({"/a":""})),
+    ];
+    for record in &records {
+        journal.push(record.clone());
+    }
+    assert!((0..3).all(|index| journal.rows.resident(index).is_none()));
+    assert!(journal.rows.resident(3).is_some());
+    assert_eq!(journal.whole(), records);
+    assert_eq!(journal.heads()[0]["events"], records[0]["events"]);
+    assert!(journal.heads()[0].get("input_files").is_none());
+    // The scratch file has no name, so nothing is left behind.
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 #[test]
@@ -67,9 +92,7 @@ fn unchanged_files_and_trees_are_stored_once_across_records() {
         journal.push(step(n, input, output));
     }
     let mut seen = Vec::new();
-    let retained: usize = (journal.snapshots.iter())
-        .map(|snapshots| snapshots.unshared_bytes(&mut seen))
-        .sum();
+    let retained = journal.rows.unshared_bytes(&mut seen);
     // One copy of the code, plus each distinct version of the changed file.
     assert_eq!(
         retained,
@@ -77,7 +100,10 @@ fn unchanged_files_and_trees_are_stored_once_across_records() {
     );
     // A step that wrote nothing shares its whole output tree with its input,
     // and every step shares its input tree with the preceding output.
-    let trees = |index: usize| journal.snapshots[index].0.clone().map(Option::unwrap);
+    let trees = |index: usize| {
+        let snapshots = journal.rows.resident(index).unwrap();
+        snapshots.0.clone().map(Option::unwrap)
+    };
     assert!(Arc::ptr_eq(&trees(1)[0], &trees(1)[1]));
     assert!(!Arc::ptr_eq(&trees(2)[0], &trees(2)[1]));
     for index in 1..steps as usize {
