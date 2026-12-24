@@ -35,7 +35,7 @@ pub fn split(catalog: Vec<Value>) -> (Vec<Value>, Option<Vec<String>>) {
 }
 
 #[cfg(feature = "chrome-coglets")]
-pub use graph::Task;
+pub use graph::{Task, Warm};
 
 #[cfg(feature = "chrome-coglets")]
 mod graph {
@@ -45,12 +45,29 @@ mod graph {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::io::Read;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::thread::JoinHandle;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     const WASM: &[u8] = include_bytes!("chrome/coglets.wasm");
     const GRAPH: &str = include_str!("chrome/graph.json");
     const MODEL_WAIT: Duration = Duration::from_secs(90);
     const MAX_REPLY: u64 = 262_144;
+
+    type Opened = Result<Graph<coglet_runtime::NativeEngine>, String>;
+
+    /// The coglets, starting on a thread of their own while the planner still thinks.
+    /// That takes a good part of a second. If no task comes, they go when they are up.
+    pub struct Warm(JoinHandle<Opened>);
+    impl Warm {
+        pub fn start(offered: &[String]) -> Self {
+            let offered = offered.to_vec();
+            Self(std::thread::spawn(move || Graph::open(members(&offered)?)))
+        }
+        fn ready(self) -> Opened {
+            self.0.join().map_err(|_| "the coglets can't start")?
+        }
+    }
 
     pub struct Task<'a> {
         pub offered: &'a [String],
@@ -68,6 +85,10 @@ mod graph {
         pub language: Option<&'a str>,
         /// How long the coglets may use tools. Then they answer with what they have.
         pub left: Duration,
+        /// The Chrome tool to begin with, if the planner knows which page it is about.
+        pub first: Option<&'static str>,
+        /// Hears how long each model reply took, and what it used.
+        pub replied: &'a dyn Fn(Value),
     }
 
     #[derive(Debug, PartialEq)]
@@ -83,11 +104,12 @@ mod graph {
         /// `active` turns false when the turn is stopped or out of time.
         pub fn run(
             &self,
+            warm: Warm,
             browser: &mut dyn FnMut(&str, Value) -> Result<Value, String>,
             active: &dyn Fn() -> bool,
         ) -> Result<String, Failed> {
             let mut may_have_acted = false;
-            let answer = self.answer(browser, active, &mut may_have_acted);
+            let answer = self.answer(warm, browser, active, &mut may_have_acted);
             answer.map_err(|reason| Failed {
                 reason,
                 may_have_acted,
@@ -96,14 +118,13 @@ mod graph {
 
         fn answer(
             &self,
+            warm: Warm,
             browser: &mut dyn FnMut(&str, Value) -> Result<Value, String>,
             active: &dyn Fn() -> bool,
             may_have_acted: &mut bool,
         ) -> Result<String, String> {
-            let client = reqwest::blocking::Client::builder()
-                .timeout(MODEL_WAIT)
-                .build()
-                .map_err(|_| "model client unavailable")?;
+            // The planner has just used it, so its connection is still open.
+            let client = coglet_llm::computer::client().map_err(|_| "model client unavailable")?;
             let lost = RefCell::new(None);
             let mut host = Outside {
                 task: self,
@@ -111,8 +132,9 @@ mod graph {
                 browser,
                 may_have_acted,
                 lost: &lost,
+                replies: channel(),
             };
-            let mut graph = Graph::open(members(self.offered)?)?;
+            let mut graph = warm.ready()?;
             let mut text = self.task.to_owned();
             if self.task != self.words {
                 let heard = if self.spoken {
@@ -141,9 +163,11 @@ mod graph {
             graph.send(
                 "/front",
                 "ask",
-                json!({"text": text, "offered": self.offered, "until_us": until.as_micros() as u64}),
+                json!({"text": text, "offered": self.offered, "until_us": until.as_micros() as u64,
+                    "first": self.first}),
             )?;
             let message = graph.next(&mut host, &|| lost.borrow().is_none() && active());
+            host.replied();
             if let Some(lost) = lost.take() {
                 return Err(lost);
             }
@@ -186,17 +210,34 @@ mod graph {
         may_have_acted: &'a mut bool,
         /// Why the app can't be reached any more. That ends the task.
         lost: &'a RefCell<Option<String>>,
+        /// From the threads that wait for the model. They may outlive the turn, so they
+        /// do not get its log.
+        replies: (Sender<Value>, Receiver<Value>),
+    }
+    impl Outside<'_> {
+        fn replied(&self) {
+            self.replies.1.try_iter().for_each(self.task.replied);
+        }
     }
 
     impl Host for Outside<'_> {
         fn call(&mut self, _: &str, capability: &str, request: Value, reply: Reply) {
+            self.replied();
             if capability == "model.chat" {
                 let mut request = request;
                 request["model"] = json!(self.task.model);
                 let (key, endpoint) = (self.task.key, self.task.endpoint);
-                let call = self.client.post(endpoint).bearer_auth(key).json(&request);
+                let call = self.client.post(endpoint).bearer_auth(key);
+                let call = call.timeout(MODEL_WAIT).json(&request);
+                let replies = self.replies.0.clone();
                 // Another thread waits, so that Stop works while the model thinks.
-                std::thread::spawn(move || reply.send(chat(call)));
+                std::thread::spawn(move || {
+                    let asked = Instant::now();
+                    let result = chat(call);
+                    let _ = replies.send(json!({"took_ms": asked.elapsed().as_millis() as u64,
+                        "usage": result.as_ref().ok().map(|body| &body["usage"])}));
+                    reply.send(result);
+                });
                 return;
             }
             let (operation, args) = match press(capability, request) {
@@ -340,6 +381,8 @@ mod graph {
                 facts: Some(json!({"app_in_front": "Chrome"})),
                 language: Some("en-US"),
                 left: Duration::from_secs(200),
+                first: None,
+                replied: &|_| {},
             }
         }
         fn uses(name: &str, args: Value) -> Value {
@@ -379,7 +422,7 @@ mod graph {
                     _ => json!({"error": "declined"}),
                 })
             };
-            let answer = task(&endpoint, &offered).run(&mut app, &|| true);
+            let answer = task(&endpoint, &offered).run(Warm::start(&offered), &mut app, &|| true);
             assert_eq!(answer.unwrap(), "You said no, so I sent nothing.");
             let (operation, args) = calls.last().unwrap();
             assert_eq!(operation, PRESS);
@@ -389,13 +432,39 @@ mod graph {
             );
         }
 
+        /// The planner knows that it is about the page in front, so no model says so again.
+        #[test]
+        fn a_task_can_begin_on_the_page_in_front() {
+            let endpoint = model(vec![
+                json!({"role": "assistant", "content": "It is a form."}),
+            ]);
+            let offered = ["browser.use_open_tab".to_owned(), "browser.extract".into()];
+            let mut calls = Vec::new();
+            let mut app = |operation: &str, _: Value| {
+                calls.push(operation.to_owned());
+                Ok(match operation {
+                    "browser.use_open_tab" => page(),
+                    _ => json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false}),
+                })
+            };
+            let replies = RefCell::new(Vec::new());
+            let replied = |reply| replies.borrow_mut().push(reply);
+            let mut task = task(&endpoint, &offered);
+            (task.first, task.replied) = (Some("use_open_tab"), &replied);
+            let answer = task.run(Warm::start(&offered), &mut app, &|| true);
+            assert_eq!(answer.unwrap(), "It is a form.");
+            assert_eq!(calls, ["browser.use_open_tab", "browser.extract"]);
+            let replies = replies.borrow();
+            assert!(replies.len() == 1 && replies[0]["took_ms"].is_u64());
+        }
+
         #[test]
         fn a_stopped_turn_and_a_lost_app_end_the_task() {
             let offered = ["browser.open".to_owned()];
             let mut app = |_: &str, _: Value| Err("Computer tool failed".to_owned());
             assert!(
                 task("http://127.0.0.1:1/", &offered)
-                    .run(&mut app, &|| false)
+                    .run(Warm::start(&offered), &mut app, &|| false)
                     .is_err()
             );
             let endpoint = model(vec![uses("open", json!({"url": "https://a.example/"}))]);
@@ -405,7 +474,7 @@ mod graph {
                 Err("Computer tool failed".to_owned())
             };
             // The model has no second reply, so going on would fail in another way.
-            let lost = task(&endpoint, &offered).run(&mut app, &|| true);
+            let lost = task(&endpoint, &offered).run(Warm::start(&offered), &mut app, &|| true);
             let reason = "Computer tool failed".to_owned();
             let expected = Failed {
                 reason,
@@ -450,7 +519,9 @@ mod graph {
                     "browser.open" => Ok(page()),
                     _ => Ok(json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false})),
                 };
-                let result = task(&endpoint, &offered).run(&mut app, &|| !pressed.get());
+                let result =
+                    task(&endpoint, &offered)
+                        .run(Warm::start(&offered), &mut app, &|| !pressed.get());
                 assert_eq!(result.unwrap_err().may_have_acted, expected, "{answer:?}");
                 assert!(pressed.get());
             }

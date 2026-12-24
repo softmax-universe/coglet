@@ -584,7 +584,7 @@ async fn run_turn(
             let (coglet_model, coglet_endpoint, coglet_language) =
                 (model.clone(), llm_endpoint.clone(), language.clone());
             #[cfg(feature = "chrome-coglets")]
-            let mut had_task = false;
+            let mut warm = coglets.as_deref().map(super::chrome::Warm::start);
             // The same screen facts as the planner gets.
             #[cfg(feature = "chrome-coglets")]
             let facts = {
@@ -663,10 +663,10 @@ async fn run_turn(
                         if let (coglet_llm::computer::browser::TASK, Some(offered)) =
                             (cap, &coglets)
                         {
-                            use coglet_llm::computer::browser::{MAY_HAVE_ACTED, ONE_TASK};
-                            if std::mem::replace(&mut had_task, true) {
+                            use coglet_llm::computer::browser::{MAY_HAVE_ACTED, ONE_TASK, first};
+                            let Some(warm) = warm.take() else {
                                 return Ok(json!({"error": ONE_TASK}));
-                            }
+                            };
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
                             let task = super::chrome::Task {
@@ -680,18 +680,22 @@ async fn run_turn(
                                 facts: facts.clone(),
                                 language: coglet_language.as_deref(),
                                 left: left.saturating_sub(TO_REPORT),
+                                first: first(&args),
+                                replied: &|reply| log.step("chrome_model", reply),
                             };
                             let mut browser = |cap: &str, args: serde_json::Value| {
+                                let called = std::time::Instant::now();
                                 let result = perform(cap, args.clone())?;
+                                let took = called.elapsed().as_millis() as u64;
                                 let mut kept = result.clone();
                                 if cap == "browser.picture" && let Some(data) = kept.get_mut("data") {
                                     // The model saw it, but it says nothing in a log.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
-                                log.step("chrome", json!({"tool":cap,"args":args,"result":kept}));
+                                log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));
                                 Ok(result)
                             };
-                            return Ok(match task.run(&mut browser, &|| active(TO_ANSWER)) {
+                            return Ok(match task.run(warm, &mut browser, &|| active(TO_ANSWER)) {
                                 Ok(answer) => json!({"answer": answer}),
                                 Err(failed) => {
                                     log.step("chrome_failed", json!({"error":failed.reason,"may_have_acted":failed.may_have_acted}));

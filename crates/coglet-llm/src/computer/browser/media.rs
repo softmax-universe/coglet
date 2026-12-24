@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 /// Added when the app offers any of these.
 pub const INSTRUCTIONS: &str = r#"
-- For a question about a photo, chart or drawing, look at it with chrome_picture. For "play", "faster" or "subtitles", use chrome_media. When the person asks for a file, make it with chrome_save_text, or with save in chrome_code."#;
+- For a question about a photo, chart or drawing, look at it with chrome_picture. When a request depends on what photos show, such as "remove the ones with a case", titles do not tell you: look at each photo with chrome_picture first. If there are too many, say how many you looked at and change only those. If you could not look, say so and change nothing. For "play", "faster" or "subtitles", use chrome_media. When the person asks for a file, make it with chrome_save_text, or with save in chrome_code."#;
 
 pub(super) fn tool(capability: &str) -> Option<(&'static str, &'static str, Value, Value)> {
     Some(match capability {
