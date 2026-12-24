@@ -15,18 +15,45 @@ NATIVE = (
     "conformance/iroh-driver",
     "tools/visualizer/native",
 )
-WAMR_APPLE_UNSAFE = frozenset({"coglet-engine-wamr", "coglet-hub"})
 
 
-def _direct_deps(package):
-    names = set()
-    for dep in package["dependencies"]:
-        if dep.get("kind") in ("dev", "build") or dep.get("optional"):
+def _needs_wamr(packages, name, features=(), default=True, seen=None):
+    """Whether this workspace crate builds WAMR's C code with these features."""
+    seen = set() if seen is None else seen
+    key = (name, frozenset(features), default)
+    if name not in packages or key in seen:
+        return False
+    if name == "coglet-engine-wamr":
+        return True
+    seen.add(key)
+    package = packages[name]
+    enabled, forwarded = set(), {}
+    pending = [*features, *(["default"] if default else [])]
+    while pending:
+        feature = pending.pop()
+        if feature in enabled:
             continue
-        names.add(dep["name"])
-        if dep["name"] == "coglet-runtime" and "native-engine" in dep.get("features", []):
-            names.add("coglet-engine-wamr")
-    return names
+        enabled.add(feature)
+        if "/" in feature:
+            dependency, wanted = feature.split("/")
+            forwarded.setdefault(dependency.rstrip("?"), set()).add(wanted)
+            if not dependency.endswith("?"):
+                enabled.add(f"dep:{dependency}")
+        else:
+            pending += package["features"].get(feature, [])
+    for dep in package["dependencies"]:
+        alias = dep["rename"] or dep["name"]
+        if dep["kind"] == "dev" or (dep["optional"] and f"dep:{alias}" not in enabled):
+            continue
+        wanted = {*dep["features"], *forwarded.get(alias, ())}
+        if _needs_wamr(packages, dep["name"], wanted, dep["uses_default_features"], seen):
+            return True
+    return False
+
+
+def _names(script, table):
+    body = re.search(rf"^declare -A {table}=\(\n(.*?)^\)", script, re.M | re.S).group(1)
+    return set(re.findall(r"^  \[([A-Za-z0-9_-]+)\]=", body, re.M))
 
 
 class NativeWorkspaceTests(unittest.TestCase):
@@ -55,23 +82,23 @@ class NativeWorkspaceTests(unittest.TestCase):
         self.assertLess(workflow.index("rustup toolchain install --no-self-update"),
                         workflow.index("test_native_workspace.py"))
 
-    def test_apple_check_excludes_wamr_native_hosts(self):
+    def test_apple_check_leaves_out_every_crate_that_builds_wamr(self):
+        # The per-crate Apple check runs only on request, so a new crate that
+        # needs WAMR would otherwise break it unseen.
         script = (ROOT / "scripts/ci/apple-check").read_text()
-        excluded = set(re.findall(r"^  \[([A-Za-z0-9_-]+)\]=", script, re.M))
+        excluded, portable = _names(script, "EXCLUDE"), _names(script, "PORTABLE")
         metadata = json.loads(subprocess.check_output([
             "cargo", "metadata", "--no-deps", "--locked", "--format-version", "1",
         ], cwd=ROOT))
-        by_manifest = {p["manifest_path"]: p for p in metadata["packages"]}
-        matched = []
-        for relative in NATIVE:
-            package = by_manifest[str(ROOT / relative / "Cargo.toml")]
-            if _direct_deps(package) & WAMR_APPLE_UNSAFE:
-                matched.append(package["name"])
-                with self.subTest(crate=package["name"]):
-                    self.assertIn(package["name"], excluded)
-        # The former memory host proof now lives in the runner package.
-        self.assertGreaterEqual(len(matched), 4)
-        self.assertTrue(excluded <= {p["name"] for p in metadata["packages"]})
+        packages = {p["name"]: p for p in metadata["packages"]}
+        needing = {name for name in packages if _needs_wamr(packages, name)}
+        self.assertGreaterEqual(len(needing), 4)
+        self.assertEqual(needing - excluded - portable, set())
+        self.assertTrue(excluded | portable <= set(packages))
+        self.assertEqual(excluded & portable, set())
+        for name in portable:
+            with self.subTest(crate=name):
+                self.assertFalse(_needs_wamr(packages, name, default=False))
 
     def test_visualizer_clippy_lints_only_the_folded_crate(self):
         script = (ROOT / "tools/visualizer/check-native.sh").read_text()

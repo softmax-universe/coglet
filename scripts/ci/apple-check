@@ -3,9 +3,9 @@
 # breaks (libc::getrandom, nix waitid, ...) fail a PR without a macOS runner.
 # Build scripts that compile C use Zig as the Apple C compiler. Each crate is
 # checked on its own, so workspace feature unification does not pull in
-# dependencies that crate does not use. Default features and lib/bin targets
-# only: Apple-only code behind other features or in tests is still covered by the
-# macOS jobs on the coglet Mac minis.
+# dependencies that crate does not use. Default features (but see PORTABLE) and
+# lib/bin targets only: Apple-only code behind other features or in tests is
+# still covered by the macOS jobs on the coglet Mac minis.
 #   scripts/ci/apple-check [aarch64-apple-darwin|x86_64-apple-darwin] [--fast]
 set -euo pipefail
 target=${1:-aarch64-apple-darwin}
@@ -34,6 +34,12 @@ declare -A EXCLUDE=(
   [coglet-memory-runner]='native-engine and coglet-hub pull WAMR; rust-memory covers it'
 )
 
+# Crates checked without their default features: only the default native engine
+# needs WAMR, and the rest of the crate still has to compile for Apple.
+declare -A PORTABLE=(
+  [coglet-graph]='native-engine pulls coglet-engine-wamr; rust-core covers it'
+)
+
 command -v python3 >/dev/null
 python3 -m ziglang version >/dev/null 2>&1 || python3 -m pip install --quiet 'ziglang==0.13.0'
 shim="${COGLET_ZIG_SHIM_DIR:-/tmp/coglet-zig-shim-$target}"
@@ -55,18 +61,32 @@ export "CC_$triple=$shim/cc" "CXX_$triple=$shim/c++" "AR_$triple=$shim/ar"
 rustup target add "$target" >/dev/null
 crates=$(cargo metadata --locked --no-deps --format-version 1 |
   python3 -c 'import json,sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
-for name in "${!EXCLUDE[@]}"; do
-  grep -qx "$name" <<< "$crates" || { echo "apple-check: exclusion names a crate that no longer exists: $name" >&2; exit 1; }
+for name in "${!EXCLUDE[@]}" "${!PORTABLE[@]}"; do
+  grep -qx "$name" <<< "$crates" || { echo "apple-check: EXCLUDE or PORTABLE names a crate that no longer exists: $name" >&2; exit 1; }
 done
 mapfile -t crate_list <<< "$crates"
 
+check_crate() {
+  local features=()
+  if [ -n "${PORTABLE[$1]:-}" ]; then
+    echo "::notice::apple-check leaves out $1's default features: ${PORTABLE[$1]}"
+    features=(--no-default-features)
+  fi
+  cargo check --locked -p "$1" "${features[@]}" --target "$target" < /dev/null
+}
+
+check_portable() {
+  local name
+  for name in "${!PORTABLE[@]}"; do check_crate "$name" || return 1; done
+}
+
 if [[ "$fast_mode" == "1" ]]; then
   exclude_args=()
-  for name in "${!EXCLUDE[@]}"; do
+  for name in "${!EXCLUDE[@]}" "${!PORTABLE[@]}"; do
     exclude_args+=(--exclude "$name")
   done
   echo "::group::cargo check --workspace (fast mode) --target $target"
-  if cargo check --locked --workspace "${exclude_args[@]}" --target "$target" < /dev/null; then
+  if cargo check --locked --workspace "${exclude_args[@]}" --target "$target" < /dev/null && check_portable; then
     echo "::endgroup::"
     expected=$(( ${#crate_list[@]} - ${#EXCLUDE[@]} ))
     echo "apple-check: unified workspace check passed ($expected crates) for $target (${#EXCLUDE[@]} excluded)"
@@ -83,7 +103,7 @@ for crate in "${crate_list[@]}"; do
     continue
   fi
   echo "::group::cargo check -p $crate --target $target"
-  if cargo check --locked -p "$crate" --target "$target" < /dev/null; then
+  if check_crate "$crate"; then
     echo "::endgroup::"
   else
     echo "::endgroup::"
