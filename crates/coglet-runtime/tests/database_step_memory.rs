@@ -3,6 +3,7 @@
 //! counting allocator, so this binary holds exactly one test.
 #![cfg(feature = "native-engine")]
 use coglet_db::{Catalog, Database, Grants, Pins};
+use coglet_engine::GuestMemory;
 use coglet_mock::engine::{COMPUTE_MODE, ClosureGuest, Context, MockEngine, NativeModule};
 use coglet_runtime::database::{DatabaseStep, Deployment};
 use coglet_runtime::{DurableStore, RuntimeService, cbor, digest};
