@@ -823,8 +823,8 @@ impl RuntimeService {
     }
 
     pub(super) fn commit_dispatch(&mut self, next: ServiceState) -> Result<()> {
-        self.store.commit(
-            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+        self.store.commit_owned(
+            serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,
         )?;
         self.state = next;
