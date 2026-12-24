@@ -9,7 +9,7 @@ fn virtual_size() -> std::io::Result<u64> {
     let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
     let result = unsafe {
         libc::task_info(
-            libc::mach_task_self_,
+            mach2::traps::mach_task_self(),
             libc::MACH_TASK_BASIC_INFO,
             info.as_mut_ptr().cast(),
             &mut count,
