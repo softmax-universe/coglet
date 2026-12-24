@@ -2,6 +2,7 @@ name: stability
 # Non-required. Finds flaky tests before they eject merge-queue entries, and tracks
 # the tests quarantined from the required checks (ci/quarantine.toml): repeated
 # full conformance, repeated quarantined Rust tests, and quarantine expiry.
+# The daily schedule also runs rust-deep on main.
 on:
   schedule:
     - cron: '23 3 * * *'
