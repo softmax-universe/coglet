@@ -220,7 +220,7 @@ fn a_sign_in_page_elsewhere_is_refused() {
 }
 
 #[test]
-fn disconnecting_ends_the_sign_in_at_the_service() {
+fn disconnecting_asks_the_service_first_and_composio_forgets_in_any_case() {
     let gone = std::sync::atomic::AtomicBool::new(false);
     let (accounts, asked) = composio(move |asked, _| {
         use std::sync::atomic::Ordering::SeqCst;

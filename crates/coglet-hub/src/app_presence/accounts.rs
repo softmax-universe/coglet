@@ -68,7 +68,8 @@ pub(super) struct Accounts {
     base: String,
     key: SecretResolver,
     /// Whose sign-ins these are, within the Composio project. It has the login name on this Mac, so
-    /// that another person who is given the same key never gets this person's accounts.
+    /// that another person who is given the same key does not find these accounts signed in. That is
+    /// no lock: whoever has the key can reach every sign-in in the project.
     user: Option<String>,
     client: Mutex<Option<reqwest::blocking::Client>>,
 }
@@ -148,7 +149,7 @@ impl Accounts {
         Ok(json!({"state": "sign_in", "url": url}))
     }
 
-    /// Ends the sign-in at the service too, not only here.
+    /// Ends the sign-in at the service too, if the service lets Composio do that.
     fn disconnect(&self, service: &Service) -> Outcome<Value> {
         if let Some(config) = self.config(service)? {
             let mut accounts = self.accounts(&config, true)?;

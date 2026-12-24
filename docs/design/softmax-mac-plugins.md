@@ -270,7 +270,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
 | `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
 | `calendar.events` | optional `from` and `to` (local `YYYY-MM-DDTHH:MM:SS`, at most 31 days, default the next 7 days) | `{now, from, to, events: [{untrusted_title, start, end}]}`, an all-day event with `all_day`, `first_day` and `last_day` instead; past 25 events, `left_out`; `{error: "NotAllowedYet"}`, `"NotAllowed"`, `"InvalidTime"` or `"InvalidRange"` |
-| `slack.search` | `query` (<= 500 B), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
+| `slack.search` | `query` (<= 500 characters), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
@@ -375,10 +375,13 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   but the hub never passes the call on. It checks the switch again before each read.
 - **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
   Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
-  belong to the login name on the Mac (`softmax-<name>`), so another person with the same key has their own. A
-  person's Macs with one login name share them, and Disconnect ends one for all of them, and at the service.
-  This is separate from the `mcp` adapter of ADR-0049, which leases a session from the vault: here the hub on the
-  Mac holds the project key in memory, for at most 15 minutes at a time.
+  belong to the login name on the Mac (`softmax-<name>`), so a person's Macs with one login name share them, and
+  Disconnect ends one for all of them. That separates people only by name: whoever has the key can reach every sign-in
+  in the project, so each person needs a project and key of their own.
+- **Disconnect** asks the service to end the sign-in. If that fails, Composio still forgets it, and the grant may stay
+  listed at the service until the person removes it there.
+- **The key on the Mac.** This is separate from the `mcp` adapter of ADR-0049, which leases a session from the vault:
+  here the hub on the Mac keeps the project key in memory, and asks the broker again when it is over 15 minutes old.
 - **Why it cannot write.** Each tool is one fixed request in the code. The model gives only the search words and
   hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
   `notifications`. GitHub's `notifications` also allows some small changes, such as marking them read, which
