@@ -45,6 +45,40 @@ inbox index, not a newly appended duplicate run ID (which the SDK refuses).
 `runtime.manage_step` is a no-op. Unknown events/commands/fields and gaps fail
 closed. The host must supply only this component's commands in its inbox.
 
+## Opt-in delivery from another coglet
+
+Under [cogent messages](../../spec/cogent-namespace.md), a coglet of the same
+cogent can report its own run. Nothing is on by default. The operator must:
+
+- list `narrator.command` in the namespace file's `messages`, with both coglets
+  as members;
+- have the sender require `narrator.command` and be granted it;
+- add `narrator.command` to the narrator's `subscriptions` and
+  `required_capabilities`, and grant it. The shipped `manifest.json` has neither.
+
+The sender emits an action with capability `narrator.command` and args
+`{"to":"/narrator","version":1,"command":{"op":"run_completion",...}}`, where
+`/narrator` is the narrator's name in that file. The router delivers it only
+after the sending step commits. The runtime emits no completion event of its own:
+a coglet that does not send one, and an aborted step, get no entry. A retry or
+restart reuses the inbox row, so it adds no second entry.
+
+```sh
+cargo test --locked -p coglet-narrator --test delivery
+```
+
+Limits:
+
+- Opting in lets every granted member send **any** narrator command. The guest
+  checks neither the sender nor the `coglet` field. Do not give such a narrator
+  `llm.complete` unless every sender may trigger `summarize`.
+- A command the guest refuses, such as a new report that repeats a recorded run
+  ID, aborts its step and leaves the cursor behind. Later wakes then fail with a
+  gap, so the narrator stops recording. This follows from the code; no delivery
+  test covers it.
+- Messages flow only under the `cogent-host` binary. The test calls the same
+  router over real journals and does not start that binary.
+
 Private state:
 
 - `/data/narrator-diary.jsonl`: SDK canonical, hash-chained entries.
