@@ -135,6 +135,10 @@ def test_heard_truncation_items_are_the_admitted_action_id(wire, aid, correlatio
 
 def test_stop_before_playback_cancels_the_pending_speak(wire):
     w = wire()
+    # Freeze the device clock: a busy runner could pass the 20 ms render latency
+    # between speak and stop, so playback had already started.
+    clock = [w.device.now_ms()]
+    w.device.now_ms = lambda: clock[0]
     w.speak('1' * 32, 0, 'hello', True)
     time.sleep(0.05)  # forced late stop: past the 20 ms render latency
     w.pump()
