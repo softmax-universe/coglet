@@ -367,7 +367,19 @@ async fn run_and_check(
     }
     let initial = env.call(step.clone()).await;
     if held {
-        assert_eq!(initial["error"]["code"], "unavailable", "{initial}");
+        // The handler's retry driver may run the queued step before this
+        // request drains it. The request then finds the unresolved attempt
+        // behind the kill switch the guest latched, and is refused as such.
+        // Either way no result is returned and publication stays held below.
+        let latched = std::fs::read(env.config.kill_switch.as_ref().unwrap()).unwrap();
+        assert_eq!(latched, b"{\"latched\":true}", "{initial}");
+        assert!(
+            matches!(
+                initial["error"]["code"].as_str(),
+                Some("unavailable" | "permission_denied")
+            ),
+            "{initial}"
+        );
         assert!(initial.get("result").is_none());
     } else {
         assert_eq!(initial["type"], "reply", "{initial}");
