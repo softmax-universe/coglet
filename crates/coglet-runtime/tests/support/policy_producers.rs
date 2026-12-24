@@ -572,8 +572,13 @@ impl Daemon {
     /// binding for this source and kind, and reading that target then needs a
     /// bound actor. `cogletd` has no control that creates either, so write the
     /// initial pin (epoch one, this fixture's actor only) into the installed
-    /// target's WAL while the daemon is dead, before any guest step.
+    /// target's WAL while the daemon is dead, before any guest step. Only
+    /// helpers that go on to feed speech call this: a bound target with no
+    /// committed step refuses `hub.status`.
     async fn provision_speech_owner(&mut self) {
+        if !cfg!(feature = "private-ownership-foundation") {
+            return;
+        }
         let surface = self.surface.clone();
         let actor = self.env.actor.clone();
         self.restart_without_attempts(|store| {
