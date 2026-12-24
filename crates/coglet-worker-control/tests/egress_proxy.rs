@@ -546,6 +546,106 @@ fn blocked_write_cannot_outlive_the_deadline() {
     drop(w);
 }
 
+// macOS refuses `set_read_timeout` once a socket is shut down both ways, even
+// with bytes still queued. The next two tests cover each direction of that.
+
+#[test]
+fn response_is_delivered_whole_after_both_sides_finish() {
+    const LEN: usize = 100_000;
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        // Answer only after the worker's half-close arrives, then close.
+        let mut request = Vec::new();
+        s.read_to_end(&mut request).unwrap();
+        s.write_all(&vec![7u8; LEN]).unwrap();
+    });
+    let guard = Arc::new(open_guard(port));
+    let limits = ProxyLimits {
+        idle_timeout: Duration::from_secs(5),
+        ..quick()
+    };
+    let (mut w, h) = serve(guard, limits);
+    w.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    w.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut got = 0;
+    let mut buf = [0u8; 4096];
+    loop {
+        thread::sleep(Duration::from_millis(5)); // a slow reader
+        match w.read(&mut buf).unwrap() {
+            0 => break,
+            n => got += n,
+        }
+    }
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    assert_eq!((got, r.to_worker), (LEN, LEN as u64));
+    assert_eq!(r.end, TunnelEnd::Closed);
+}
+
+#[test]
+fn final_request_bytes_survive_the_worker_closing() {
+    const LEN: usize = 100_000;
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let destination = thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut request = Vec::new();
+        s.read_to_end(&mut request).unwrap();
+        request.len()
+    });
+    let guard = Arc::new(open_guard(port));
+    let (mut w, h) = serve(guard, quick());
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    w.write_all(&vec![7u8; LEN]).unwrap();
+    drop(w);
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    assert_eq!(r.to_destination, LEN as u64);
+    assert_eq!(destination.join().unwrap(), LEN);
+}
+
+#[test]
+fn idle_limit_counts_from_the_last_byte_in_either_direction() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut request = Vec::new();
+        s.read_to_end(&mut request).unwrap();
+        thread::sleep(Duration::from_secs(10)); // stay open and silent
+    });
+    let guard = Arc::new(open_guard(port));
+    let limits = ProxyLimits {
+        idle_timeout: Duration::from_secs(2),
+        ..quick()
+    };
+    let (mut w, h) = serve(guard, limits);
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    // One late byte, then only the destination -> worker pump is left waiting.
+    thread::sleep(Duration::from_millis(1200));
+    let last_byte = Instant::now();
+    w.write_all(b"x").unwrap();
+    w.shutdown(std::net::Shutdown::Write).unwrap();
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    let waited = last_byte.elapsed();
+    assert_eq!(r.end, TunnelEnd::Idle);
+    assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+    assert!(waited < Duration::from_millis(2500), "{waited:?}");
+}
+
 #[test]
 fn truncated_head_is_refused_and_audited() {
     for half_close in [true, false] {
