@@ -134,6 +134,17 @@ enum Work {
     Outcome(String, std::result::Result<Value, Failure>),
 }
 
+impl Work {
+    /// Only says that a message has arrived.
+    fn is_receipt(&self) -> bool {
+        matches!(self, Self::Outcome(_, Ok(value)) if *value == receipt())
+    }
+}
+
+fn receipt() -> Value {
+    json!({"status": "delivered"})
+}
+
 struct Slot<E> {
     path: String,
     id: String,
@@ -438,10 +449,18 @@ impl<E: Engine> Graph<E> {
             }
             // The members take turns.
             let count = self.slots.len();
-            let ready = (1..=count).map(|n| (self.last + n) % count).find(|n| {
+            let turns = || (1..=count).map(|n| (self.last + n) % count);
+            let ready = |n: &usize| {
                 let slot = &self.slots[*n];
                 !slot.queue.is_empty() || slot.service.queued() > 0
-            });
+            };
+            // To hear that a message has arrived rarely leads to anything, so a member with
+            // only that to do lets the others go first.
+            let pressing = |n: &usize| {
+                let slot = &self.slots[*n];
+                slot.service.queued() > 0 || slot.queue.iter().any(|work| !work.is_receipt())
+            };
+            let ready = turns().find(pressing).or_else(|| turns().find(ready));
             if let Some(n) = ready {
                 self.last = n;
                 self.step(n, host)?;
@@ -600,7 +619,7 @@ impl<E: Engine> Graph<E> {
                 Some(other) => other.queue.push_back(Work::Message(message)),
                 None => self.out.push_back(message),
             }
-            reply.send(Ok(json!({"status": "delivered"})));
+            reply.send(Ok(receipt()));
         }
         Ok(())
     }

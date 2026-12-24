@@ -1635,3 +1635,73 @@ fn the_model_sees_the_last_pictures_and_no_older_ones() {
     let all = serde_json::to_string(messages).unwrap();
     assert!(!all.contains("AAA1") && all.contains("AAA2"));
 }
+
+/// The answer of a task that is the whole request is not said by a second model again.
+#[test]
+fn a_whole_chrome_task_ends_the_turn_with_its_answer() {
+    let catalog = [json!({"name":browser::TASK,"parameters":{"type":"object"}})];
+    for (whole, rounds, expected) in [(true, 1, "It is dark now."), (false, 2, "All done.")] {
+        let (planner, requests, server) = provider(rounds, move |n, _| match n {
+            0 => calls(vec![call(
+                "chrome_task",
+                json!({"task":"Make the page dark","page":"front","whole":whole}),
+            )]),
+            _ => say("All done."),
+        });
+        let answer = planner.run("key", "make it dark", &catalog, |cap, args| {
+            assert_eq!(cap, browser::TASK);
+            assert_eq!(browser::first(&args), Some("use_open_tab"));
+            Ok(json!({"answer":"It is dark now."}))
+        });
+        assert_eq!(answer.unwrap(), expected);
+        server.join().unwrap();
+        assert_eq!(requests.lock().unwrap().len(), rounds);
+    }
+    // A task that failed still needs words for it.
+    let (planner, _, server) = provider(2, |n, _| match n {
+        0 => calls(vec![call(
+            "chrome_task",
+            json!({"task":"Make the page dark","page":"none","whole":true}),
+        )]),
+        _ => say("That did not work."),
+    });
+    let answer = planner.run("key", "make it dark", &catalog, |_, _| {
+        Ok(json!({"error":"unavailable"}))
+    });
+    assert_eq!(answer.unwrap(), "That did not work.");
+    server.join().unwrap();
+    // After another tool there is more to tell than the task's answer.
+    let catalog = [
+        catalog[0].clone(),
+        json!({"name":"calendar.events","parameters":{"type":"object"}}),
+    ];
+    let (planner, _, server) = provider(3, |n, request| {
+        let tools = request["tools"].as_array().unwrap();
+        let named = |end: &str| {
+            let names = tools
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap());
+            names
+                .into_iter()
+                .find(|n| n.ends_with(end))
+                .unwrap()
+                .to_owned()
+        };
+        match n {
+            0 => calls(vec![call(&named("events"), json!({}))]),
+            1 => calls(vec![call(
+                "chrome_task",
+                json!({"task":"Make the page dark","page":"front","whole":true}),
+            )]),
+            _ => say("You are free, and it is dark."),
+        }
+    });
+    let answer = planner.run("key", "am I free, and make it dark", &catalog, |cap, _| {
+        Ok(match cap {
+            browser::TASK => json!({"answer":"It is dark now."}),
+            _ => json!({"events":[]}),
+        })
+    });
+    assert_eq!(answer.unwrap(), "You are free, and it is dark.");
+    server.join().unwrap();
+}
