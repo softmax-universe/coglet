@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSnapshot } from '../model.mjs';
-import { NO_ROLE, Rates, bytes, clock, columnsFor, foldToFit, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
+import { COLUMNS, NO_ROLE, Rates, Trends, bytes, clock, columnsFor, foldToFit, isHistory, linesOf, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
 
 const coglet = (id, stats, more = {}) => ({ id, label: id, kind: 'coglet', status: 'running', stats, ...more });
 const folder = (id, children, more = {}) => ({ id, label: id, kind: 'group', status: 'idle', children, ...more });
@@ -64,37 +64,82 @@ test('a coglet is never more than all of the time busy, a program may use more t
   assert.equal(rows.get('program').own.busy, 2);
 });
 
-test('the trend spreads each growth over the time it took', () => {
-  const rates = new Rates();
-  const stats = (at, steps) => ({ at, steps, failed: 0, sent: 0, busySeconds: null });
-  assert.equal(rates.trend('a'), null);
-  rates.add('a', stats(270_000, 0)); rates.add('a', stats(300_000, 20));
-  assert.deepEqual(rates.trend('a').slice(-3), [null, 10, 10]);
-  assert.equal(rates.trend('a').length, 20);
-});
-
-/** Rates after readings 15 s apart, as a host that leaves counters out gives them. */
-function partly(...steps) {
-  const rates = new Rates();
-  steps.forEach((n, i) => rates.add('a', { at: 1_000_000 + i * 15_000, pid: 1, steps: n, failed: null, sent: null, busySeconds: null }));
-  return rates;
+/** What the page saw after readings of a node, at seconds of a time that is a whole number of hours. */
+const HOUR = 1_800_000_000_000;
+function seen(...readings) {
+  const trends = new Trends();
+  for (const [s, stats] of readings) trends.add('a', normalizeSnapshot({ scope: 's', root: coglet('a', { at: HOUR + s * 1000, ...stats }) }).nodes.get('a').stats);
+  return (key, window = '5m') => trends.view(window).nodes.a?.[key] ?? null;
 }
-const known = rates => rates.trend('a').filter(v => v !== null);
 
-test('a counter that was missing is a gap in the trend, not growth from 0', () => {
-  assert.deepEqual(partly(null, 5000, 5001).trend('a').slice(-3), [null, null, 1]);
-  const between = partly(5000, null, 5001);
-  assert.deepEqual(known(between), [], 'neither side of the missing reading is made up');
-  assert.equal(between.perMinute('a', 'steps'), 2, 'and it is no restart, so the history stays');
-  assert.deepEqual(known(partly(5000, null, 5001, 5003)), [2]);
+test('a sparkline spreads each growth over the time it took', () => {
+  const of = seen([0, { steps: 5 }], [30, { steps: 25 }], [40, { steps: 35 }]);
+  assert.deepEqual(of('steps').slice(-4), [0, 10, 10, 10]);
+  assert.equal(of('steps').length, 20);
+  assert.deepEqual(of('steps', '24h').slice(-2), [0, 30]);
+  assert.equal(of('failed'), null, 'what nobody told takes no room');
 });
 
-test('a counter that shrank is a restart, also across a missing reading', () => {
-  for (const rates of [partly(5000, 5001, 3), partly(5000, 5001, null, 3)]) {
-    assert.equal(rates.trend('a'), null);
-    assert.equal(rates.perMinute('a', 'steps'), null);
-  }
-  assert.deepEqual(known(partly(5000, null, 3, 4)), [1]);
+test('a sparkline makes nothing up when a reading lacks a counter or a program began again', () => {
+  assert.deepEqual(seen([0, {}], [15, { steps: 5000 }], [29, { steps: 5001 }])('steps').slice(-2), [0, 1]);
+  assert.deepEqual(seen([0, { steps: 5000 }], [15, {}], [30, { steps: 5002 }])('steps').slice(-3), [1, 1, 0], 'it took the time between the two it is known for');
+  assert.deepEqual(seen([0, { steps: 9 }], [14, { steps: 10 }], [20, { steps: 3 }], [29, { steps: 5 }])('steps').slice(-2), [1, 2]);
+  assert.equal(seen([0, { pid: 1, busySeconds: 1 }], [14, { pid: 2, busySeconds: 9 }])('busySeconds'), null);
+});
+
+test('other numbers are the most they were, and old bars go', () => {
+  const of = seen([0, { waiting: 2 }], [5, { waiting: 7 }], [10, { waiting: 0 }], [20, { waiting: 1 }]);
+  assert.deepEqual(of('waiting').slice(-2), [7, 1]);
+  assert.equal(seen([0, { waiting: 2 }], [400, { waiting: 0 }], [800, { steps: 1 }])('waiting'), null);
+  assert.equal(seen([0, { waiting: 2 }], [400, { waiting: 0 }], [800, { steps: 1 }])('waiting', '1h').at(-5), 2);
+});
+
+const column = key => COLUMNS.find(c => c.key === key);
+
+test('a line has rates, adds up a branch, and is empty where nothing is known', () => {
+  const steps = n => ({ steps: n, failed: 0, busySeconds: 1 });
+  const { rows } = polled([folder('f', [coglet('a', steps(9)), coglet('b', steps(9))]), coglet('c', steps(9))]);
+  const step = 180_000, end = HOUR + step;
+  const history = {
+    step, count: 4, end, now: end - step / 2, since: end - 2.5 * step,
+    nodes: { a: { steps: [0, 3, 6, 3], failed: [0, 0, 0, 3], busySeconds: [0, 0, 18, 0] }, b: { steps: [0, 0, 6, 0] }, c: { steps: [0, 0, 3, 0] } },
+  };
+  const lines = linesOf(history, rows), of = (key, id, whole) => lines.of(column(key), rows.get(id), whole);
+  assert.deepEqual(of('rate', 'a', false), [null, 2, 2, 4], 'the bars that are only partly known count for their part');
+  assert.deepEqual(of('rate', 'f', true), [null, 2, 4, 4]);
+  assert.deepEqual(of('rate', 'root', true), lines.total(column('rate')));
+  assert.equal(lines.total(column('rate'))[2], 5);
+  assert.deepEqual(of('busy', 'a', false)[2], 0.1);
+  assert.deepEqual(of('ms', 'f', true)[2], 1500, 'the time of all by the steps of all');
+  assert.deepEqual(of('waiting', 'c', false), [null, 0, 0, 0]);
+});
+
+test('a line counts as its number does', () => {
+  const { rows } = polled([folder('f', [coglet('c', { steps: 1, busySeconds: 1, tokensPerMin: 5, tokensIn: 1 }), coglet('p', { busySeconds: 9 })])]);
+  const minute = nodes => linesOf({ step: 60_000, count: 1, end: HOUR, now: HOUR, since: 0, nodes }, rows);
+  const lines = minute({ c: { steps: [10], busySeconds: [1], tokensPerMin: [100], tokensIn: [100], unpriced: [2] }, p: { busySeconds: [60] } });
+  assert.deepEqual(lines.of(column('ms'), rows.get('f'), true), [100], 'the time of a program is not divided by the steps of others');
+  assert.deepEqual(lines.of(column('tokens'), rows.get('c'), false), [100], 'told twice, counted once');
+  assert.deepEqual([lines.unpriced(rows.get('f'), true), lines.unpriced(rows.get('p'), false)], [true, false]);
+  assert.equal(lines.unpriced(), true);
+  const odd = minute({ c: { steps: [10], costUsd: null, unpriced: 3 }, p: { busySeconds: 'x' } });
+  assert.deepEqual([odd.of(column('rate'), rows.get('f'), true), odd.unpriced()], [[10], false], 'what is no list is left out');
+  const good = { step: 1, count: 1, end: 1, now: 1, since: 0, nodes: {} };
+  assert.deepEqual([good, null, 'x', { error: 'x' }, { ...good, nodes: null }, { ...good, count: NaN }].map(isHistory), [true, false, false, false, false, false]);
+});
+
+test('a cost that lacks a price is never 0', () => {
+  const at = (s, costUsd, unpriced) => [coglet('a', { at: s * 1000, costUsd, unpriced, tokensIn: s, tokensOut: s })];
+  const shown = (...polls) => { const { own } = polled(...polls).rows.get('a'); return column('cost').show(own.cost, own); };
+  assert.equal(shown(at(0, 0, 0), at(60, 0.25, 0)), '.250');
+  assert.equal(shown(at(0, 0, 0), at(60, 0.25, 2)), '.250+');
+  assert.equal(shown(at(0, 0, 0), at(60, 0, 2)), '?');
+  assert.equal(shown(at(0, 1, 2), at(60, 1, 2)), '0', 'the last minute had no call');
+  const { rows } = polled(at(0, 1, 2), at(60, 1, 2));
+  assert.equal(rows.get('a').own.tokens, 120);
+  assert.equal(column('spent').show(rows.get('a').own.spent, rows.get('a').own), '1.00+');
+  const none = polled([coglet('a', { at: 1, steps: 1, cpuSeconds: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, unpriced: 0 })]).rows;
+  for (const key of ['cpu', 'tokens', 'cost', 'spent']) assert.ok(!columnsFor(none, 900).some(c => c.key === key), `${key} has nothing to say`);
 });
 
 const FLEET = [
@@ -234,6 +279,22 @@ test('columns without data are left out, and the least important ones go first w
   const owners = (...names) => polled([names.map((owner, i) => coglet(`o${i}`, { owner }))].flat()).rows;
   assert.ok(!keys(owners('me', 'me'), 400).includes('owner'), 'one owner for all says nothing');
   assert.ok(keys(owners('me', 'you'), 400).includes('owner'));
+});
+
+test('a sparkline gives way to a column, unless the person chose it', () => {
+  const { rows } = polled(FLEET);
+  const modes = (space, chosen) => Object.fromEntries(columnsFor(rows, space, chosen).map(c => [c.key, c.mode]));
+  assert.equal(modes(400).busy, 'both');
+  assert.equal(modes(400).time, 'number');
+  const narrower = Array.from({ length: 200 }, (_, i) => modes(200 - i));
+  assert.ok(narrower.some(m => m.busy === 'both' && m.waiting === 'number'), 'the most important line goes last');
+  assert.ok(narrower.every(m => m.busy !== 'both' || m.note), 'after the lines, the role still has its place');
+  const chosen = modes(70, { rate: 'both', busy: 'line' });
+  assert.deepEqual([chosen.busy, chosen.rate], ['line', 'both']);
+  for (const space of [1, 45, 70, 100, 150, 400]) {
+    const used = columnsFor(rows, space).reduce((sum, c) => sum + c.wide + 1, 0);
+    assert.ok(used <= space || space === 1, String(space));
+  }
 });
 
 test('numbers are short, and nothing that happened is shown as 0', () => {
