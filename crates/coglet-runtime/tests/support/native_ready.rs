@@ -91,10 +91,21 @@ fn ready_health_latency_bounded_under_pump_load() {
     // Only the subsequent empty receive may run the pending real timer guest.
     let raw = *raw;
     let mut n = usize::MAX;
-    assert_eq!(
-        unsafe { coglet_surface_recv(raw, std::ptr::null_mut(), 0, &mut n) },
-        1
-    );
+    // A loaded host can leave a periodic health queued here (one is due every
+    // second). Ready output skips the pump, so consume it to reach the empty recv.
+    loop {
+        let status = unsafe { coglet_surface_recv(raw, std::ptr::null_mut(), 0, &mut n) };
+        if status == 1 {
+            break;
+        }
+        assert_eq!(status, 2);
+        let mut frame = vec![0; n];
+        assert_eq!(
+            unsafe { coglet_surface_recv(raw, frame.as_mut_ptr(), frame.len(), &mut n) },
+            0
+        );
+        assert_eq!(decode(&frame)["type"], "health");
+    }
     assert_eq!(n, 0);
     drop(link);
     host.stop();
