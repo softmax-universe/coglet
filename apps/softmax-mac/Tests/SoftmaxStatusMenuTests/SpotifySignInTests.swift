@@ -84,4 +84,13 @@ import XCTest
         flow.start()
         guard case .failed = flow.state else { return XCTFail("\(flow.state)") }
     }
+
+    func testTheRowSaysWhatIsNext() {
+        func text(_ id: String) -> String {
+            SpotifyAccountRow.subtitle(signedIn: false, flow: .idle, signOutFailed: false, clientID: id)
+        }
+        XCTAssertTrue(text("").contains("developer.spotify.com"))
+        XCTAssertTrue(text("not one").hasPrefix("That is not a client ID."))
+        XCTAssertTrue(text(" " + String(repeating: "0a", count: 16) + "\n").contains("Connect opens Spotify"))
+    }
 }

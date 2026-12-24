@@ -996,6 +996,26 @@ final class SoftmaxUITests: XCTestCase {
     }
 
     @MainActor
+    func testPasteWorksInSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        let onboarding = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
+        onboarding.buttons["Open Settings…"].click()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let field = settings.textFields["Search settings"]
+        field.click()
+        NSPasteboard.general.clearContents()
+        XCTAssertTrue(NSPasteboard.general.setString("pasted text", forType: .string))
+        field.typeKey("v", modifierFlags: .command)
+        let pasted = expectation(for: NSPredicate(format: "value == %@", "pasted text"), evaluatedWith: field)
+        wait(for: [pasted], timeout: 5)
+        app.terminate()
+    }
+
+    @MainActor
     func testSettingsFocusedSearchArrowNavigation() {
         let app = XCUIApplication()
         let probe = FileManager.default.temporaryDirectory.appendingPathComponent("settings-arrow-\(UUID().uuidString).json")

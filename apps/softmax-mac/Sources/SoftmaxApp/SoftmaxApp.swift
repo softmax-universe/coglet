@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if key == "k" { self.showCommands(); return nil }
                 if key == "q" { self.quit(); return nil }
                 if key == "," { self.showSettings(); return nil }
+                // Editing must work without an Edit menu, which an accessory app may not have.
+                if NSApp.keyWindow?.firstResponder is NSText, let edit = Self.editAction(key),
+                   NSApp.sendAction(edit, to: nil, from: nil) { return nil }
             }
             // Type-ahead belongs only to the key Settings window and must never
             // steal input from an editor or observe another application's keys.
@@ -481,8 +484,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private static func editAction(_ key: String) -> Selector? {
+        switch key {
+        case "x": #selector(NSText.cut(_:))
+        case "c": #selector(NSText.copy(_:))
+        case "v": #selector(NSText.paste(_:))
+        case "a": #selector(NSText.selectAll(_:))
+        default: nil
+        }
+    }
+
     private func installMainMenu() {
-        guard NSApp.mainMenu?.item(withTitle: "Softmax") == nil else { return }
+        // SwiftUI's own menu also has a "Softmax" item, but no Edit menu.
+        guard NSApp.mainMenu?.item(withTitle: "Edit") == nil else { return }
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem(title: "Softmax", action: nil, keyEquivalent: "")

@@ -130,8 +130,10 @@ struct ScreenSharingSettings: View {
 }
 
 /// Fields share the row's width. Fixed widths made the whole page wider than its window.
+/// The border is needed because a form draws a plain field with no edge.
 @MainActor private func field(_ title: String, label: String, text: Binding<String>) -> some View {
     TextField(title, text: text, prompt: Text(title)).labelsHidden()
+        .textFieldStyle(.roundedBorder)
         .accessibilityLabel(label)
         .frame(minWidth: 60, maxWidth: .infinity)
 }
