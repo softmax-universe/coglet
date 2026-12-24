@@ -551,7 +551,8 @@ fn truncated_head_is_refused_and_audited() {
     for half_close in [true, false] {
         let guard = Arc::new(open_guard(443));
         let (mut w, host_end) = UnixStream::pair().unwrap();
-        w.write_all(b"GET http://example.com/ HTTP/1.1\r\n").unwrap();
+        w.write_all(b"GET http://example.com/ HTTP/1.1\r\n")
+            .unwrap();
         // Hang up before the relay runs, either the sending side only or both.
         let w = if half_close {
             w.shutdown(std::net::Shutdown::Write).unwrap();
