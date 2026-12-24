@@ -26,6 +26,11 @@ tempfile = "3"
 wasmtime = { version = "=51.0.0", default-features = false, features = ["std", "runtime", "cranelift"] }
 wat = "1.245.1"
 
+# No code here names regex: listing it turns its `unicode` feature on for
+# coglet-types.
+[package.metadata.cargo-machete]
+ignored = ["regex"]
+
 [profile.release]
 opt-level = "s"
 lto = true
