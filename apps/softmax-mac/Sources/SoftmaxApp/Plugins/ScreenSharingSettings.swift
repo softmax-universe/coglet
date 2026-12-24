@@ -152,9 +152,13 @@ private struct AliasesField: View {
     var body: some View {
         field("Aliases", label: label, text: $text)
             .onChange(of: text) { _, typed in aliases = splitAliases(typed) }
+            // Saving can drop some, and reloading brings back the saved ones.
+            .onChange(of: aliases) { _, kept in
+                if splitAliases(text) != kept { text = kept.joined(separator: ", ") }
+            }
     }
 }
 
-func splitAliases(_ text: String) -> [String] {
+private func splitAliases(_ text: String) -> [String] {
     text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
 }
