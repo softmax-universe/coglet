@@ -405,7 +405,13 @@ impl RuntimeService {
             // Only this replay needs whole records; none is retained after it.
             let mut records = journal.records_from(offset);
             records.push(record.clone());
-            Runtime::reconstruct(&state.runtime.initial_setup, &records)?
+            let mut replayed = Runtime::reconstruct(&state.runtime.initial_setup, &records)?;
+            // Replay matched each record against the store's, so share the
+            // store's rows: spilling the replayed copies would write the whole
+            // history to the scratch file again on every step.
+            replayed.records = record_history::RecordHistory::adopt(journal.history(offset));
+            replayed.records.push(record.clone());
+            replayed
         };
         recovered.next_source_seq = recovered.next_source_seq.max(state.runtime.next_source_seq);
         recovered.time = recovered.time.max(state.runtime.time);
