@@ -522,6 +522,20 @@ pub(crate) fn serve_prepared_test_session(
     serve_session(stream, session, Instant::now(), None).map(|_| ())
 }
 
+/// Clock for the pump's absolute deadlines. A test can hold it still on its own
+/// thread and move it explicitly, so runner speed cannot expire a session.
+fn deadline_now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = TEST_NOW.get() {
+        return now;
+    }
+    Instant::now()
+}
+#[cfg(test)]
+thread_local! {
+    static TEST_NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
 fn serve_session(
     stream: &mut UnixStream,
     session: &mut SurfaceSession,
@@ -542,10 +556,10 @@ fn serve_session_until(
     loop {
         // One absolute deadline for the entire frame, not a renewed timeout for
         // each fragmented byte (a slow sender cannot hold this channel forever).
-        let mut deadline = Instant::now() + Duration::from_secs(3);
+        let mut deadline = deadline_now() + Duration::from_secs(3);
         if let Some(lifetime) = lifetime_deadline {
             deadline = deadline.min(lifetime);
-            if Instant::now() >= deadline {
+            if deadline_now() >= deadline {
                 return Err("adapter session lifetime expired".into());
             }
         }
@@ -597,7 +611,7 @@ fn serve_session_until(
             session.transport_now(clock),
         )?;
         loop {
-            if Instant::now() >= deadline {
+            if deadline_now() >= deadline {
                 return Err("surface backpressure deadline".into());
             }
             mark(&phase, Phase::SendEnter);
@@ -609,7 +623,7 @@ fn serve_session_until(
             mark(&phase, Phase::SendReturn);
             match status {
                 0 => break,
-                1 if Instant::now() < deadline => {
+                1 if deadline_now() < deadline => {
                     // At most ONE bounded frame is retained. No clock/sequence
                     // admission occurred: retry unchanged bytes under a fresh
                     // runtime clock and the original whole-frame deadline.
@@ -647,7 +661,7 @@ fn serve_session_until(
     }
 }
 fn ensure_outbound_deadline(deadline: Option<Instant>) -> Result<()> {
-    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+    if deadline.is_some_and(|deadline| deadline_now() >= deadline) {
         return Err("adapter session deadline expired".into());
     }
     Ok(())
@@ -857,7 +871,7 @@ fn read_exact_until(
         }
         flush_until(stream, session, publication, outbound_deadline)?;
         let remaining = deadline
-            .checked_duration_since(Instant::now())
+            .checked_duration_since(deadline_now())
             .ok_or("frame timeout")?;
         if remaining.is_zero() {
             return Err("frame timeout".into());
