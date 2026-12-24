@@ -583,8 +583,6 @@ async fn run_turn(
             #[cfg(feature = "chrome-coglets")]
             let (coglet_model, coglet_endpoint, coglet_language) =
                 (model.clone(), llm_endpoint.clone(), language.clone());
-            #[cfg(feature = "chrome-coglets")]
-            let mut warm = coglets.as_deref().map(super::chrome::Warm::start);
             // The same screen facts as the planner gets.
             #[cfg(feature = "chrome-coglets")]
             let facts = {
@@ -596,6 +594,15 @@ async fn run_turn(
                     }
                     facts
                 })
+            };
+            // The coglets start before the planner asks for them where that is likely. It takes
+            // about a second of processor time, so not for every request.
+            #[cfg(feature = "chrome-coglets")]
+            let (mut task_done, mut warm) = {
+                use coglet_llm::computer::context::page_in_front;
+                let likely = facts.as_ref().is_some_and(page_in_front);
+                let offered = coglets.as_deref().filter(|_| likely);
+                (false, offered.map(super::chrome::Warm::start))
             };
             #[cfg(not(feature = "chrome-coglets"))]
             let _ = coglets;
@@ -664,9 +671,12 @@ async fn run_turn(
                             (cap, &coglets)
                         {
                             use coglet_llm::computer::browser::{MAY_HAVE_ACTED, ONE_TASK, first};
-                            let Some(warm) = warm.take() else {
+                            if std::mem::replace(&mut task_done, true) {
                                 return Ok(json!({"error": ONE_TASK}));
-                            };
+                            }
+                            let warm = warm
+                                .take()
+                                .unwrap_or_else(|| super::chrome::Warm::start(offered));
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
                             let task = super::chrome::Task {

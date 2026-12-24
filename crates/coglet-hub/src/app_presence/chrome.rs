@@ -57,7 +57,7 @@ mod graph {
     type Opened = Result<Graph<coglet_runtime::NativeEngine>, String>;
 
     /// The coglets, starting on a thread of their own while the planner still thinks.
-    /// That takes a good part of a second. If no task comes, they go when they are up.
+    /// That takes a good part of a second. If no task comes, they go when the turn ends.
     pub struct Warm(JoinHandle<Opened>);
     impl Warm {
         pub fn start(offered: &[String]) -> Self {

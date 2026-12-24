@@ -686,7 +686,8 @@ impl Planner {
                 if !active() {
                     return Err("planner cancelled".into());
                 }
-                let whole = alone && cap == browser::TASK && args["whole"] == true;
+                // Other tools before it mean that there is more to say than its answer.
+                let whole = alone && calls == 1 && cap == browser::TASK && args["whole"] == true;
                 let given = self.trace.is_some().then(|| args.clone());
                 let called = Instant::now();
                 let result = if over {

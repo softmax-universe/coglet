@@ -1670,4 +1670,38 @@ fn a_whole_chrome_task_ends_the_turn_with_its_answer() {
     });
     assert_eq!(answer.unwrap(), "That did not work.");
     server.join().unwrap();
+    // After another tool there is more to tell than the task's answer.
+    let catalog = [
+        catalog[0].clone(),
+        json!({"name":"calendar.events","parameters":{"type":"object"}}),
+    ];
+    let (planner, _, server) = provider(3, |n, request| {
+        let tools = request["tools"].as_array().unwrap();
+        let named = |end: &str| {
+            let names = tools
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap());
+            names
+                .into_iter()
+                .find(|n| n.ends_with(end))
+                .unwrap()
+                .to_owned()
+        };
+        match n {
+            0 => calls(vec![call(&named("events"), json!({}))]),
+            1 => calls(vec![call(
+                "chrome_task",
+                json!({"task":"Make the page dark","page":"front","whole":true}),
+            )]),
+            _ => say("You are free, and it is dark."),
+        }
+    });
+    let answer = planner.run("key", "am I free, and make it dark", &catalog, |cap, _| {
+        Ok(match cap {
+            browser::TASK => json!({"answer":"It is dark now."}),
+            _ => json!({"events":[]}),
+        })
+    });
+    assert_eq!(answer.unwrap(), "You are free, and it is dark.");
+    server.join().unwrap();
 }

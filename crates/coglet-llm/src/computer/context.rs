@@ -190,7 +190,7 @@ pub fn front_tab(facts: &Value) -> Value {
 }
 
 /// Chrome is in front, with a page open as far as anyone can tell.
-fn page_in_front(facts: &Value) -> bool {
+pub fn page_in_front(facts: &Value) -> bool {
     let chrome = &facts["chrome"];
     if chrome.is_null() {
         let app = facts["app_in_front"].as_str();
