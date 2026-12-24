@@ -604,7 +604,7 @@ impl DurableStore {
         if self.previous != prepared.previous {
             return Err("stale prepared WAL release".into());
         }
-        self.append(&prepared.raw, prepared.hash, &prepared.state)?;
+        self.append(&prepared.raw, prepared.hash, Cow::Owned(prepared.state))?;
         Arc::make_mut(&mut self.logs).adopt(&Default::default(), true);
         Ok(())
     }
@@ -726,7 +726,7 @@ impl DurableStore {
         let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
         map.push((V::Text("hash".into()), V::Text(hash.clone())));
         let raw = coglet_types::encode_profile(&V::Map(map))?;
-        self.append(&raw, hash, state)?;
+        self.append(&raw, hash, Cow::Borrowed(state))?;
         Arc::make_mut(&mut self.logs).adopt(delta, true);
         #[cfg(feature = "private-ownership-foundation")]
         if !delta.is_empty() {
@@ -784,7 +784,7 @@ impl DurableStore {
         Arc::make_mut(&mut self.logs).capacity = capacity;
     }
 
-    fn append(&mut self, raw: &[u8], hash: String, state: &Value) -> Result<()> {
+    fn append(&mut self, raw: &[u8], hash: String, state: Cow<'_, Value>) -> Result<()> {
         self.require_writer()?;
         if self.pending_repair.is_some() {
             return Err("WAL admission has not completed".into());
@@ -812,7 +812,7 @@ impl DurableStore {
             .map_err(|e| e.to_string())?;
         mark(&self.phase, Phase::WalSyncDone);
         mark(&self.phase, Phase::CacheEnter);
-        self.state = Some(Arc::new(state.clone()));
+        self.state = Some(Arc::new(state.into_owned()));
         mark(&self.phase, Phase::CacheReturn);
         self.previous = Value::String(hash);
         self.journal.release(); // whole records rebuilt for a reader end here
