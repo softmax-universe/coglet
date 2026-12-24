@@ -351,14 +351,16 @@ impl Daemon {
             let library = root.join("policy_faults.so");
             let source =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/policy_faults.c");
-            assert!(Command::new("cc")
-                .args(["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror"])
-                .arg(&source)
-                .arg("-o")
-                .arg(&library)
-                .status()
-                .unwrap()
-                .success());
+            assert!(
+                Command::new("cc")
+                    .args(["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror"])
+                    .arg(&source)
+                    .arg("-o")
+                    .arg(&library)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
             let canonical = std::fs::canonicalize(&root).unwrap();
             let wal = canonical
                 .join("wal")
