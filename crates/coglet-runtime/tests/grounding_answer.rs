@@ -289,9 +289,10 @@ impl Face {
     /// Deliver one event and return the chat lines it produced.
     fn deliver(&mut self, source: &str, kind: &str, payload: Value) -> Vec<String> {
         self.seq += 1;
-        let event: Event = serde_json::from_value(json!({"source":source,"kind":kind,"seq":self.seq,
+        let event: Event =
+            serde_json::from_value(json!({"source":source,"kind":kind,"seq":self.seq,
             "logical_time":1,"correlation_id":REQUEST,"payload":payload}))
-        .unwrap();
+            .unwrap();
         let at = self.chat.len();
         wake(&mut Context::new(self, self.seq, self.seq, 42), &[event]).unwrap();
         self.chat.split_off(at)
