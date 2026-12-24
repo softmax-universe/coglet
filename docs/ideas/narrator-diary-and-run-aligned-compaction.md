@@ -38,6 +38,6 @@ When multiple coglets cooperate inside one cogent (e.g., a user-facing speaker, 
 
 ## Acceptance Criteria
 
-- [ ] Narrator coglet produces deterministic diary entries on run completion without blocking the active coglet.
+- [x] Narrator coglet produces deterministic diary entries on run completion without blocking the active coglet (opt-in: the coglet reports its own committed run).
 - [x] Compaction never splits a turn/batch mid-flight and incorporates recent diary entries into summaries.
 - [x] Replay tests verify that diary injection is recorded as an explicit input boundary in frozen traces.
