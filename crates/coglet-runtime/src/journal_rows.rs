@@ -98,9 +98,7 @@ impl Rows {
         })
     }
 
-    pub(crate) fn heads(
-        &self,
-    ) -> impl DoubleEndedIterator<Item = Value> + ExactSizeIterator + '_ {
+    pub(crate) fn heads(&self) -> impl DoubleEndedIterator<Item = Value> + ExactSizeIterator + '_ {
         (0..self.len()).map(|index| self.head(index).expect("index is in range"))
     }
 
@@ -253,9 +251,10 @@ impl Disk {
         let mut spans = BTreeMap::new();
         for (path, file) in tree.iter() {
             // As in `share`, only equal strings are known to be the same bytes.
-            let known = self.written.get(path).filter(|(old, _)| {
-                Arc::ptr_eq(old, file) || (file.is_string() && old == file)
-            });
+            let known = self
+                .written
+                .get(path)
+                .filter(|(old, _)| Arc::ptr_eq(old, file) || (file.is_string() && old == file));
             let span = match known {
                 Some(&(_, span)) => span,
                 None => {

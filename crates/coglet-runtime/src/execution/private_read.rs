@@ -156,8 +156,7 @@ impl RuntimeService {
         // attributable current trace and refuse pending/unresolved/fault state.
         let mut stamps: BTreeSet<_> = self.private_status_gate(actor)?.into_iter().collect();
         let mut counts = BTreeMap::<u64, usize>::new();
-        for step in self.store.each_head().filter_map(|r| r["step"].as_u64())
-        {
+        for step in self.store.each_head().filter_map(|r| r["step"].as_u64()) {
             *counts.entry(step).or_default() += 1;
         }
         let mut end = 0;
@@ -210,8 +209,7 @@ impl RuntimeService {
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self.store.step_indices(step).count()
-                != 1
+            || self.store.step_indices(step).count() != 1
         {
             return Err(deny());
         }
@@ -244,9 +242,7 @@ impl RuntimeService {
                 .ok_or_else(deny)?;
             // Step numbers restart at code cuts. The paging receiver chooses
             // the first numeric match, so ambiguity MUST NOT use newer custody.
-            if self.store.step_indices(step).count()
-                != 1
-            {
+            if self.store.step_indices(step).count() != 1 {
                 return Err(deny());
             }
             return self.private_sources_authorized(actor, entry);
@@ -277,8 +273,7 @@ impl RuntimeService {
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self.store.step_indices(step).count()
-                != 1
+            || self.store.step_indices(step).count() != 1
         {
             return Err(deny());
         }

@@ -204,9 +204,7 @@ impl WalJournal<'_, '_> {
         };
         while let Some(index) = same_step.pop() {
             let existing = self.store.head(index).ok_or("missing journal record")?;
-            if existing["trace_id"] == id.trace_id
-                && existing["coglet"] == id.coglet
-            {
+            if existing["trace_id"] == id.trace_id && existing["coglet"] == id.coglet {
                 return match self.store.database_record_bytes(index) {
                     Some(bytes)
                         if bytes == record

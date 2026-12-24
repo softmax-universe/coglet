@@ -439,10 +439,7 @@ impl RuntimeService {
         }
         #[cfg(feature = "device")]
         Self::receiver_finish_step(&mut next, &json!({"journal":record}), &state.runtime.files)?;
-        Self::finish_pending_stops(
-            &mut next,
-            journal.step_count() as u64,
-        )?;
+        Self::finish_pending_stops(&mut next, journal.step_count() as u64)?;
         Ok(next)
     }
 

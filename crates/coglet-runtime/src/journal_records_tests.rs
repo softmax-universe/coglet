@@ -60,7 +60,11 @@ fn spilled_records_read_back_exactly_and_only_the_newest_stays() {
     let mut journal = Journal::beside(&dir.path().join("state.wal"));
     let code = "ab".repeat(4096);
     let records = [
-        step(0, json!({"/a":code,"/n":7}), json!({"/a":code,"/n":{"k":[1]}})),
+        step(
+            0,
+            json!({"/a":code,"/n":7}),
+            json!({"/a":code,"/n":{"k":[1]}}),
+        ),
         json!({"boundary":[],"output_files":{"/a":code}}),
         json!("not a record"),
         step(3, json!({}), json!({"/a":""})),

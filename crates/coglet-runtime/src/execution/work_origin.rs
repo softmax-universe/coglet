@@ -189,10 +189,7 @@ impl RuntimeService {
         if !hex(id, 32) || !hex(pin, 64) {
             return Err("invalid original Work action pin".into());
         }
-        let mut actions = self
-            .store
-            .each_action()
-            .filter(|a| a["id"] == id);
+        let mut actions = self.store.each_action().filter(|a| a["id"] == id);
         let action = actions.next().ok_or("original Work action missing")?;
         if actions.next().is_some() || digest(&cbor(&action)?) != pin {
             return Err("original Work action pin mismatch".into());
@@ -231,13 +228,9 @@ impl RuntimeService {
         // Initial setup actions are not emissions. Recheck request uniqueness
         // on EVERY observation, including a retained token's refresh: another
         // action ID must not make a previously unique request ambiguous.
-        let mut emitted = self
-            .store
-            .each_action()
-            .filter(|a| {
-                a["capability"] == "intent.request"
-                    && a["args"]["request"] == action["args"]["request"]
-            });
+        let mut emitted = self.store.each_action().filter(|a| {
+            a["capability"] == "intent.request" && a["args"]["request"] == action["args"]["request"]
+        });
         if emitted.next().as_ref() != Some(action) || emitted.next().is_some() {
             return Err("original Work action differs from committed journal".into());
         }

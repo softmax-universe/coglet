@@ -258,7 +258,11 @@ impl super::DurableStore {
     }
     /// How many records are step records, and aborted ones.
     pub(crate) fn step_count(&self) -> usize {
-        self.journal.meta.iter().filter(|m| m.step.is_some()).count()
+        self.journal
+            .meta
+            .iter()
+            .filter(|m| m.step.is_some())
+            .count()
     }
     pub(crate) fn aborted_count(&self) -> usize {
         self.journal.meta.iter().filter(|m| m.aborted).count()
