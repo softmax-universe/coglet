@@ -156,7 +156,7 @@ impl RuntimeService {
         // attributable current trace and refuse pending/unresolved/fault state.
         let mut stamps: BTreeSet<_> = self.private_status_gate(actor)?.into_iter().collect();
         let mut counts = BTreeMap::<u64, usize>::new();
-        for step in self.store.each_head().filter_map(|r| r["step"].as_u64()) {
+        for step in self.store.steps() {
             *counts.entry(step).or_default() += 1;
         }
         let mut end = 0;
@@ -310,10 +310,7 @@ impl RuntimeService {
                 .private_step_provenance
                 .values()
                 .any(|p| p.tainted || !p.sources.is_empty())
-            || self
-                .store
-                .each_head()
-                .any(|r| Self::record_has_private_content(&r))
+            || self.store.has_private_records()
             || self
                 .receiver_snapshot()
                 .files
@@ -474,7 +471,7 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    pub(super) fn record_has_private_content(record: &Value) -> bool {
+    pub(crate) fn record_has_private_content(record: &Value) -> bool {
         let private = |v: &Value| {
             v.as_array().is_some_and(|events| {
                 events

@@ -381,16 +381,17 @@ impl RuntimeService {
         // DurableStore only appends records; a reopened service starts with an
         // empty cache. Bind to the journal index (steps can repeat after cuts).
         let index = self.store.step_indices(step).next().ok_or("not_found")?;
-        let record = self.store.head(index).ok_or("not_found")?;
-        if record["version"] == guest_read::VERSION {
-            return Err("permission_denied".into());
-        }
         let mut cache = self
             .receiver_record_cache
             .lock()
             .map_err(|_| "unavailable")?;
         if let Some(cached) = cache.as_ref().filter(|c| c.index == index) {
             return Ok(cached.bytes.clone());
+        }
+        // Only records that passed this were cached.
+        let head = self.store.head(index).ok_or("not_found")?;
+        if head["version"] == guest_read::VERSION {
+            return Err("permission_denied".into());
         }
         *cache = None;
         let record = self.store.record(index).ok_or("not_found")?;

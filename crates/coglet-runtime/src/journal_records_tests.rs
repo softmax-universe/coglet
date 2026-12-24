@@ -129,3 +129,28 @@ fn whole_slice_is_rebuilt_on_demand_and_dropped_by_append_or_clone() {
     journal.release();
     assert!(!journal.is_whole());
 }
+
+/// What services ask on their step and request paths comes from memory, and a
+/// scan of whole records reads an unchanged file once.
+#[cfg(unix)]
+#[test]
+fn summaries_and_scans_read_back_only_what_they_need() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut journal = Journal::beside(&dir.path().join("state.wal"));
+    let code = "ab".repeat(4096);
+    let count = 8;
+    for n in 0..count {
+        let tree = json!({"/code":code});
+        let mut record = step(n, tree.clone(), tree);
+        record["trace_id"] = json!("t");
+        record["actions"] = if n == 2 { json!([{"id":"a"}]) } else { json!([]) };
+        journal.push(record);
+    }
+    let reads = |journal: &Journal| journal.rows.spill().unwrap().reads();
+    assert_eq!(reads(&journal), 0);
+    assert_eq!(*journal.origins, [json!({"trace_id":"t"})]);
+    assert_eq!(journal.meta.iter().filter(|m| m.acted).count(), 1);
+    assert_eq!(journal.rows.records(0..count as usize).count(), count as usize);
+    // A head and an index for each written row, and the one file they share.
+    assert_eq!(reads(&journal), 2 * (count - 1) + 1);
+}

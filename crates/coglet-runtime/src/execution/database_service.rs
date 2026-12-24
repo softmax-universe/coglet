@@ -542,7 +542,7 @@ impl RuntimeService {
         self.verify_database(db).map_err(|e| e.to_string())?;
         Self::validate_gateway_origin(
             &self.state,
-            self.store.each_head(),
+            self.store.origins(),
             self.gateway_origin.as_ref(),
         )?;
         let result = {
@@ -574,7 +574,7 @@ impl RuntimeService {
             let restored = restored?;
             Self::validate_gateway_origin(
                 &restored,
-                self.store.each_head(),
+                self.store.origins(),
                 self.gateway_origin.as_ref(),
             )?;
             self.store.release_records();

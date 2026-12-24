@@ -12,6 +12,7 @@
 use super::{Snapshots, Tree};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,6 +20,8 @@ type Data = (Value, Snapshots);
 /// Offset and length in the scratch file.
 type Span = (u64, u32);
 type Index = [Option<BTreeMap<String, Span>>; 2];
+/// The files read back for one record, by where they are written.
+type Files = BTreeMap<Span, Arc<Value>>;
 
 /// A written row: its head, then the index of its two snapshots.
 #[derive(Clone, Copy)]
@@ -104,11 +107,22 @@ impl Rows {
 
     /// The exact record that was pushed.
     pub(crate) fn record(&self, index: usize) -> Option<Value> {
+        self.restore(index, &mut Files::new())
+    }
+
+    /// The records in `range`. A file unchanged from the record before is not
+    /// read again.
+    pub(crate) fn records(&self, range: Range<usize>) -> impl Iterator<Item = Value> + '_ {
+        let mut last = Files::new();
+        range.map(move |index| self.restore(index, &mut last).expect("index is in range"))
+    }
+
+    fn restore(&self, index: usize, last: &mut Files) -> Option<Value> {
         Some(match self.rows.get(index)? {
             Row::Memory(data) => data.1.restore(&data.0),
             Row::Disk(stored) => {
                 let spill = self.disk();
-                spill.snapshots(*stored).restore(&spill.head(*stored))
+                spill.snapshots(*stored, last).restore(&spill.head(*stored))
             }
         })
     }
@@ -180,6 +194,8 @@ struct Disk {
     end: u64,
     /// Last written version of each file, so unchanged files are written once.
     written: BTreeMap<String, (Arc<Value>, Span)>,
+    #[cfg(test)]
+    reads: u64,
 }
 
 impl Spill {
@@ -194,6 +210,12 @@ impl Spill {
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn written_bytes(&self) -> u64 {
         self.disk.lock().unwrap_or_else(PoisonError::into_inner).end
+    }
+
+    /// Reads from the scratch file so far.
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> u64 {
+        self.disk.lock().unwrap_or_else(PoisonError::into_inner).reads
     }
 
     fn write(&self, (head, snapshots): &Data) -> Option<Stored> {
@@ -222,7 +244,12 @@ impl Spill {
     }
 
     fn read(&self, offset: u64, length: u32) -> Vec<u8> {
-        let disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
+        #[allow(unused_mut)]
+        let mut disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
+        #[cfg(test)]
+        {
+            disk.reads += 1;
+        }
         let file = disk.file.as_ref().expect("written rows have a file");
         let mut bytes = vec![0; length as usize];
         read_at(file, &mut bytes, offset).expect("read retained journal row");
@@ -237,18 +264,22 @@ impl Spill {
         self.value((stored.offset, stored.head))
     }
 
-    fn snapshots(&self, stored: Stored) -> Snapshots {
+    fn snapshots(&self, stored: Stored, last: &mut Files) -> Snapshots {
         let index: Index = self.value((stored.offset + u64::from(stored.head), stored.index));
-        Snapshots(index.map(|tree| {
+        let mut read = Files::new();
+        let snapshots = Snapshots(index.map(|tree| {
             tree.map(|tree| -> Tree {
-                let files = tree.into_iter();
-                Arc::new(
-                    files
-                        .map(|(path, span)| (path, Arc::new(self.value(span))))
-                        .collect(),
-                )
+                let files = tree.into_iter().map(|(path, span)| {
+                    let known = read.get(&span).or_else(|| last.get(&span)).cloned();
+                    let file = known.unwrap_or_else(|| Arc::new(self.value(span)));
+                    read.insert(span, file.clone());
+                    (path, file)
+                });
+                Arc::new(files.collect())
             })
-        }))
+        }));
+        *last = read;
+        snapshots
     }
 }
 

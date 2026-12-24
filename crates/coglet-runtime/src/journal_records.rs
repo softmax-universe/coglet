@@ -130,11 +130,16 @@ fn share(files: Map<String, Value>, known: &[&Tree]) -> Tree {
     }
 }
 
+/// The head fields that say where a record came from.
+const ORIGIN: [&str; 4] = ["trace_id", "coglet", "code_hash", "manifest_hash"];
+
 /// What step paths ask of every record, so they never read one back for it.
 #[derive(Clone, Copy)]
 struct Meta {
     step: Option<u64>,
     aborted: bool,
+    /// Whether it has actions to look through.
+    acted: bool,
     /// A committed step of a database coglet.
     #[cfg(feature = "native-engine")]
     db_committed: bool,
@@ -147,6 +152,11 @@ struct Meta {
 pub(crate) struct Journal {
     rows: Rows,
     meta: Arc<Vec<Meta>>,
+    /// The distinct identities of all records: one per trace and code.
+    origins: Arc<Vec<Value>>,
+    /// Records only append, so this never turns false again.
+    #[cfg(feature = "private-ownership-foundation")]
+    private: bool,
     heads: OnceLock<Vec<Value>>,
     whole: OnceLock<Vec<Value>>,
 }
@@ -156,6 +166,9 @@ impl Clone for Journal {
         Self {
             rows: self.rows.clone(),
             meta: self.meta.clone(),
+            origins: self.origins.clone(),
+            #[cfg(feature = "private-ownership-foundation")]
+            private: self.private,
             heads: OnceLock::new(),
             whole: OnceLock::new(),
         }
@@ -175,9 +188,21 @@ impl Journal {
         Arc::make_mut(&mut self.meta).push(Meta {
             step: record.get("step").and_then(Value::as_u64),
             aborted: record["status"] == "aborted",
+            acted: record["actions"].as_array().is_some_and(|a| !a.is_empty()),
             #[cfg(feature = "native-engine")]
             db_committed: record["status"] == "committed" && record.get("db_after").is_some(),
         });
+        let identity = ORIGIN
+            .iter()
+            .filter_map(|key| Some(((*key).to_owned(), record.get(*key)?.clone())));
+        let identity = Value::Object(identity.collect());
+        if !self.origins.contains(&identity) {
+            Arc::make_mut(&mut self.origins).push(identity);
+        }
+        #[cfg(feature = "private-ownership-foundation")]
+        {
+            self.private |= crate::RuntimeService::record_has_private_content(&record);
+        }
         self.rows.push(record);
         self.release();
     }
@@ -199,9 +224,7 @@ impl Journal {
         self.whole.get_or_init(|| {
             #[cfg(test)]
             REBUILDS.with(|count| count.set(count.get() + 1));
-            (0..self.len())
-                .map(|index| self.record(index).expect("index is in range"))
-                .collect()
+            self.rows.records(0..self.len()).collect()
         })
     }
 
@@ -237,11 +260,27 @@ impl super::DurableStore {
     }
     /// The actions of every record, oldest first, read the same way.
     pub(crate) fn each_action(&self) -> impl Iterator<Item = Value> + '_ {
-        self.each_head()
+        let meta = self.journal.meta.iter().enumerate();
+        meta.filter(|(_, m)| m.acted)
+            .filter_map(|(index, _)| self.journal.rows.head(index))
             .flat_map(|mut head| match head.get_mut("actions").map(Value::take) {
                 Some(Value::Array(actions)) => actions,
                 _ => Vec::new(),
             })
+    }
+    /// Each distinct identity among the records, holding only those fields.
+    pub(crate) fn origins(&self) -> impl Iterator<Item = Value> + '_ {
+        self.journal.origins.iter().cloned()
+    }
+    /// Whether any record carries private content.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn has_private_records(&self) -> bool {
+        self.journal.private
+    }
+    /// The step numbers of the step records, oldest first.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn steps(&self) -> impl Iterator<Item = u64> + '_ {
+        self.journal.meta.iter().filter_map(|m| m.step)
     }
     /// Indices of committed database step records.
     #[cfg(feature = "native-engine")]
@@ -290,7 +329,7 @@ impl super::DurableStore {
         &self,
         range: std::ops::Range<usize>,
     ) -> impl Iterator<Item = Value> + '_ {
-        range.map(|index| self.journal.record(index).expect("index is in range"))
+        self.journal.rows.records(range)
     }
     /// Entries `offset..` of `records()`, rebuilt alone and not retained.
     pub(crate) fn records_from(&self, offset: usize) -> Vec<Value> {
