@@ -66,7 +66,7 @@ struct AccountRow: View {
         case .connected: return "\(service.name) is connected"
         case .notConnected: return "\(service.name) is not connected"
         case .signingIn: return "Finish signing in to \(service.name) in your browser"
-        case .unknown, .asking: return "Checking \(service.name)\u{2026}"
+        case .unknown, .asking: return "Asking \(service.name)\u{2026}"
         case .noKey: return "Softmax can't reach Composio"
         case .failed: return "Couldn't check \(service.name)"
         }
@@ -75,7 +75,7 @@ struct AccountRow: View {
         switch state {
         case .noKey: return "The Composio key is missing or was refused on this Mac."
         case .failed: return "Check that Softmax's runtime is running and that you are online."
-        case .connected: return "Your other Macs use the same sign-in. Disconnect ends it for all of them."
+        case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
         default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."
         }
     }

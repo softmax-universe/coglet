@@ -15,12 +15,10 @@ use std::{
 const COMPOSIO: &str = "https://backend.composio.dev";
 /// The page where the person signs in.
 const SIGN_IN: &str = "https://connect.composio.dev/";
-/// Whose sign-ins these are, within the person's own project. The same on each of their Macs.
-const USER: &str = "softmax";
 const REQUEST: Duration = Duration::from_secs(12);
 /// A read takes the key and three requests at most: which permissions, which sign-in, and
-/// the read.
-pub(super) const LONGEST: Duration = Duration::from_secs(46);
+/// the read. After that the planner needs time to answer.
+pub(super) const LONGEST: Duration = Duration::from_secs(46 + 40);
 const MAX_REPLY: u64 = 2 * 1024 * 1024;
 const MAX_ITEMS: usize = 20;
 const MAX_QUERY: usize = 500;
@@ -69,6 +67,9 @@ type Outcome<T> = Result<T, &'static str>;
 pub(super) struct Accounts {
     base: String,
     key: SecretResolver,
+    /// Whose sign-ins these are, within the Composio project. It has the login name on this Mac, so
+    /// that another person who is given the same key never gets this person's accounts.
+    user: Option<String>,
     client: Mutex<Option<reqwest::blocking::Client>>,
 }
 
@@ -77,8 +78,13 @@ impl Accounts {
         Self {
             base: COMPOSIO.into(),
             key,
+            user: std::env::home_dir().and_then(|home| user_of(&home)),
             client: Mutex::default(),
         }
+    }
+
+    fn user(&self) -> Outcome<&str> {
+        self.user.as_deref().ok_or("unavailable")
     }
 
     /// Answers Settings: `status`, `connect` or `disconnect`. Blocks.
@@ -126,14 +132,14 @@ impl Accounts {
             Some(id) => id,
             None => self.create_config(service)?,
         };
-        if self.accounts(&config)?.iter().any(is_active) {
+        if !self.accounts(&config, true)?.is_empty() {
             return Ok(json!({"state": "connected"}));
         }
         let link = self.call(
             "POST",
             "/connected_accounts/link",
             &[],
-            Some(&json!({"auth_config_id": config, "user_id": USER})),
+            Some(&json!({"auth_config_id": config, "user_id": self.user()?})),
         )?;
         let url = link["redirect_url"].as_str().unwrap_or_default();
         if !url.starts_with(SIGN_IN) || url.len() > 2048 {
@@ -145,10 +151,20 @@ impl Accounts {
     /// Ends the sign-in at the service too, not only here.
     fn disconnect(&self, service: &Service) -> Outcome<Value> {
         if let Some(config) = self.config(service)? {
-            for account in self.accounts(&config)? {
-                let id = id_of(&account)?;
-                let path = format!("/connected_accounts/{id}");
-                self.call("DELETE", &path, &[("revoke_on_delete", "true")], None)?;
+            let mut accounts = self.accounts(&config, true)?;
+            let unfinished = self.accounts(&config, false)?;
+            accounts.extend(unfinished.into_iter().filter(|a| a["status"] != "ACTIVE"));
+            for account in &accounts {
+                let path = format!("/connected_accounts/{}", id_of(account)?);
+                let revoke = [("revoke_on_delete", "true")];
+                // A service can refuse to end a sign-in that has already ended there. Composio
+                // still has to forget it, or the person could never sign in again.
+                if self.call("DELETE", &path, &revoke, None).is_err() {
+                    let _ = self.call("DELETE", &path, &[], None);
+                }
+            }
+            if !self.accounts(&config, true)?.is_empty() {
+                return Err("unavailable");
             }
         }
         Ok(json!({"state": "not_connected"}))
@@ -158,12 +174,7 @@ impl Accounts {
         let Some(config) = self.config(service)? else {
             return Ok(None);
         };
-        let accounts = self.accounts(&config)?;
-        accounts
-            .iter()
-            .find(|a| is_active(a))
-            .map(id_of)
-            .transpose()
+        self.accounts(&config, true)?.first().map(id_of).transpose()
     }
 
     /// The set of permissions at Composio that has this service's name.
@@ -180,8 +191,11 @@ impl Accounts {
     }
 
     fn create_config(&self, service: &Service) -> Outcome<String> {
+        // Nothing for the app itself, unless it is what the service grants the person.
+        let mut credentials = json!({"scopes": ""});
+        credentials[service.scopes_field] = json!(service.scopes);
         let mut config = json!({"type": "use_composio_managed_auth", "name": service.config,
-            "credentials": {service.scopes_field: service.scopes}});
+            "credentials": credentials});
         if let Some(app) = service.app {
             config["managed_app_id"] = json!(app);
         }
@@ -190,17 +204,25 @@ impl Accounts {
         id_of(&made["auth_config"])
     }
 
-    /// Every sign-in with these permissions, finished or not.
-    fn accounts(&self, config: &str) -> Outcome<Vec<Value>> {
-        let query = [
+    /// This person's sign-ins with these permissions: the ones that work, or any.
+    fn accounts(&self, config: &str, active: bool) -> Outcome<Vec<Value>> {
+        let user = self.user()?;
+        let mut query = vec![
             ("auth_config_ids", config),
-            ("user_ids", USER),
+            ("user_ids", user),
             ("limit", "50"),
         ];
+        if active {
+            query.push(("statuses", "ACTIVE"));
+        }
         let found = self.call("GET", "/connected_accounts", &query, None)?;
         let found = found["items"].as_array().ok_or("invalid_answer")?;
         // Asked for above, and checked again: another sign-in may have wider permissions.
-        let own = |a: &&Value| a["auth_config"]["id"] == config && a["user_id"] == USER;
+        let own = |a: &&Value| {
+            a["auth_config"]["id"] == config
+                && a["user_id"] == user
+                && (!active || a["status"] == "ACTIVE")
+        };
         Ok(found.iter().filter(own).cloned().collect())
     }
 
@@ -211,7 +233,7 @@ impl Accounts {
         }
         let query = args["query"].as_str().map(str::trim);
         let query = query
-            .filter(|q| !q.is_empty() && q.len() <= MAX_QUERY)
+            .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUERY)
             .ok_or("invalid_argument")?;
         let mut body = json!({"query": query, "limit": MAX_ITEMS,
             "content_types": ["messages"],
@@ -265,7 +287,7 @@ impl Accounts {
         let service = SERVICES.iter().find(|s| s.tool == tool);
         let account = self.signed_in(service.ok_or("unknown_tool")?)?;
         let mut asked = json!({"endpoint": url, "method": method,
-            "connected_account_id": account.ok_or("not_connected")?, "user_id": USER});
+            "connected_account_id": account.ok_or("not_connected")?, "user_id": self.user()?});
         if let Some(body) = body {
             asked["body"] = body;
         }
@@ -309,6 +331,9 @@ impl Accounts {
         if read.map_err(|_| "unavailable")? as u64 > MAX_REPLY {
             return Err("invalid_answer");
         }
+        if bytes.is_empty() {
+            return Ok(Value::Null);
+        }
         serde_json::from_slice(&bytes).map_err(|_| "invalid_answer")
     }
 
@@ -325,8 +350,9 @@ impl Accounts {
     }
 }
 
-fn is_active(account: &Value) -> bool {
-    account["status"] == "ACTIVE"
+fn user_of(home: &std::path::Path) -> Option<String> {
+    let name = home.file_name()?.to_str()?;
+    (name.len() <= 64).then(|| format!("softmax-{name}"))
 }
 
 /// Goes into a path, so only the letters that Composio's ids have.
@@ -375,4 +401,4 @@ fn note(error: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 #[path = "accounts_tests.rs"]
-mod tests;
+pub(super) mod tests;

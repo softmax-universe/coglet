@@ -374,12 +374,16 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.
 - **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
-  Composio project from `token-broker` (`user/composio-softmax-acceptance`). Every Mac with that key uses the same
-  sign-ins, so Disconnect ends one for all of them, and at the service.
+  Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
+  belong to the login name on the Mac (`softmax-<name>`), so another person with the same key has their own. A
+  person's Macs with one login name share them, and Disconnect ends one for all of them, and at the service.
+  This is separate from the `mcp` adapter of ADR-0049, which leases a session from the vault: here the hub on the
+  Mac holds the project key in memory, for at most 15 minutes at a time.
 - **Why it cannot write.** Each tool is one fixed request in the code. The model gives only the search words and
   hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
-  `notifications`. GitHub's `notifications` also allows marking them read, which nothing here does. A sign-in made
-  with other permissions, or for another user of the project, is never used.
+  `notifications`. GitHub's `notifications` also allows some small changes, such as marking them read, which
+  nothing here does. Composio keeps each set of permissions under a versioned name (`config` in the code). Only a
+  sign-in under that name and for this login name is used, so nobody should edit those sets at Composio.
 - **Strangers can write a message or a title.** The same rules as for the calendar apply: `untrusted_` keys, short
   single lines, and no web, cards or other tools for the rest of a turn that has read any. The conversation log keeps
   only sizes. Answers stay in the short conversation history, and are shared if the person shares conversations.

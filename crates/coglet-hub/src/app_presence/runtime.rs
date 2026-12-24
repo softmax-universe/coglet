@@ -609,15 +609,8 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
-                // The app only offers these. It never sees the answer.
                 if accounts::reads(cap) {
-                    if !bridge.offers(cap) {
-                        return Ok(json!({"error":"switched_off"}));
-                    }
-                    if !active(accounts::LONGEST) {
-                        return Ok(json!({"error":"deadline_exceeded"}));
-                    }
-                    return Ok(bridge.accounts.read(cap, &args));
+                    return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
                 }
                 runtime
                     .block_on(async {

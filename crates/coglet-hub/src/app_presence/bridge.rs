@@ -47,7 +47,7 @@ struct Peer {
 }
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
-    pub(super) accounts: Arc<Accounts>,
+    accounts: Arc<Accounts>,
     peers: Mutex<BTreeMap<String, Arc<Peer>>>,
     lifecycle: tokio::sync::Mutex<()>,
     next: std::sync::atomic::AtomicU64,
@@ -71,9 +71,17 @@ impl Bridge {
             .ok_or_else(|| "Computer disconnected".into())
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
-    pub fn offers(&self, tool: &str) -> bool {
+    fn offers(&self, tool: &str) -> bool {
         self.catalog()
             .is_ok_and(|catalog| catalog.iter().any(|entry| entry["name"] == tool))
+    }
+    /// Reads an account for the planner. The app never sees the answer. Blocks.
+    pub fn read_account(&self, tool: &str, args: &Value, in_time: bool) -> Value {
+        match (self.offers(tool), in_time) {
+            (false, _) => json!({"error": "switched_off"}),
+            (true, false) => json!({"error": "deadline_exceeded"}),
+            (true, true) => self.accounts.read(tool, args),
+        }
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
@@ -305,3 +313,7 @@ impl Drop for Reply {
         self.peer.pending.lock().unwrap().remove(&self.id);
     }
 }
+
+#[cfg(test)]
+#[path = "bridge_tests.rs"]
+mod tests;

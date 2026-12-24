@@ -5,6 +5,8 @@ use std::{
     sync::{Arc, mpsc},
 };
 
+const USER: &str = "softmax-ana";
+
 type Asked = (String, Value);
 
 /// Stands in for Composio. `answer` gets "METHOD path" and the body of each request.
@@ -50,6 +52,7 @@ fn composio(
     });
     let mut accounts = Accounts::new(Arc::new(|_| Ok("secret-key".into())));
     accounts.base = base;
+    accounts.user = Some(USER.into());
     (accounts, asked)
 }
 
@@ -58,7 +61,7 @@ fn account(config: &str, status: &str) -> Value {
 }
 
 /// Someone who has signed in to both, and `service` answers what they ask for.
-fn signed_in(service: Value) -> (Accounts, mpsc::Receiver<Asked>) {
+pub(in super::super) fn signed_in(service: Value) -> (Accounts, mpsc::Receiver<Asked>) {
     composio(move |asked, _| {
         let found = if asked.contains("/auth_configs") {
             json!({"items":SERVICES.iter().map(|s| json!({"id":"ac_1","name":s.config})).collect::<Vec<_>>()})
@@ -195,6 +198,7 @@ fn connecting_makes_the_permissions_once_and_gives_the_sign_in_page() {
     let sent: Vec<_> = asked.try_iter().collect();
     let made = &sent[1].1["auth_config"];
     assert_eq!(made["credentials"]["user_scopes"], SERVICES[0].scopes);
+    assert_eq!(made["credentials"]["scopes"], "");
     assert_eq!(made["managed_app_id"], "ma_dyXxx6Il7ZK_");
     assert_eq!(sent[3].1["user_id"], USER);
 }
@@ -217,17 +221,51 @@ fn a_sign_in_page_elsewhere_is_refused() {
 
 #[test]
 fn disconnecting_ends_the_sign_in_at_the_service() {
-    let (accounts, asked) = signed_in(json!({}));
+    let gone = std::sync::atomic::AtomicBool::new(false);
+    let (accounts, asked) = composio(move |asked, _| {
+        use std::sync::atomic::Ordering::SeqCst;
+        if asked.starts_with("DELETE ") {
+            // The service refuses to end what has already ended there.
+            let refused = asked.contains("revoke");
+            gone.fetch_or(!refused, SeqCst);
+            return (if refused { 502 } else { 200 }, json!({}));
+        }
+        let items = if asked.contains("/auth_configs") {
+            json!([{"id":"ac_1","name":SERVICES[0].config}])
+        } else if gone.load(SeqCst) {
+            json!([])
+        } else {
+            json!([account("ac_1", "ACTIVE")])
+        };
+        (200, json!({"items":items}))
+    });
     let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
     assert_eq!(answer["state"], "not_connected");
-    assert_eq!(
-        asked.try_iter().last().unwrap().0,
-        "DELETE /api/v3.1/connected_accounts/ca_1?revoke_on_delete=true"
-    );
+    let deletes: Vec<_> = asked
+        .try_iter()
+        .filter_map(|(path, _)| path.strip_prefix("DELETE ").map(str::to_owned))
+        .collect();
+    let path = "/api/v3.1/connected_accounts/ca_1";
+    assert_eq!(deletes[0], format!("{path}?revoke_on_delete=true"));
+    assert_eq!(deletes[1], path);
+
+    // Still signed in afterwards: that is never called disconnected.
+    let (accounts, _asked) = signed_in(json!({}));
+    let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
+    assert_eq!(answer["error"], "unavailable");
+}
+
+/// Two people who were given the same key must not read each other's accounts.
+#[test]
+fn each_login_name_has_its_own_sign_ins() {
+    let user = |home: &str| user_of(std::path::Path::new(home));
+    assert_eq!(user("/Users/ana").as_deref(), Some("softmax-ana"));
+    assert_ne!(user("/Users/ana"), user("/Users/bo"));
+    assert_eq!(user("/"), None);
 }
 
 #[test]
-fn every_scope_only_reads() {
+fn the_sign_in_asks_for_no_other_permissions() {
     for service in &SERVICES {
         for scope in service.scopes.split(',') {
             assert!(

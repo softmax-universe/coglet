@@ -175,7 +175,6 @@ fn model_calls_display_show_and_result_is_relayed() {
     server.join().unwrap();
 }
 
-/// An invitation's title is a stranger's words next to private ones.
 #[test]
 fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -221,6 +220,7 @@ fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
     server.join().unwrap();
 }
 
+/// An invitation's title is a stranger's words next to private ones.
 #[test]
 fn a_turn_that_read_the_calendar_cannot_reach_the_web() {
     let _ = rustls::crypto::ring::default_provider().install_default();
