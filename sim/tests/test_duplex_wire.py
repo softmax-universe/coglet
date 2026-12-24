@@ -136,6 +136,8 @@ def test_heard_truncation_items_are_the_admitted_action_id(wire, aid, correlatio
 def test_stop_before_playback_cancels_the_pending_speak(wire):
     w = wire()
     w.speak('1' * 32, 0, 'hello', True)
+    time.sleep(0.05)  # forced late stop: past the 20 ms render latency
+    w.pump()
     w.act('3' * 32, 'speech.stop', {'stream': STREAM})
     outcomes = w.outcomes()
     assert outcomes['1' * 32]['status'] == 'cancelled'
