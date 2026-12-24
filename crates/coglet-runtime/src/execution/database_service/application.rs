@@ -85,7 +85,8 @@ impl RuntimeService {
         // would lose the origin witness after an archive cut.
         for index in self.store.db_committed_indices() {
             db.verify_committed(
-                self.store
+                &self
+                    .store
                     .database_record_bytes(index)
                     .ok_or(ContinuityError::Mismatch)?,
                 database_profile(self.state.contract_profile),

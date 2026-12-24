@@ -22,7 +22,7 @@ fn wal_keeps_zero_one_closed_and_database_bytes_exact() {
     store.commit_database(&json!({}), &frames[0]).unwrap();
     drop(store);
     let store = DurableStore::open(&dir.path().join("w.wal")).unwrap();
-    assert_eq!(store.database_record_bytes(0), Some(&frames[0][..]));
+    assert_eq!(store.database_record_bytes(0).as_deref(), Some(&frames[0][..]));
     assert_eq!(store.records()[0], projection);
 }
 

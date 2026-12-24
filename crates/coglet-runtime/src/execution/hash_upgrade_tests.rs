@@ -342,7 +342,7 @@ fn hash_upgrade_database_keeps_exact_historical_record_bytes() {
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(service.state.runtime.manifest["version"], "1.1");
     assert_eq!(service.state.runtime.db_revision, Some(3));
-    assert_eq!(service.store.database_record_bytes(0), Some(raw.as_slice()));
+    assert_eq!(service.store.database_record_bytes(0).as_deref(), Some(raw.as_slice()));
     let archive = service.export_segment(&record["trace_id"]).unwrap();
     assert_eq!(archive["version"], "0.2");
     assert_eq!(archive["blobs"][digest(&raw)], hex::encode(&raw));
@@ -359,7 +359,7 @@ fn hash_upgrade_database_keeps_exact_historical_record_bytes() {
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(service.state.completed_segments.len(), 1);
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(service.store.database_record_bytes(0), Some(raw.as_slice()));
+    assert_eq!(service.store.database_record_bytes(0).as_deref(), Some(raw.as_slice()));
 }
 
 // A recovery integration fixture, not old guest admission: create exactly the
@@ -603,7 +603,7 @@ fn recover_old_database_preparation(committed: bool) {
     assert_eq!(service.state.completed_segments.len(), 1);
     assert_eq!(service.state.runtime.trace_id, Some(live_id));
     assert_eq!(
-        service.store.database_record_bytes(0),
+        service.store.database_record_bytes(0).as_deref(),
         Some(published.as_slice())
     );
     assert_eq!(std::fs::read(&path).unwrap(), after);
@@ -868,7 +868,7 @@ fn surface02_historical_database_record_keeps_exact_bytes() {
     drop(service);
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(service.state.runtime.manifest["version"], "1.1");
-    assert_eq!(service.store.database_record_bytes(0), Some(raw.as_slice()));
+    assert_eq!(service.store.database_record_bytes(0).as_deref(), Some(raw.as_slice()));
     assert_eq!(service.store.records(), std::slice::from_ref(&record));
     let archive = service.export_segment(&record["trace_id"]).unwrap();
     assert_eq!(archive["version"], "0.2");
@@ -889,7 +889,7 @@ fn surface02_historical_database_record_keeps_exact_bytes() {
     let before = std::fs::read(&path).unwrap();
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(service.store.database_record_bytes(0), Some(raw.as_slice()));
+    assert_eq!(service.store.database_record_bytes(0).as_deref(), Some(raw.as_slice()));
 }
 
 // ---- policy producer provenance across the one-way hash upgrade ----------------

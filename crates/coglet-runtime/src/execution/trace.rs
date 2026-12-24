@@ -302,8 +302,8 @@ impl RuntimeService {
             }
             // Content-address the verbatim record. record_hash is the ABI hash
             // over the unhashed map and is not the blob key.
-            let hash = digest(raw);
-            let hex_text = hex::encode(raw);
+            let hash = digest(&raw);
+            let hex_text = hex::encode(&raw);
             if let Some(existing) = runtime.retained_blobs.get(&hash)
                 && existing != &json!(hex_text)
             {
