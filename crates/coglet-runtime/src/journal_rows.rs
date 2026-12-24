@@ -1,4 +1,5 @@
 //! Append-only record rows of which only the newest has to stay in memory.
+//! `Exact` does the same for the exact bytes of ABI 0.2 database records.
 //!
 //! A long-lived service appends a record per step for as long as it runs. Rows
 //! bound to a `Spill` move to a scratch file when the next one is appended and
