@@ -459,12 +459,6 @@ public final class FaceStats {
 
     public var clayOverBudget: Bool { lock.lock(); defer { lock.unlock() }; return budget.plush }
 
-    /// Test hook: forget the GPU history and the budget verdict.
-    public func resetGPU() {
-        lock.lock(); defer { lock.unlock() }
-        gpuDraws = 0; gpuTotal = 0; gpuMax = 0; budget = ClayBudget(budgetMs: FaceStats.defaultBudgetMs)
-    }
-
     public var snapshot: [String: Any] {
         lock.lock(); defer { lock.unlock() }
         func r(_ v: Double) -> Double { (v * 100).rounded() / 100 }

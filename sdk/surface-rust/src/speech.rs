@@ -470,12 +470,6 @@ impl SpeechState {
         cancel
     }
 
-    pub fn remove_pending(&mut self, id: &str) {
-        for st in self.streams.values_mut() {
-            st.pending.retain(|p| p != id);
-        }
-    }
-
     /// Normalize one native observation. Pure bookkeeping; the core applies delivery gating.
     pub fn normalize(&mut self, n: Native) -> Normalized {
         match n {
