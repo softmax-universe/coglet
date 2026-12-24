@@ -3,7 +3,8 @@
 //! Caller recordings are assertions, not authentic proof. Neither source nor trace
 //! digests establish custody or signatures. This module has no Host, dispatch,
 //! install, Candidate admission, I/O or model-call path. Operations and residuals
-//! are returned as data only; nothing integrates them into the guest entry point.
+//! are returned as data only. Dispatch is the embedding guest's opt-in choice;
+//! `examples/capsule_guest.rs` is the reference executor.
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
