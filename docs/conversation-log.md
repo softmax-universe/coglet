@@ -32,6 +32,7 @@ is logged as far as it got. One that is running when the hub crashes is lost.
 | `route`, `app_in_front` | Which part answered, and the app that was in front |
 | `outcome` | `done`, `failed`, `cancelled` (stopped, or Softmax was closed), `timed_out`, `no_route`, `too_many_turns`, `stale`, `interrupted` (still running when the hub stopped) or `not_finished` |
 | `reply`, `error`, `planner_error` | What it said, or why it could not |
+| `cogent_told` | `false` if the conversation is shared with the person's cogent, but this turn was kept from it. Otherwise it is missing, which doesn't prove that the cogent heard the turn |
 | `steps` | In order: `clean` (spoken requests to an app with a coglet of its own: how long transcript cleaning took, whether it changed the words, and `fallback` if it gave no usable answer in time), `context` (what the model was offered), `model` (one per model call, with tokens and time), `tool` (arguments and the result the model saw), `tool_failed`, `model_refused` and `look_first` (a reply that asked which page was meant, sent back to the model). A task done by the coglets in Chrome adds a `chrome` step for each operation, before the `tool` step for the whole task, and `chrome_failed` if it ended without an answer |
 
 A field keeps at most 16 KiB and a line about 2 MiB; `steps_dropped` counts the

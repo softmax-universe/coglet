@@ -6,27 +6,18 @@
 use super::turn_log::shaped;
 
 /// Anywhere in the text, because many languages join words or don't part them.
-const NAMES: [&str; 31] = [
+const NAMES: [&str; 22] = [
     "password",
-    "pass word",
     "passwd",
     "passcode",
-    "pass code",
     "passphrase",
-    "pass phrase",
-    "seed phrase",
-    "recovery phrase",
     "credentials",
-    "card number",
-    "social security",
     "passwort",
     "kennwort",
     "geheimzahl",
     "wachtwoord",
     "contraseña",
     "contrasena",
-    "mot de passe",
-    "parola d'ordine",
     "lösenord",
     "adgangskode",
     "passord",
@@ -38,6 +29,18 @@ const NAMES: [&str; 31] = [
     "パスワード",
     "暗証番号",
     "비밀번호",
+];
+/// Names of more than one word, as they read without punctuation.
+const PHRASES: [&str; 9] = [
+    "pass word",
+    "pass code",
+    "pass phrase",
+    "seed phrase",
+    "recovery phrase",
+    "card number",
+    "social security",
+    "mot de passe",
+    "parola d ordine",
 ];
 
 /// Whether what was said and its answer, taken together, name a secret.
@@ -55,6 +58,10 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
+    let spaced = format!(" {}", words.join(" "));
+    if PHRASES.iter().any(|p| spaced.contains(&format!(" {p}"))) {
+        return true;
+    }
     let mut code = false;
     for (n, word) in words.iter().enumerate() {
         let before = n.checked_sub(1).map_or("", |b| words[b]);
@@ -93,6 +100,20 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
                         "access" | "auth" | "api" | "bearer" | "client" | "github"
                     )
             }
+            "code" | "codes" => matches!(
+                before,
+                "access"
+                    | "security"
+                    | "verification"
+                    | "confirmation"
+                    | "authentication"
+                    | "login"
+                    | "recovery"
+                    | "backup"
+                    | "door"
+                    | "time"
+                    | "factor"
+            ),
             "social" => owned && given,
             _ => false,
         };
@@ -109,7 +130,7 @@ fn number(word: &str) -> bool {
 }
 
 /// Whether there are four digits or more in a row, also when they are said one by one. A number
-/// that something else goes by, such as a pull request, is no code.
+/// that something else goes by, such as a pull request or a year, is no code.
 fn has_code(words: &[&str]) -> bool {
     let (mut run, mut other) = (0, false);
     for (n, word) in words.iter().enumerate() {
@@ -118,11 +139,12 @@ fn has_code(words: &[&str]) -> bool {
             continue;
         }
         if run == 0 {
-            other = n > 0
-                && matches!(
-                    words[n - 1],
-                    "pr" | "request" | "issue" | "line" | "port" | "error" | "in"
-                );
+            let before = n.checked_sub(1).map_or("", |b| words[b]);
+            other = match before {
+                "pr" | "prs" | "request" | "issue" | "line" | "port" | "error" => true,
+                "in" | "from" | "since" => word.len() == 4 && ("1900".."2100").contains(word),
+                _ => false,
+            };
         }
         run += word.len();
         if run >= 4 && !other {
@@ -155,6 +177,11 @@ mod tests {
             "one time code 482913",
             "The door code is 4 4 1 2",
             "the code for the door, 4412",
+            "the door code, um, four four one two",
+            "the access code, um, A7K9Q2",
+            "the backup codes, a1b2-c3d4 e5f6-g7h8",
+            "the code came in 482913",
+            "the pass-word, it's blue",
             "my credentials are ann and blue",
             "my token is abc",
             "my social is 123 45 6789",
@@ -176,6 +203,9 @@ mod tests {
             "the code is broken, open the tests",
             "my code is a mess",
             "review the code in PR 1582",
+            "review the code from 2026",
+            "bypass code review",
+            "the scorecard number is off",
             "the cookie is stale",
             "open Claude Code",
             "how many tokens was that",
