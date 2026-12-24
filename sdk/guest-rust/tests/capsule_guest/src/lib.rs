@@ -108,9 +108,7 @@ fn next<H: Host>(
             progress["action"] = json!(id);
             save(ctx, &progress)
         }
-        Err(HostError::PermissionDenied) => {
-            hand_off(ctx, capsule, progress, "permission denied")
-        }
+        Err(HostError::PermissionDenied) => hand_off(ctx, capsule, progress, "permission denied"),
         Err(error) => Err(error),
     }
 }
