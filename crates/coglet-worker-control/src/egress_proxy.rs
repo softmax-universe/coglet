@@ -239,6 +239,17 @@ fn read_head<C: Channel>(client: &mut C, limits: &ProxyLimits) -> Result<Vec<u8>
     }
 }
 
+/// Set the timeout for the next read; `timeout` must be non-zero.
+///
+/// macOS answers `InvalidInput` once a socket is shut down both ways, with bytes
+/// possibly still queued. A read cannot block then, so it must still happen.
+fn bound_read<C: Channel>(src: &C, timeout: Duration) -> io::Result<()> {
+    match src.set_read_timeout(Some(timeout)) {
+        Err(e) if e.kind() != ErrorKind::InvalidInput => Err(e),
+        _ => Ok(()),
+    }
+}
+
 fn is_timeout(e: &io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
