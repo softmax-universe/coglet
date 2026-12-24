@@ -194,12 +194,11 @@ impl Daemon {
         assert_eq!(reconciled["ok"], true, "{reconciled}");
         assert_eq!(reconciled["result"]["state"], "stopped");
         assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
-        match self.receipt(&correlation(0xeeee)).await {
-            Some(receipt) => assert_eq!(receipt["result"]["state"], "applied", "{receipt}"),
-            None => {
-                let status = self.env.simple("hub.status").await;
-                assert_eq!(status["result"]["state"], "stopped", "{status}");
-            }
+        // Where the receipt may not be exported, the producer's `stopped` above
+        // is the evidence. `hub.status` is no substitute: it is refused while a
+        // private-bound target holds a staged boundary, which depends on timing.
+        if let Some(receipt) = self.receipt(&correlation(0xeeee)).await {
+            assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
         }
     }
 }
