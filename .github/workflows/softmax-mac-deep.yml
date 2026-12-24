@@ -182,6 +182,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Detect Swift/Xcode toolchain and compilation cache support
         id: toolchain
         run: |
@@ -206,12 +208,14 @@ jobs:
             echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
           } >> "$GITHUB_ENV"
       - name: Cache Ruby gems
-        uses: actions/cache@v4
+        id: gems-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/softmax-product-gems
           key: macos-swift-packages-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
       - name: Cache Swift compilation CAS and Xcode packages
-        uses: actions/cache@v4
+        id: swift-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/swift-cas
@@ -229,6 +233,7 @@ jobs:
         with:
           shared-key: macos-swift-packages-v1
           workspaces: . -> target
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
@@ -288,6 +293,23 @@ jobs:
           fi
           # These modules ran above with their required helper/interpreter fixtures.
           swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
+      # Pull requests only restore: their caches are unreadable elsewhere and
+      # evict main's. These saves run last, and only after every step passed.
+      - name: Save Ruby gems
+        if: github.event_name != 'pull_request' && steps.gems-cache.outputs.cache-matched-key != steps.gems-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/softmax-product-gems
+          key: ${{ steps.gems-cache.outputs.cache-primary-key }}
+      - name: Save Swift compilation CAS and Xcode packages
+        if: github.event_name != 'pull_request' && steps.swift-cache.outputs.cache-matched-key != steps.swift-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/swift-cas
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
   macos-runtime-conformance:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
@@ -301,6 +323,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Detect Swift/Xcode toolchain and compilation cache support
         id: toolchain
         run: |
@@ -325,12 +349,14 @@ jobs:
             echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
           } >> "$GITHUB_ENV"
       - name: Cache Ruby gems
-        uses: actions/cache@v4
+        id: gems-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/softmax-product-gems
           key: macos-runtime-conformance-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
       - name: Cache Swift compilation CAS and Xcode packages
-        uses: actions/cache@v4
+        id: swift-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/swift-cas
@@ -348,6 +374,7 @@ jobs:
         with:
           shared-key: macos-runtime-conformance-v1
           workspaces: . -> target
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
           set -euo pipefail
@@ -402,7 +429,7 @@ jobs:
       - name: Cache pinned header generator (cbindgen 0.29.2)
         if: needs.changes.outputs.xcframework == 'true'
         id: cbindgen-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/cbindgen
           key: softmax-mac-cbindgen-0.29.2-${{ runner.os }}-${{ runner.arch }}
@@ -454,6 +481,29 @@ jobs:
           name: CogletRuntime-xcframework
           path: apps/softmax-mac/Runtime/Artifacts/CogletRuntime.xcframework
           if-no-files-found: error
+      # Pull requests only restore: their caches are unreadable elsewhere and
+      # evict main's. These saves run last, and only after every step passed.
+      - name: Save Ruby gems
+        if: github.event_name != 'pull_request' && steps.gems-cache.outputs.cache-matched-key != steps.gems-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/softmax-product-gems
+          key: ${{ steps.gems-cache.outputs.cache-primary-key }}
+      - name: Save Swift compilation CAS and Xcode packages
+        if: github.event_name != 'pull_request' && steps.swift-cache.outputs.cache-matched-key != steps.swift-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/swift-cas
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
+      - name: Save pinned header generator (cbindgen 0.29.2)
+        if: needs.changes.outputs.xcframework == 'true' && github.event_name != 'pull_request' && steps.cbindgen-cache.outputs.cache-matched-key != steps.cbindgen-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/cbindgen
+          key: ${{ steps.cbindgen-cache.outputs.cache-primary-key }}
   macos-app-release:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
@@ -467,6 +517,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Detect Swift/Xcode toolchain and compilation cache support
         id: toolchain
         run: |
@@ -491,12 +543,14 @@ jobs:
             echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
           } >> "$GITHUB_ENV"
       - name: Cache Ruby gems
-        uses: actions/cache@v4
+        id: gems-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/softmax-product-gems
           key: macos-app-release-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
       - name: Cache Swift compilation CAS and Xcode packages
-        uses: actions/cache@v4
+        id: swift-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/swift-cas
@@ -514,6 +568,7 @@ jobs:
         with:
           shared-key: macos-app-release-v1
           workspaces: . -> target
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Test dev identity pinning and hub helper packaging
         run: |
           set -euo pipefail
@@ -622,6 +677,23 @@ jobs:
           name: Softmax-macOS
           path: apps/softmax-mac/Softmax.app.zip
           if-no-files-found: error
+      # Pull requests only restore: their caches are unreadable elsewhere and
+      # evict main's. These saves run last, and only after every step passed.
+      - name: Save Ruby gems
+        if: github.event_name != 'pull_request' && steps.gems-cache.outputs.cache-matched-key != steps.gems-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/softmax-product-gems
+          key: ${{ steps.gems-cache.outputs.cache-primary-key }}
+      - name: Save Swift compilation CAS and Xcode packages
+        if: github.event_name != 'pull_request' && steps.swift-cache.outputs.cache-matched-key != steps.swift-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/swift-cas
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
   macos-snapshots:
     needs: [changes]
     if: >-
@@ -639,6 +711,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Detect Swift/Xcode toolchain and compilation cache support
         id: toolchain
         run: |
@@ -649,7 +723,8 @@ jobs:
           hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
           echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Cache Swift compilation CAS and Xcode packages
-        uses: actions/cache@v4
+        id: swift-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             apps/softmax-mac/build/CompilationCache.noindex
@@ -663,7 +738,8 @@ jobs:
       # Restore only for the same package sources: an app build on top of an older
       # package's products can read that package's stale module and fail to compile.
       - name: Cache hosted GUI DerivedData and SwiftPM
-        uses: actions/cache@v4
+        id: gui-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             apps/softmax-mac/build/Build
@@ -679,6 +755,7 @@ jobs:
         with:
           shared-key: macos-snapshots-v1
           workspaces: . -> target
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build mock peer and real speech fixture for GUI qualification
         run: |
           set -euo pipefail
@@ -762,3 +839,22 @@ jobs:
             apps/softmax-mac/build/DesignSnapshots
             apps/softmax-mac/build/DesignComparisons
           if-no-files-found: error
+      # Pull requests only restore: their caches are unreadable elsewhere and
+      # evict main's. These saves run last, and only after every step passed.
+      - name: Save Swift compilation CAS and Xcode packages
+        if: github.event_name != 'pull_request' && steps.swift-cache.outputs.cache-matched-key != steps.swift-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
+      - name: Save hosted GUI DerivedData and SwiftPM
+        if: github.event_name != 'pull_request' && steps.gui-cache.outputs.cache-matched-key != steps.gui-cache.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            apps/softmax-mac/build/Build
+            apps/softmax-mac/build/ModuleCache.noindex
+            apps/softmax-mac/.build-arm64
+          key: ${{ steps.gui-cache.outputs.cache-primary-key }}
