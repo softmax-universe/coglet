@@ -105,7 +105,6 @@ pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>)
         } else {
             match target {
                 "minecraft" => "Minecraft",
-                "computer" => "macOS Desktop",
                 _ => target,
             }
         }
@@ -121,22 +120,6 @@ pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>)
                 "block", "blocks", "clear", "dig", "mine", "chop", "cut", "build", "place",
                 "craft", "follow", "stop", "come", "house", "wall", "roof", "bridge", "chest",
                 "torch", "stone", "dirt", "grass", "water", "lava", "plot",
-            ]
-        }
-        "computer" => {
-            context.entities = vec!["Babybear".into(), "Softmax".into()];
-            &[
-                "window",
-                "active window",
-                "screen",
-                "overlay",
-                "card",
-                "image",
-                "clear overlay",
-                "open file",
-                "Safari",
-                "Finder",
-                "Terminal",
             ]
         }
         _ => &[],

@@ -149,6 +149,7 @@ fn turn_modality_grounds_only_system_and_preserves_raw_dialogue() {
                         "do not claim perception of raw tone, pitch, or ambient background noise"
                     ));
                     assert!(!system.contains("user typed this turn"));
+                    assert!(system.contains("The transcript is exactly as heard"));
                 }
                 TurnModality::Text => {
                     assert!(system.contains("user typed this turn on their Mac"));
