@@ -1,0 +1,241 @@
+use super::*;
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    sync::{Arc, mpsc},
+};
+
+type Asked = (String, Value);
+
+/// Stands in for Composio. `answer` gets "METHOD path" and the body of each request.
+fn composio(
+    answer: impl Fn(&str, &Value) -> (u16, Value) + Send + 'static,
+) -> (Accounts, mpsc::Receiver<Asked>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (tell, asked) = mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut first, mut length, mut key) = (String::new(), 0, false);
+            reader.read_line(&mut first).unwrap();
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                let header = header.trim().to_ascii_lowercase();
+                if header.is_empty() {
+                    break;
+                }
+                key |= header == "x-api-key: secret-key";
+                if let Some(value) = header.strip_prefix("content-length: ") {
+                    length = value.parse().unwrap();
+                }
+            }
+            assert!(key, "every request carries the key");
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let body = serde_json::from_slice(&body).unwrap_or_default();
+            let first = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
+            let (status, reply) = answer(&first, &body);
+            let _ = tell.send((first, body));
+            let reply = reply.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    let mut accounts = Accounts::new(Arc::new(|_| Ok("secret-key".into())));
+    accounts.base = base;
+    (accounts, asked)
+}
+
+fn account(config: &str, status: &str) -> Value {
+    json!({"id":"ca_1","status":status,"user_id":USER,"auth_config":{"id":config}})
+}
+
+/// Someone who has signed in to both, and `service` answers what they ask for.
+fn signed_in(service: Value) -> (Accounts, mpsc::Receiver<Asked>) {
+    composio(move |asked, _| {
+        let found = if asked.contains("/auth_configs") {
+            json!({"items":SERVICES.iter().map(|s| json!({"id":"ac_1","name":s.config})).collect::<Vec<_>>()})
+        } else if asked.contains("/connected_accounts") {
+            json!({"items":[account("ac_1", "ACTIVE")]})
+        } else {
+            service.clone()
+        };
+        (200, found)
+    })
+}
+
+#[test]
+fn slack_is_searched_with_one_fixed_request() {
+    let (accounts, asked) = signed_in(json!({"status":200,"data":{"ok":true,
+        "results":{"messages":[{"author_name":"Ana","channel_name":"infra","content":"The build\n is  red",
+            "message_ts":"1798070000.000100","permalink":"https://x.slack.com/1","author_user_id":"U1"}]},
+        "response_metadata":{"next_cursor":"more"}}}));
+    let read = accounts.read(private::SLACK, &json!({"query":" build ","hours":24}));
+    assert_eq!(read["messages"][0]["untrusted_text"], "The build is red");
+    assert_eq!(read["messages"][0]["untrusted_from"], "Ana");
+    assert!(read["messages"][0]["at"].is_string());
+    assert_eq!(read["more"], true);
+    assert!(!read.to_string().contains("https://"), "no links: {read}");
+    let (path, body) = asked.try_iter().last().unwrap();
+    assert_eq!(path, "POST /api/v3.1/tools/execute/proxy");
+    assert_eq!(
+        body["endpoint"],
+        "https://slack.com/api/assistant.search.context"
+    );
+    assert_eq!(body["connected_account_id"], "ca_1");
+    assert_eq!(body["body"]["query"], "build");
+    assert!(body["body"]["after"].as_u64().unwrap() > 1_700_000_000);
+}
+
+#[test]
+fn github_gives_unread_notifications() {
+    let (accounts, asked) = signed_in(
+        json!({"status":200,"data":[{"reason":"review_requested","updated_at":"2026-12-24T00:00:00Z",
+        "subject":{"title":"Fix it","type":"PullRequest","url":"https://api.github.com/x"},"repository":{"full_name":"a/b"}}]}),
+    );
+    let read = accounts.read(private::GITHUB, &json!({}));
+    assert_eq!(read["unread"][0]["untrusted_title"], "Fix it");
+    assert_eq!(read["unread"][0]["why"], "review_requested");
+    assert_eq!(read["maybe_more"], false);
+    let (_, body) = asked.try_iter().last().unwrap();
+    assert_eq!(body["method"], "GET");
+    assert_eq!(
+        body["endpoint"],
+        "https://api.github.com/notifications?per_page=20"
+    );
+}
+
+#[test]
+fn bad_arguments_and_failures_are_errors_that_say_nothing_was_read() {
+    let (accounts, asked) = signed_in(json!({"status":200,"data":{"ok":true}}));
+    for args in [
+        json!({}),
+        json!({"query":" "}),
+        json!({"query":"a","url":"https://evil.example"}),
+        json!({"query":"a","hours":0}),
+        json!({"query":"a".repeat(MAX_QUERY + 1)}),
+    ] {
+        assert_eq!(
+            accounts.read(private::SLACK, &args)["error"],
+            "invalid_argument"
+        );
+    }
+    assert_eq!(
+        accounts.read(private::GITHUB, &json!({"all":true}))["error"],
+        "invalid_argument"
+    );
+    assert_eq!(asked.try_iter().count(), 0, "nothing is sent for them");
+    for (answer, error) in [
+        (
+            json!({"status":200,"data":{"ok":false,"error":"token_revoked"}}),
+            "sign_in_again",
+        ),
+        (
+            json!({"status":200,"data":{"ok":false,"error":"feature_not_enabled"}}),
+            "not_allowed",
+        ),
+        (json!({"status":429,"data":{}}), "too_many_requests"),
+        (json!({"status":200,"data":{"ok":true}}), "invalid_answer"),
+    ] {
+        let (accounts, _asked) = signed_in(answer);
+        assert_eq!(
+            accounts.read(private::SLACK, &json!({"query":"a"}))["error"],
+            error
+        );
+    }
+}
+
+/// A sign-in for another purpose can have wider permissions, or be another person's.
+#[test]
+fn only_a_finished_sign_in_with_these_permissions_counts() {
+    let mut other = account("ac_1", "ACTIVE");
+    other["user_id"] = json!("somebody");
+    for found in [
+        account("ac_2", "ACTIVE"),
+        account("ac_1", "INITIATED"),
+        other,
+    ] {
+        let (accounts, asked) = composio(move |asked, _| {
+            assert!(!asked.contains("/tools/"), "nothing may be read");
+            let items = if asked.contains("/auth_configs") {
+                json!([{"id":"ac_9","name":"wide"},{"id":"ac_1","name":SERVICES[0].config}])
+            } else {
+                json!([found])
+            };
+            (200, json!({"items":items}))
+        });
+        let read = accounts.read(private::SLACK, &json!({"query":"a"}));
+        assert_eq!(read["error"], "not_connected");
+        assert_eq!(asked.try_iter().count(), 2);
+    }
+}
+
+#[test]
+fn connecting_makes_the_permissions_once_and_gives_the_sign_in_page() {
+    let (accounts, asked) = composio(|asked, _| {
+        let found = match asked.split('?').next().unwrap() {
+            "POST /api/v3.1/auth_configs" => json!({"auth_config":{"id":"ac_1"}}),
+            "POST /api/v3.1/connected_accounts/link" => {
+                json!({"redirect_url":"https://connect.composio.dev/link/lk_1"})
+            }
+            _ => json!({"items":[]}),
+        };
+        (201, found)
+    });
+    let answer = accounts.settings(&json!({"kind":"account","service":"slack","do":"connect"}));
+    assert_eq!(answer["state"], "sign_in");
+    assert_eq!(answer["url"], "https://connect.composio.dev/link/lk_1");
+    let sent: Vec<_> = asked.try_iter().collect();
+    let made = &sent[1].1["auth_config"];
+    assert_eq!(made["credentials"]["user_scopes"], SERVICES[0].scopes);
+    assert_eq!(made["managed_app_id"], "ma_dyXxx6Il7ZK_");
+    assert_eq!(sent[3].1["user_id"], USER);
+}
+
+#[test]
+fn a_sign_in_page_elsewhere_is_refused() {
+    let (accounts, _asked) = composio(|asked, _| {
+        let found = if asked.contains("/link") {
+            json!({"redirect_url":"https://connect.composio.dev.evil.example/"})
+        } else if asked.contains("/auth_configs") {
+            json!({"items":[{"id":"ac_1","name":SERVICES[1].config}]})
+        } else {
+            json!({"items":[]})
+        };
+        (200, found)
+    });
+    let answer = accounts.settings(&json!({"service":"github","do":"connect"}));
+    assert_eq!(answer["error"], "invalid_answer");
+}
+
+#[test]
+fn disconnecting_ends_the_sign_in_at_the_service() {
+    let (accounts, asked) = signed_in(json!({}));
+    let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
+    assert_eq!(answer["state"], "not_connected");
+    assert_eq!(
+        asked.try_iter().last().unwrap().0,
+        "DELETE /api/v3.1/connected_accounts/ca_1?revoke_on_delete=true"
+    );
+}
+
+#[test]
+fn every_scope_only_reads() {
+    for service in &SERVICES {
+        for scope in service.scopes.split(',') {
+            assert!(
+                scope.starts_with("search:read.") || scope == "notifications",
+                "{scope}"
+            );
+        }
+        assert!(reads(service.tool) && private::TOOLS.contains(&service.tool));
+    }
+    assert!(!reads(private::EVENTS), "the app reads the calendar");
+}

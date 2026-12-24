@@ -270,13 +270,15 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
 | `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
 | `calendar.events` | optional `from` and `to` (local `YYYY-MM-DDTHH:MM:SS`, at most 31 days, default the next 7 days) | `{now, from, to, events: [{untrusted_title, start, end}]}`, an all-day event with `all_day`, `first_day` and `last_day` instead; past 25 events, `left_out`; `{error: "NotAllowedYet"}`, `"NotAllowed"`, `"InvalidTime"` or `"InvalidRange"` |
+| `slack.search` | `query` (<= 500 B), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
+| `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
   `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`,
-  `calendar.events` with `calendar`. The bridge re-reads the catalog at
+  `calendar.events` with `calendar`, `slack.search` with `slack`, `github.notifications` with `github`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -354,13 +356,35 @@ Calendar app. It only reads.
   `com.apple.security.personal-information.calendars` in its signature, because it uses the hardened runtime.
 - **Strangers can write a title** by sending an invitation. The key starts with `untrusted_`, the text is
   cut to 200 characters on one line, and once a turn has read events the hub refuses everything except
-  the calendar and setting and listing reminders (`calendar::allowed_after`). So a title cannot make that
+  the calendar, connected accounts, and setting and listing reminders (`private::allowed_after`). So a title cannot make that
   turn open or show an address that carries other titles. Later turns are not covered: the answer stays in the
   short conversation history, and a title saved as a reminder comes back when reminders are listed.
 - **The conversation log** keeps only the size of the events and of what follows from them, like visited pages.
 - **Shared conversations.** If the person shares conversations with their cogent, an answer about the
   calendar is shared like any other.
 - Not yet: adding events, places and guests, and a warning before a meeting starts.
+
+## Connected accounts (`slack` and `github`, kind `adapter`)
+
+Built-in plugins, **off by default**, that answer questions from the person's own accounts. They only read.
+
+- **Two steps.** Switching one on offers its tool. It reads nothing until the person has also pressed Connect in
+  Settings and signed in, in their browser. The app opens only `https://connect.composio.dev/` pages, and only
+  after that press.
+- **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
+  but the hub never passes the call on. It checks the switch again before each read.
+- **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
+  Composio project from `token-broker` (`user/composio-softmax-acceptance`). Every Mac with that key uses the same
+  sign-ins, so Disconnect ends one for all of them, and at the service.
+- **Why it cannot write.** Each tool is one fixed request in the code. The model gives only the search words and
+  hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
+  `notifications`. GitHub's `notifications` also allows marking them read, which nothing here does. A sign-in made
+  with other permissions, or for another user of the project, is never used.
+- **Strangers can write a message or a title.** The same rules as for the calendar apply: `untrusted_` keys, short
+  single lines, and no web, cards or other tools for the rest of a turn that has read any. The conversation log keeps
+  only sizes. Answers stay in the short conversation history, and are shared if the person shares conversations.
+- Slack's search cannot tell which messages are unread, and some workspaces do not allow it.
+- Not yet: Gmail. Composio's own Google app offers no read-only permission.
 
 ## Non-goals
 

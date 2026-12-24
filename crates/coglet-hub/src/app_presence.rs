@@ -1,4 +1,5 @@
 //! Host-owned Face and application-domain presence orchestration.
+mod accounts;
 mod backend;
 mod bridge;
 mod chrome;

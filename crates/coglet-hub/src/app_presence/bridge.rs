@@ -1,5 +1,5 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
-use super::{AppPresenceBackend, MatchRule, socket};
+use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -47,14 +47,16 @@ struct Peer {
 }
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
+    pub(super) accounts: Arc<Accounts>,
     peers: Mutex<BTreeMap<String, Arc<Peer>>>,
     lifecycle: tokio::sync::Mutex<()>,
     next: std::sync::atomic::AtomicU64,
 }
 impl Bridge {
-    pub fn new(backend: Arc<AppPresenceBackend>) -> Arc<Self> {
+    pub fn new(backend: Arc<AppPresenceBackend>, accounts: Arc<Accounts>) -> Arc<Self> {
         Arc::new(Self {
             backend,
+            accounts,
             peers: Mutex::new(BTreeMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
             next: std::sync::atomic::AtomicU64::new(1),
@@ -67,6 +69,11 @@ impl Bridge {
             .get("computer")
             .map(|p| p.catalog.clone())
             .ok_or_else(|| "Computer disconnected".into())
+    }
+    /// Whether the app offers this tool now. It stops as soon as the person switches it off.
+    pub fn offers(&self, tool: &str) -> bool {
+        self.catalog()
+            .is_ok_and(|catalog| catalog.iter().any(|entry| entry["name"] == tool))
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
@@ -157,6 +164,17 @@ impl Bridge {
             socket::write(&mut stream, &cohort)
                 .await
                 .map_err(|_| "cohort write failed")?;
+            return Ok(());
+        }
+        // Settings asks about an account, or to sign in or out. That registers nothing either.
+        if raw["kind"] == "account" {
+            let accounts = self.accounts.clone();
+            let answer = tokio::task::spawn_blocking(move || accounts.settings(&raw))
+                .await
+                .map_err(|_| "account worker failed")?;
+            socket::write(&mut stream, &answer)
+                .await
+                .map_err(|_| "account write failed")?;
             return Ok(());
         }
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
