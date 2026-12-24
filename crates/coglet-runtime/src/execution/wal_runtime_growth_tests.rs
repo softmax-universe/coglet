@@ -209,6 +209,41 @@ fn detached_steps_keep_only_the_newest_record_in_memory() {
     }
 }
 
+/// Only Surface01 adopts a detached step on its live prefix. Every other profile,
+/// like a database commit, replays the journal, and must not write the history it
+/// replayed to the scratch file again: that grows it quadratically.
+#[cfg(all(unix, feature = "native-engine"))]
+#[test]
+fn replayed_steps_add_a_bounded_amount_to_the_scratch_file() {
+    let mut setup = large_code_setup(1024);
+    setup["contract_profile"] = json!(crate::ContractProfile::Surface02);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let service = RuntimeService::open(&path, &setup, 512).unwrap();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(service));
+    let mut written = Vec::new();
+    for step in 0..24u64 {
+        let mut event = setup["inputs"]["events"][0].clone();
+        event["seq"] = json!(step);
+        event["correlation_id"] = json!(format!("{step:032x}"));
+        let mut locked = shared.lock().unwrap();
+        locked.enqueue(event).unwrap();
+        let run = locked.prepare_detached(&setup["inputs"]).unwrap().unwrap();
+        drop(locked);
+        let engine = &mut MockEngine::new(setup["guest_script"].clone());
+        RuntimeService::execute_detached(&shared, run, engine, &|f| f(), &|_, _| Ok(())).unwrap();
+        let mut locked = shared.lock().unwrap();
+        locked.detached_execution = false;
+        assert_eq!(locked.state.runtime.records.resident_rows(), 1);
+        assert_eq!(locked.state.runtime.records(), locked.records());
+        written.push(locked.store.spill().unwrap().written_bytes());
+    }
+    let early = written[7] - written[3];
+    let late = written[23] - written[19];
+    println!("scratch bytes per four steps: early {early}, late {late}");
+    assert!(late < early * 3 / 2, "early {early}, late {late}");
+}
+
 /// A step must not store the installed code again, for small guests either:
 /// full frames cost a 100 KiB guest about 1.7 MB per step.
 #[test]
