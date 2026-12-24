@@ -158,6 +158,6 @@ state is refused, not reset. A nontransactional host is not a supported runner.
 The test native overlay models that contract; the compiled replay uses the
 existing restricted WASI harness, with no ambient filesystem access.
 
-There is no automatic hub subscription, automatic summarization, cross-coglet private
-sharing, runtime trace extension or deployment. SDK Trace and its digests are
+There is no automatic hub subscription, automatic summarization, automatic
+cross-coglet private sharing (a sender chooses the facts it reports), runtime trace extension or deployment. SDK Trace and its digests are
 component data and accidental-drift checks, not runtime-journal authentication.
