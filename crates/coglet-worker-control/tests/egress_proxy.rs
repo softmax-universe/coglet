@@ -132,7 +132,7 @@ fn allowlisted_connect_tunnels_bytes_and_audits_allow() {
 #[test]
 fn non_allowlisted_destination_is_refused_without_dialling() {
     let (port, accepted) = counting_listener();
-    let guard = Arc::new(open_guard(port + 1)); // different port: not allowlisted
+    let guard = Arc::new(open_guard(port ^ 1)); // different port: not allowlisted
     let (mut w, h) = serve(guard.clone(), quick());
     w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
         .unwrap();
