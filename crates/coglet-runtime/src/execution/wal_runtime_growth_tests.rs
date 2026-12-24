@@ -196,6 +196,8 @@ fn detached_steps_keep_only_the_newest_record_in_memory() {
         event["seq"] = json!(step);
         event["correlation_id"] = json!(format!("{step:032x}"));
         let mut locked = shared.lock().unwrap();
+        let reads = |s: &RuntimeService| s.store.spill().unwrap().reads();
+        let before = reads(&locked);
         locked.enqueue(event).unwrap();
         let run = locked.prepare_detached(&setup["inputs"]).unwrap().unwrap();
         drop(locked);
@@ -205,16 +207,14 @@ fn detached_steps_keep_only_the_newest_record_in_memory() {
         locked.detached_execution = false;
         assert_eq!(locked.state.runtime.records.resident_rows(), 1);
         // Surface01 adopts the step without reading history back.
-        assert_eq!(locked.store.spill().unwrap().reads(), 0);
+        assert_eq!(reads(&locked), before);
         #[cfg(feature = "private-ownership-foundation")]
         {
             locked.private_unclassified_export_gate().unwrap();
-            assert_eq!(locked.store.spill().unwrap().reads(), 0);
+            assert_eq!(reads(&locked), before);
         }
         assert_eq!(locked.records().len() as u64, step + 1);
         assert_eq!(locked.state.runtime.records(), locked.records());
-        // The comparison above read history back; count the next step alone.
-        break_reads(&locked);
     }
 }
 

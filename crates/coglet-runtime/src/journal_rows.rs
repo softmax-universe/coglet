@@ -186,6 +186,8 @@ impl Rows {
 pub(crate) struct Spill {
     wal: PathBuf,
     disk: Mutex<Disk>,
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default)]
@@ -194,8 +196,6 @@ struct Disk {
     end: u64,
     /// Last written version of each file, so unchanged files are written once.
     written: BTreeMap<String, (Arc<Value>, Span)>,
-    #[cfg(test)]
-    reads: u64,
 }
 
 impl Spill {
@@ -203,6 +203,8 @@ impl Spill {
         Self {
             wal: wal.to_owned(),
             disk: Default::default(),
+            #[cfg(test)]
+            reads: Default::default(),
         }
     }
 
@@ -215,7 +217,7 @@ impl Spill {
     /// Reads from the scratch file so far.
     #[cfg(test)]
     pub(crate) fn reads(&self) -> u64 {
-        self.disk.lock().unwrap_or_else(PoisonError::into_inner).reads
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn write(&self, (head, snapshots): &Data) -> Option<Stored> {
@@ -244,11 +246,11 @@ impl Spill {
     }
 
     fn read(&self, offset: u64, length: u32) -> Vec<u8> {
-        #[allow(unused_mut)]
         let mut disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
         #[cfg(test)]
         {
-            disk.reads += 1;
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let file = disk.file.as_ref().expect("written rows have a file");
         let mut bytes = vec![0; length as usize];
