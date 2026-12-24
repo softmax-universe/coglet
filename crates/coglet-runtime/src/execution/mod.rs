@@ -254,8 +254,8 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
                 .as_ref()
                 .map_or(0, |s| s.changes.len()),
         );
-        self.store.commit(
-            &serde_json::to_value(intent).map_err(|e| e.to_string())?,
+        self.store.commit_owned(
+            serde_json::to_value(intent).map_err(|e| e.to_string())?,
             None,
         )?;
         self.entered = Some(inputs.clone());

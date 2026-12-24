@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
+use std::borrow::Cow;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},

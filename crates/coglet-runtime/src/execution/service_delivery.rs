@@ -106,8 +106,8 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let ordinal = next.router.enqueue(event.clone())?;
         Self::route_local_mail(&mut next, ordinal, &event)?;
-        self.store.commit(
-            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+        self.store.commit_owned(
+            serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,
         )?;
         self.state = next;
@@ -323,8 +323,11 @@ impl RuntimeService {
                 self.store
                     .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
             } else {
-                self.store
-                    .commit_with_logs_validated(&state, Some(&result["journal"]), &logs)?;
+                self.store.commit_with_logs_validated(
+                    std::borrow::Cow::Owned(state),
+                    Some(&result["journal"]),
+                    &logs,
+                )?;
             }
             Ok(result)
         })();
@@ -391,14 +394,19 @@ impl RuntimeService {
         }
         // Stamped under the service lock; see `stage_inbox`.
         let now = now.max(self.state.runtime.time);
-        let mut next = self.state.clone();
-        let mut due: Vec<_> = next
+        let mut due: Vec<_> = self
+            .state
             .runtime
             .pending_timers
             .values()
             .filter(|timer| timer["at"].as_u64().unwrap() <= now)
             .cloned()
             .collect();
+        // Most steps have no due timer; do not copy the retained state for them.
+        if due.is_empty() {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
         due.sort_by_key(|timer| {
             (
                 timer["at"].as_u64().unwrap(),
