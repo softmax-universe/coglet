@@ -337,9 +337,9 @@ impl Runtime {
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
                                 if let Some((text, reply)) = completed {
-                                    // Cogora can't forget. So what the app's own log hides doesn't go there, nor does
+                                    // Cogora can't forget. So what the app's own log hides and talk of a password don't go there, nor does
                                     // an answer that can still repeat it from the conversation.
-                                    let private = log.read_private();
+                                    let private = log.read_private() || [&text, &reply].into_iter().any(|t| super::turn_log::names_secret(t));
                                     let withheld = private || private_before;
                                     if let Some(cogent) = cogent.filter(|_| !withheld) {
                                         // An app that starts again may use a turn's id again.

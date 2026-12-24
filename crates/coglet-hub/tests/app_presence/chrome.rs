@@ -328,24 +328,40 @@ async fn naming_chrome_beats_the_game_in_front() {
     let done = json!({"choices":[{"message":{"role":"assistant","content":"The clinic."}}]});
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "private").await, "The clinic.");
-    for n in 1..=9 {
-        let turn = format!("after-{n}");
-        say(&mut c, &turn, &format!("Chrome {n}")).await;
-        screen(&mut app).await;
-        let (stream, seen) = request(&llm, "/v1/chat/completions").await;
-        let remembers = seen["messages"].to_string().contains("The clinic.");
-        assert_eq!(remembers, n < 9, "{n}");
-        let done = json!({"choices":[{"message":{"role":"assistant","content":"Yes."}}]});
-        response(stream, "application/json", done.to_string().as_bytes()).await;
-        assert_eq!(finish(&mut c, &turn).await, "Yes.");
-    }
-    for _ in 0..100 {
-        if heard().len() > 3 {
-            break;
+    // Nor of one that talks about a password, which can be said in more ways than are found.
+    for (told, private) in [(3, "The clinic."), (4, "hunter2")] {
+        if told == 4 {
+            say(
+                &mut c,
+                "secret",
+                "Chrome asks, it's, um, hunter2, the password",
+            )
+            .await;
+            screen(&mut app).await;
+            let (stream, _) = request(&llm, "/v1/chat/completions").await;
+            let done = json!({"choices":[{"message":{"role":"assistant","content":"Thanks."}}]});
+            response(stream, "application/json", done.to_string().as_bytes()).await;
+            assert_eq!(finish(&mut c, "secret").await, "Thanks.");
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        for n in 1..=9 {
+            let (turn, said) = (format!("after-{told}-{n}"), format!("Chrome {told} {n}"));
+            say(&mut c, &turn, &said).await;
+            screen(&mut app).await;
+            let (stream, seen) = request(&llm, "/v1/chat/completions").await;
+            let remembers = seen["messages"].to_string().contains(private);
+            assert_eq!(remembers, n < 9, "{said}");
+            let done = json!({"choices":[{"message":{"role":"assistant","content":"Yes."}}]});
+            response(stream, "application/json", done.to_string().as_bytes()).await;
+            assert_eq!(finish(&mut c, &turn).await, "Yes.");
+        }
+        for _ in 0..100 {
+            if heard().len() > told {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(heard()[told..], [pair(&format!("Chrome {told} 9"), "Yes.")]);
     }
-    assert_eq!(heard()[3..], [pair("Chrome 9", "Yes.")]);
 
     // Without Chrome control in the app, the game keeps the request.
     drop(app);
@@ -392,12 +408,12 @@ async fn naming_chrome_beats_the_game_in_front() {
             .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
             .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
             .collect();
-        if turns.len() == 15 {
+        if turns.len() == 25 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(turns.len(), 15);
+    assert_eq!(turns.len(), 25);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];

@@ -83,11 +83,16 @@ controls for cogents refuse to turn it. A change restarts the app's router, so i
 within seconds; an answer that is being sent at that moment can still arrive. Only the app's own
 computer conversation is shared, not those of apps with a coglet of their own, such as Minecraft.
 
-**What the app's own log hides is not shared either.** A turn that read calendar events, a Slack,
-GitHub or Gmail account, browsing history or cookies stays on the Mac, question and answer. So do
-the eight turns after it, because the app still remembers the first one then and can repeat it. The app's own conversation keeps all
-of them. This is a rule about turns, not about words: what the app repeats even later, or a
-reminder that the person made from an event, is shared like anything else.
+**What the app's own log hides is not shared either.** A turn that used the app's tools for calendar
+events, a Slack, GitHub or Gmail account, browsing history or cookies stays on the Mac, question
+and answer, also when the tool failed. So does a turn that talks about a password, PIN, key or the
+like, because people say those in more ways than the app can find and take out. So do the eight
+turns after any of these, because the app still remembers the first one then and can repeat it. The
+app's own conversation keeps all of them.
+
+This is a rule about turns, not about words. What the app repeats even later, or a reminder that the
+person made from an event, is shared like anything else. So is what it read on a web page, also when
+that page is Gmail or Slack, and a password that nobody called one.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
 page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about
