@@ -145,7 +145,7 @@ impl Rig {
         let binding = SurfaceBinding::new(SURFACE.into(), vec![APP.into()]).unwrap();
         let mut link = SurfaceSession::with_service(binding, service.clone()).unwrap();
         let entry = |name: &str, events: Value, actions: Value, schema: &str| {
-            let uri = format!("https://example.invalid/grounding/1#{schema}");
+            let uri = format!("https://softmax.com/schemas/grounding/v1#grounding-{schema}");
             json!({"name":name,"events":events,"reads":[],"actions":actions,
                 "exclusive":[],"schemas":{name:uri}})
         };

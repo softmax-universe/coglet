@@ -6,13 +6,13 @@
     "grounding.report": []
   },
   "schemas": {
-    "https://example.invalid/grounding/1#answer": "answer-event",
-    "https://example.invalid/grounding/1#report": "report",
-    "https://example.invalid/grounding/1#empty": "empty"
+    "https://softmax.com/schemas/grounding/v1#grounding-answer": "answer-event",
+    "https://softmax.com/schemas/grounding/v1#grounding-report": "report",
+    "https://softmax.com/schemas/grounding/v1#grounding-empty": "empty"
   },
   "operations": {
-    "grounding.answer": {"entry":"grounding.answer","direction":"event","input":"https://example.invalid/grounding/1#answer","resources":[],"single_owner":true},
-    "grounding.report": {"entry":"grounding.report","direction":"action","input":"https://example.invalid/grounding/1#report","output":"https://example.invalid/grounding/1#empty","resources":[],"single_owner":true}
+    "grounding.answer": {"entry":"grounding.answer","direction":"event","input":"https://softmax.com/schemas/grounding/v1#grounding-answer","resources":[],"single_owner":true},
+    "grounding.report": {"entry":"grounding.report","direction":"action","input":"https://softmax.com/schemas/grounding/v1#grounding-report","output":"https://softmax.com/schemas/grounding/v1#grounding-empty","resources":[],"single_owner":true}
   },
   "rules": {
     "empty": {"op":"record","fields":[]},
