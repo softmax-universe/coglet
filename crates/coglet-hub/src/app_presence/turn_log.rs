@@ -139,6 +139,12 @@ impl TurnLog {
         let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         body.fields.insert(name.into(), value);
     }
+    /// Whether the turn read private things, so that its answer can repeat them. Once the entry
+    /// is handed over nobody can tell, so that counts as yes.
+    pub fn read_private(&self) -> bool {
+        let body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
+        body.handed_over || body.private_from.is_some() || body.steps.iter().any(reads_private)
+    }
     /// Adds a step, with the time since the turn began.
     pub fn step(&self, kind: &str, value: Value) {
         let mut step = json!({"step": kind, "at_ms": self.0.began.elapsed().as_millis() as u64});
@@ -382,9 +388,8 @@ fn clean(value: Value) -> Value {
     }
 }
 
-/// Takes out anything shaped like a key or token, and what follows a secret's
-/// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
-pub(super) fn scrub(text: &str) -> String {
+/// Whether this word looks like a key or token.
+pub(super) fn shaped(word: &str) -> bool {
     const SHAPES: [&str; 12] = [
         "sk-",
         "sk_",
@@ -399,13 +404,18 @@ pub(super) fn scrub(text: &str) -> String {
         "AIza",
         "eyJ",
     ];
+    word.len() >= 16 && SHAPES.iter().any(|s| word.starts_with(s))
+}
+
+/// Takes out anything shaped like a key or token, and what follows a secret's
+/// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
+pub(super) fn scrub(text: &str) -> String {
     let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '+' | '%');
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
         let (this, tail) = rest.split_at(rest.find(|c| !word(c)).unwrap_or(rest.len()));
-        let shaped = this.len() >= 16 && SHAPES.iter().any(|s| this.starts_with(s));
-        out += if shaped { HIDDEN } else { this };
+        out += if shaped(this) { HIDDEN } else { this };
         // "API key" is two words, and one name.
         let named = secret_name(this)
             || this.eq_ignore_ascii_case("key") && out.to_ascii_lowercase().ends_with("api key");
@@ -675,6 +685,40 @@ mod tests {
             log.set("reply", json!("Next is the clinic"));
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+    }
+
+    #[test]
+    fn a_turn_knows_whether_it_read_private_things() {
+        logged(|logs| {
+            let log = logs.begin("t");
+            log.step("tool", json!({"tool":"reminders.set","result":{"id":1}}));
+            assert!(!log.read_private());
+            log.step("tool", json!({"tool":"calendar.events","result":{}}));
+            assert!(log.read_private());
+            for tool in ["slack.search", "github.notifications", "gmail.search"] {
+                let account = logs.begin(tool);
+                account.step("tool", json!({"tool":tool,"result":{}}));
+                assert!(account.read_private(), "{tool}");
+            }
+
+            let long = logs.begin("u");
+            for _ in 0..200 {
+                long.step(
+                    "chrome",
+                    json!({"tool":"browser.extract","result":"x".repeat(TEXT)}),
+                );
+            }
+            assert!(!long.read_private());
+            long.step(
+                "chrome",
+                json!({"tool":"browser.history","result":"y".repeat(TEXT)}),
+            );
+            assert!(long.read_private(), "a dropped step counts too");
+
+            let late = logs.begin("v");
+            late.0.hand_over("hub_stopped");
+            assert!(late.read_private());
+        });
     }
 
     #[test]
