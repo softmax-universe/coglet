@@ -18,6 +18,11 @@ pub(crate) mod outbound_tests;
 #[cfg(test)]
 #[path = "phase_socket_tests.rs"]
 mod phase_tests;
+#[path = "socket_clock.rs"]
+mod socket_clock;
+#[cfg(test)]
+use socket_clock::TEST_NOW;
+use socket_clock::deadline_now;
 use std::sync::Arc;
 use std::{
     fs,
