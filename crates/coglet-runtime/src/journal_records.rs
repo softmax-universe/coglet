@@ -136,6 +136,7 @@ struct Meta {
     step: Option<u64>,
     aborted: bool,
     /// A committed step of a database coglet.
+    #[cfg(feature = "native-engine")]
     db_committed: bool,
 }
 
@@ -174,6 +175,7 @@ impl Journal {
         Arc::make_mut(&mut self.meta).push(Meta {
             step: record.get("step").and_then(Value::as_u64),
             aborted: record["status"] == "aborted",
+            #[cfg(feature = "native-engine")]
             db_committed: record["status"] == "committed" && record.get("db_after").is_some(),
         });
         self.rows.push(record);
@@ -242,6 +244,7 @@ impl super::DurableStore {
             })
     }
     /// Indices of committed database step records.
+    #[cfg(feature = "native-engine")]
     pub(crate) fn db_committed_indices(&self) -> impl Iterator<Item = usize> + '_ {
         let meta = self.journal.meta.iter().enumerate();
         meta.filter_map(|(index, m)| m.db_committed.then_some(index))
