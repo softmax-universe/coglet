@@ -380,22 +380,18 @@ impl RuntimeService {
     fn receiver_record_bytes(&self, step: u64) -> Result<std::sync::Arc<Vec<u8>>> {
         // DurableStore only appends records; a reopened service starts with an
         // empty cache. Bind to the journal index (steps can repeat after cuts).
-        let (index, record) = self
-            .store
-            .record_heads()
-            .iter()
-            .enumerate()
-            .find(|(_, r)| r["step"].as_u64() == Some(step))
-            .ok_or("not_found")?;
-        if record["version"] == guest_read::VERSION {
-            return Err("permission_denied".into());
-        }
+        let index = self.store.step_indices(step).next().ok_or("not_found")?;
         let mut cache = self
             .receiver_record_cache
             .lock()
             .map_err(|_| "unavailable")?;
         if let Some(cached) = cache.as_ref().filter(|c| c.index == index) {
             return Ok(cached.bytes.clone());
+        }
+        // Only records that passed this were cached.
+        let head = self.store.head(index).ok_or("not_found")?;
+        if head["version"] == guest_read::VERSION {
+            return Err("permission_denied".into());
         }
         *cache = None;
         let record = self.store.record(index).ok_or("not_found")?;

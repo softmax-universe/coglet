@@ -349,12 +349,7 @@ impl RuntimeService {
     pub(super) fn managed_last_step(&self) -> u64 {
         // Router status/receipt steps span code revisions; ABI record steps
         // remain trace-local and restart at zero for each separately pinned code.
-        self.store
-            .record_heads()
-            .iter()
-            .filter(|r| r.get("step").is_some())
-            .count()
-            .saturating_sub(1) as u64
+        self.store.step_count().saturating_sub(1) as u64
     }
 
     pub(super) fn record_operation(
@@ -391,12 +386,7 @@ impl RuntimeService {
     /// Frozen hub-status projection: `step`, `pending`, `error` are wire names
     /// for last committed step, pending mutations and last shared error.
     pub fn managed_status(&self) -> Value {
-        let last = self
-            .store
-            .record_heads()
-            .iter()
-            .rev()
-            .find(|r| r.get("step").is_some());
+        let last = self.store.last_step_head();
         let fault = self
             .state
             .managed
@@ -407,7 +397,8 @@ impl RuntimeService {
         } else if self.state.runtime.unresolved_attempt.is_some() {
             json!({"code":"unavailable","message":"Unresolved engine attempt requires authoritative reconciliation","retryable":false})
         } else {
-            last.and_then(|r| r.pointer("/failure/error"))
+            last.as_ref()
+                .and_then(|r| r.pointer("/failure/error"))
                 .filter(|e| !e.is_null())
                 .cloned()
                 .unwrap_or(Value::Null)

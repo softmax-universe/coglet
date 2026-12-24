@@ -87,11 +87,7 @@ impl RuntimeService {
 
     /// Number of durably failed guest attempts. Supervisor status, not a wire message.
     pub fn failed_attempts(&self) -> usize {
-        self.store
-            .record_heads()
-            .iter()
-            .filter(|r| r["status"] == "aborted")
-            .count()
+        self.store.aborted_count()
     }
 
     /// The authenticated surface/router must have authorized external events
@@ -225,6 +221,7 @@ impl RuntimeService {
         }
         self.require_work_execution_supported()?;
         let mut next = self.state.clone();
+        next.runtime.records.spill_to(self.store.spill());
         let mut inputs = context.clone();
         next.work_attempt_origin = if context["grants"]
             .as_array()
@@ -519,6 +516,7 @@ impl RuntimeService {
             .map(|s| s.changes)
             .unwrap_or_default();
         all_changes.extend_from_slice(changes);
+        next.runtime.records.spill_to(self.store.spill());
         let record = next
             .runtime
             .seal_boundary_inner(trace_id, logical_time, &all_changes)?;

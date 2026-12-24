@@ -292,7 +292,12 @@ impl DurableStore {
             .map_err(|e| e.to_string())?;
         let mut state = None;
         let mut initial_state = None;
-        let mut journal = records::Journal::default();
+        // Read-only inspection writes nothing beside the WAL.
+        let mut journal = if strict {
+            records::Journal::default()
+        } else {
+            records::Journal::beside(path)
+        };
         let mut raw_records: Vec<Option<Vec<u8>>> = Vec::new();
         let mut db_artifacts_hashes = Vec::new();
         let mut previous = Value::Null;

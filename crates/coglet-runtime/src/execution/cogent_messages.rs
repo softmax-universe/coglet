@@ -373,8 +373,7 @@ impl CogentMessages {
         // The WAL keeps the record of every trace segment.
         let emitted = service
             .store
-            .record_heads()
-            .iter()
+            .each_head()
             .rfind(|record| {
                 record["actions"]
                     .as_array()
