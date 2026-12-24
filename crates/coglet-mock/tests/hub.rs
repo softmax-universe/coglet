@@ -5,7 +5,7 @@ use coglet_proto::{
 };
 use iroh::{
     Endpoint, SecretKey,
-    endpoint::{Connection, presets},
+    endpoint::{Connection, ConnectionError, presets},
 };
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -163,7 +163,7 @@ async fn reconnect_recovers_same_identity_without_reusing_invite() -> Result<()>
 async fn revoked_and_unknown_identities_are_refused() -> Result<()> {
     let hub = hub(15).await?;
     let d = device(3).await?;
-    let (_, unknown) = connect(&hub, &d).await?;
+    let (connection, unknown) = connect(&hub, &d).await?;
     assert_eq!(
         unknown.request(enroll(None, 1)).await?["error"]["code"],
         "unauthenticated"
@@ -174,7 +174,18 @@ async fn revoked_and_unknown_identities_are_refused() -> Result<()> {
         "reply"
     );
     hub.kernel().revoke_peer(d.id()).await?;
-    assert_ne!(unknown.request(health(&d)).await?["type"], "reply");
+    // Revocation evicts the live session: a request may lose its connection or
+    // be refused, but it is never served, and the hub closes with its reason.
+    if let Ok(response) = unknown.request(health(&d)).await {
+        assert_ne!(response["type"], "reply");
+    }
+    match tokio::time::timeout(Duration::from_secs(3), connection.closed()).await? {
+        ConnectionError::ApplicationClosed(close) => {
+            assert_eq!(close.error_code, 2u32.into());
+            assert_eq!(&close.reason[..], b"peer revoked");
+        }
+        other => panic!("revoked connection ended without eviction: {other}"),
+    }
     let (_, fresh) = connect(&hub, &d).await?;
     assert_eq!(
         fresh.request(enroll(None, 3)).await?["error"]["code"],
