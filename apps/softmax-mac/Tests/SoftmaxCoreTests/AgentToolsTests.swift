@@ -49,7 +49,7 @@ import XCTest
                            MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
-        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music,
+        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         calendar: CalendarCore(reader: FakeCalendar()),
                                         computers: store, isEnabled: { registry.isEnabled($0) })
@@ -70,11 +70,11 @@ import XCTest
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
-        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control",
+        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control", "music.play",
                                          "reminders.set", "reminders.list", "reminders.cancel"])
         rig.registry.setEnabled(false, id: RemindersCore.pluginID)
         rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
-        XCTAssertEqual(names(rig), ["screen_share.connect", "music.now_playing", "music.control"])
+        XCTAssertEqual(names(rig), ["screen_share.connect", "music.now_playing", "music.control", "music.play"])
         rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)

@@ -266,6 +266,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
+| `music.play` | `query` (<= 200 B), `kind` (`track`\|`album`\|`artist`\|`playlist`) | the same for Spotify, with `found: {kind, untrusted_name, untrusted_by}`; `{error: "NotOpen"}`, `"SignedOut"`, `"NotFound"`, `"NotStarted"` or `"Refused"` |
 | `reminders.set` | `text` (<= 200 B), and one of `in_seconds` (1 second to 366 days) or `at` (local `YYYY-MM-DDTHH:MM:SS`) | `{id, text, due}`; `{error: "InThePast"}`, `"InvalidTime"` or `"TextTooLong"`; at 50 waiting: `{error: "TooMany"}` |
 | `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
 | `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
@@ -308,7 +309,7 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
 - **One fixed script.** `MusicScript` (`SoftmaxCore/Plugins/MusicControl.swift`) runs through
   `osascript` in the bounded process that `macos.script` uses. The model picks an action and a
   player from closed lists. Bundle IDs and the script are constants, and argv holds only a fixed
-  word and a checked number.
+  word, a checked number and a checked Spotify address.
 - **Consent is macOS's.** The first call to a player shows the system's Automation prompt for
   Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
   After a No, macOS does not ask again, so the Plugins page names the refused player and opens the
@@ -318,10 +319,21 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   answers. A tie goes to Spotify. If the other one could not be reached and nothing is known to be
   playing, the result carries a `note` that it may be the one playing.
 - Track names come from whoever published them, so their keys start with `untrusted_`. They are cut
-  to 200 characters on one line. After a web page has been read in a turn, both tools are refused,
+  to 200 characters on one line. After a web page has been read in a turn, these tools are refused,
   like the other Mac tools.
-- Not yet: playing a named song, artist or playlist. Spotify's script interface plays only a
-  known track address, so finding one needs its web API and a sign-in.
+- **Playing by name is Spotify only.** `music.play` asks Spotify's Web API for the best match and hands
+  its address to the script, so the sound comes from the Spotify app. For a playlist, the person's own
+  come first (up to 200). Lookup and playing share 12 seconds.
+- **Signing in.** On the Plugins page, the person gives the client ID of their own app at
+  developer.spotify.com and signs in on Spotify's page in the browser (Authorization Code with PKCE, so
+  there is no secret). The browser returns to a random port on 127.0.0.1. Spotify accepts any port
+  there when the path matches a registered one, `/spotify/callback`. Softmax asks only to read the
+  person's playlists. The refresh token stays in this Mac's Keychain, and signing out deletes it.
+  Spotify ends a sign-in after 180 days.
+- **Spotify's rules.** Spotify's Developer Policy does not allow AI assistants or voice control, so it
+  could cut this access off. That risk was accepted on 2026-12-23. Each person uses their
+  own client ID; do not ship a shared one.
+- Not yet: Liked Songs, queueing, and playing on another device.
 
 ## Reminders (`reminders`, kind `adapter`)
 

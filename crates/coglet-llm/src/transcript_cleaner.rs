@@ -247,7 +247,8 @@ pub fn clean_transcript(
     }
 }
 
-fn strip_asr_prefix(text: &str) -> &str {
+/// Drops a prefix that speech recognition is known to invent.
+pub fn strip_asr_prefix(text: &str) -> &str {
     let trimmed = text.trim_start();
     if trimmed
         .get(..8)

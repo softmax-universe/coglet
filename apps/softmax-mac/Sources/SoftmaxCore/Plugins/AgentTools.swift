@@ -13,12 +13,13 @@ public enum AgentToolName {
     public static let screenShareConnect = "screen_share.connect"
     public static let musicNowPlaying = "music.now_playing"
     public static let musicControl = "music.control"
+    public static let musicPlay = "music.play"
     public static let remindersSet = "reminders.set"
     public static let remindersList = "reminders.list"
     public static let remindersCancel = "reminders.cancel"
     public static let calendarEvents = "calendar.events"
     public static let all: [String] = [displayShow, displayClose, displayList, appsLaunch, screenShareConnect,
-                                       musicNowPlaying, musicControl, remindersSet, remindersList, remindersCancel,
+                                       musicNowPlaying, musicControl, musicPlay, remindersSet, remindersList, remindersCancel,
                                        calendarEvents] + AccountService.allCases.map(\.tool)
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
@@ -166,11 +167,17 @@ public enum AgentToolCatalog {
                 "What Spotify or Apple Music is playing, and its volume. Leave player out unless the person names one. Not for sound in a Chrome tab.",
                 ["player": player]))
             tools.append(entry(AgentToolName.musicControl,
-                "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. It cannot pick a song, artist or playlist. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. For a song, album, artist or playlist by name use music_play. Leave player out unless the person names one. Not for sound in a Chrome tab.",
                 ["action": ["type": "string", "enum": ["play", "pause", "next", "previous", "set_volume"]] as [String: Any],
                  "volume": ["type": "integer", "minimum": 0, "maximum": 100,
                             "description": "Only with set_volume, where it is required."] as [String: Any],
                  "player": player], required: ["action"]))
+            tools.append(entry(AgentToolName.musicPlay,
+                "Find a song, album, artist or playlist by name in Spotify and play the best match, which it returns. Only when the person asks for that music. It looks through the person's own playlists first. Say what is playing. If found is not what they asked for, say so.",
+                ["query": ["type": "string", "maxLength": AgentToolArguments.maxNameBytes,
+                           "description": "Just the name, with the artist for a song or album when known, for example \"Karma Police Radiohead\"."] as [String: Any],
+                 "kind": ["type": "string", "enum": SpotifyKind.allCases.map(\.rawValue)] as [String: Any]],
+                required: ["query", "kind"]))
         }
         if remindersEnabled {
             tools.append(entry(AgentToolName.remindersSet,
@@ -227,12 +234,12 @@ public enum AgentToolCatalog {
     private var opened: [SurfaceID] = []
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
-                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, reminders: RemindersCore,
+                opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), isEnabled: @escaping (String) -> Bool) {
         self.surfaces = surfaces; self.launcher = launcher; self.opener = opener
-        self.music = MusicControlCore(controller: music)
+        self.music = MusicControlCore(controller: music, spotify: spotify)
         self.reminders = reminders
         self.calendar = calendar
         self.computers = computers; self.resolver = resolver; self.isEnabled = isEnabled
@@ -279,6 +286,9 @@ public enum AgentToolCatalog {
             case AgentToolName.musicControl:
                 guard musicEnabled else { return ["error": "Unavailable"] }
                 return try await music.control(args)
+            case AgentToolName.musicPlay:
+                guard musicEnabled else { return ["error": "Unavailable"] }
+                return try await music.play(args)
             case AgentToolName.remindersSet, AgentToolName.remindersList, AgentToolName.remindersCancel:
                 guard remindersEnabled else { return ["error": "Unavailable"] }
                 switch name {

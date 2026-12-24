@@ -260,18 +260,21 @@ impl Runtime {
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
-                                let text = if matches!(source, Source::Voice) && cleaner.enabled() {
-                                    let recent = if target == "computer" {
-                                        prior.iter().flat_map(|(user, assistant)| [format!("user: {user}"), format!("assistant: {assistant}")])
-                                            .collect::<Vec<_>>().into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()
-                                    } else { backend.domain_recent_turns(&target) };
-                                    let context = super::cleaner::voice_context(&target, &foreground_name, recent);
+                                let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
+                                // The planner reads raw speech itself. Asking a second model first took
+                                // up to 1.5 s of every request.
+                                else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
+                                else {
+                                    let asked = tokio::time::Instant::now();
+                                    let context = super::cleaner::voice_context(&target, &foreground_name, backend.domain_recent_turns(&target));
                                     let raw = text.clone();
                                     let cancelled = cancelled.clone();
                                     let stopped = stopped.clone();
-                                    tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
-                                        .await.unwrap_or(text)
-                                } else { text };
+                                    let cleaned = tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
+                                        .await.ok().flatten();
+                                    log.step("clean", json!({"took_ms":asked.elapsed().as_millis() as u64,"changed":cleaned.as_ref().is_some_and(|c| *c != text),"fallback":cleaned.is_none()}));
+                                    cleaned.unwrap_or(text)
+                                };
                                 log.set("text", json!(text));
                                 if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!(if *cancelled.borrow() { "cancelled" } else { "stale" }));
@@ -673,6 +676,7 @@ async fn run_turn(
                                 key: &key,
                                 task: args["task"].as_str().unwrap_or(&text),
                                 words: &text,
+                                spoken: matches!(modality, TurnModality::Voice),
                                 facts: facts.clone(),
                                 language: coglet_language.as_deref(),
                                 left: left.saturating_sub(TO_REPORT),
@@ -881,7 +885,7 @@ mod cleaner_cancellation_tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            "private transcript"
+            None
         );
         assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
     }

@@ -1,0 +1,87 @@
+import SoftmaxCore
+import XCTest
+@testable import Softmax
+
+@MainActor private final class OneItemKeychain: HubKeychain {
+    var item: Data?
+    func read(service: String) throws -> Data? { item }
+    func add(_ data: Data, service: String, accessibility: HubKeyAccessibility) throws { item = data }
+    func delete(service: String) throws { item = nil }
+}
+
+@MainActor final class SpotifySignInTests: XCTestCase {
+    private func waitFor(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+        return condition()
+    }
+
+    private func make(status: Int = 200) throws -> (SpotifyAccount, OneItemKeychain) {
+        let suite = "SpotifySignInTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let keychain = OneItemKeychain()
+        let account = SpotifyAccount(keychain: keychain, defaults: defaults, send: { _ in
+            (Data(#"{"access_token":"A","expires_in":3600,"refresh_token":"R"}"#.utf8), status)
+        })
+        account.clientID = String(repeating: "0a", count: 16)
+        return (account, keychain)
+    }
+
+    /// What the browser is sent back to: the address in the page, with an answer.
+    private func returned(_ page: URL, _ answer: String, state: String? = nil) throws -> URL {
+        let items = try XCTUnwrap(URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems)
+        let redirect = try XCTUnwrap(items.first { $0.name == "redirect_uri" }?.value)
+        let given = try XCTUnwrap(items.first { $0.name == "state" }?.value)
+        return try XCTUnwrap(URL(string: "\(redirect)?\(answer)&state=\(state ?? given)"))
+    }
+
+    private func status(_ url: URL) async throws -> Int {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        return try await (session.data(from: url).1 as? HTTPURLResponse)?.statusCode ?? 0
+    }
+
+    func testTheBrowsersAnswerSignsInAndAForeignOneDoesNot() async throws {
+        let (account, keychain) = try make()
+        var pages: [URL] = []
+        let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        flow.start()
+        let opened = await waitFor { !pages.isEmpty }
+        XCTAssertTrue(opened)
+        let page = try XCTUnwrap(pages.first)
+        let foreign = try await status(try returned(page, "code=c", state: "other"))
+        XCTAssertEqual(foreign, 404)
+        XCTAssertEqual(flow.state, .waiting)
+        XCTAssertFalse(account.signedIn)
+        let own = try await status(try returned(page, "code=c"))
+        XCTAssertEqual(own, 200)
+        let done = await waitFor { account.signedIn && flow.state == .idle }
+        XCTAssertTrue(done)
+        XCTAssertNotNil(keychain.item)
+    }
+
+    func testDecliningAndCancellingLeaveThePersonSignedOut() async throws {
+        let (account, _) = try make()
+        var pages: [URL] = []
+        let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        flow.start()
+        _ = await waitFor { !pages.isEmpty }
+        _ = try await status(try returned(try XCTUnwrap(pages.first), "error=access_denied"))
+        let declined = await waitFor { flow.state == .failed("Spotify was not connected.") }
+        XCTAssertTrue(declined)
+        flow.start()
+        flow.cancel()
+        XCTAssertEqual(flow.state, .idle)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(pages.count, 1, "a cancelled sign-in opens no page")
+        XCTAssertFalse(account.signedIn)
+    }
+
+    func testAWrongClientIDOpensNothing() throws {
+        let (account, _) = try make()
+        account.clientID = "not one"
+        let flow = SpotifySignInFlow(account: account, openPage: { _ in XCTFail("opened") })
+        flow.start()
+        guard case .failed = flow.state else { return XCTFail("\(flow.state)") }
+    }
+}

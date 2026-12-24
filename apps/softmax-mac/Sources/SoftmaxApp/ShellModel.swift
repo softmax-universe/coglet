@@ -277,6 +277,8 @@ final class ShellModel: ObservableObject {
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
     let music = AppleScriptMusicController()
+    lazy var spotify = SpotifyAccount(keychain: testing ? EmptyKeychain() : SecurityHubKeychain(), send: SpotifyWeb.send)
+    lazy var spotifySignIn = SpotifySignInFlow(account: spotify)
     lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
     private var reminderClock: ReminderClock?
     private let calendar = CalendarCore(reader: EventKitCalendar())
@@ -293,6 +295,7 @@ final class ShellModel: ObservableObject {
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
         music: music,
+        spotify: spotify,
         reminders: reminders,
         calendar: calendar,
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })

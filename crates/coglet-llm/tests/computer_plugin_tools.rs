@@ -61,6 +61,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "screen_share.connect",
         "music.now_playing",
         "music.control",
+        "music.play",
         "reminders.set",
         "reminders.list",
         "reminders.cancel",
