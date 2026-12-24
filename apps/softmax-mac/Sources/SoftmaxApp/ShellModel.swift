@@ -278,7 +278,10 @@ final class ShellModel: ObservableObject {
     private var agentToolsSubscription: AnyCancellable?
     let music = AppleScriptMusicController()
     lazy var spotify = SpotifyAccount(keychain: testing ? EmptyKeychain() : SecurityHubKeychain(), send: SpotifyWeb.send)
-    lazy var spotifySignIn = SpotifySignInFlow(account: spotify)
+    lazy var spotifySignIn = SpotifySignInFlow(account: spotify, findID: { [weak self] in
+        guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return nil }
+        return await HubAccounts.spotifyClientID(root: root)
+    })
     lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
     private var reminderClock: ReminderClock?
     private let calendar = CalendarCore(reader: EventKitCalendar())

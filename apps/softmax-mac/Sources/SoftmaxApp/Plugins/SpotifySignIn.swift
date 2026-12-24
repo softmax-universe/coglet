@@ -39,14 +39,24 @@ final class EmptyKeychain: HubKeychain {
     @Published private(set) var state: State = .idle
     private let account: SpotifyAccount
     private let openPage: @MainActor (URL) -> Void
+    private let findID: @MainActor () async -> String?
     private var listener: NWListener?
     private var attempt: SpotifySignIn?
     private var timer: Task<Void, Never>?
     private var exchange: Task<Void, Never>?
 
-    init(account: SpotifyAccount, openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+    init(account: SpotifyAccount, findID: @escaping @MainActor () async -> String? = { nil },
+         openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.account = account
+        self.findID = findID
         self.openPage = openPage
+    }
+
+    /// Fills in the ID that the person keeps for all their Macs, unless this one has its own.
+    func lookForID() async {
+        guard account.clientID.isEmpty, let id = await findID(), SpotifySignIn.validClientID(id),
+              account.clientID.isEmpty else { return }
+        account.clientID = id
     }
 
     func start() {
@@ -191,6 +201,7 @@ struct SpotifyAccountRow: View {
                         label: "Spotify client ID", failure: failure)
             }
         }
+        .task { if !account.signedIn { await flow.lookForID() } }
     }
 
     /// The ID is needed once. After that, connecting is one button.

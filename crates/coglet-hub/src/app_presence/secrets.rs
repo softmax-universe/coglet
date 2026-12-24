@@ -118,9 +118,22 @@ fn resolver_with_executable(
 
 /// The key of the person's Composio project, which holds their sign-ins to other services.
 pub(super) fn composio() -> coglet_llm::Result<SecretResolver> {
-    let secret = BrokerSecret::new("user/composio-softmax-acceptance", "COMPOSIO_API_KEY");
+    account(
+        "composio",
+        "user/composio-softmax-acceptance",
+        "COMPOSIO_API_KEY",
+    )
+}
+
+/// The client ID of the person's own Spotify app. It is no secret, but it must not be in a
+/// public repository or download, so each Mac gets it from the broker.
+pub(super) fn spotify_client_id() -> coglet_llm::Result<SecretResolver> {
+    account("spotify", "user/spotify-client-id", "SPOTIFY_CLIENT_ID")
+}
+
+fn account(name: &str, scope: &str, variable: &str) -> coglet_llm::Result<SecretResolver> {
     let store = TokenBrokerStore::new(
-        BTreeMap::from([("composio".into(), secret)]),
+        BTreeMap::from([(name.into(), BrokerSecret::new(scope, variable))]),
         Duration::from_secs(10),
     )?
     .with_reader(

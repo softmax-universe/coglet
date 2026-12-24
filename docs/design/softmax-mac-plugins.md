@@ -329,8 +329,9 @@ Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.med
   developer.spotify.com and signs in on Spotify's page in the browser (Authorization Code with PKCE, so
   there is no secret). The browser returns to a random port on 127.0.0.1. Spotify accepts any port
   there when the path matches a registered one, `/spotify/callback`. Softmax asks only to read the
-  person's playlists. The ID is asked for once; after that the row has a "Connect Spotify" button. The
-  refresh token stays in this Mac's Keychain, and signing out deletes it.
+  person's playlists. The ID is asked for once; after that the row has a "Connect Spotify" button. A Mac
+  without one first asks the hub, which reads `user/spotify-client-id` (`SPOTIFY_CLIENT_ID`) from the
+  person's token broker. The refresh token stays in this Mac's Keychain, and signing out deletes it.
   Spotify ends a sign-in after 180 days.
 - **Spotify's rules.** Spotify's Developer Policy does not allow AI assistants or voice control, so it
   could cut this access off. That risk was accepted on 2026-12-23. Each person uses their
