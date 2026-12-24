@@ -20,6 +20,7 @@ pub const CAPABILITIES: &[&str] = &[
     "screen_share.connect",
     "music.now_playing",
     "music.control",
+    "music.play",
     "reminders.set",
     "reminders.list",
     "reminders.cancel",

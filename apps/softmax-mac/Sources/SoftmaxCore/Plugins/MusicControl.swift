@@ -11,8 +11,10 @@ public enum MusicPlayer: String, CaseIterable, Sendable {
 public enum MusicCommand: Equatable, Sendable {
     case nowPlaying, play, pause, next, previous
     case setVolume(Int)
+    /// Spotify only.
+    case playItem(SpotifyAddress)
 
-    /// Arguments for `MusicScript`. Only these fixed words and a checked number reach it.
+    /// Arguments for `MusicScript`. Only these fixed words, a checked number and a checked address reach it.
     public var scriptArguments: [String] {
         switch self {
         case .nowPlaying: return ["now_playing"]
@@ -21,6 +23,7 @@ public enum MusicCommand: Equatable, Sendable {
         case .next: return ["next"]
         case .previous: return ["previous"]
         case .setVolume(let level): return ["set_volume", String(level)]
+        case .playItem(let address): return ["play_item", address.text]
         }
     }
 }
@@ -40,12 +43,41 @@ public enum MusicOutcome: Equatable, Sendable {
     case notAllowed
     /// No answer in time, most often because macOS is still asking the person.
     case noAnswer
+    /// Spotify took the address but did not play it.
+    case notStarted
     case failed
 }
 
 /// The one reviewed script. Everything variable arrives through argv and is compared as text.
 public enum MusicScript {
     private static let separator: Character = "\u{1F}"
+
+    /// Only Spotify's dictionary has these words. The old track can stay current for a moment, so
+    /// this waits, up to 3.5 seconds, until another one plays or the same one starts over.
+    private static let playItem = """
+                else if wanted is "play_item" then
+                    set wantedItem to item 2 of argv
+                    set trackBefore to ""
+                    try
+                        set trackBefore to spotify url of current track
+                    end try
+                    set itemStarted to false
+                    play track wantedItem
+                    repeat 14 times
+                        delay 0.25
+                        try
+                            if player state is playing then
+                                set trackNow to spotify url of current track
+                                if trackNow is wantedItem or trackNow is not trackBefore or player position < 4 then
+                                    set itemStarted to true
+                                    exit repeat
+                                end if
+                            end if
+                        end try
+                    end repeat
+                    if not itemStarted then error "Not started" number 1001
+
+        """
 
     public static func source(for player: MusicPlayer) -> String {
         """
@@ -63,7 +95,7 @@ public enum MusicScript {
                     previous track
                 else if wanted is "set_volume" then
                     set sound volume to ((item 2 of argv) as integer)
-                end if
+        \(player == .spotify ? playItem : "")        end if
             end tell
             if wanted is not "now_playing" then delay 0.5
             set stateWord to "stopped"
@@ -95,7 +127,7 @@ public enum MusicScript {
 
     /// Reads what the script printed. `errAEEventNotPermitted` is -1743.
     public static func outcome(exitStatus: UInt64, output: String) -> MusicOutcome {
-        guard exitStatus == 0 else { return output.contains("(-1743)") ? .notAllowed : .failed }
+        guard exitStatus == 0 else { return output.contains("(-1743)") ? .notAllowed : output.contains("(1001)") ? .notStarted : .failed }
         let fields = output.split(separator: separator, omittingEmptySubsequences: false).map { UntrustedText.line(String($0)) }
         guard fields.count == 5, let state = MusicStatus.State(rawValue: fields[0]) else { return .failed }
         return .status(MusicStatus(state: state, volume: Int(fields[1]),
@@ -114,14 +146,18 @@ public enum MusicScript {
     public nonisolated static let pluginID = "music-control"
     public nonisolated static let descriptor = PluginDescriptor(
         id: MusicControlCore.pluginID, name: "Music",
-        summary: "Ask what's playing, or to play, pause, skip or change the volume in Spotify and Apple Music. macOS asks for your permission the first time.",
+        summary: "Ask what's playing, or to play, pause, skip or change the volume in Spotify and Apple Music. Sign in to Spotify to ask for music by name. macOS asks for your permission the first time.",
         kinds: [.adapter])
     /// The hub gives up 30 s after it queues a call, and calls run one at a time. A call that waits
     /// while macOS asks the person must leave room for the next one, so it stops well before that.
     static let wholeWait: Duration = .seconds(12)
     static let sharedWait: Duration = .seconds(4)
+    /// Together no longer than `wholeWait`.
+    static let findWait: Duration = .seconds(6)
+    static let playWait: Duration = .seconds(6)
     private let controller: MusicControlling
-    public init(controller: MusicControlling) { self.controller = controller }
+    private let spotify: SpotifyFinding
+    public init(controller: MusicControlling, spotify: SpotifyFinding) { self.controller = controller; self.spotify = spotify }
 
     public nonisolated static func request(_ args: [String: Any]) throws -> (command: MusicCommand, player: MusicPlayer?) {
         guard Set(args.keys).isSubset(of: ["action", "volume", "player"]),
@@ -154,6 +190,26 @@ public enum MusicScript {
     public func control(_ args: [String: Any]) async throws -> [String: Any] {
         let request = try Self.request(args)
         return await perform(request.command, on: request.player)
+    }
+
+    /// Finds something by name in Spotify and plays it.
+    public func play(_ args: [String: Any]) async throws -> [String: Any] {
+        let values = try AgentToolArguments.strings(args, required: ["query": AgentToolArguments.maxNameBytes, "kind": 16])
+        guard let words = values["query"], let kind = SpotifyKind(rawValue: values["kind"] ?? "") else { throw AgentToolArguments.Failure.invalid }
+        guard controller.isRunning(.spotify) else {
+            return ["error": "NotOpen", "note": "Spotify is not open. Open it first, then try this once more."]
+        }
+        let found: SpotifyItem?
+        do { found = try await spotify.find(words, kind: kind, within: Self.findWait) }
+        catch SpotifyFailure.signedOut {
+            return ["error": "SignedOut", "note": "Softmax is not signed in to Spotify, so it cannot look music up by name. The person can sign in under Music on the Plugins page in Softmax Settings."]
+        } catch SpotifyFailure.refused {
+            return ["error": "Refused", "note": "Spotify refused the lookup. Signing in again under Music on the Plugins page in Softmax Settings may help."]
+        } catch { return ["error": "Unavailable", "note": "Spotify's search did not answer. Nothing was changed."] }
+        guard let found else { return ["error": "NotFound", "note": "Spotify has no \(kind.rawValue) that matches. Nothing was changed."] }
+        var result = Self.answer(await controller.run(.playItem(found.address), on: .spotify, within: Self.playWait), from: .spotify)
+        result["found"] = ["kind": kind.rawValue, "untrusted_name": found.name, "untrusted_by": found.by]
+        return result
     }
 
     private func perform(_ command: MusicCommand, on asked: MusicPlayer?) async -> [String: Any] {
@@ -211,6 +267,8 @@ public enum MusicScript {
             return ["error": "NotAllowed", "note": "macOS does not let Softmax control \(player.name). The person can allow it in System Settings, Privacy & Security, Automation. The Plugins page in Softmax Settings has a button that opens it."]
         case .noAnswer:
             return ["error": "NoAnswer", "note": "\(player.name) did not answer, so \(sent ? "it is unknown whether this worked" : "nothing was done"). macOS may be asking the person to allow Softmax to control it."]
+        case .notStarted:
+            return ["error": "NotStarted", "note": "\(player.name) has not started it yet. It may be slow or offline, or not have this in the person's country."]
         case .failed: return ["error": "Unavailable"]
         }
     }
