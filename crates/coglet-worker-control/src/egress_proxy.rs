@@ -489,10 +489,13 @@ fn pump<R: Channel, W: Channel>(
         if remaining.is_zero() {
             break TunnelEnd::Deadline;
         }
-        if src
-            .set_read_timeout(Some(limits.idle_timeout.min(remaining)))
-            .is_err()
-        {
+        // Wait only for what is left of the idle limit: the other direction
+        // may have moved since this one last did.
+        let idle_left = limits
+            .idle_timeout
+            .saturating_sub(shared.idle_for())
+            .max(Duration::from_millis(1));
+        if bound_read(src, idle_left.min(remaining)).is_err() {
             break TunnelEnd::Io;
         }
         match src.read(&mut buf) {
