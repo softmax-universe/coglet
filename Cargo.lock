@@ -600,6 +600,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-face"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-factory"
 version = "0.1.0"
 dependencies = [
@@ -971,6 +983,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-engine-wasmtime",
+ "coglet-face",
  "coglet-factory-host",
  "coglet-fast-loop",
  "coglet-fs",
