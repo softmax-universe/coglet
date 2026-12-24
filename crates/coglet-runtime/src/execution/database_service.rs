@@ -577,6 +577,7 @@ impl RuntimeService {
                 self.store.record_heads(),
                 self.gateway_origin.as_ref(),
             )?;
+            self.store.release_records();
             self.state = restored;
         }
         if result.is_ok() {

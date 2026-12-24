@@ -458,6 +458,7 @@ impl crate::RuntimeService {
             self.store.record_heads(),
             self.gateway_origin.as_ref(),
         )?;
+        self.store.release_records();
         if self.detached_execution {
             return Err("runtime execution already reserved".into());
         }
