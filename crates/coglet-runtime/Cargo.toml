@@ -64,6 +64,8 @@ coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 coglet-proto = { path = "../coglet-proto" }
+coglet-face = { path = "../../coglets/face" }
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring", "unstable-custom-transports"] }
