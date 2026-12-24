@@ -12,6 +12,10 @@ Z=/tmp/py/ziglang/zig
 for n in cc c++; do printf '#!/bin/bash\na=(); for x; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done\nexec %s %s -target x86_64-linux-gnu.2.38 "${a[@]}"\n' $Z $n > /tmp/bin/$n; done
 printf '#!/bin/sh\nexec %s ar "$@"\n' $Z > /tmp/bin/ar
 chmod +x /tmp/bin/*
+uv pip install -q --target /tmp/py cmake ninja 2>&1 | tail -2
+for f in /tmp/py/cmake/data/bin/* /tmp/py/ninja/data/bin/* /tmp/py/bin/ninja; do $PE --set-interpreter $LD $f 2>/dev/null; done
+export CMAKE=$(find /tmp/py/cmake/data/bin -name cmake) CMAKE_GENERATOR=Ninja
+export PATH=$(dirname $CMAKE):$(dirname $(find /tmp/py -type f -name ninja | head -1)):$PATH
 export LD_LIBRARY_PATH=$LIBS:/tmp/rs/lib
 export PATH=/tmp/rs/bin:/tmp/bin:$PATH CC=/tmp/bin/cc CXX=/tmp/bin/c++ AR=/tmp/bin/ar CARGO_HOME=/tmp/cargo ZIG_GLOBAL_CACHE_DIR=/tmp/zc CARGO_TARGET_DIR=/tmp/target
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/bin/cc CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
