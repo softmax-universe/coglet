@@ -68,8 +68,8 @@ Longer pairs, no receipts:
 | `e0ec12a147b8`, after first, 200-299 | 51.9 | 44.9 |
 | `e0ec12a147b8`, after first, 400-499 | 63.9 | 59.2 |
 
-**The gain is modest and growth remains.** It was about 14% at steps 200-299 in
-the three short pairs. In the longer pairs it ranged from nothing to 14%. The
+**The gain is modest and growth remains.** It was 10 to 18% at steps 200-299 in
+the three short pairs. In the longer pairs it ranged from -2 to 13%. The
 load on these unreserved hosts moved a lot (1-minute average 2 to 17), so this
 is not a capacity claim. The receipts pair (`419d31af3449`, 450 steps) was too
 noisy to show a difference in either direction.
