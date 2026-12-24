@@ -44,6 +44,7 @@ fn acquisition_or_shutdown<T>(result: Result<T>) -> Result<Option<T>> {
 fn acquisition_error(error: coglet_llm::pool_http::Error) -> String {
     match error {
         coglet_llm::pool_http::Error::Cancelled => ACQUISITION_CANCELLED.into(),
+        coglet_llm::pool_http::Error::Deadline => "gateway read deadline".into(),
         _ => "gateway connection lost or replaced".into(),
     }
 }
@@ -56,6 +57,7 @@ pub fn failure_code(error: &str) -> &'static str {
         "readiness refused: conflict" => "readiness_conflict",
         "readiness session binding mismatch" => "readiness_session_mismatch",
         "gateway connection lost or replaced" => "session_lost",
+        "gateway read deadline" => "read_deadline",
         "permission_denied" => "authority_denied",
         "gateway authority must be private existing receiver file" => "authority_file_refused",
         "gateway authority missing" | "gateway authority unavailable" => {
@@ -706,6 +708,12 @@ mod tests {
             "readiness_unavailable"
         );
         assert_eq!(failure_code("permission_denied"), "authority_denied");
+        for (error, code) in [
+            (coglet_llm::pool_http::Error::Denied, "session_lost"),
+            (coglet_llm::pool_http::Error::Deadline, "read_deadline"),
+        ] {
+            assert_eq!(failure_code(&acquisition_error(error)), code);
+        }
     }
     #[test]
     fn only_read_only_acquisition_cancellation_is_clean_shutdown() {

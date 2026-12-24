@@ -39,17 +39,19 @@ impl Journal {
         origin: GatewayOriginPin,
         stop: Arc<AtomicBool>,
     ) -> Result<Self> {
-        let current = service
-            .pin_gateway_session(&session.peer().to_string())
-            .map_err(|_| "gateway connection lost or replaced")?;
         let control = Control {
             deadline: Instant::now() + Duration::from_secs(3),
             cancelled: &stop,
         };
+        // Reads only: another task briefly holding the registry is not a lost
+        // connection, so every acquisition step waits it out.
+        let current = service
+            .pin_gateway_session_waiting(&session.peer().to_string(), &control)
+            .map_err(acquisition_error)?;
         // Pin acquisition and the legacy worker snapshot can race. Compare the
         // ACTUAL selected connection under its lifetime lock, not another lookup.
         current
-            .try_with_selected(&control, |selected| {
+            .with_selected_waiting(&control, |selected| {
                 if selected.local() != session.local()
                     || selected.peer() != session.peer()
                     || selected.channel_binding().ok() != session.channel_binding().ok()
@@ -71,12 +73,12 @@ impl Journal {
 
     fn check(&self, deadline: Instant) -> Result<()> {
         self.current
-            .try_with_current(
+            .with_selected_waiting(
                 &Control {
                     deadline,
                     cancelled: &self.stop,
                 },
-                || Ok(()),
+                |_| Ok(()),
             )
             .map_err(acquisition_error)
     }
@@ -93,7 +95,7 @@ impl Journal {
         let result = std::future::poll_fn(|cx| {
             match self
                 .current
-                .try_with_current(&control, || Ok(io.as_mut().poll(cx)))
+                .with_selected_waiting(&control, |_| Ok(io.as_mut().poll(cx)))
             {
                 Ok(Poll::Pending) => Poll::Pending,
                 Ok(Poll::Ready(result)) => {
