@@ -173,17 +173,6 @@ fn profile(value: &Value) -> Option<Value> {
     })
 }
 
-fn invalid(_: impl Into<Invalid>) -> HostError {
+fn invalid<E>(_: E) -> HostError {
     HostError::InvalidArgument
-}
-struct Invalid;
-impl From<serde_json::Error> for Invalid {
-    fn from(_: serde_json::Error) -> Self {
-        Invalid
-    }
-}
-impl From<CapsuleError> for Invalid {
-    fn from(_: CapsuleError) -> Self {
-        Invalid
-    }
 }
