@@ -522,20 +522,6 @@ pub(crate) fn serve_prepared_test_session(
     serve_session(stream, session, Instant::now(), None).map(|_| ())
 }
 
-/// Clock for the pump's absolute deadlines. A test can hold it still on its own
-/// thread and move it explicitly, so runner speed cannot expire a session.
-fn deadline_now() -> Instant {
-    #[cfg(test)]
-    if let Some(now) = TEST_NOW.get() {
-        return now;
-    }
-    Instant::now()
-}
-#[cfg(test)]
-thread_local! {
-    static TEST_NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-}
-
 fn serve_session(
     stream: &mut UnixStream,
     session: &mut SurfaceSession,
