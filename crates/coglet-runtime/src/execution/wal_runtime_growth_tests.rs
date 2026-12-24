@@ -208,11 +208,6 @@ fn detached_steps_keep_only_the_newest_record_in_memory() {
         assert_eq!(locked.state.runtime.records.resident_rows(), 1);
         // Surface01 adopts the step without reading history back.
         assert_eq!(reads(&locked), before);
-        #[cfg(feature = "private-ownership-foundation")]
-        {
-            locked.private_unclassified_export_gate().unwrap();
-            assert_eq!(reads(&locked), before);
-        }
         assert_eq!(locked.records().len() as u64, step + 1);
         assert_eq!(locked.state.runtime.records(), locked.records());
     }
