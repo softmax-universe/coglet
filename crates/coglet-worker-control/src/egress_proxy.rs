@@ -494,6 +494,7 @@ fn pump<R: Channel, W: Channel>(
                 break TunnelEnd::Closed;
             }
             Ok(n) => {
+                shared.touch();
                 let room = limits.max_bytes_per_direction.saturating_sub(total);
                 let take = usize::try_from(room).map_or(n, |room| room.min(n));
                 if take > 0
