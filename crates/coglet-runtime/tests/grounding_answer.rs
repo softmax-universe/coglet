@@ -209,13 +209,15 @@ impl Rig {
     fn step(&mut self) -> Vec<Value> {
         let mut context = self.setup["inputs"].clone();
         context["logical_time"] = json!(1200 + self.seq);
-        let result = self
-            .service
+        self.service
             .lock()
             .unwrap()
             .run_next(&context, &mut self.app)
             .unwrap();
-        eprintln!("DEBUG {}", serde_json::to_string(&result).unwrap());
+        // Each pump queues at most one committed action on the link.
+        for _ in 0..2 {
+            self.link.pump_dispatch(1200 + self.seq).unwrap();
+        }
         std::iter::from_fn(|| self.link.pop())
             .filter_map(|raw| {
                 let m: Value = coglet_types::decode("surface-message", &raw)
