@@ -33,7 +33,7 @@ import SwiftUI
         switch outcome {
         case .notAllowed: refused.insert(player)
         case .status: refused.remove(player)
-        case .noAnswer, .failed: break
+        case .noAnswer, .notStarted, .failed: break
         }
         return outcome
     }

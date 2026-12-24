@@ -141,6 +141,16 @@ private actor FakeSpotifyWeb {
         XCTAssertEqual(paths, ["/api/token", "/v1/me/playlists", "/v1/me/playlists", "/v1/me/playlists", "/v1/me/playlists", "/v1/search"])
     }
 
+    func testAFailedPageKeepsThePlaylistAlreadyFound() async throws {
+        let (account, _, _) = try make([
+            Self.grant, (200, Self.playlists([Self.playlist("Workout 2024", Self.id)], next: true)), (429, "{}"),
+            (200, Self.playlists([], next: true)), (429, "{}")])
+        let kept = try await account.find("workout", kind: .playlist, within: .seconds(5))
+        XCTAssertEqual(kept?.name, "Workout 2024")
+        let none = await failure(account, kind: .playlist)
+        XCTAssertEqual(none, .unavailable, "a stranger's playlist does not stand in for one that could not be read")
+    }
+
     func testANewRefreshTokenReplacesTheOldOne() async throws {
         let (account, _, keychain) = try make([
             (200, #"{"access_token":"A1","expires_in":3600,"refresh_token":"R2"}"#), (200, #"{"albums":{"items":[]}}"#)])

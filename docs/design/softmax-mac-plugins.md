@@ -266,7 +266,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
-| `music.play` | `query` (<= 200 B), `kind` (`track`\|`album`\|`artist`\|`playlist`) | the same for Spotify, with `found: {kind, untrusted_name, untrusted_by}`; `{error: "NotOpen"}`, `"SignedOut"`, `"NotFound"` or `"Refused"` |
+| `music.play` | `query` (<= 200 B), `kind` (`track`\|`album`\|`artist`\|`playlist`) | the same for Spotify, with `found: {kind, untrusted_name, untrusted_by}`; `{error: "NotOpen"}`, `"SignedOut"`, `"NotFound"`, `"NotStarted"` or `"Refused"` |
 | `reminders.set` | `text` (<= 200 B), and one of `in_seconds` (1 second to 366 days) or `at` (local `YYYY-MM-DDTHH:MM:SS`) | `{id, text, due}`; `{error: "InThePast"}`, `"InvalidTime"` or `"TextTooLong"`; at 50 waiting: `{error: "TooMany"}` |
 | `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
 | `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |

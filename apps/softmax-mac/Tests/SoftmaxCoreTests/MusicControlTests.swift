@@ -121,7 +121,7 @@ import XCTest
     func testFailuresSayWhatThePersonCanDo() async throws {
         let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .playing]
-        for (outcome, error) in [(MusicOutcome.notAllowed, "NotAllowed"), (.noAnswer, "NoAnswer"), (.failed, "Unavailable")] {
+        for (outcome, error) in [(MusicOutcome.notAllowed, "NotAllowed"), (.noAnswer, "NoAnswer"), (.notStarted, "NotStarted"), (.failed, "Unavailable")] {
             players.outcomes = [.spotify: outcome]
             let result = try await core.control(["action": "pause"])
             XCTAssertEqual(result["error"] as? String, error)
@@ -184,6 +184,7 @@ import XCTest
         XCTAssertEqual(status.title.count, 200)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 0, output: "surprise"), .failed)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Not authorized to send Apple events to Spotify. (-1743)"), .notAllowed)
+        XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Not started (1001)"), .notStarted)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Spotify got an error: AppleEvent timed out. (-1712)"), .failed)
     }
 

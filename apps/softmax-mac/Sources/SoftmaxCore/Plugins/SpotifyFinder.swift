@@ -183,11 +183,12 @@ enum SpotifyRequest {
             let grant = try await self.grant([("grant_type", "refresh_token"), ("refresh_token", saved.refresh), ("client_id", saved.client)],
                                         timeout: try Self.left(deadline))
             guard started == generation else { throw SpotifyFailure.signedOut }
-            // The old one stops working once Spotify sends a new one.
-            if let refresh = grant.refresh_token, refresh != saved.refresh {
-                try save(Saved(client: saved.client, refresh: refresh))
-            }
             remember(grant)
+            // The old one stops working once Spotify sends a new one. If the Keychain refuses it,
+            // this access token still works for its hour.
+            if let refresh = grant.refresh_token, refresh != saved.refresh {
+                try? save(Saved(client: saved.client, refresh: refresh))
+            }
             signedIn = true
             return grant.access_token
         } catch SpotifyFailure.signedOut {
@@ -249,7 +250,9 @@ enum SpotifyRequest {
         guard !wanted.isEmpty else { return nil }
         var partial: SpotifyItem?
         for page in 0..<Self.mostPlaylistPages {
-            let answer = try await get(Page.self, "me/playlists", [("limit", "50"), ("offset", String(page * 50))], until: deadline)
+            let answer: Page
+            do { answer = try await get(Page.self, "me/playlists", [("limit", "50"), ("offset", String(page * 50))], until: deadline) }
+            catch SpotifyFailure.unavailable where partial != nil { return partial }
             for found in answer.items.compactMap({ $0 }) {
                 guard let item = Self.item(found, .playlist) else { continue }
                 let name = Self.plain(found.name)

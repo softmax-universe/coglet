@@ -43,6 +43,8 @@ public enum MusicOutcome: Equatable, Sendable {
     case notAllowed
     /// No answer in time, most often because macOS is still asking the person.
     case noAnswer
+    /// Spotify took the address but did not play it.
+    case notStarted
     case failed
 }
 
@@ -51,7 +53,7 @@ public enum MusicScript {
     private static let separator: Character = "\u{1F}"
 
     /// Only Spotify's dictionary has these words. The old track can stay current for a moment, so
-    /// this waits, up to 2.5 seconds, until another one plays.
+    /// this waits, up to 2.5 seconds, until another one plays or the same one starts over.
     private static let playItem = """
                 else if wanted is "play_item" then
                     set wantedItem to item 2 of argv
@@ -59,16 +61,21 @@ public enum MusicScript {
                     try
                         set trackBefore to spotify url of current track
                     end try
+                    set itemStarted to false
                     play track wantedItem
                     repeat 10 times
                         delay 0.25
                         try
                             if player state is playing then
                                 set trackNow to spotify url of current track
-                                if trackNow is wantedItem or trackNow is not trackBefore then exit repeat
+                                if trackNow is wantedItem or trackNow is not trackBefore or player position < 4 then
+                                    set itemStarted to true
+                                    exit repeat
+                                end if
                             end if
                         end try
                     end repeat
+                    if not itemStarted then error "Not started" number 1001
 
         """
 
@@ -88,7 +95,7 @@ public enum MusicScript {
                     previous track
                 else if wanted is "set_volume" then
                     set sound volume to ((item 2 of argv) as integer)
-\(player == .spotify ? playItem : "")                end if
+        \(player == .spotify ? playItem : "")        end if
             end tell
             if wanted is not "now_playing" then delay 0.5
             set stateWord to "stopped"
@@ -120,7 +127,7 @@ public enum MusicScript {
 
     /// Reads what the script printed. `errAEEventNotPermitted` is -1743.
     public static func outcome(exitStatus: UInt64, output: String) -> MusicOutcome {
-        guard exitStatus == 0 else { return output.contains("(-1743)") ? .notAllowed : .failed }
+        guard exitStatus == 0 else { return output.contains("(-1743)") ? .notAllowed : output.contains("(1001)") ? .notStarted : .failed }
         let fields = output.split(separator: separator, omittingEmptySubsequences: false).map { UntrustedText.line(String($0)) }
         guard fields.count == 5, let state = MusicStatus.State(rawValue: fields[0]) else { return .failed }
         return .status(MusicStatus(state: state, volume: Int(fields[1]),
@@ -260,6 +267,8 @@ public enum MusicScript {
             return ["error": "NotAllowed", "note": "macOS does not let Softmax control \(player.name). The person can allow it in System Settings, Privacy & Security, Automation. The Plugins page in Softmax Settings has a button that opens it."]
         case .noAnswer:
             return ["error": "NoAnswer", "note": "\(player.name) did not answer, so \(sent ? "it is unknown whether this worked" : "nothing was done"). macOS may be asking the person to allow Softmax to control it."]
+        case .notStarted:
+            return ["error": "NotStarted", "note": "\(player.name) did not start it. It may be offline, or not have this in the person's country."]
         case .failed: return ["error": "Unavailable"]
         }
     }
