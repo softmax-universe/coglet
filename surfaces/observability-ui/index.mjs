@@ -88,7 +88,7 @@ export function createObservabilityUI(container, options = {}) {
   statusbar.className = 'obs-statusbar';
   const statusLeft = document.createElement('span');
   const MAP_HELP = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
-  const TABLE_HELP = '↑ ↓: move · Enter: details · /: filter · ← →: fold, open · *: open all below · t: tree or list · i: active only · < >: sort by the next column · r: reverse';
+  const TABLE_HELP = '↑ ↓: move · Enter: details · /: filter · ← →: fold, open · *: open all below · t: tree or list · i: active only · w: time window · c: columns · < >: sort by the next column · r: reverse';
   const statusRight = document.createElement('span');
   statusbar.append(statusLeft, statusRight);
 
@@ -136,6 +136,8 @@ export function createObservabilityUI(container, options = {}) {
     // A paused table can hold rows that are gone.
     onSelect: (id, multi) => currentModel?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
     onStatus: (text) => { statusRight.textContent = text; },
+    onWindow: panel.setTimeRange,
+    loadTrends: options.loadTrends,
   });
   topbar.append(...[table.toolbar, options.toolbar, viewBtn, liveBtn].filter(Boolean));
   let showsTable = false;

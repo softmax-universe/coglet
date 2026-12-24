@@ -469,9 +469,28 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-row.state-running:not(.asleep) .tp-cell.word { color: var(--mint); }
 .tp-row.state-paused .tp-cell.word, .tp-cell.warn { color: var(--amber); }
 .tp-row.state-failing .tp-cell.word, .tp-row.state-failing .tp-name, .tp-cell.bad { color: var(--exc-red-hi); font-weight: 600; }
-.tp-cell.busy:not(.faint) { color: var(--ink); background: linear-gradient(var(--tag-out-border), var(--tag-out-border)) right / 0 100% no-repeat; }
-.tp-cell.trend svg { display: block; width: 100%; height: 14px; margin: 4px 0; }
-.tp-cell.trend path { fill: var(--cyan); }
+.tp-cell.busy:not(.faint) { color: var(--ink); }
+.tp-cell.busy.plain:not(.faint), .tp-cell.busy:not(.faint) > .tp-value { color: var(--ink); background: linear-gradient(var(--tag-out-border), var(--tag-out-border)) right / 0 100% no-repeat; }
+.tp-cell.lined { display: flex; justify-content: flex-end; }
+.tp-value { flex-shrink: 0; overflow: hidden; }
+.tp-line { flex: 1; min-width: 0; }
+.tp-line svg { display: block; width: 100%; height: 14px; margin: 4px 0; }
+.tp-line .bars { fill: var(--cyan); }
+.tp-line .base { fill: var(--line-hi); }
+.tp-line.failed .bars { fill: var(--exc-red-hi); }
+.tp-sums > span { display: flex; white-space: pre; }
+.tp-sums .tp-line { flex: none; width: 10ch; margin-right: 1ch; }
+.tp-lines { display: flex; align-items: center; gap: 6px; }
+.obs-root .tp-menu button { font: 12px var(--mono); padding: 3px 7px; }
+.tp-shape button:not(:first-child):not(:last-child) { border-radius: 0; margin-left: -1px; }
+.tp-menu {
+  position: absolute; z-index: 5; top: 6px; right: 12px; padding: 8px 10px; max-height: calc(100% - 12px); overflow-y: auto;
+  background: var(--surface-1); border: 1px solid var(--line-hi); border-radius: 6px; box-shadow: 0 8px 24px var(--shadow-panel);
+}
+.tp-menu[hidden] { display: none; }
+.tp-pick { display: grid; grid-template-columns: 9ch auto minmax(0, 20ch); align-items: center; gap: 1ch; padding: 2px 0; white-space: nowrap; }
+.tp-pick small { color: var(--muted); }
+.tp-menu > button { margin-top: 6px; }
 .tp-empty { margin: 24px 12px; color: var(--muted); }
 @media (min-width: 900px) {
   .table-view.has-selection .obs-table { right: min(var(--side, 420px), 100% - 320px); }

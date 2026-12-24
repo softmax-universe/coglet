@@ -184,6 +184,52 @@ def main():
                 page.locator('.tp-chips button[data-group="failing"]').click()
                 if args.screenshots:
                     page.screenshot(path=str(args.screenshots / 'table.png'))
+                # Each column shows a number, a sparkline or both, for one time window; the browser keeps the choice.
+                spark = browser.new_page(viewport={'width': 1600, 'height': 800})
+                spark.on('pageerror', lambda e: errors.append(str(e)))
+                spark.goto(page.url)
+                spark.evaluate("""async () => {
+                    const { createObservabilityUI } = await import('./index.mjs');
+                    __obsUI.destroy();
+                    window.asked = [];
+                    const at = 1_800_000_000_000, step = 180_000;
+                    window.ui = createObservabilityUI(document.getElementById('app'), { overview: true,
+                        loadTrends: async (window_) => {
+                            asked.push(window_);
+                            if (window_ === '6h') throw new Error('away');
+                            return { step, count: 20, end: at + step, now: at + step / 2, since: at - 5 * step, nodes: { a: { steps: Array(20).fill(3) } } };
+                        } });
+                    const kid = (id, n) => ({ id, label: id, kind: 'coglet', status: 'running', stats: { at: at + n * 5000, steps: 50 + n, failed: 0, busySeconds: n, waiting: 0 } });
+                    window.poll = n => ui.update({ scope: 's', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy', children: [kid('a', n), kid('b', 0)] } });
+                    poll(0);
+                }""")
+                bars = lambda row, key: spark.locator(f'.tp-row[data-node-id="{row}"] .tp-line.{key} path')
+                expect(bars('a', 'rate')).to_have_count(2)
+                assert bars('a', 'rate').last.get_attribute('d').count('M') == 6, 'nothing is drawn from before there were numbers'
+                expect(bars('b', 'rate')).to_have_count(1)
+                expect(bars('r', 'rate')).to_have_count(2)  # a folder adds up what is in it
+                expect(spark.locator('.tp-sums .tp-line.rate path')).to_have_count(2)
+                spark.locator('.tp-grid').focus()
+                spark.keyboard.press('w')
+                expect(spark.locator('[data-window="6h"]')).to_have_attribute('aria-pressed', 'true')
+                spark.evaluate('poll(1)')  # the host has no answer, so the line has what the page saw
+                expect(bars('a', 'rate')).to_have_count(2)
+                assert spark.evaluate('asked') == ['1h', '6h']
+                head = spark.locator('.tp-head [role="columnheader"]:has-text("STEP/M")')
+                wide = head.bounding_box()['width']
+                spark.keyboard.press('c')
+                spark.locator('[data-pick="rate:number"]').click()
+                assert spark.evaluate('document.activeElement.dataset.pick') == 'rate:number', 'the focus stays'
+                expect(bars('a', 'rate')).to_have_count(0)
+                assert head.bounding_box()['width'] < wide - 40
+                spark.locator('[data-pick="all:line"]').click()
+                expect(spark.locator('.tp-row[data-node-id="a"] .tp-cell.steps .tp-line path')).to_have_count(2)
+                expect(spark.locator('.tp-row[data-node-id="a"] .tp-cell.steps')).to_have_text('')
+                spark.keyboard.press('Escape')
+                expect(spark.locator('.tp-menu')).to_be_hidden()
+                assert spark.evaluate("localStorage.getItem('coglet-console-window')") == '6h'
+                assert spark.evaluate("JSON.parse(localStorage.getItem('coglet-console-columns')).rate") == 'line'
+                spark.close()
                 # A paused table still has rows that are gone, and they open nothing.
                 page.get_by_role('button', name='Live').click()
                 page.evaluate("__obsUI.update({ scope: 'many', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy' } })")

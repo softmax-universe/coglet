@@ -31,6 +31,18 @@ turns to FAULT if anything in it fails. **List** shows all coglets in one order 
 The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
 arrow keys, `Home` and `End`; `Enter` or a double click takes the first size back. Sizes are kept like that choice.
 
+A column of numbers shows the number, a sparkline of its last bars, or both. **Columns** (or a right click on a
+heading, or `c`) chooses for each one, and **5m**, **1h**, **6h** and **24h** (or `w`) say how far back all of them go;
+the details follow. At first it is an hour, or 5 minutes where the host has no history. Both choices are kept like the others. Without room for everything, the sparklines that nobody
+asked for give way first, then the least important columns. Each row has its own scale; the thin line under the bars
+begins where there are numbers. The sums above the table have the same sparklines.
+
+The history comes from the host if it has one: `options.loadTrends(window)` promises
+`{ step, count, end, now, since, nodes }`, all times in ms, with `count` bars of length `step` up to `end`. `nodes` has by
+node id the growth of the counters below in each bar, and the most `waiting`, `tokensPerMin` and `rssBytes` were, oldest
+first; what is not in there was 0. `since` says from when on anything is known. It is asked again every 10 s to 60 s, only
+with an `update()` and only while the table is shown. Without it, or until it answers, the page has what it saw itself.
+
 A node says
 what it did in `stats`; every field is optional, and a column that no node fills is not shown:
 
@@ -39,18 +51,21 @@ what it did in `stats`; every field is optional, and a column that no node fills
 | `at` | when the counters were read, in ms; without it there are no rates | |
 | `steps`, `failed`, `sent` | counters that only grow until the host restarts | STEP/M, FAILED, SENT/M, STEPS |
 | `busySeconds` | time spent in steps, or processor time where there are no `steps` | %BUSY, MS/STEP, TIME+ |
+| `cpuSeconds` | processor time used | %CPU |
+| `tokensIn`, `tokensOut` | model tokens used | TOK/M |
+| `costUsd`, `unpriced` | cost of model calls, and how many calls told none; with those a cost has a `+`, or is `?` | $/M, COST |
 | `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
 | `pid`, `owner`, `code` | | PID, OWNER, CODE |
 
 `node.role` says in one line what a coglet is for. It fills the ROLE column and stands below the name in the panel. If it
 is an empty string, both say that no role is stated. `node.note` takes its place in the column, for example with the
 reason of a fault. Without either the column has `subtitle`. Rates cover the last minute of what the page has
-seen, so the host calls `update()` with every reading, and the trend covers five minutes. A number that no
+seen, so the host calls `update()` with every reading. A number that no
 host reported stays blank and is never shown as 0.
 
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
-`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
+`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
 
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 

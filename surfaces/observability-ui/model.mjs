@@ -113,7 +113,8 @@ function normalizeTelemetry(raw) {
 function normalizeStats(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const out = { owner: text(raw.owner), code: text(raw.code) };
-  for (const k of ['at', 'steps', 'failed', 'sent', 'busySeconds', 'waiting', 'tokensPerMin', 'rssBytes', 'pid']) {
+  for (const k of ['at', 'steps', 'failed', 'sent', 'busySeconds', 'waiting', 'tokensPerMin', 'rssBytes', 'pid',
+    'cpuSeconds', 'tokensIn', 'tokensOut', 'costUsd', 'unpriced']) {
     out[k] = Number.isFinite(raw[k]) && raw[k] >= 0 ? raw[k] : null;
   }
   return out;

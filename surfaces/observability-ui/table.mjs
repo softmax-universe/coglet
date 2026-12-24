@@ -8,14 +8,20 @@
  *   < / >           sort by the column before or after      r   reverse the order
  *   t               tree or flat list                       i   leave out what is idle
  *   *               open everything below the row, or fold it again
+ *   w               the next time window of the sparklines    c   what each column shows
  */
-import { COLUMNS, GROUPS, Rates, columnsFor, foldToFit, isNarrowed, rowsOf, short, shownRows, summaryOf } from './rows.mjs';
+import {
+  COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, columnsFor, foldToFit, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
+} from './rows.mjs';
 
 const ROW_PX = 22;
 const HOLD_MS = 4_000; // rows stay in place this long after the pointer moved over them
 const OPEN_ROWS = 40; // a tree opens as far as it fits in about this many rows
 const DEEPEST = 10; // levels below this one are not moved in further, so that the names stay readable
 const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
+const CHOSEN_WINDOW = 'coglet-console-window', CHOSEN_MODES = 'coglet-console-columns';
+const WINDOW_NAMES = { '5m': '5 minutes', '1h': 'hour', '6h': '6 hours', '24h': '24 hours' };
+const MODE_NAMES = { number: 'Number', line: 'Line', both: 'Both' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -25,9 +31,18 @@ const el = (tag, className, text) => {
 };
 const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
-function chosen() { try { return localStorage.getItem(CHOICE); } catch { return null; } }
+function kept(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function keep(key, text) { try { localStorage.setItem(key, text); } catch { /* the page may keep nothing */ } }
+function keptModes() {
+  let modes = null;
+  try { modes = JSON.parse(kept(CHOSEN_MODES)); } catch { /* not ours */ }
+  return Object.fromEntries(COLUMNS.filter(c => c.line && MODES.includes(modes?.[c.key])).map(c => [c.key, modes[c.key]]));
+}
+/** How often a host is asked for its history: a few times per bar. */
+const askAgain = window => Math.min(60_000, Math.max(10_000, WINDOWS[window][0] / 3));
 
-export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
+/** `loadTrends(window)` promises the history of all nodes, see `linesOf`. Without it, the lines have what the page saw. */
+export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = () => {}, loadTrends = null }) {
   const pane = el('section', 'obs-table');
   pane.setAttribute('aria-label', 'Processes');
   pane.hidden = true;
@@ -55,7 +70,23 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   shape.setAttribute('aria-label', 'Tree or list');
   shape.append(treeBtn, listBtn);
   const activeBtn = toggle('Active only', 'Leave out what is idle (i)', () => setActiveOnly(!view.activeOnly));
-  toggles.append(filter, shape, activeBtn);
+  const lines = el('div', 'tp-lines');
+  const windows = el('div', 'tp-shape');
+  windows.setAttribute('role', 'group');
+  windows.setAttribute('aria-label', 'Time window of the sparklines');
+  for (const w of Object.keys(WINDOWS)) {
+    const b = toggle(w, `The sparklines show the last ${WINDOW_NAMES[w]} (w)`, () => setWindow(w));
+    b.dataset.window = w;
+    windows.append(b);
+  }
+  const columnsBtn = toggle('Columns', 'Choose number, sparkline or both for each column (c)', () => showMenu(menu.hidden));
+  columnsBtn.setAttribute('aria-expanded', 'false');
+  const menu = el('div', 'tp-menu');
+  menu.hidden = true;
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'What the columns show');
+  lines.append(windows, columnsBtn);
+  toggles.append(filter, lines, shape, activeBtn);
   summary.append(chips, sums);
 
   const grid = el('div', 'tp-grid');
@@ -71,11 +102,15 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   const ruler = el('span', 'tp-ruler', '0'.repeat(100));
   ruler.setAttribute('aria-hidden', 'true');
   grid.append(head, body, empty, ruler);
-  pane.append(summary, grid);
+  pane.append(summary, grid, menu); // not in the top bar, which would cut it off
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { sort: 'busy', down: true, tree: chosen() !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const view = { sort: 'busy', down: true, tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const trends = new Trends(), loaded = new Map(); // window -> the host's history
+  let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
+    : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
+  let bars = null, askedAt = -Infinity, asking = 0;
   const known = new Set(); // the branches that were folded or opened once
   let model = null, rows = new Map(), shown = [], columns = [], selected = new Set();
   let cursor = null, paused = false, waiting = null, raf = 0, rowSeq = 0, movedAt = -Infinity, layout = '', widths = '';
@@ -88,8 +123,82 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (pane.hidden || !model) return;
     rows = rowsOf(model, rates);
     foldToFit(rows, view.collapsed, known, OPEN_ROWS);
-    drawSummary();
+    drawLines();
     arrange(performance.now() - movedAt < HOLD_MS);
+    askTrends();
+  }
+
+  /** Works the sparklines out again; the rows are drawn after it. */
+  function drawLines() {
+    bars = linesOf(loaded.get(span) ?? trends.view(span), rows);
+    drawSummary();
+  }
+
+  /** The host's history is asked for when a new model comes, so a page that rests asks for nothing. */
+  async function askTrends() {
+    if (!loadTrends || paused || performance.now() - askedAt < askAgain(span)) return;
+    const window = span, mine = ++asking;
+    askedAt = performance.now();
+    let answer = null;
+    try { answer = await loadTrends(window); } catch { /* what there is stays, and the next time may be better */ }
+    if (mine !== asking || !answer) return;
+    loaded.set(window, answer);
+    if (pane.hidden || !model) return;
+    drawLines(); drawRows();
+  }
+  function setWindow(w) {
+    span = w;
+    keep(CHOSEN_WINDOW, w);
+    drawWindow(); onWindow(w);
+    if (pane.hidden || !model) return;
+    askedAt = -Infinity;
+    drawLines(); drawRows(); askTrends();
+  }
+  function drawWindow() {
+    for (const b of windows.children) b.setAttribute('aria-pressed', String(b.dataset.window === span));
+  }
+
+  // What each column shows: a small panel under its button.
+  function setModes(next) {
+    modes = next;
+    keep(CHOSEN_MODES, JSON.stringify(modes));
+    drawSummary(); arrange(true); drawMenu();
+  }
+  function drawMenu() {
+    if (menu.hidden) return;
+    const at = menu.contains?.(document.activeElement) ? document.activeElement.dataset.pick : null;
+    const list = tellingColumns(rows).filter(c => c.line), modeOf = c => modes[c.key] ?? c.mode;
+    const line = (key, label, about, is, pick, note = '') => {
+      const row = el('div', 'tp-pick'), group = el('div', 'tp-shape');
+      row.title = about;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', label);
+      for (const m of MODES) {
+        const b = toggle(MODE_NAMES[m], '', () => pick(m));
+        b.dataset.pick = `${key}:${m}`;
+        b.setAttribute('aria-pressed', String(is(m)));
+        group.append(b);
+      }
+      row.append(el('span', '', label), group, el('small', '', note));
+      return row;
+    };
+    const reset = toggle('Defaults', 'Show in each column what it shows at first', () => setModes({}));
+    reset.dataset.pick = 'reset';
+    menu.replaceChildren(
+      line('all', 'All', 'Every column', m => list.every(c => modeOf(c) === m), m => setModes({ ...modes, ...Object.fromEntries(list.map(c => [c.key, m])) })),
+      ...list.map((c) => {
+        const drawn = columns.find(x => x.key === c.key);
+        return line(c.key, c.label, c.about, m => modeOf(c) === m, m => setModes({ ...modes, [c.key]: m }),
+          !drawn ? 'no room' : drawn.mode !== modeOf(c) ? 'no room for the line' : '');
+      }), reset);
+    // The buttons are new ones, and the focus stays where it was.
+    if (at) [...menu.querySelectorAll('button')].find(b => b.dataset.pick === at)?.focus();
+  }
+  function showMenu(on) {
+    menu.hidden = !on;
+    columnsBtn.setAttribute('aria-expanded', String(on));
+    drawMenu();
+    if (on) menu.querySelector('button')?.focus();
   }
 
   /** Picks and orders the rows. `hold` keeps them where they are, for a pointer about to click. */
@@ -111,19 +220,18 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
 
   function fitColumns() {
     const ch = (ruler.offsetWidth || 720) / 100;
-    columns = columnsFor(rows, Math.floor(((grid.clientWidth || 1200) - 24) / ch));
-    const next = JSON.stringify([columns.map(c => c.key), view.sort, view.down]);
+    columns = columnsFor(rows, Math.floor(((grid.clientWidth || 1200) - 24) / ch), modes);
+    const next = JSON.stringify([columns.map(c => [c.key, c.mode]), view.sort, view.down]);
     if (next === layout) return;
     layout = next;
     // The name grows with the page, and so does the text at the end.
     widths = columns.map(c => (c.key === 'name' ? 'minmax(26ch, 3fr)'
-      : c.key === 'note' ? 'minmax(18ch, 4fr)' : `${c.width}ch`)).join(' ');
+      : c.key === 'note' ? 'minmax(18ch, 4fr)' : `${c.wide}ch`)).join(' ');
     head.style.gridTemplateColumns = widths;
     head.replaceChildren(...columns.map((c) => {
       const cell = el('div', `tp-cell${c.number ? ' num' : ''}`), sorted = c.key === view.sort;
       cell.setAttribute('role', 'columnheader');
       cell.title = c.about;
-      if (!c.value) { cell.textContent = c.label; return cell; }
       cell.setAttribute('aria-sort', sorted ? (view.down ? 'descending' : 'ascending') : 'none');
       const b = el('button', sorted ? 'sorted' : '', `${c.label}${sorted ? (view.down ? '▾' : '▴') : ''}`);
       b.type = 'button'; b.tabIndex = -1;
@@ -133,6 +241,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     }));
     drawn.clear();
     body.replaceChildren();
+    drawMenu();
   }
 
   function sortBy(key, down) { view.sort = key; view.down = down; arrange(); }
@@ -143,7 +252,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
   function setTree(on) {
     if (on === view.tree) return;
     view.tree = on;
-    try { localStorage.setItem(CHOICE, on ? 'tree' : 'list'); } catch { /* the page may keep nothing */ }
+    keep(CHOICE, on ? 'tree' : 'list');
     drawShape(); keepPlace(arrange); showCursor();
   }
   function openTo(id) {
@@ -196,17 +305,29 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     while (chips.children.length > wanted.length) chips.children[wanted.length].remove();
 
     const facts = [
-      ['load', sum.busy === null ? null : sum.busy.toFixed(2), 'Steps under way at the same time, on average over the last minute. Programs on this computer add the processors they used'],
-      ['steps/min', sum.rate === null ? null : short(sum.rate), 'Steps per minute, over the last minute'],
-      ['failed/min', sum.failRate === null ? null : short(sum.failRate), 'Failed steps per minute, over the last minute', sum.failRate > 0],
-      ['waiting', sum.waiting === null ? null : short(sum.waiting), 'Events waiting to be handled'],
-      ['tokens/min', sum.tokens === null ? null : short(sum.tokens), 'Model tokens per minute'],
-    ].filter(f => f[1] !== null);
-    sums.replaceChildren(...facts.map(([label, value, about, bad]) => {
+      ['busy', 'busy', sum.busy?.toFixed(2), 'Steps under way at the same time, on average over the last minute, waiting included. Programs on this computer add the processors they used'],
+      ['cpu', 'CPU', sum.cpu?.toFixed(2), 'Processors in use, on average over the last minute'],
+      ['rate', 'steps/min', 0, 'Steps per minute, over the last minute'],
+      ['failed', 'failed/min', sum.failRate === null ? null : short(sum.failRate), 'Failed steps per minute, over the last minute', sum.failRate > 0],
+      ['waiting', 'waiting', 0, 'Events waiting to be handled'],
+      ['tokens', 'tokens/min', 0, 'Model tokens per minute, in and out, over the last minute'],
+      ['cost', '$/min', 0, 'Dollars per minute for model calls, over the last minute. + or ?: some calls told no price'],
+    ];
+    const telling = new Set(tellingColumns(rows).map(c => c.key));
+    sums.replaceChildren(...facts.flatMap(([key, label, text, about, bad]) => {
+      const c = COLUMNS.find(x => x.key === key), mode = modes[key] ?? c.mode;
+      const value = text === 0 ? c.show(sum[key], sum) : text ?? '—'; // a rate takes a second reading
+      if (!telling.has(key)) return [];
       const f = el('span', bad ? 'bad' : '');
       f.title = about;
-      f.append(el('b', '', value), document.createTextNode(` ${label}`));
-      return f;
+      if (mode !== 'number') {
+        const line = el('span', `tp-line ${key}`);
+        drawBars(line, bars.total(c));
+        f.append(line);
+      }
+      if (mode !== 'line') f.append(el('b', '', value));
+      f.append(document.createTextNode(mode === 'line' ? label : ` ${label}`));
+      return [f];
     }));
   }
 
@@ -234,6 +355,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         const cell = el('div', '');
         cell.setAttribute('role', 'gridcell');
         if (c.key === 'name') cell.append(el('span', 'tp-fold'), el('span', 'tp-prefix'), el('span', 'tp-name'), el('span', 'tp-below'));
+        else if (c.mode !== 'number') {
+          const value = el('span', 'tp-value');
+          value.style.width = c.mode === 'line' ? '0' : `${c.width + 1}ch`; // so that the lines stand in one column
+          cell.append(el('span', `tp-line ${c.key}`), value);
+        }
         return cell;
       });
       row.setAttribute('role', 'row');
@@ -271,35 +397,45 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         put(name, r.name);
         put(below, folded ? ` +${r.below}` : '');
         cell.title = `${r.prefix}${r.name}`;
-      } else if (c.key === 'trend') {
-        cell.className = 'tp-cell trend';
-        drawTrend(cell, whole || (r.own.steps ?? r.own.time) === null ? null : rates.trend(r.id));
       } else {
         // A dash is a number this row lacks; a row that reports no numbers at all stays empty.
-        const value = c.key === 'word' ? word : c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value);
+        const value = c.key === 'word' ? word : c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value, v);
         const faint = c.number && (value === null || value === 0);
         const bad = c.key === 'failed' && value > 0;
-        cell.className = `tp-cell ${c.key}${c.number ? ' num' : ''}${faint ? ' faint' : ''}`
+        cell.className = `tp-cell ${c.key}${c.number ? ' num' : ''}${{ number: ' plain', line: ' lined', both: ' lined' }[c.mode]}${faint ? ' faint' : ''}`
           + `${bad ? (v.failRate > 0 ? ' bad' : ' warn') : ''}${c.key === 'waiting' && value > 0 ? ' warn' : ''}`;
-        put(cell, text);
+        const [line, number] = c.mode === 'number' ? [null, cell] : cell.children;
+        if (line) {
+          const values = bars.of(c, r, whole), peak = Math.max(0, ...values);
+          drawBars(line, peak > 0 || (whole ? value : c.known(r)) !== null ? values : null, peak);
+          cell.title = peak > 0 ? `Now ${text}, at most ${c.show(c.key === 'busy' && r.own.steps !== null && !whole ? Math.min(1, peak) : peak, {})} in the last ${WINDOW_NAMES[span]}` : '';
+        }
+        put(number, c.mode === 'line' ? '' : text);
         if (c.key === 'note') { cell.title = text; cell.classList.toggle('faint', r.unstated); }
-        if (c.key === 'busy') cell.style.backgroundSize = `${Math.round(Math.min(1, value ?? 0) * 100)}% 100%`;
+        if (c.key === 'busy' && c.mode !== 'line') number.style.backgroundSize = `${Math.round(Math.min(1, value ?? 0) * 100)}% 100%`;
       }
     });
   }
 
-  function drawTrend(cell, values) {
-    const peak = Math.max(0, ...(values ?? []));
-    const d = peak > 0 ? values.map((v, i) => (v ? `M${i} 10V${(10 - Math.max(1, (v / peak) * 10)).toFixed(1)}H${i + 0.8}V10Z` : '')).join('') : '';
-    if (cell.dataset.d === d) return;
-    cell.dataset.d = d;
-    if (!d) { cell.replaceChildren(); return; }
-    const svg = document.createElementNS(SVG_NS, 'svg'), path = document.createElementNS(SVG_NS, 'path');
+  /** Bars on a thin line, which begins where there are numbers. Each row has its own scale. */
+  function drawBars(cell, values, peak = Math.max(0, ...(values ?? []))) {
+    const from = values ? values.findIndex(v => v !== null) : -1;
+    const d = peak > 0 ? values.map((v, i) => (v ? `M${i} 10V${(10 - Math.max(1.5, (v / peak) * 10)).toFixed(1)}H${i + 0.8}V10Z` : '')).join('') : '';
+    const key = `${from} ${values?.length} ${d}`;
+    if (cell.dataset.d === key) return;
+    cell.dataset.d = key;
+    if (from < 0) { cell.replaceChildren(); return; }
+    const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${values.length} 10`);
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
-    path.setAttribute('d', d);
-    svg.append(path);
+    for (const [name, path] of [['base', `M${from} 10V9.3H${values.length}V10Z`], ['bars', d]]) {
+      if (!path) continue;
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('class', name);
+      p.setAttribute('d', path);
+      svg.append(p);
+    }
     cell.replaceChildren(svg);
   }
 
@@ -323,7 +459,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== grid) return;
     const at = shown.findIndex(r => r.id === cursor), r = shown[at];
     const page = Math.max(1, Math.floor((grid.clientHeight || 800) / ROW_PX) - 2);
-    const sortable = columns.filter(c => c.value), i = sortable.findIndex(c => c.key === view.sort);
+    const i = columns.findIndex(c => c.key === view.sort), spans = Object.keys(WINDOWS);
     const sortTo = (c) => { if (c) sortBy(c.key, !!c.number); };
     const keys = {
       ArrowDown: () => moveTo(at + 1), j: () => moveTo(at + 1),
@@ -340,9 +476,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
         if (!view.tree || !r?.kids.length) return;
         if (isFolded(r)) fold(r.id, false); else moveTo(at + 1);
       },
-      '<': () => sortTo(sortable[i - 1]), '>': () => sortTo(sortable[i + 1]),
+      '<': () => sortTo(columns[i - 1]), '>': () => sortTo(columns[i + 1]),
       r: () => sortBy(view.sort, !view.down),
       '*': () => { if (view.tree && r?.kids.length && !isNarrowed(view)) openAll(r); },
+      w: () => setWindow(spans[(spans.indexOf(span) + 1) % spans.length]), c: () => showMenu(true),
       t: () => setTree(!view.tree), i: () => setActiveOnly(!view.activeOnly),
     };
     if (!Object.hasOwn(keys, e.key)) return;
@@ -360,6 +497,14 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     if (!c) return;
     sortBy(key, key === view.sort ? !view.down : !!c.number);
     grid.focus({ preventScroll: true }); // the button is a new one now
+  });
+  head.addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu(true); });
+  const onOutside = (e) => { if (!menu.hidden && !menu.contains(e.target) && !columnsBtn.contains(e.target)) showMenu(false); };
+  rootEl.addEventListener('pointerdown', onOutside);
+  menu.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault(); e.stopPropagation();
+    showMenu(false); columnsBtn.focus();
   });
   body.addEventListener('click', (e) => {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
@@ -379,7 +524,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     else return;
     e.preventDefault(); e.stopPropagation();
   });
-  drawShape();
+  drawShape(); drawWindow(); onWindow(span);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
   observer?.observe(grid);
 
@@ -388,10 +533,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     toolbar: toggles,
     /** Takes a new model. Numbers are counted also while the table is hidden or paused. */
     render(next, isNewScope = false) {
-      if (isNewScope || !next) { rates.clear(); view.collapsed.clear(); known.clear(); cursor = null; }
+      if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); askedAt = -Infinity; asking++; view.collapsed.clear(); known.clear(); cursor = null; }
       if (next) {
-        for (const n of next.nodes.values()) rates.add(n.id, n.stats);
-        rates.keep(id => next.nodes.has(id));
+        for (const n of next.nodes.values()) { rates.add(n.id, n.stats); trends.add(n.id, n.stats); }
+        for (const kept of [rates, trends]) kept.keep(id => next.nodes.has(id));
       }
       if (paused && next && !isNewScope) { waiting = next; return; }
       waiting = null;
@@ -434,6 +579,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {} }) {
     destroy() {
       if (raf) cancelAnimationFrame(raf);
       observer?.disconnect();
+      rootEl.removeEventListener?.('pointerdown', onOutside);
       pane.remove();
     },
   };
