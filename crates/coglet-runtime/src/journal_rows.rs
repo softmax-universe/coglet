@@ -246,7 +246,7 @@ impl Spill {
     }
 
     fn read(&self, offset: u64, length: u32) -> Vec<u8> {
-        let mut disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
+        let disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
         #[cfg(test)]
         {
             self.reads
