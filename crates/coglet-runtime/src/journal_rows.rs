@@ -182,6 +182,54 @@ impl Rows {
     }
 }
 
+/// The exact bytes of the records that have their own (ABI 0.2 database
+/// records), one entry per record. As with rows, only the newest entry stays
+/// in memory once there is a spill. Cloning copies handles, never bytes.
+#[derive(Clone, Default)]
+pub(crate) struct Exact {
+    entries: Arc<Vec<Option<Bytes>>>,
+    spill: Option<Arc<Spill>>,
+}
+
+#[derive(Clone)]
+enum Bytes {
+    Memory(Arc<[u8]>),
+    Disk(Span),
+}
+
+impl Exact {
+    pub(crate) fn new(spill: Option<&Arc<Spill>>) -> Self {
+        Self {
+            entries: Default::default(),
+            spill: spill.cloned(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, bytes: Option<&[u8]>) {
+        if let (Some(spill), Some(Some(Bytes::Memory(last)))) = (&self.spill, self.entries.last())
+            && let Some(span) = spill.write_exact(last)
+        {
+            let index = self.entries.len() - 1;
+            Arc::make_mut(&mut self.entries)[index] = Some(Bytes::Disk(span));
+        }
+        Arc::make_mut(&mut self.entries).push(bytes.map(|b| Bytes::Memory(b.into())));
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<Cow<'_, [u8]>> {
+        Some(match self.entries.get(index)?.as_ref()? {
+            Bytes::Memory(bytes) => Cow::Borrowed(&bytes[..]),
+            Bytes::Disk((offset, length)) => {
+                let spill = self.spill.as_ref().expect("written bytes have a spill");
+                Cow::Owned(spill.read(*offset, *length))
+            }
+        })
+    }
+}
+
 /// The scratch file, created when the first row is written.
 pub(crate) struct Spill {
     wal: PathBuf,
