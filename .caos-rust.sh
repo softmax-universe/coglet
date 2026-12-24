@@ -9,7 +9,7 @@ for d in /tmp/dist/*/*/; do cp -a $d. /tmp/rs/ 2>/dev/null; done
 PE=$(find /tmp/py -name patchelf -type f | head -1)
 for f in /tmp/rs/bin/* /tmp/rs/libexec/*; do $PE --set-interpreter $LD $f 2>/dev/null; done
 Z=/tmp/py/ziglang/zig
-for n in cc c++; do printf '#!/bin/bash\na=(); for x; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done\nexec %s %s -target x86_64-linux-gnu.2.38 "${a[@]}"\n' $Z $n > /tmp/bin/$n; done
+for n in cc c++; do printf '#!/bin/bash\na=(); for x; do case "$x" in --target=*) ;; *) a+=("$x");; esac; done\nexec %s %s -target x86_64-linux-gnu.2.38 -fno-sanitize=all "${a[@]}"\n' $Z $n > /tmp/bin/$n; done
 printf '#!/bin/sh\nexec %s ar "$@"\n' $Z > /tmp/bin/ar
 chmod +x /tmp/bin/*
 uv pip install -q --target /tmp/py cmake ninja 2>&1 | tail -2
