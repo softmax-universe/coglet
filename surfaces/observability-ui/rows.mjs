@@ -69,12 +69,13 @@ export class Trends {
     if (!h) this.#seen.set(id, h = { at, pid: stats.pid, last: {}, bars: Object.fromEntries(Object.keys(WINDOWS).map(w => [w, new Map()])) });
     if (at < h.at) return;
     const parts = [];
+    // A program that began again did what it did at a time nobody knows, also for a counter it reports only later.
+    if (stats.pid !== h.pid) h.last = {};
     for (const k of GROWING) {
       if (stats[k] === null) continue;
       const was = h.last[k];
       h.last[k] = { n: stats[k], at };
-      // A program that began again did what it did at a time nobody knows.
-      if (was && at > was.at && stats.pid === h.pid && stats[k] > was.n) parts.push([k, was.at, stats[k] - was.n]);
+      if (was && at > was.at && stats[k] > was.n) parts.push([k, was.at, stats[k] - was.n]);
     }
     for (const k of GAUGES) if (stats[k] > 0) parts.push([k, h.at, stats[k]]);
     h.at = at; h.pid = stats.pid;
