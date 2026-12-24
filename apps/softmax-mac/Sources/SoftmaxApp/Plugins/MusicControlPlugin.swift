@@ -32,8 +32,8 @@ import SwiftUI
         let outcome = await ask(command, player, limit)
         switch outcome {
         case .notAllowed: refused.insert(player)
-        case .status: refused.remove(player)
-        case .noAnswer, .notStarted, .failed: break
+        case .status, .notStarted: refused.remove(player)
+        case .noAnswer, .failed: break
         }
         return outcome
     }

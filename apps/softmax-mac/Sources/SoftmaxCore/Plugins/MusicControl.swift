@@ -53,7 +53,7 @@ public enum MusicScript {
     private static let separator: Character = "\u{1F}"
 
     /// Only Spotify's dictionary has these words. The old track can stay current for a moment, so
-    /// this waits, up to 2.5 seconds, until another one plays or the same one starts over.
+    /// this waits, up to 3.5 seconds, until another one plays or the same one starts over.
     private static let playItem = """
                 else if wanted is "play_item" then
                     set wantedItem to item 2 of argv
@@ -63,7 +63,7 @@ public enum MusicScript {
                     end try
                     set itemStarted to false
                     play track wantedItem
-                    repeat 10 times
+                    repeat 14 times
                         delay 0.25
                         try
                             if player state is playing then
@@ -268,7 +268,7 @@ public enum MusicScript {
         case .noAnswer:
             return ["error": "NoAnswer", "note": "\(player.name) did not answer, so \(sent ? "it is unknown whether this worked" : "nothing was done"). macOS may be asking the person to allow Softmax to control it."]
         case .notStarted:
-            return ["error": "NotStarted", "note": "\(player.name) did not start it. It may be offline, or not have this in the person's country."]
+            return ["error": "NotStarted", "note": "\(player.name) has not started it yet. It may be slow or offline, or not have this in the person's country."]
         case .failed: return ["error": "Unavailable"]
         }
     }
