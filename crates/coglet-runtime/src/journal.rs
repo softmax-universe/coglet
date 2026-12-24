@@ -2,10 +2,10 @@ use crate::phase_evidence::{Phase, mark};
 use crate::{Result, cbor, digest, profile_value};
 use coglet_types::Value as V;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
-use std::borrow::Cow;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
