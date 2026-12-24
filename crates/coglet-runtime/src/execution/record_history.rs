@@ -57,7 +57,7 @@ impl RecordHistory {
         self.rows.len() == 0
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native-engine"))]
     pub(super) fn resident_rows(&self) -> usize {
         self.rows.resident_rows()
     }

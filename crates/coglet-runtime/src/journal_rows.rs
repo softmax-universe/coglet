@@ -140,7 +140,7 @@ impl Rows {
     }
 
     /// How many rows are still in memory.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn resident_rows(&self) -> usize {
         (0..self.len()).filter_map(|i| self.resident(i)).count()
     }
