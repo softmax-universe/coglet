@@ -1,35 +1,64 @@
-// What a page has in place of the Softmax app's voice: the browser's own speech for the
-// answers, and two ways to turn speech into text. If Cogora can hear, the sound goes there
+// What a page has in place of the Softmax app's voice: two ways to say the answers, and two
+// to turn speech into text. If Cogora can speak, the answers have its voice (aloud.js), else
+// the browser's own. If Cogora can hear, the sound goes there
 // while somebody talks (stream.js), which is quicker. Else the browser recognizes it, on
 // this computer if it can do it there. If not, or once that failed, the browser sends the
 // sound to its maker, in Chrome to Google. A page that wants the sound to stay on the
 // computer asks for recognition on the device only.
+import * as aloud from "./aloud.js";
 import * as stream from "./stream.js";
 
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const options = () => ({ langs: [navigator.language], processLocally: true });
 
-let current; // {utterance, speaking}. Held here so that the browser keeps it.
+let current; // {stop, speaking, utterance}. Held here so that the browser keeps it.
 
-/** Say `text`. `speaking` is told when it is heard, and when no longer. */
-export function speak(text, speaking) {
+/** Begin to say a text. `speaking` is told when it is heard, and when no longer. The answer's
+ *  `write` gets the text so far, and true once that is all. It returns false if what was said
+ *  already is not in it, and then nothing changes. */
+export function speak(speaking) {
   hush();
-  const utterance = new SpeechSynthesisUtterance(text);
-  const mine = current = { utterance, speaking };
-  utterance.lang = navigator.language;
-  utterance.onstart = () => { if (current === mine) speaking(true); };
-  utterance.onend = utterance.onerror = () => { if (current === mine) hush(); };
-  speechSynthesis.speak(utterance);
+  let text = "", whole = false, cogoras, from = 0;
+  const mine = current = { speaking, stop() { cogoras?.stop(); if (mine.utterance) speechSynthesis.cancel(); } };
+  const ended = () => { if (current === mine) hush(); };
+  /** The rest in the browser's voice, which takes only a text that is whole. */
+  function browsers() {
+    if (current !== mine || !whole || mine.utterance) return;
+    const rest = text.slice(from).trim();
+    if (!rest || !("speechSynthesis" in globalThis)) return ended();
+    const utterance = mine.utterance = new SpeechSynthesisUtterance(rest);
+    utterance.lang = navigator.language;
+    utterance.onstart = () => { if (current === mine) speaking(true); };
+    utterance.onend = utterance.onerror = ended;
+    speechSynthesis.speak(utterance);
+  }
+  if (aloud.speaks()) {
+    cogoras = aloud.utter({
+      heard(now) { if (!now) ended(); else if (current === mine) speaking(true); },
+      fails(at) { cogoras = undefined; from = at; browsers(); },
+    });
+  }
+  return {
+    write(now, all = false) {
+      if (current !== mine) return true; // Nobody wants to hear it any more.
+      if (cogoras && !cogoras.write(now, all)) return false;
+      if (!cogoras && !now.startsWith(text.slice(0, from).trimEnd())) return false;
+      text = now;
+      whole = all;
+      if (!cogoras) browsers();
+      return true;
+    },
+  };
 }
 /** Stop at once. The browser would tell of the end only later. */
 export function hush() {
   const ended = current;
   current = undefined;
   if (!ended) return;
-  speechSynthesis.cancel();
+  ended.stop();
   ended.speaking(false);
 }
-export const canSpeak = "speechSynthesis" in globalThis;
+export const canSpeak = "speechSynthesis" in globalThis || "AudioContext" in globalThis;
 
 /** "available", "downloadable", "downloading" or "unavailable". */
 async function onDevice() {

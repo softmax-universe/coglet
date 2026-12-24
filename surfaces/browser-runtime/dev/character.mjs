@@ -81,7 +81,7 @@ let visit, as;
 const model = await site((url, { messages }, response) => {
   const at = requests[visit].push(messages) - 1;
   const content = answers[visit]?.[at] ?? as ?? `@@${at}@@`;
-  response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
 const softmax = await site((url, body, response, request) => {
   if (url.pathname === "/adopt") {
