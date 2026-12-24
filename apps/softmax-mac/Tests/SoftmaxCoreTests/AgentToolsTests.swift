@@ -46,7 +46,7 @@ import XCTest
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] {
+                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -63,10 +63,12 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events"]), "the calendar is off until the person turns it on")
-        rig.registry.setEnabled(true, id: CalendarCore.pluginID)
+        let optional = [CalendarCore.pluginID, "slack", "github"]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications"]),
+                       "the calendar and accounts are off until the person turns them on")
+        for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
-        rig.registry.setEnabled(false, id: CalendarCore.pluginID)
+        for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
         XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control", "music.play",
                                          "reminders.set", "reminders.list", "reminders.cancel"])
@@ -81,6 +83,7 @@ import XCTest
 
     func testCatalogSchemasAreClosedObjects() throws {
         let rig = try make(); defer { rig.cleanup() }
+        for service in AccountService.allCases { rig.registry.setEnabled(true, id: service.pluginID) }
         for entry in rig.tools.catalog() {
             let parameters = try XCTUnwrap(entry["parameters"] as? [String: Any])
             XCTAssertEqual(parameters["type"] as? String, "object")
@@ -228,6 +231,15 @@ import XCTest
         XCTAssertNotNil(on["events"])
         let denied = await rig.tools.perform("calendar.events", ["calendar": "Work"])
         XCTAssertEqual(denied["error"] as? String, "Denied")
+    }
+
+    func testTheAppNeverReadsAnAccountItself() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for service in AccountService.allCases {
+            rig.registry.setEnabled(true, id: service.pluginID)
+            let result = await rig.tools.perform(service.tool, ["query": "x"])
+            XCTAssertEqual(result["error"] as? String, "Unavailable")
+        }
     }
 
     // MARK: music

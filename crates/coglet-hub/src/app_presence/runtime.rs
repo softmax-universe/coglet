@@ -1,6 +1,7 @@
 //! Face host and domain worker lifetimes are subordinate to the serve process.
 use super::{
     AppPresenceBackend, Settings,
+    accounts::{self, Accounts},
     bridge::Bridge,
     cogent::{self, Cogent},
     socket::DomainSocket,
@@ -148,7 +149,8 @@ impl Runtime {
         )
         .await?;
         backend.set_handle(face.handle());
-        let bridge = Bridge::new(backend.clone());
+        let accounts = super::secrets::composio().map_err(|_| "secret resolver setup failed")?;
+        let bridge = Bridge::new(backend.clone(), Arc::new(Accounts::new(accounts)));
         let socket = DomainSocket::bind(root, lock).await?;
         let (stop, stopping) = oneshot::channel();
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
@@ -610,6 +612,9 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if accounts::reads(cap) {
+                    return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
+                }
                 runtime
                     .block_on(async {
                         if !active(Duration::ZERO) {

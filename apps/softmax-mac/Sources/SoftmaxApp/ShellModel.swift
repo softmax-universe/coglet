@@ -282,7 +282,14 @@ final class ShellModel: ObservableObject {
     lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
     private var reminderClock: ReminderClock?
     private let calendar = CalendarCore(reader: EventKitCalendar())
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*, calendar.events), gated per plugin.
+    lazy var accounts: ConnectedAccounts = makeAccounts()
+    private func makeAccounts() -> ConnectedAccounts {
+        ConnectedAccounts(ask: { [weak self] service, action in
+            guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
+            return await HubAccounts.ask(service, action, root: root)
+        }, open: { NSWorkspace.shared.open($0) })
+    }
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*, calendar.events, slack.search, github.notifications), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
