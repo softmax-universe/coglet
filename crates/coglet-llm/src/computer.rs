@@ -27,6 +27,7 @@ pub const CAPABILITIES: &[&str] = &[
     private::EVENTS,
     private::SLACK,
     private::GITHUB,
+    private::GMAIL,
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",

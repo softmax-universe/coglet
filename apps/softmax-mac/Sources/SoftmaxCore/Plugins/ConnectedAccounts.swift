@@ -4,11 +4,23 @@ import Foundation
 /// Accounts at other services that Softmax can read, each once the person has signed in to it.
 /// The hub keeps no password and does the reading. This side holds the switch and the sign-in button.
 public enum AccountService: String, CaseIterable, Sendable {
-    case slack, github
+    case slack, github, gmail
 
     public var pluginID: String { rawValue }
-    public var name: String { self == .slack ? "Slack" : "GitHub" }
-    public var tool: String { self == .slack ? "slack.search" : "github.notifications" }
+    public var name: String {
+        switch self {
+        case .slack: return "Slack"
+        case .github: return "GitHub"
+        case .gmail: return "Gmail"
+        }
+    }
+    public var tool: String {
+        switch self {
+        case .slack: return "slack.search"
+        case .github: return "github.notifications"
+        case .gmail: return "gmail.search"
+        }
+    }
     public var descriptor: PluginDescriptor {
         PluginDescriptor(id: pluginID, name: name, summary: summary, kinds: [.adapter], enabledByDefault: false)
     }
@@ -18,6 +30,8 @@ public enum AccountService: String, CaseIterable, Sendable {
             return "Ask about messages in your Slack, including private channels and direct messages. What it finds goes through Composio, which keeps your sign-in, to the AI model that answers you. Babybear can't post or change anything."
         case .github:
             return "Ask what's new on GitHub. Your unread notifications go through Composio, which keeps your sign-in, to the AI model that answers you. Babybear can't change anything."
+        case .gmail:
+            return "Ask about your mail. Senders, subjects and first lines go through Composio, which keeps your sign-in, to the AI model that answers you. When you sign in, Google lets Composio read, send and delete your mail. Babybear only searches and reads."
         }
     }
 }
@@ -26,7 +40,8 @@ public enum AccountAction: String, Sendable { case status, connect, disconnect }
 
 /// The hub's answer to one question about an account.
 public enum AccountAnswer: Equatable, Sendable {
-    case connected, notConnected, signIn(URL), noKey, failed
+    /// `forgotten`: signed out here, but the service did not confirm it.
+    case connected, notConnected, forgotten, signIn(URL), noKey, failed
 
     /// Only Composio's own sign-in page is ever opened.
     public init(_ reply: [String: Any], for service: AccountService) {
@@ -36,6 +51,7 @@ public enum AccountAnswer: Equatable, Sendable {
         switch reply["state"] as? String {
         case "connected": self = .connected
         case "not_connected": self = .notConnected
+        case "forgotten": self = .forgotten
         case "sign_in":
             if let url = (reply["url"] as? String).flatMap(URL.init(string:)), url.scheme == "https",
                url.host == "connect.composio.dev", url.user == nil, url.port == nil { self = .signIn(url) }
@@ -47,7 +63,7 @@ public enum AccountAnswer: Equatable, Sendable {
 /// What Settings shows for each account.
 @MainActor public final class ConnectedAccounts: ObservableObject {
     public typealias Ask = @MainActor (AccountService, AccountAction) async -> AccountAnswer
-    public enum State: Equatable, Sendable { case unknown, asking, connected, notConnected, signingIn, noKey, failed }
+    public enum State: Equatable, Sendable { case unknown, asking, connected, notConnected, forgotten, signingIn, noKey, failed }
 
     @Published public private(set) var states: [AccountService: State] = [:]
     private var work: [AccountService: Task<Void, Never>] = [:]
@@ -97,6 +113,7 @@ public enum AccountAnswer: Equatable, Sendable {
         switch answer {
         case .connected: return .connected
         case .notConnected: return .notConnected
+        case .forgotten: return .forgotten
         case .noKey: return .noKey
         case .signIn, .failed: return .failed
         }

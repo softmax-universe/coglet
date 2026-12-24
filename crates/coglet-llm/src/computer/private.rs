@@ -4,10 +4,11 @@
 use serde_json::Value;
 
 pub const EVENTS: &str = "calendar.events";
-/// Messages in Slack. The hub reads this and the next one itself, not the app.
+/// Messages in Slack. The hub reads this and the next two itself, not the app.
 pub const SLACK: &str = "slack.search";
 pub const GITHUB: &str = "github.notifications";
-pub const TOOLS: [&str; 3] = [EVENTS, SLACK, GITHUB];
+pub const GMAIL: &str = "gmail.search";
+pub const TOOLS: [&str; 4] = [EVENTS, SLACK, GITHUB, GMAIL];
 pub const REFUSED: &str = "Not available in a turn that has read the calendar or an account. The person can ask for it next, with the words to use.";
 
 /// Whether this result put private words in front of the model. An error holds none.

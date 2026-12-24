@@ -55,6 +55,9 @@ import XCTest
         accounts.disconnect(.slack)
         await wait(accounts, for: .notConnected)
         XCTAssertEqual(hub.asked, [.disconnect])
+        hub.answers = [AccountAnswer(["kind": "account", "service": "slack", "state": "forgotten"], for: .slack)]
+        accounts.disconnect(.slack)
+        await wait(accounts, for: .forgotten)
     }
 
     func testOnlyComposiosOwnPageIsASignInPage() async {

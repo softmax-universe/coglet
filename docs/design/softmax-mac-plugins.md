@@ -273,13 +273,14 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `calendar.events` | optional `from` and `to` (local `YYYY-MM-DDTHH:MM:SS`, at most 31 days, default the next 7 days) | `{now, from, to, events: [{untrusted_title, start, end}]}`, an all-day event with `all_day`, `first_day` and `last_day` instead; past 25 events, `left_out`; `{error: "NotAllowedYet"}`, `"NotAllowed"`, `"InvalidTime"` or `"InvalidRange"` |
 | `slack.search` | `query` (<= 500 characters), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
+| `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
   `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`,
-  `calendar.events` with `calendar`, `slack.search` with `slack`, `github.notifications` with `github`. The bridge re-reads the catalog at
+  `calendar.events` with `calendar`, `slack.search` with `slack`, `github.notifications` with `github`, `gmail.search` with `gmail`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -376,7 +377,7 @@ Calendar app. It only reads.
   calendar is shared like any other.
 - Not yet: adding events, places and guests, and a warning before a meeting starts.
 
-## Connected accounts (`slack` and `github`, kind `adapter`)
+## Connected accounts (`slack`, `github` and `gmail`, kind `adapter`)
 
 Built-in plugins, **off by default**, that answer questions from the person's own accounts. They only read.
 
@@ -391,11 +392,11 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   Disconnect ends one for all of them. That separates people only by name: whoever has the key can reach every sign-in
   in the project, so each person needs a project and key of their own.
 - **Disconnect** asks the service to end the sign-in. If that fails, Composio still forgets it, and the grant may stay
-  listed at the service until the person removes it there.
+  listed at the service until the person removes it there. Settings then says so.
 - **The key on the Mac.** This is separate from the `mcp` adapter of ADR-0049, which leases a session from the vault:
   here the hub on the Mac keeps the project key in memory, and asks the broker again when it is over 15 minutes old.
-- **Why it cannot write.** Each tool is one fixed request in the code. The model gives only the search words and
-  hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
+- **Why it cannot write.** Each tool makes only fixed requests that are in the code. The model gives only the search
+  words and hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
   `notifications`. GitHub's `notifications` also allows some small changes, such as marking them read, which
   nothing here does. Composio keeps each set of permissions under a versioned name (`config` in the code). Only a
   sign-in under that name and for this login name is used, so nobody should edit those sets at Composio.
@@ -403,7 +404,11 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   single lines, and no web, cards or other tools for the rest of a turn that has read any. The conversation log keeps
   only sizes. Answers stay in the short conversation history, and are shared if the person shares conversations.
 - Slack's search cannot tell which messages are unread, and some workspaces do not allow it.
-- Not yet: Gmail. Composio's own Google app offers no read-only permission.
+- **Gmail's sign-in allows more than reading.** Composio's own Google app offers only full mailbox access
+  (`https://mail.google.com/`). The owner chose it over a Google app of their own that can only read. So for Gmail,
+  only the hub's code keeps it to reading: it sends nothing but `GET` for a search and for the sender, subject and
+  first words of at most 10 mails. The project key at Composio is not limited in that way: whoever has it can also
+  send and delete mail while the person is signed in.
 
 ## Non-goals
 

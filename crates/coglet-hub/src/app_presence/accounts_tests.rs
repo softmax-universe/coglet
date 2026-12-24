@@ -116,6 +116,112 @@ fn github_gives_unread_notifications() {
 }
 
 #[test]
+fn gmail_is_only_ever_read() {
+    let (accounts, asked) = composio(|asked, body| {
+        let url = body["endpoint"].as_str().unwrap_or_default();
+        let found = if asked.contains("/auth_configs") {
+            json!({"items":[{"id":"ac_1","name":SERVICES[2].config}]})
+        } else if asked.contains("/connected_accounts") {
+            json!({"items":[account("ac_1", "ACTIVE")]})
+        } else if url.contains("?q=") {
+            json!({"status":200,"data":{"messages":[{"id":"m1"},{"id":"m2"}],"nextPageToken":"2"}})
+        } else {
+            let id = if url.contains("/m1?") {
+                "First"
+            } else {
+                "Second"
+            };
+            json!({"status":200,"data":{"labelIds":["INBOX","UNREAD"],"internalDate":"1798070000000",
+                "snippet":"It&#39;s &amp;lt; ready\nnow","payload":{"headers":[
+                    {"name":"from","value":"Ana <ana@example.com>"},{"name":"Subject","value":id}]}}})
+        };
+        (200, found)
+    });
+    let query = "from:ana & is:unread";
+    let read = accounts.read(private::GMAIL, &json!({"query":query}));
+    assert_eq!(read["mails"][0]["untrusted_subject"], "First");
+    assert_eq!(read["mails"][1]["untrusted_subject"], "Second");
+    assert_eq!(read["mails"][0]["untrusted_from"], "Ana <ana@example.com>");
+    assert_eq!(read["mails"][0]["untrusted_text"], "It's &lt; ready now");
+    assert_eq!(read["mails"][0]["unread"], true);
+    assert!(read["mails"][0]["at"].is_string());
+    assert_eq!(read["more"], true);
+    let sent = asked
+        .try_iter()
+        .filter(|(path, _)| path.contains("/tools/"));
+    let sent: Vec<_> = sent.map(|(_, body)| body).collect();
+    assert_eq!(sent.len(), 3);
+    let mut urls: Vec<_> = sent
+        .iter()
+        .map(|body| {
+            assert_eq!(body["method"], "GET");
+            assert!(body.get("body").is_none());
+            body["endpoint"].as_str().unwrap()
+        })
+        .collect();
+    let list = reqwest::Url::parse(urls.remove(0)).unwrap();
+    assert_eq!(list.as_str().split('?').next(), Some(GMAIL));
+    let asked: Vec<_> = list.query_pairs().collect();
+    assert_eq!(asked[0], ("q".into(), query.into()));
+    assert_eq!(asked[1], ("maxResults".into(), "10".into()));
+    assert_eq!(asked.len(), 2);
+    // Only headers and Gmail's own first words. Never the whole mail.
+    urls.sort_unstable();
+    let only = "format=metadata&metadataHeaders=From&metadataHeaders=Subject";
+    assert_eq!(urls, ["m1", "m2"].map(|id| format!("{GMAIL}/{id}?{only}")));
+}
+
+#[test]
+fn a_mail_that_is_gone_does_not_lose_the_others() {
+    let (accounts, _asked) = composio(|asked, body| {
+        let url = body["endpoint"].as_str().unwrap_or_default();
+        let found = if asked.contains("/auth_configs") {
+            json!({"items":[{"id":"ac_1","name":SERVICES[2].config}]})
+        } else if asked.contains("/connected_accounts") {
+            json!({"items":[account("ac_1", "ACTIVE")]})
+        } else if url.contains("?q=") {
+            json!({"status":200,"data":{"messages":[{"id":"gone"},{"id":"m2"}]}})
+        } else if url.contains("/gone?") {
+            json!({"status":404,"data":{}})
+        } else {
+            json!({"status":200,"data":{"snippet":"Here"}})
+        };
+        (200, found)
+    });
+    let read = accounts.read(private::GMAIL, &json!({"query":"x"}));
+    assert_eq!(read["mails"].as_array().unwrap().len(), 1);
+    assert_eq!(read["mails"][0]["untrusted_text"], "Here");
+    assert_eq!(read["failed"], 1);
+}
+
+#[test]
+fn a_long_name_does_not_hide_the_address() {
+    let from = format!("{} <mallory@example.com>", "Bank\u{200b} ".repeat(300));
+    let mail = mail_of(&json!({"payload":{"headers":[{"name":"From","value":from}]}}));
+    let from = mail["untrusted_from"].as_str().unwrap();
+    assert!(from.ends_with(" <mallory@example.com>"), "{from}");
+    assert!(from.starts_with("Bank Bank"), "{from}");
+}
+
+#[test]
+fn a_mailbox_with_nothing_that_fits_is_empty_and_an_odd_id_is_never_asked_for() {
+    let (accounts, _asked) = signed_in(json!({"status":200,"data":{"resultSizeEstimate":0}}));
+    let read = accounts.read(private::GMAIL, &json!({"query":"x"}));
+    assert_eq!(read["mails"], json!([]));
+    let (accounts, _asked) = signed_in(json!({"status":200,"data":null}));
+    let read = accounts.read(private::GMAIL, &json!({"query":"x"}));
+    assert_eq!(read["error"], "invalid_answer", "not an empty mailbox");
+    let odd = json!({"status":200,"data":{"messages":[{"id":"../drafts/1"}]}});
+    let (accounts, asked) = signed_in(odd);
+    let read = accounts.read(private::GMAIL, &json!({"query":"x"}));
+    assert_eq!(read["error"], "invalid_answer");
+    let proxied = asked
+        .try_iter()
+        .filter(|(path, _)| path.contains("/tools/"));
+    assert_eq!(proxied.count(), 1);
+}
+
+#[test]
 fn bad_arguments_and_failures_are_errors_that_say_nothing_was_read() {
     let (accounts, asked) = signed_in(json!({"status":200,"data":{"ok":true}}));
     for args in [
@@ -240,7 +346,10 @@ fn disconnecting_asks_the_service_first_and_composio_forgets_in_any_case() {
         (200, json!({"items":items}))
     });
     let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
-    assert_eq!(answer["state"], "not_connected");
+    assert_eq!(
+        answer["state"], "forgotten",
+        "the service may still list it"
+    );
     let deletes: Vec<_> = asked
         .try_iter()
         .filter_map(|(path, _)| path.strip_prefix("DELETE ").map(str::to_owned))
@@ -269,7 +378,10 @@ fn the_sign_in_asks_for_no_other_permissions() {
     for service in &SERVICES {
         for scope in service.scopes.split(',') {
             assert!(
-                scope.starts_with("search:read.") || scope == "notifications",
+                scope.starts_with("search:read.")
+                    || scope == "notifications"
+                    // More than Softmax needs. The owner chose it, and the code only reads.
+                    || (service.name == "gmail" && scope == "https://mail.google.com/"),
                 "{scope}"
             );
         }

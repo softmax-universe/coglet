@@ -43,7 +43,7 @@ struct AccountRow: View {
                 switch state {
                 case .connected: accounts.disconnect(service)
                 case .failed, .noKey, .unknown: accounts.look(service)
-                case .notConnected, .signingIn, .asking: accounts.connect(service)
+                case .notConnected, .forgotten, .signingIn, .asking: accounts.connect(service)
                 }
             }
             .disabled(state == .asking)
@@ -58,13 +58,13 @@ struct AccountRow: View {
         case .connected: return "Disconnect"
         case .failed, .noKey, .unknown: return "Try again"
         case .signingIn: return "Open sign-in again"
-        case .notConnected, .asking: return "Connect\u{2026}"
+        case .notConnected, .forgotten, .asking: return "Connect\u{2026}"
         }
     }
     static func title(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
         switch state {
         case .connected: return "\(service.name) is connected"
-        case .notConnected: return "\(service.name) is not connected"
+        case .notConnected, .forgotten: return "\(service.name) is not connected"
         case .signingIn: return "Finish signing in to \(service.name) in your browser"
         case .unknown, .asking: return "Asking \(service.name)\u{2026}"
         case .noKey: return "Softmax can't reach Composio"
@@ -76,6 +76,10 @@ struct AccountRow: View {
         case .noKey: return "The Composio key is missing or was refused on this Mac."
         case .failed: return "Check that Softmax's runtime is running and that you are online."
         case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
+        case .forgotten:
+            return "\(service == .gmail ? "Google" : service.name) did not confirm this. To be sure, remove Composio from the connected apps in your account there."
+        case .notConnected where service == .gmail, .signingIn where service == .gmail:
+            return "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
         default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."
         }
     }
