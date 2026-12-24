@@ -74,6 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          # Its workspace rules must hold on the pull request that adds a crate.
+          python3 scripts/ci/test_native_workspace.py
           # The wire types take longest, so everything else yields the CPU to them.
           nice cargo fmt --all -- --check &
           p1=$!
