@@ -39,16 +39,16 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('fetch-depth: 0', checkout)
         self.assertEqual(source.count('uses: actions/checkout@v4'), 1)
 
-    def test_daily_stability_schedule_qualifies_main(self):
-        stability = (ROOT / '.github/workflows/stability.yml').read_text()
-        self.assertIn("  schedule:\n    - cron: '23 3 * * *'\n", stability)
-        self.assertIn(
+    def test_daily_schedule_qualifies_main(self):
+        daily = (ROOT / '.github/workflows/rust-deep-daily.yml').read_text()
+        self.assertIn("\non:\n  schedule:\n    - cron: '23 3 * * *'\npermissions:\n", daily)
+        self.assertEqual(daily.split('\njobs:\n', 1)[1],
             "  rust-deep:\n"
-            "    if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}\n"
+            "    if: ${{ github.ref == 'refs/heads/main' }}\n"
             "    permissions:\n"
             "      contents: read\n"
             "      actions: read\n"
-            "    uses: ./.github/workflows/rust-deep.yml\n", stability)
+            "    uses: ./.github/workflows/rust-deep.yml\n")
 
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
