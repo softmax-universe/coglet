@@ -22,7 +22,7 @@ pub mod script;
 pub mod tabs;
 mod task;
 pub mod watch;
-pub use task::{INSTRUCTIONS as TASK_INSTRUCTIONS, MAY_HAVE_ACTED, ONE_TASK, TASK};
+pub use task::{INSTRUCTIONS as TASK_INSTRUCTIONS, MAY_HAVE_ACTED, ONE_TASK, TASK, first};
 
 /// Operations the app may offer. `browser.commit` is left out on purpose: this
 /// route never submits, sends or buys anything. The app turns four of

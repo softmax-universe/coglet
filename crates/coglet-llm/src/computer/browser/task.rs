@@ -23,7 +23,18 @@ pub(super) fn tool() -> (&'static str, &'static str, Value, Value) {
     (
         "chrome_task",
         "Do a whole task in the person's Chrome browser and return the answer. It can read, compare, fill in, change how a page looks, tidy the open tabs and, after the person approves a card, send, buy, book or delete.",
-        json!({"task": {"type": "string", "description": "The complete request, understandable by itself, with what it goes on from."}}),
-        json!(["task"]),
+        json!({"task": {"type": "string", "description": "The complete request, understandable by itself, with what it goes on from."},
+            "page": {"type": "string", "enum": ["front", "earlier", "none"], "description": "Where to begin. front: the page in front of them, also when it only may be about that. earlier: the page of your last answer, when the request goes on from it. none: a site to open, or anything about tabs, bookmarks, downloads or history."},
+            "whole": {"type": "boolean", "description": "true if this is all they asked, so that you have nothing left to do or add. They then get its answer at once. false if another part of the request is still to be done."}}),
+        json!(["task", "page", "whole"]),
     )
+}
+
+/// The Chrome tool that the task begins with, so that no model has to choose it again.
+pub fn first(args: &Value) -> Option<&'static str> {
+    match args["page"].as_str()? {
+        "front" => Some("use_open_tab"),
+        "earlier" => Some("continue_tab"),
+        _ => None,
+    }
 }
