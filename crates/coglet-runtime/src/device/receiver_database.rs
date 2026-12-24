@@ -356,44 +356,44 @@ impl DeviceHandler {
                 if locked.code_pending() {
                     return Ok(());
                 }
+                let latched = std::cell::Cell::new(false);
                 let gate = || {
                     recheck()?;
                     self.require_kill_clear()
+                        .inspect_err(|error| latched.set(error == "permission_denied"))
                 };
-                let mut kill_refused = false;
-                let preflight = recheck()
-                    .and_then(|_| {
-                        self.require_kill_clear()
-                            .inspect_err(|_| kill_refused = true)
-                    })
-                    .and_then(|()| {
-                        locked.managed_verify_code(setup)?;
-                        self.admit_target_manifest(coglet, setup)
-                    });
-                if let Err(error) = preflight {
-                    if locked.has_unresolved_attempt() {
-                        // The step stays queued and applies once the kill
-                        // switch clears. Whoever finds it held, this request or
-                        // the retry driver having run it first, must say so
-                        // with the same retryable refusal.
-                        return Err(if kill_refused {
-                            "unavailable".into()
-                        } else {
-                            error
-                        });
+                let preflight = gate().and_then(|()| {
+                    locked.managed_verify_code(setup)?;
+                    self.admit_target_manifest(coglet, setup)
+                });
+                let outcome = match preflight {
+                    Err(error) if locked.has_unresolved_attempt() => Err(error),
+                    Err(error) => return locked.receiver_apply(id, &|| Err(error.clone())),
+                    Ok(()) => {
+                        let grants = self.effective_grants(coglet)?;
+                        self.inner.databases[coglet].run(
+                            &mut locked,
+                            id,
+                            &serde_json::from_value(
+                                pin.native_schedule.clone().ok_or("unavailable")?,
+                            )
+                            .map_err(|e| e.to_string())?,
+                            &grants,
+                            &gate,
+                        )
                     }
-                    locked.receiver_apply(id, &|| Err(error.clone()))?;
-                    return Ok(());
-                }
-                let grants = self.effective_grants(coglet)?;
-                self.inner.databases[coglet].run(
-                    &mut locked,
-                    id,
-                    &serde_json::from_value(pin.native_schedule.clone().ok_or("unavailable")?)
-                        .map_err(|e| e.to_string())?,
-                    &grants,
-                    &gate,
-                )
+                };
+                // A step held behind the latched kill switch stays queued and
+                // applies once it clears. The request and the retry driver can
+                // each be the one to find it, so report it as retryable rather
+                // than as a denial of the caller's authority.
+                outcome.map_err(|error| {
+                    if latched.get() && locked.has_unresolved_attempt() {
+                        "unavailable".into()
+                    } else {
+                        error
+                    }
+                })
             },
         );
         match outcome {
