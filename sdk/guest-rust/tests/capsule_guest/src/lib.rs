@@ -6,12 +6,11 @@
 //! ends the invocation. One invocation runs at a time.
 //!
 //! Run: cargo test --locked -p coglet-cli --test skill_capsule
-#![no_main]
 use coglet_guest_rust::skill_capsule::{CapsuleError, SkillCapsule};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde_json::{Map, Value, json};
 
-const TRACE: &[u8] = include_bytes!("capsule_guest_trace.json");
+const TRACE: &[u8] = include_bytes!("trace.json");
 const PROGRESS: &str = "/data/capsule.json";
 
 #[coglet]

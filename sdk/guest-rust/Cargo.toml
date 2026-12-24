@@ -33,7 +33,3 @@ wasmparser = "0.245"
 [[example]]
 name = "entry_probe"
 crate-type = ["cdylib"]
-
-[[example]]
-name = "capsule_guest"
-crate-type = ["cdylib"]

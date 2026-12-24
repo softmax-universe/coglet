@@ -1,4 +1,4 @@
-//! The reference capsule guest (`sdk/guest-rust/examples/capsule_guest.rs`) as
+//! The reference capsule guest (`sdk/guest-rust/tests/capsule_guest`) as
 //! real Wasm under `Runtime::step`, with grants enforced by the host and each
 //! archived trace re-executed by `coglet replay`. No provider or adapter runs:
 //! the test supplies outcomes through the runtime's inbox boundary.
@@ -18,9 +18,8 @@ fn guest_wasm() -> &'static PathBuf {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let target = root.join("target/capsule-guest");
         let out = Command::new(env!("CARGO"))
-            .current_dir(&root)
-            .args(["rustc", "--locked", "-p", "coglet-guest-rust"])
-            .args(["--example", "capsule_guest", "--release"])
+            .args(["rustc", "--locked", "--release", "--lib", "--manifest-path"])
+            .arg(root.join("sdk/guest-rust/tests/capsule_guest/Cargo.toml"))
             .args(["--target", "wasm32-wasip1", "--"])
             .args(["-C", "link-arg=--max-memory=16777216"])
             .env("CARGO_TARGET_DIR", &target)
@@ -32,7 +31,7 @@ fn guest_wasm() -> &'static PathBuf {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        target.join("wasm32-wasip1/release/examples/capsule_guest.wasm")
+        target.join("wasm32-wasip1/release/coglet_capsule_guest.wasm")
     })
 }
 
