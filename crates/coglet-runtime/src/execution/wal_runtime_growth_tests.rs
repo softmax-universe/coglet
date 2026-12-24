@@ -134,6 +134,7 @@ fn live_steps_retain_each_distinct_file_once_and_never_rebuild_history() {
             locked.detached_execution = false; // the scheduler's own release
             results.push(locked.store.record(step as usize).unwrap());
             compact(&locked, step);
+            assert_eq!(locked.state.runtime.records.resident_rows(), 1);
         }
         let Ok(service) = std::sync::Arc::try_unwrap(shared) else {
             panic!("detached worker kept the service");
@@ -178,6 +179,34 @@ fn live_steps_retain_each_distinct_file_once_and_never_rebuild_history() {
     assert_eq!(reopened.state.runtime.records.unshared_bytes(&mut seen), 0);
     assert_eq!(reopened.records(), results);
     assert_eq!(reopened.state.runtime.records(), results);
+}
+
+/// A service that only ever steps detached adopts each step through recovery,
+/// which must release older records as the other step paths do.
+#[cfg(all(unix, feature = "native-engine"))]
+#[test]
+fn detached_steps_keep_only_the_newest_record_in_memory() {
+    let setup = large_code_setup(1024);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let service = RuntimeService::open(&path, &setup, 512).unwrap();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(service));
+    for step in 0..4u64 {
+        let mut event = setup["inputs"]["events"][0].clone();
+        event["seq"] = json!(step);
+        event["correlation_id"] = json!(format!("{step:032x}"));
+        let mut locked = shared.lock().unwrap();
+        locked.enqueue(event).unwrap();
+        let run = locked.prepare_detached(&setup["inputs"]).unwrap().unwrap();
+        drop(locked);
+        let engine = &mut MockEngine::new(setup["guest_script"].clone());
+        RuntimeService::execute_detached(&shared, run, engine, &|f| f(), &|_, _| Ok(())).unwrap();
+        let mut locked = shared.lock().unwrap();
+        locked.detached_execution = false;
+        assert_eq!(locked.state.runtime.records.resident_rows(), 1);
+        assert_eq!(locked.records().len() as u64, step + 1);
+        assert_eq!(locked.state.runtime.records(), locked.records());
+    }
 }
 
 /// A step must not store the installed code again, for small guests either:

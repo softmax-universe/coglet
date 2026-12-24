@@ -124,7 +124,7 @@ impl Rows {
     }
 
     /// The file snapshots of the newest row, which is never spilled.
-    #[cfg(any(test, feature = "private-ownership-foundation"))]
+    #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn last_snapshots(&self) -> Option<&Snapshots> {
         self.memory(self.len().checked_sub(1)?).map(|data| &data.1)
     }
@@ -139,6 +139,12 @@ impl Rows {
             Row::Memory(data) => Some(data),
             Row::Disk(_) => None,
         }
+    }
+
+    /// How many rows are still in memory.
+    #[cfg(test)]
+    pub(crate) fn resident_rows(&self) -> usize {
+        (0..self.len()).filter_map(|i| self.resident(i)).count()
     }
 
     /// Snapshots of row `index`, if it is still in memory.

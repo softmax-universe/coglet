@@ -416,6 +416,8 @@ impl RuntimeService {
         let mut next = state.clone();
         Self::retain_work_origins(&mut next, record)?;
         next.runtime = recovered;
+        // A detached step is adopted here, not from `begin_attempt`.
+        next.runtime.records.spill_to(journal.spill());
         Self::retire_browser_attempt_outputs(&mut next);
         if let Some(managed) = &mut next.managed {
             // The actual begin is already durable: reconcile only its outcome.
@@ -439,9 +441,7 @@ impl RuntimeService {
         Self::receiver_finish_step(&mut next, &json!({"journal":record}), &state.runtime.files)?;
         Self::finish_pending_stops(
             &mut next,
-            (journal.record_heads().iter())
-                .filter(|r| r.get("step").is_some())
-                .count() as u64,
+            journal.step_count() as u64,
         )?;
         Ok(next)
     }

@@ -58,6 +58,11 @@ impl RecordHistory {
     }
 
     #[cfg(test)]
+    pub(super) fn resident_rows(&self) -> usize {
+        self.rows.resident_rows()
+    }
+
+    #[cfg(test)]
     pub(super) fn unshared_bytes(&self, seen: &mut Vec<*const Value>) -> usize {
         self.rows.unshared_bytes(seen)
     }
