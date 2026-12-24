@@ -194,7 +194,15 @@ impl Daemon {
         assert_eq!(reconciled["result"]["state"], "stopped");
         assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
         let receipt = receipt_of(&mut self.env, &correlation(0xeeee)).await;
-        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+        if cfg!(feature = "private-ownership-foundation") {
+            // A private-bound target exports step receipts only, so the stop's
+            // is refused even to its own actor. Status shows that it applied.
+            assert_eq!(receipt["error"]["code"], "permission_denied", "{receipt}");
+            let status = self.env.simple("hub.status").await;
+            assert_eq!(status["result"]["state"], "stopped", "{status}");
+        } else {
+            assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+        }
     }
 }
 
