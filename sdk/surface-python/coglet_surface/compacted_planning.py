@@ -7,7 +7,7 @@ of the gateway payload. Existing planning assemblers remain opt-out.
 from dataclasses import dataclass, replace
 
 from .planning_prompt import PromptTail, StablePrompt
-from .prefix_compaction import Occupancy, PrefixController, PrefixDecision
+from .prefix_compaction import PrefixController, PrefixDecision
 from .projected_planning import PlanningRequest, assemble as assemble_projected
 from .tool_deferral import Limits
 
