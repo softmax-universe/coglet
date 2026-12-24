@@ -18,7 +18,7 @@ RECALL_INPUTS = (
 def recall_required(repo: Path, sha: str, event: str, *, introduction=RECALL_INTRODUCTION) -> bool:
     if not HEX_OID_RE.fullmatch(sha) or not HEX_OID_RE.fullmatch(introduction):
         raise ValueError("recall qualification requires immutable commit SHAs")
-    if event not in ("pull_request", "push", "merge_group", "workflow_call", "workflow_dispatch"):
+    if event not in ("pull_request", "push", "merge_group", "workflow_call", "workflow_dispatch", "schedule"):
         raise ValueError("unsupported qualification event")
     for rev in (sha, introduction):
         subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{rev}^{{commit}}"], check=True)
