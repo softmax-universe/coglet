@@ -206,6 +206,9 @@ Limits of this record:
 
 - Messages flow only under the `cogent-host` binary. Plain `cogletd` validates
   the file but sends none.
+- Database targets are not admitted with message names
+  ([PR 1553](https://github.com/softmax-universe/coglet/pull/1553)). The router
+  service configures none.
 - No test drives a native guest through `cogent-host`; delivery is tested over
   real `RuntimeService` journals.
 - Nothing here shows that any live host runs `cogent-host`.
