@@ -218,11 +218,7 @@ fn read_head<C: Channel>(client: &mut C, limits: &ProxyLimits) -> Result<Vec<u8>
         if remaining.is_zero() {
             return Err(HeadError::TimedOut);
         }
-        // macOS answers `InvalidInput` once the peer has gone. The read below
-        // then cannot block, and bytes already sent must still be seen.
-        if let Err(e) = client.set_read_timeout(Some(remaining))
-            && e.kind() != ErrorKind::InvalidInput
-        {
+        if bound_read(client, remaining).is_err() {
             return Err(ended(&head));
         }
         match client.read(&mut byte) {
