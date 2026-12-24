@@ -190,6 +190,15 @@ impl Spill {
         }
     }
 
+    /// Bytes appended to the scratch file so far.
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn written_bytes(&self) -> u64 {
+        self.disk
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .end
+    }
+
     fn write(&self, (head, snapshots): &Data) -> Option<Stored> {
         let mut disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
         if disk.file.is_none() {
