@@ -77,7 +77,7 @@ struct AccountRow: View {
         case .failed: return "Check that Softmax's runtime is running and that you are online."
         case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
         case .forgotten:
-            return "\(service == .gmail ? "Google" : service.name) did not confirm this. To be sure, remove Composio from the connected apps in your account there."
+            return "\(service == .gmail ? "Google" : service.name) did not confirm this. To be sure, look for Composio among the apps you have allowed there, and remove it."
         case .notConnected where service == .gmail, .signingIn where service == .gmail:
             return "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
         default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."

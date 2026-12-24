@@ -276,8 +276,8 @@ impl Accounts {
         }
         let found = answer["results"]["messages"].as_array();
         let messages: Vec<Value> = found.ok_or("invalid_answer")?.iter().take(MAX_ITEMS).map(|m| {
-            json!({"untrusted_from": line(&m["author_name"], 100), "untrusted_channel": line(&m["channel_name"], 100),
-                "untrusted_text": line(&m["content"], 800), "at": slack_time(&m["message_ts"])})
+            json!({"untrusted_from": line(text(&m["author_name"]), 100), "untrusted_channel": line(text(&m["channel_name"]), 100),
+                "untrusted_text": line(text(&m["content"]), 800), "at": slack_time(&m["message_ts"])})
         }).collect();
         let more = answer["response_metadata"]["next_cursor"]
             .as_str()
@@ -293,8 +293,8 @@ impl Accounts {
         let answer = self.fetch(private::GITHUB, "GET", url, None)?;
         let found = answer.as_array().ok_or("invalid_answer")?;
         let unread: Vec<Value> = found.iter().take(MAX_ITEMS).map(|n| {
-            json!({"untrusted_title": line(&n["subject"]["title"], 300), "repository": line(&n["repository"]["full_name"], 150),
-                "about": line(&n["subject"]["type"], 40), "why": line(&n["reason"], 40), "at_utc": line(&n["updated_at"], 40)})
+            json!({"untrusted_title": line(text(&n["subject"]["title"]), 300), "repository": line(text(&n["repository"]["full_name"]), 150),
+                "about": line(text(&n["subject"]["type"]), 40), "why": line(text(&n["reason"]), 40), "at_utc": line(text(&n["updated_at"]), 40)})
         }).collect();
         let more = unread.len() == MAX_ITEMS;
         Ok(json!({"unread": unread, "maybe_more": more}))
@@ -448,22 +448,21 @@ fn query_of(args: &Value) -> Outcome<&str> {
 
 fn mail_of(mail: &Value) -> Value {
     let headers = mail["payload"]["headers"].as_array();
-    let header = |name: &str, most| {
+    let header = |name: &str| {
         let found = headers.into_iter().flatten().find(|h| {
             h["name"]
                 .as_str()
                 .is_some_and(|n| n.eq_ignore_ascii_case(name))
         });
-        found.map_or_else(String::new, |h| line(&h["value"], most))
+        found.map_or("", |h| text(&h["value"]))
     };
     // A sender chooses the name, so a long one must not push out the address.
-    let from = header("From", 2000);
-    let from = match from.rsplit_once('<') {
-        Some((name, address)) => format!("{} <{}", clip(name.trim(), 100), clip(address, 200)),
-        None => clip(&from, 200).to_owned(),
+    let from = match header("From").rsplit_once('<') {
+        Some((name, address)) => format!("{} <{}", line(name, 100).trim(), line(address, 200)),
+        None => line(header("From"), 200),
     };
     // Gmail writes these first words as HTML.
-    let mut text = mail["snippet"].as_str().unwrap_or_default().to_owned();
+    let mut first = text(&mail["snippet"]).to_owned();
     for (code, letter) in [
         ("&#39;", "'"),
         ("&quot;", "\""),
@@ -471,19 +470,22 @@ fn mail_of(mail: &Value) -> Value {
         ("&gt;", ">"),
         ("&amp;", "&"),
     ] {
-        text = text.replace(code, letter);
+        first = first.replace(code, letter);
     }
     let labels = mail["labelIds"].as_array();
     let unread = labels.is_some_and(|l| l.iter().any(|label| label == "UNREAD"));
     let at = mail["internalDate"].as_str().and_then(|ms| ms.parse().ok());
     let at = at.and_then(|ms| UNIX_EPOCH.checked_add(Duration::from_millis(ms)));
-    json!({"untrusted_from": from, "untrusted_subject": header("Subject", 300),
-        "untrusted_text": line(&json!(text), 400), "at": at.and_then(local_stamp), "unread": unread})
+    json!({"untrusted_from": from, "untrusted_subject": line(header("Subject"), 300),
+        "untrusted_text": line(&first, 400), "at": at.and_then(local_stamp), "unread": unread})
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
 }
 
 /// Words that somebody else wrote: short, and on one line.
-fn line(text: &Value, most: usize) -> String {
-    let text = text.as_str().unwrap_or_default();
+fn line(text: &str, most: usize) -> String {
     let text = text.replace(is_invisible, "");
     let words: Vec<_> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
@@ -492,10 +494,11 @@ fn line(text: &Value, most: usize) -> String {
     clip(&words.join(" "), most).to_owned()
 }
 
-/// Takes up room or changes the direction of the text, and shows nothing.
+/// Shows nothing, but takes up room, turns the text around or hides words in it. Without the two
+/// joiners, which some scripts and emoji need.
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{200b}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Slack writes a time as seconds since 1970, with more digits after a point.

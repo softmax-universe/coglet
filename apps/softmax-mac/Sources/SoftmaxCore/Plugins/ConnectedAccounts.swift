@@ -79,9 +79,9 @@ public enum AccountAnswer: Equatable, Sendable {
 
     public func state(_ service: AccountService) -> State { states[service] ?? .unknown }
 
-    /// The row came into view. A sign-in that is under way goes on.
+    /// The row came into view. A sign-in that is under way goes on, and `forgotten` stays on show.
     public func look(_ service: AccountService) {
-        guard ![.asking, .signingIn].contains(state(service)) else { return }
+        guard ![.asking, .signingIn, .forgotten].contains(state(service)) else { return }
         start(service, .status)
     }
     public func connect(_ service: AccountService) { start(service, .connect) }

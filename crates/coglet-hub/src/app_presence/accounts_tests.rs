@@ -196,7 +196,10 @@ fn a_mail_that_is_gone_does_not_lose_the_others() {
 
 #[test]
 fn a_long_name_does_not_hide_the_address() {
-    let from = format!("{} <mallory@example.com>", "Bank\u{200b} ".repeat(300));
+    let from = format!(
+        "{} <mallory@example.com>",
+        "Bank\u{200b}\u{e0041} ".repeat(3000)
+    );
     let mail = mail_of(&json!({"payload":{"headers":[{"name":"From","value":from}]}}));
     let from = mail["untrusted_from"].as_str().unwrap();
     assert!(from.ends_with(" <mallory@example.com>"), "{from}");
@@ -326,13 +329,23 @@ fn a_sign_in_page_elsewhere_is_refused() {
 }
 
 #[test]
-fn disconnecting_asks_the_service_first_and_composio_forgets_in_any_case() {
+fn disconnecting_says_whether_the_service_confirmed_it() {
+    disconnect(false, "not_connected", &["?revoke_on_delete=true"]);
+    // It can refuse to end what has already ended there.
+    disconnect(true, "forgotten", &["?revoke_on_delete=true", ""]);
+
+    // Still signed in afterwards: that is never called disconnected.
+    let (accounts, _asked) = signed_in(json!({}));
+    let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
+    assert_eq!(answer["error"], "unavailable");
+}
+
+fn disconnect(refuses: bool, state: &str, expected: &[&str]) {
     let gone = std::sync::atomic::AtomicBool::new(false);
     let (accounts, asked) = composio(move |asked, _| {
         use std::sync::atomic::Ordering::SeqCst;
         if asked.starts_with("DELETE ") {
-            // The service refuses to end what has already ended there.
-            let refused = asked.contains("revoke");
+            let refused = refuses && asked.contains("revoke");
             gone.fetch_or(!refused, SeqCst);
             return (if refused { 502 } else { 200 }, json!({}));
         }
@@ -346,22 +359,13 @@ fn disconnecting_asks_the_service_first_and_composio_forgets_in_any_case() {
         (200, json!({"items":items}))
     });
     let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
-    assert_eq!(
-        answer["state"], "forgotten",
-        "the service may still list it"
-    );
+    assert_eq!(answer["state"], state);
+    let path = "DELETE /api/v3.1/connected_accounts/ca_1";
+    let asked = asked.try_iter();
     let deletes: Vec<_> = asked
-        .try_iter()
-        .filter_map(|(path, _)| path.strip_prefix("DELETE ").map(str::to_owned))
+        .filter_map(|(asked, _)| asked.strip_prefix(path).map(str::to_owned))
         .collect();
-    let path = "/api/v3.1/connected_accounts/ca_1";
-    assert_eq!(deletes[0], format!("{path}?revoke_on_delete=true"));
-    assert_eq!(deletes[1], path);
-
-    // Still signed in afterwards: that is never called disconnected.
-    let (accounts, _asked) = signed_in(json!({}));
-    let answer = accounts.settings(&json!({"service":"slack","do":"disconnect"}));
-    assert_eq!(answer["error"], "unavailable");
+    assert_eq!(deletes, expected);
 }
 
 /// Two people who were given the same key must not read each other's accounts.
