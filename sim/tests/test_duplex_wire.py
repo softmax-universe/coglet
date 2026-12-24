@@ -150,7 +150,8 @@ def test_stop_before_playback_cancels_the_pending_speak(wire):
     order = [e['payload']['id'] for e in w.events('action.outcome')]
     assert order == ['1' * 32, '3' * 32]
     assert w.pending() == []
-    w.settle(0.15)  # the queued render callback is fenced: nothing ever plays
+    clock[0] += 1_000  # the queued render callback is now due, and fenced: nothing plays
+    w.pump()
     assert w.events('speech.position') == []
     w.act('5' * 32, 'speech.stop', {'stream': STREAM})  # idempotent on a known stopped stream
     assert w.outcomes()['5' * 32]['status'] == 'succeeded'
