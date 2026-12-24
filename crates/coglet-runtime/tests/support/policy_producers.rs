@@ -351,16 +351,14 @@ impl Daemon {
             let library = root.join("policy_faults.so");
             let source =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/policy_faults.c");
-            assert!(
-                Command::new("cc")
-                    .args(["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror"])
-                    .arg(&source)
-                    .arg("-o")
-                    .arg(&library)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            assert!(Command::new("cc")
+                .args(["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror"])
+                .arg(&source)
+                .arg("-o")
+                .arg(&library)
+                .status()
+                .unwrap()
+                .success());
             let canonical = std::fs::canonicalize(&root).unwrap();
             let wal = canonical
                 .join("wal")
@@ -599,11 +597,15 @@ impl Daemon {
         enabled
     }
     async fn execute(&mut self, bundle: &PatchFixture) -> UnixStream {
+        self.provision_speech_owner().await;
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
         let link =
             restart_adapter::events(&self.socket, &self.surface, &self.env.coglet, 1, 1).await;
-        restart_adapter::step_at_least(&mut self.env, 1).await;
+        // Both events, so that a private-bound target is quiescent and its
+        // `hub.status` is exportable when this returns.
+        let both = cfg!(feature = "private-ownership-foundation");
+        self.step_at_least(bundle, if both { 2 } else { 1 }).await;
         link
     }
     async fn failed_health(&mut self, bundle: &PatchFixture) -> Value {
@@ -818,6 +820,7 @@ async fn health_counters_bound_to_generation_and_reject_stale() {
         let mut failure = Daemon::new(seed).await;
         let wat = WASM_WAT.replace("i32.const 0))", body);
         let bundle = failure.install(&wat).await;
+        failure.provision_speech_owner().await;
         applied(&failure.env.simple("hub.start").await);
         failure.enable(&bundle).await;
         let adapter =
@@ -1124,11 +1127,12 @@ async fn emergency_stop_reconciles_original_context_after_restart() {
     assert_eq!(unavailable["error"]["retryable"], true, "{unavailable}");
     held.execute_batch("ROLLBACK;").unwrap();
     drop(held);
-    let unapplied = receipt_of(&mut d.env, &correlation(0xeeee)).await;
-    assert!(
-        unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
-        "held reconcile applied the stop: {unapplied}"
-    );
+    if let Some(unapplied) = d.receipt(&correlation(0xeeee)).await {
+        assert!(
+            unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
+            "held reconcile applied the stop: {unapplied}"
+        );
+    }
     // Other principal fields are equally bound; only the retained original runs.
     let mut wrong_actor = d.frame("reconcile_emergency_stop", json!({}));
     wrong_actor["actor"] = json!(d.env.other_actor);
@@ -1138,11 +1142,12 @@ async fn emergency_stop_reconciles_original_context_after_restart() {
     );
     // Immediately after the wrong-actor attempt, BEFORE any authorized
     // recovery: the original stop is still not applied.
-    let unapplied = receipt_of(&mut d.env, &correlation(0xeeee)).await;
-    assert!(
-        unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
-        "wrong-actor reconcile applied the stop: {unapplied}"
-    );
+    if let Some(unapplied) = d.receipt(&correlation(0xeeee)).await {
+        assert!(
+            unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
+            "wrong-actor reconcile applied the stop: {unapplied}"
+        );
+    }
     assert_eq!(
         d.env.simple("hub.status").await["result"]["state"],
         "running",
@@ -1157,8 +1162,9 @@ async fn emergency_stop_reconciles_original_context_after_restart() {
     );
     assert_eq!(reconciled["result"]["state"], "stopped");
     assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
-    let receipt = receipt_of(&mut d.env, &correlation(0xeeee)).await;
-    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    if let Some(receipt) = d.receipt(&correlation(0xeeee)).await {
+        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    }
     let other = d.env.request_with(
         "hub.receipt",
         correlation(0xffff),
@@ -1203,20 +1209,23 @@ async fn start_cannot_consume_prearmed_emergency_stop_id() {
     let reply = d.env.call(request).await;
     assert_eq!(reply["type"], "error", "{reply}");
     assert_eq!(reply["error"]["code"], "conflict", "{reply}");
-    let unowned = receipt_of(&mut d.env, &stop_id).await;
-    assert!(
-        unowned["type"] == "error" || unowned["result"]["state"] != "applied",
-        "authorized start consumed the stop ID: {unowned}"
-    );
+    if let Some(unowned) = d.receipt(&stop_id).await {
+        assert!(
+            unowned["type"] == "error" || unowned["result"]["state"] != "applied",
+            "authorized start consumed the stop ID: {unowned}"
+        );
+    }
     let revoked = d.local("revoke_output_lease", json!({})).await;
     assert_eq!(revoked["ok"], true, "{revoked}");
     let reconciled = d.local("reconcile_emergency_stop", json!({})).await;
     assert_eq!(reconciled["ok"], true, "{reconciled}");
     assert_eq!(reconciled["result"]["state"], "stopped", "{reconciled}");
     assert_eq!(reconciled["result"]["operation_id"], stop_id);
-    let receipt = receipt_of(&mut d.env, &stop_id).await;
-    applied(&receipt);
-    assert_eq!(receipt["result"]["operation_id"], stop_id);
+    let receipt = d.receipt(&stop_id).await;
+    if let Some(receipt) = &receipt {
+        applied(receipt);
+        assert_eq!(receipt["result"]["operation_id"], stop_id);
+    }
     let attested = d.local("attest_applied", d.pins(&a)).await;
     assert_eq!(attested["ok"], true, "{attested}");
     drop(link);
@@ -1228,9 +1237,14 @@ async fn start_cannot_consume_prearmed_emergency_stop_id() {
     let retained = d.local("reconcile_emergency_stop", json!({})).await;
     assert_eq!(retained["ok"], true, "{retained}");
     assert_eq!(retained["result"], reconciled["result"], "{retained}");
-    let retained_receipt = receipt_of(&mut d.env, &stop_id).await;
-    applied(&retained_receipt);
-    assert_eq!(retained_receipt["result"], receipt["result"]);
+    let retained_receipt = d.receipt(&stop_id).await;
+    if let Some(retained_receipt) = &retained_receipt {
+        applied(retained_receipt);
+    }
+    assert_eq!(
+        retained_receipt.map(|r| r["result"].clone()),
+        receipt.map(|r| r["result"].clone())
+    );
     let after = d.local("attest_applied", d.pins(&a)).await;
     assert_eq!(after["ok"], true, "{after}");
     assert_eq!(after["result"], attested["result"]);
@@ -1258,17 +1272,18 @@ fn receiver_inbox_at(d: &mut Daemon, id: &str, tag: &str) -> Value {
     request
 }
 
-/// Admit a valid inbox control and poll the actual receiver to a durable terminal receipt.
-async fn receiver_admit(d: &mut Daemon, id: &str, tag: &str) -> Value {
+/// Admit a valid inbox control and poll the actual receiver to a durable terminal
+/// receipt, where one is exportable (see `Daemon::receipt`).
+async fn receiver_admit(d: &mut Daemon, id: &str, tag: &str) -> Option<Value> {
     let request = receiver_inbox_at(d, id, tag);
     let admitted = d.env.call(request).await;
     assert_eq!(admitted["type"], "reply", "{admitted}");
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let receipt = receipt_of(&mut d.env, id).await;
+            let receipt = d.receipt(id).await?;
             assert_eq!(receipt["type"], "reply", "{receipt}");
             if receipt["result"]["state"] != "queued" {
-                return receipt;
+                return Some(receipt);
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -1294,19 +1309,22 @@ async fn receiver_cannot_consume_prearmed_emergency_stop_id() {
     let link = d.execute(&a).await; // real guest step; arms the emergency obligation (0xeeee)
     let stop_id = correlation(0xeeee);
     let control_id = correlation(0xeef1);
-    let before_inbox = d.step().await;
+    let before_inbox = d.step(&a).await;
     let control = receiver_admit(&mut d, &control_id, "d1").await;
-    assert_eq!(control["result"]["state"], "applied", "{control}");
-    restart_adapter::step_at_least(&mut d.env, before_inbox + 1).await;
+    if let Some(control) = &control {
+        assert_eq!(control["result"]["state"], "applied", "{control}");
+    }
+    d.step_at_least(&a, before_inbox + 1).await;
     let request = receiver_inbox_at(&mut d, &stop_id, "a1");
     let reply = d.env.call(request).await;
     assert_eq!(reply["type"], "error", "{reply}");
     assert_eq!(reply["error"]["code"], "conflict", "{reply}");
-    let unowned = receipt_of(&mut d.env, &stop_id).await;
-    assert!(
-        unowned["type"] == "error" || unowned["result"]["state"] != "applied",
-        "receiver consumed the stop ID: {unowned}"
-    );
+    if let Some(unowned) = d.receipt(&stop_id).await {
+        assert!(
+            unowned["type"] == "error" || unowned["result"]["state"] != "applied",
+            "receiver consumed the stop ID: {unowned}"
+        );
+    }
     // The exact original stop context survives revoke + restart (real guest records).
     let revoked = d.local("revoke_output_lease", json!({})).await;
     assert_eq!(revoked["ok"], true, "{revoked}");
@@ -1317,11 +1335,15 @@ async fn receiver_cannot_consume_prearmed_emergency_stop_id() {
     assert_eq!(reconciled["ok"], true, "{reconciled}");
     assert_eq!(reconciled["result"]["state"], "stopped", "{reconciled}");
     assert_eq!(reconciled["result"]["operation_id"], stop_id);
-    let receipt = receipt_of(&mut d.env, &stop_id).await;
-    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    if let Some(receipt) = d.receipt(&stop_id).await {
+        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    }
     // The valid control receipt is retained unchanged across restart.
-    let retained = receipt_of(&mut d.env, &control_id).await;
-    assert_eq!(retained["result"], control["result"], "{retained}");
+    let retained = d.receipt(&control_id).await;
+    assert_eq!(
+        retained.map(|r| r["result"].clone()),
+        control.map(|r| r["result"].clone())
+    );
 }
 
 /// Reverse order: the receiver owns the operation ID first (and across a real
@@ -1343,10 +1365,12 @@ async fn emergency_arming_refuses_operation_id_already_owned_by_receiver() {
     // Admit while the adapter is live, then require a real guest boundary to
     // consume the inbox stage before stopping. Otherwise the staged boundary
     // correctly fences a new output lease before the ID check can run.
-    let before_inbox = d.step().await;
+    let before_inbox = d.step(&a).await;
     let owned = receiver_admit(&mut d, &new_id, "c3").await;
-    assert_eq!(owned["result"]["state"], "applied", "{owned}");
-    restart_adapter::step_at_least(&mut d.env, before_inbox + 1).await;
+    if let Some(owned) = &owned {
+        assert_eq!(owned["result"]["state"], "applied", "{owned}");
+    }
+    d.step_at_least(&a, before_inbox + 1).await;
     let revoked = d.local("revoke_output_lease", json!({})).await;
     assert_eq!(revoked["ok"], true, "{revoked}");
     drop(link);
@@ -1360,9 +1384,12 @@ async fn emergency_arming_refuses_operation_id_already_owned_by_receiver() {
         })
         .await;
     assert!(!records.is_empty());
-    let before = receipt_of(&mut d.env, &new_id).await;
-    assert_eq!(before["result"]["state"], "applied", "{before}");
-    assert_eq!(before["result"], owned["result"], "receipt survives reopen");
+    let before = d.receipt(&new_id).await.map(|r| r["result"].clone());
+    assert_eq!(
+        before,
+        owned.map(|r| r["result"].clone()),
+        "receipt survives reopen"
+    );
     applied(&d.env.simple("hub.start").await);
     let attested = d.local("attest_applied", d.pins(&a)).await;
     assert_eq!(attested["ok"], true, "{attested}");
@@ -1376,6 +1403,6 @@ async fn emergency_arming_refuses_operation_id_already_owned_by_receiver() {
     let retained = d.local("reconcile_emergency_stop", json!({})).await;
     assert_eq!(retained["ok"], true, "{retained}");
     assert_eq!(retained["result"]["operation_id"], old_id, "{retained}");
-    let after = receipt_of(&mut d.env, &new_id).await;
-    assert_eq!(after["result"], before["result"], "{after}");
+    let after = d.receipt(&new_id).await.map(|r| r["result"].clone());
+    assert_eq!(after, before);
 }

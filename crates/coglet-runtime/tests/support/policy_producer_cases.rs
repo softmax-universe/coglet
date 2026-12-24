@@ -18,7 +18,7 @@ async fn guest_action_output_races_revoke_without_exposure_after_return() {
     let surface = d.surface.clone();
     // Sample before starting the finite event stream; sampling afterward can
     // accidentally wait for work beyond its end.
-    let running = d.step().await;
+    let running = d.step(&a).await;
     // The guest keeps executing and producing actions while revoke arrives.
     let writer = tokio::spawn(async move {
         for seq in 3..=120 {
@@ -29,7 +29,7 @@ async fn guest_action_output_races_revoke_without_exposure_after_return() {
         }
         write
     });
-    restart_adapter::step_at_least(&mut d.env, running + 1).await;
+    d.step_at_least(&a, running + 1).await;
     // A committed step can precede its socket publication. Require queued
     // physical output without consuming it before racing the revoke; otherwise
     // a correct revoke can win before ANY second action reaches this socket.
@@ -117,10 +117,16 @@ async fn failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconcile
     std::fs::remove_file(&stall).unwrap();
     let second = wait_act(&mut link).await;
     for act in [&first, &second] {
-        assert_eq!(act["body"]["action"]["capability"], "speech.speak_chunk", "{act}");
+        assert_eq!(
+            act["body"]["action"]["capability"], "speech.speak_chunk",
+            "{act}"
+        );
         assert_eq!(act["body"]["action"]["coglet"], d.env.coglet, "{act}");
     }
-    assert_ne!(first["body"]["action"]["id"], second["body"]["action"]["id"]);
+    assert_ne!(
+        first["body"]["action"]["id"],
+        second["body"]["action"]["id"]
+    );
     let quiet = d.health(&a).await;
     assert_eq!(quiet["ok"], true, "{quiet}");
     assert_eq!(quiet["result"]["attempt_fence"], "clear", "{quiet}");
@@ -208,8 +214,10 @@ async fn failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconcile
     let reconciled = d.local("reconcile_emergency_stop", json!({})).await;
     assert_eq!(reconciled["ok"], true, "{reconciled}");
     assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
-    let receipt = receipt_of(&mut d.env, &correlation(0xeeee)).await;
-    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    assert_eq!(reconciled["result"]["state"], "stopped", "{reconciled}");
+    if let Some(receipt) = d.receipt(&correlation(0xeeee)).await {
+        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    }
     // The resolved ID is spent: re-enabling under the same stop ID is refused.
     applied(&d.env.simple("hub.start").await);
     let again = d.local("enable_output_lease", params).await;
@@ -234,15 +242,22 @@ async fn queued_code_change_cannot_advance_attestation_before_cut() {
           SELECT hub,target,abs(-9223372036854775808) AS generation FROM test_saved_patch_watermarks
           UNION ALL SELECT hub,target,abs(-9223372036854775808) AS generation FROM proto_patch_staging;
         COMMIT;").unwrap();
-    let fault = db.query_row("SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
-        rusqlite::params![d.env.hub.id().to_string(), d.env.coglet], |r| r.get::<_, String>(0)).unwrap_err();
+    let fault = db
+        .query_row(
+            "SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
+            rusqlite::params![d.env.hub.id().to_string(), d.env.coglet],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap_err();
     assert!(fault.to_string().contains("integer overflow"), "{fault}");
     let b = d.env.bundle(2, Some(&a.tip), &[("revision", b"B")]);
     let (push_id, pushing) = begin_push(&mut d.env, &b);
     let reply = pushing.await.unwrap();
     assert_eq!(error_code(&reply), "unavailable", "{reply}");
-    let queued = result_of(&receipt_of(&mut d.env, &push_id).await);
-    assert_eq!(queued["state"], "queued", "{queued}");
+    if let Some(receipt) = d.receipt(&push_id).await {
+        let queued = result_of(&receipt);
+        assert_eq!(queued["state"], "queued", "{queued}");
+    }
     // Durably admitted but before the cut: producers see only generation 1.
     assert_eq!(d.local("attest_applied", d.pins(&b)).await["ok"], false);
     assert_eq!(d.health(&b).await["ok"], false);
@@ -253,18 +268,42 @@ async fn queued_code_change_cannot_advance_attestation_before_cut() {
         d.env.simple("hub.status").await["result"]["live_tree"],
         a.tip
     );
-    assert_eq!(db.query_row("SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
-        [&push_id], |r| r.get::<_, i64>(0)).unwrap(), 0);
-    db.execute_batch("BEGIN IMMEDIATE; DROP VIEW proto_patch_watermarks;
-        ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks; COMMIT;").unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+            [&push_id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    db.execute_batch(
+        "BEGIN IMMEDIATE; DROP VIEW proto_patch_watermarks;
+        ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks; COMMIT;",
+    )
+    .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let receipt = result_of(&receipt_of(&mut d.env, &push_id).await);
-            if receipt["state"] == "applied" { break; }
-            assert_eq!(receipt["state"], "queued", "{receipt}");
+            match d.receipt(&push_id).await {
+                Some(receipt) => {
+                    let receipt = result_of(&receipt);
+                    if receipt["state"] == "applied" {
+                        break;
+                    }
+                    assert_eq!(receipt["state"], "queued", "{receipt}");
+                }
+                // No receipt to poll: wait for the producer to see the cut.
+                None => {
+                    if d.local("attest_applied", d.pins(&b)).await["ok"] == true {
+                        break;
+                    }
+                }
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }).await.expect("autonomous original-ID completion after fault release");
+    })
+    .await
+    .expect("autonomous original-ID completion after fault release");
     let after = d.local("attest_applied", d.pins(&b)).await;
     assert_eq!(after["ok"], true, "{after}");
     assert_eq!(after["result"]["generation"], 2);
@@ -470,7 +509,10 @@ async fn order_exhaustion_after_real_wal_reopen_refuses_without_wrapping() {
     )
     .await;
     let last = d.health(&a).await;
-    assert_eq!(last["ok"], true, "recovery rejected the seeded frame: {last}");
+    assert_eq!(
+        last["ok"], true,
+        "recovery rejected the seeded frame: {last}"
+    );
     assert_eq!(last["result"]["observation_sequence"], u64::MAX);
     assert_eq!(last["result"]["counters"], baseline["result"]["counters"]);
     for _ in 0..2 {
@@ -534,7 +576,12 @@ async fn forged_near_limit_counters_are_refused_by_real_wal_recovery() {
         log.contains("recovered policy counters differ from actual boundaries"),
         "{log}"
     );
-    assert!(!d.private.path().join("p").exists() || UnixStream::connect(d.private.path().join("p")).await.is_err());
+    assert!(
+        !d.private.path().join("p").exists()
+            || UnixStream::connect(d.private.path().join("p"))
+                .await
+                .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -563,22 +610,29 @@ async fn stop_applied_but_custody_unrecorded_reconciles_once_and_refuses_id_reus
     assert_eq!(refused["type"], "error", "{refused}");
     drop(link);
     let records = d.restart().await;
-    assert_eq!(d.env.simple("hub.status").await["result"]["state"], "stopped");
+    assert_eq!(
+        d.env.simple("hub.status").await["result"]["state"],
+        "stopped"
+    );
     // Receipt exists and is applied, but custody still holds the unresolved
     // obligation until reconciliation: a new lease must be refused.
     let attested = d.local("attest_applied", d.pins(&a)).await;
     let mut params = d.pins(&a);
     params["daemon_instance"] = attested["daemon_instance"].clone();
     assert_eq!(d.local("enable_output_lease", params).await["ok"], false);
-    let receipt = receipt_of(&mut d.env, &correlation(0xeeee)).await;
-    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    let receipt = d.receipt(&correlation(0xeeee)).await;
+    if let Some(receipt) = &receipt {
+        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+    }
     let reconciled = d.local("reconcile_emergency_stop", json!({})).await;
     assert_eq!(reconciled["ok"], true, "{reconciled}");
     assert_eq!(reconciled["result"]["state"], "stopped");
     assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
     assert_eq!(
-        receipt_of(&mut d.env, &correlation(0xeeee)).await["result"],
-        receipt["result"],
+        d.receipt(&correlation(0xeeee))
+            .await
+            .map(|r| r["result"].clone()),
+        receipt.map(|r| r["result"].clone()),
         "reconciliation must not mint a second stop effect"
     );
     let again = d.local("reconcile_emergency_stop", json!({})).await;

@@ -1,7 +1,7 @@
 //! Shared consumer checks for schema-valid authenticated local attest replies.
 //! Shape/consistency is not signature authentication: the producer re-verifies
 //! retained signatures against its pinned router/target before replying.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 pub fn validate(r: &Value) -> Result<(), String> {
     macro_rules! need {
@@ -13,10 +13,9 @@ pub fn validate(r: &Value) -> Result<(), String> {
     }
     let generation = |code: &Value| {
         code.get("patch")
-            .map_or(
-                &code["signed_ref"]["statement"]["generation"],
-                |p| &p["generation"],
-            )
+            .map_or(&code["signed_ref"]["statement"]["generation"], |p| {
+                &p["generation"]
+            })
             .as_u64()
     };
     for code in [&r["code"], &r["initial"]["code"]] {
