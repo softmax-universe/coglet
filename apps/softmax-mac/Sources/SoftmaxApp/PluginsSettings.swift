@@ -28,6 +28,8 @@ struct PluginsSettings: View {
                     MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
                     }
+                    SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
+                                      registry: model.appControls, failure: model.appControlFailure)
                 }
             }
         }
