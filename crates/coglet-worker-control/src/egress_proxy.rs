@@ -494,9 +494,9 @@ fn pump<R: Channel, W: Channel>(
             break TunnelEnd::Deadline;
         }
         // Wait in slices, and never past what is left of the idle limit (the
-        // other direction may have moved since this one last did). Reading
-        // again also picks up an EOF that did not wake a pending read, seen
-        // rarely on macOS after the peer's `shutdown`.
+        // other direction may have moved since this one last did). Slices also
+        // retry a read in case an EOF did not wake it: a suspected, unconfirmed
+        // cause of a rare idle timeout seen on macOS after a half-close.
         let idle_left = limits.idle_timeout.saturating_sub(shared.idle_for());
         let wait = idle_left
             .min(limits.idle_timeout / 4)
