@@ -602,10 +602,16 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
     .unwrap();
     let delayed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let witness = delayed.clone();
+    // A loaded hosted runner can take longer than a tiny lifetime just to read
+    // the hello, which expires the session before the pump runs. Use a margin
+    // that is generous for that, and make the hook sleep past the deadline.
+    let lifetime = Instant::now() + Duration::from_millis(1500);
     session.test_set_pump_hook(Box::new(move |session, _| {
         if session.front().is_some() {
             witness.store(true, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(
+                lifetime.saturating_duration_since(Instant::now()) + Duration::from_millis(100),
+            );
         }
     }));
     let result = serve_session_until(
@@ -613,7 +619,7 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
         &mut session,
         Instant::now(),
         Some(Publication::Managed(&f.gate)),
-        Some(Instant::now() + Duration::from_millis(100)),
+        Some(lifetime),
         &mut |_, _| {},
     );
     assert!(result.is_err());
