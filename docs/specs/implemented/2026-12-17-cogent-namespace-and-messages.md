@@ -1,7 +1,7 @@
 ---
 id: cogent-namespace-and-messages
 kind: spec
-status: proposed
+status: implemented
 created: 2026-12-17
 origin: human:rohit
 subsystems: [rust_runtime, spec_docs]
