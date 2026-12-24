@@ -83,15 +83,13 @@ impl RuntimeService {
         }
         // The store retains prior segments too; active runtime records alone
         // would lose the origin witness after an archive cut.
-        for (index, record) in self.store.record_heads().iter().enumerate() {
-            if record["status"] == "committed" && record.get("db_after").is_some() {
-                db.verify_committed(
-                    self.store
-                        .database_record_bytes(index)
-                        .ok_or(ContinuityError::Mismatch)?,
-                    database_profile(self.state.contract_profile),
-                )?;
-            }
+        for index in self.store.db_committed_indices() {
+            db.verify_committed(
+                self.store
+                    .database_record_bytes(index)
+                    .ok_or(ContinuityError::Mismatch)?,
+                database_profile(self.state.contract_profile),
+            )?;
         }
         Ok(())
     }

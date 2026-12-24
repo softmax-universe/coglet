@@ -3,9 +3,30 @@
 use super::*;
 use coglet_llm::pool_http::{Control, Error as PoolError};
 use std::sync::{
-    TryLockError, Weak,
+    MutexGuard, TryLockError, Weak,
     atomic::{AtomicBool, Ordering},
 };
+
+type Sessions = BTreeMap<String, (u64, Session)>;
+type Lifetimes = BTreeMap<String, Arc<AtomicBool>>;
+
+/// Wait out local contention, bounded by the caller's deadline and cancellation.
+/// Poison still refuses at once.
+fn lock_waiting<'a, T>(
+    lock: &'a std::sync::Mutex<T>,
+    control: &Control<'_>,
+) -> coglet_llm::pool_http::Result<MutexGuard<'a, T>> {
+    loop {
+        control.check()?;
+        match lock.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(_)) => return Err(PoolError::Denied),
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
+}
 
 /// Opaque reference to ONE enrolled connection in this Service instance.
 ///
@@ -34,6 +55,38 @@ impl Service {
     /// a sole-Store writer while waiting for another local lock.
     pub fn pin_gateway_session(self: &Arc<Self>, device: &str) -> Result<CurrentSession> {
         let sessions = self.sessions.try_lock().map_err(|_| Error::Denied)?;
+        let lifetimes = self
+            .session_lifetimes
+            .try_lock()
+            .map_err(|_| Error::Denied)?;
+        self.pin_selected(device, &sessions, &lifetimes)
+    }
+
+    /// As `pin_gateway_session`, but wait out contention. Only for a dedicated
+    /// blocking worker that holds no other lock and no Store writer.
+    pub(crate) fn pin_gateway_session_waiting(
+        self: &Arc<Self>,
+        device: &str,
+        control: &Control<'_>,
+    ) -> coglet_llm::pool_http::Result<CurrentSession> {
+        let sessions = lock_waiting(&self.sessions, control)?;
+        let lifetimes = lock_waiting(&self.session_lifetimes, control)?;
+        self.pin_selected(device, &sessions, &lifetimes)
+            .map_err(|_| PoolError::Denied)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn while_sessions_held(&self, run: impl FnOnce()) {
+        let _sessions = self.sessions.lock().unwrap();
+        run();
+    }
+
+    fn pin_selected(
+        self: &Arc<Self>,
+        device: &str,
+        sessions: &Sessions,
+        lifetimes: &Lifetimes,
+    ) -> Result<CurrentSession> {
         let (token, session) = sessions.get(device).ok_or(Error::Denied)?;
         if session.role() != coglet_proto::transport::Role::Hub
             || session.peer().to_string() != device
@@ -41,13 +94,7 @@ impl Service {
             return Err(Error::Denied);
         }
         let binding = session.channel_binding().map_err(|_| Error::Denied)?;
-        let lifetime = self
-            .session_lifetimes
-            .try_lock()
-            .map_err(|_| Error::Denied)?
-            .get(device)
-            .cloned()
-            .ok_or(Error::Denied)?;
+        let lifetime = lifetimes.get(device).cloned().ok_or(Error::Denied)?;
         if !lifetime.load(Ordering::Acquire) {
             return Err(Error::Denied);
         }
@@ -104,6 +151,32 @@ impl CurrentSession {
             .session_lifetimes
             .try_lock()
             .map_err(|_| PoolError::Denied)?;
+        self.with_registry(control, &sessions, &lifetimes, callback)
+    }
+
+    /// As `try_with_selected`, but wait out contention instead of refusing. A
+    /// contended attempt never ran the callback, so waiting repeats no effect.
+    /// Only for read-only acquisition on a dedicated blocking worker that holds
+    /// no other lock and no Store writer; provider dispatch keeps the refusal.
+    pub(crate) fn with_selected_waiting<T>(
+        &self,
+        control: &Control<'_>,
+        callback: impl FnOnce(&Session) -> coglet_llm::pool_http::Result<T>,
+    ) -> coglet_llm::pool_http::Result<T> {
+        control.check()?;
+        let service = self.service.upgrade().ok_or(PoolError::Denied)?;
+        let sessions = lock_waiting(&service.sessions, control)?;
+        let lifetimes = lock_waiting(&service.session_lifetimes, control)?;
+        self.with_registry(control, &sessions, &lifetimes, callback)
+    }
+
+    fn with_registry<T>(
+        &self,
+        control: &Control<'_>,
+        sessions: &Sessions,
+        lifetimes: &Lifetimes,
+        callback: impl FnOnce(&Session) -> coglet_llm::pool_http::Result<T>,
+    ) -> coglet_llm::pool_http::Result<T> {
         let check = || {
             control.check()?;
             if !self.lifetime.load(Ordering::Acquire)

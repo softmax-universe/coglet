@@ -6,9 +6,10 @@
 //! a snapshot is a map of shared file values: an unchanged file is a single
 //! allocation however many records name it, and an unchanged tree a single map.
 //!
-//! This is an in-memory form only. `Snapshots::restore` rebuilds the exact
-//! record value, and WAL frames, exported bytes and record hashes are always
-//! computed from that value, never from the split form.
+//! This is an in-process form only (see `journal_rows.rs` for where it is
+//! held). `Snapshots::restore` rebuilds the exact record value, and WAL frames,
+//! exported bytes and record hashes are always computed from that value, never
+//! from the split form.
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -21,6 +22,9 @@ thread_local! {
 
 const FIELDS: [&str; 2] = ["input_files", "output_files"];
 type Tree = Arc<BTreeMap<String, Arc<Value>>>;
+#[path = "journal_rows.rs"]
+pub(crate) mod rows;
+use rows::{Rows, Spill};
 
 /// The file snapshots taken out of one record; the remainder is its head.
 #[derive(Clone, Default)]
@@ -126,60 +130,101 @@ fn share(files: Map<String, Value>, known: &[&Tree]) -> Tree {
     }
 }
 
-/// The durable store's records. `heads` and single records are served without
-/// rebuilding anything else; the contiguous slice of whole records is rebuilt
-/// only when asked for, and dropped again by the store's next commit.
+/// The head fields that say where a record came from.
+const ORIGIN: [&str; 4] = ["trace_id", "coglet", "code_hash", "manifest_hash"];
+
+/// What step paths ask of every record, so they never read one back for it.
+#[derive(Clone, Copy)]
+struct Meta {
+    step: Option<u64>,
+    aborted: bool,
+    /// Whether it has actions to look through.
+    acted: bool,
+    /// A committed step of a database coglet.
+    #[cfg(feature = "native-engine")]
+    db_committed: bool,
+}
+
+/// The durable store's records. Single records are served without rebuilding
+/// anything else; the contiguous slices of heads and of whole records are
+/// built only when asked for, and dropped again by the store's next commit.
 #[derive(Default)]
 pub(crate) struct Journal {
-    heads: Arc<Vec<Value>>,
-    snapshots: Arc<Vec<Snapshots>>,
+    rows: Rows,
+    meta: Arc<Vec<Meta>>,
+    /// The distinct identities of all records: one per trace and code.
+    origins: Arc<Vec<Value>>,
+    /// Records only append, so this never turns false again.
+    #[cfg(feature = "private-ownership-foundation")]
+    private: bool,
+    heads: OnceLock<Vec<Value>>,
     whole: OnceLock<Vec<Value>>,
 }
 
 impl Clone for Journal {
     fn clone(&self) -> Self {
         Self {
-            heads: self.heads.clone(),
-            snapshots: self.snapshots.clone(),
+            rows: self.rows.clone(),
+            meta: self.meta.clone(),
+            origins: self.origins.clone(),
+            #[cfg(feature = "private-ownership-foundation")]
+            private: self.private,
+            heads: OnceLock::new(),
             whole: OnceLock::new(),
         }
     }
 }
 
 impl Journal {
-    pub(crate) fn push(&mut self, mut record: Value) {
-        let snapshots = Snapshots::take(&mut record, self.snapshots.last());
-        Arc::make_mut(&mut self.heads).push(record);
-        Arc::make_mut(&mut self.snapshots).push(snapshots);
+    /// A journal whose older records spill beside the WAL at `path`.
+    pub(crate) fn beside(path: &std::path::Path) -> Self {
+        Self {
+            rows: Rows::beside(path),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn push(&mut self, record: Value) {
+        Arc::make_mut(&mut self.meta).push(Meta {
+            step: record.get("step").and_then(Value::as_u64),
+            aborted: record["status"] == "aborted",
+            acted: record["actions"].as_array().is_some_and(|a| !a.is_empty()),
+            #[cfg(feature = "native-engine")]
+            db_committed: record["status"] == "committed" && record.get("db_after").is_some(),
+        });
+        let identity = ORIGIN
+            .iter()
+            .filter_map(|key| Some(((*key).to_owned(), record.get(*key)?.clone())));
+        let identity = Value::Object(identity.collect());
+        if !self.origins.contains(&identity) {
+            Arc::make_mut(&mut self.origins).push(identity);
+        }
+        #[cfg(feature = "private-ownership-foundation")]
+        {
+            self.private |= crate::RuntimeService::record_has_private_content(&record);
+        }
+        self.rows.push(record);
         self.release();
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.heads.len()
+        self.rows.len()
     }
 
     /// Every record without its `input_files` and `output_files`.
     pub(crate) fn heads(&self) -> &[Value] {
-        &self.heads
+        self.heads.get_or_init(|| self.rows.heads().collect())
     }
 
     pub(crate) fn record(&self, index: usize) -> Option<Value> {
-        Some(self.snapshots.get(index)?.restore(self.heads.get(index)?))
-    }
-
-    /// Head and shared snapshots of each record from `offset` on.
-    pub(crate) fn rows(&self, offset: usize) -> impl Iterator<Item = (Value, Snapshots)> + '_ {
-        let heads = self.heads.iter().skip(offset).cloned();
-        heads.zip(self.snapshots.iter().skip(offset).cloned())
+        self.rows.record(index)
     }
 
     pub(crate) fn whole(&self) -> &[Value] {
         self.whole.get_or_init(|| {
             #[cfg(test)]
             REBUILDS.with(|count| count.set(count.get() + 1));
-            (0..self.len())
-                .map(|index| self.record(index).expect("index is in range"))
-                .collect()
+            self.rows.records(0..self.len()).collect()
         })
     }
 
@@ -189,6 +234,7 @@ impl Journal {
     }
 
     pub(crate) fn release(&mut self) {
+        self.heads = OnceLock::new();
         self.whole = OnceLock::new();
     }
 }
@@ -196,16 +242,80 @@ impl Journal {
 impl super::DurableStore {
     /// Every whole record, as committed. Rebuilt from the shared form on first
     /// use and kept until the next commit: a long-lived process should prefer
-    /// `record_heads`, `record` or `records_from` on its step paths.
+    /// `last_head`, `record` or `records_from` on its step paths.
     pub fn records(&self) -> &[Value] {
         self.journal.whole()
     }
-    /// Every record without its `input_files` and `output_files`, at no cost.
+    /// Every record without its `input_files` and `output_files`. Like
+    /// `records()`, holds the whole history until the next commit.
     pub(crate) fn record_heads(&self) -> &[Value] {
         self.journal.heads()
     }
     pub(crate) fn record_count(&self) -> usize {
         self.journal.len()
+    }
+    /// The heads of `record_heads()`, each read when asked for and not retained.
+    pub(crate) fn each_head(&self) -> impl DoubleEndedIterator<Item = Value> + '_ {
+        self.journal.rows.heads()
+    }
+    /// The actions of every record, oldest first, read the same way.
+    pub(crate) fn each_action(&self) -> impl Iterator<Item = Value> + '_ {
+        let meta = self.journal.meta.iter().enumerate();
+        meta.filter(|(_, m)| m.acted)
+            .filter_map(|(index, _)| self.journal.rows.head(index))
+            .flat_map(|mut head| match head.get_mut("actions").map(Value::take) {
+                Some(Value::Array(actions)) => actions,
+                _ => Vec::new(),
+            })
+    }
+    /// Each distinct identity among the records, holding only those fields.
+    pub(crate) fn origins(&self) -> impl Iterator<Item = Value> + '_ {
+        self.journal.origins.iter().cloned()
+    }
+    /// Whether any record carries private content.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn has_private_records(&self) -> bool {
+        self.journal.private
+    }
+    /// The step numbers of the step records, oldest first.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn steps(&self) -> impl Iterator<Item = u64> + '_ {
+        self.journal.meta.iter().filter_map(|m| m.step)
+    }
+    /// Indices of committed database step records.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn db_committed_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        let meta = self.journal.meta.iter().enumerate();
+        meta.filter_map(|(index, m)| m.db_committed.then_some(index))
+    }
+    /// The head of the newest record, which is always in memory.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn last_head(&self) -> Option<Value> {
+        self.journal.rows.head(self.journal.len().checked_sub(1)?)
+    }
+    /// Indices of the records of step `step`; steps repeat after code cuts.
+    pub(crate) fn step_indices(&self, step: u64) -> impl Iterator<Item = usize> + '_ {
+        let meta = self.journal.meta.iter().enumerate();
+        meta.filter_map(move |(index, m)| (m.step == Some(step)).then_some(index))
+    }
+    /// How many records are step records, and aborted ones.
+    pub(crate) fn step_count(&self) -> usize {
+        self.journal
+            .meta
+            .iter()
+            .filter(|m| m.step.is_some())
+            .count()
+    }
+    pub(crate) fn aborted_count(&self) -> usize {
+        self.journal.meta.iter().filter(|m| m.aborted).count()
+    }
+    /// The head of the newest step record.
+    pub(crate) fn last_step_head(&self) -> Option<Value> {
+        let index = self.journal.meta.iter().rposition(|m| m.step.is_some())?;
+        self.journal.rows.head(index)
+    }
+    pub(crate) fn head(&self, index: usize) -> Option<Value> {
+        self.journal.rows.head(index)
     }
     /// Entry `index` of `records()`, rebuilt alone.
     #[cfg(any(test, feature = "device"))]
@@ -219,24 +329,24 @@ impl super::DurableStore {
         &self,
         range: std::ops::Range<usize>,
     ) -> impl Iterator<Item = Value> + '_ {
-        range.map(|index| self.journal.record(index).expect("index is in range"))
+        self.journal.rows.records(range)
     }
     /// Entries `offset..` of `records()`, rebuilt alone and not retained.
     pub(crate) fn records_from(&self, offset: usize) -> Vec<Value> {
-        let rows = self.journal.rows(offset);
-        rows.map(|(head, snapshots)| snapshots.restore(&head))
-            .collect()
+        self.each_record(offset..self.record_count()).collect()
     }
     /// The file snapshots of the last record.
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn last_snapshots(&self) -> Option<&Snapshots> {
-        self.journal.snapshots.last()
+        self.journal.rows.last_snapshots()
     }
-    pub(crate) fn record_rows(
-        &self,
-        offset: usize,
-    ) -> impl Iterator<Item = (Value, Snapshots)> + '_ {
-        self.journal.rows(offset)
+    /// Entries `offset..` as rows that share this store's payloads and spill.
+    pub(crate) fn history(&self, offset: usize) -> Rows {
+        self.journal.rows.tail(offset)
+    }
+    /// Where histories that follow this store keep their older records.
+    pub(crate) fn spill(&self) -> Option<&Arc<Spill>> {
+        self.journal.rows.spill()
     }
     /// Drop the slice `records()` rebuilt, e.g. after validating a reopened WAL.
     pub(crate) fn release_records(&mut self) {
@@ -249,8 +359,7 @@ impl super::DurableStore {
     /// File content bytes these records retain beyond those already in `seen`.
     #[cfg(test)]
     pub(crate) fn unshared_bytes(&self, seen: &mut Vec<*const Value>) -> usize {
-        let snapshots = self.journal.snapshots.iter();
-        snapshots.map(|s| s.unshared_bytes(seen)).sum()
+        self.journal.rows.unshared_bytes(seen)
     }
 }
 

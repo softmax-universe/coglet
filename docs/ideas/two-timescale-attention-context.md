@@ -90,7 +90,16 @@ The report's main finding: low-level control is no longer the bottleneck;
 - `local_voice_dispatch_while_note_is_in_flight` in the same file reports p99 for 1,000 local guest inbox dispatches with a note outstanding and asserts it is under 200 ms. It times native test-host code only: no compiled Wasm, provider, model or real voice.
 - With `"router": true` in `/code/attention.json`, the reference router's concierge request is built from this state alone. The same test file checks its sources, its size bound over a 2-hour scripted session and exact replay of every request.
 - `router_voice_timeline_p99_while_note_is_in_flight` reports p99 for 1,000 scripted utterances (window event plus router step that stages the request) with a note outstanding, and asserts it is under 200 ms. It times the native test host only: no compiled Wasm, provider, model or real voice.
-- Still open: latency through compiled Wasm, a provider and real voice; the "has the situation changed?" note trigger; and manifest `context.*` budgets.
+- `router_voice_timeline_through_compiled_guest_stages_the_native_requests` (`coglets/fast-loop/tests/attention_context/compiled.rs`) runs the same timeline through the compiled guest on the runtime's engine (WAMR interpreter, fresh instance per wake, module already loaded). Its 1,000 staged requests and final guest files match the native run exactly. No production change was needed.
+  One release-profile run on `daveey-mini-0` (Apple M1, macOS 27.2, Rust 1.100.0), base commit `19318581` plus this test, with `cargo test --locked --release -p coglet-fast-loop-reference --test attention_context -- --nocapture --test-threads=1`:
+
+  | Router step, n=1000 | p50 | p99 | max |
+  |---|---|---|---|
+  | Native test host | 161 µs | 234 µs | 256 µs |
+  | Compiled guest | 5,816 µs | 6,667 µs | 8,044 µs |
+
+  A step is two wakes (window event, then request). The compiled figures include instantiation and the test host's copy of the guest files. They exclude module loading, the runtime's journal and commit, the provider, the model and voice.
+- Still open: latency through a provider and real voice; the "has the situation changed?" note trigger; and manifest `context.*` budgets.
 
 ## Acceptance Criteria
 
@@ -102,4 +111,5 @@ The report's main finding: low-level control is no longer the bottleneck;
 - [x] Replay of a frozen trace reproduces each step's context exactly (notes are
       recorded outputs, not hidden state).
 - [x] Fast steps keep their latency budget while a note is being written
-      (scripted voice timeline, p99 reported; test host only).
+      (scripted voice timeline, p99 reported; test host and compiled guest, no
+      provider or voice).

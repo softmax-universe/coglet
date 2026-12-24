@@ -293,16 +293,17 @@ fn kept_bytes(value: &Value) -> usize {
 }
 
 fn reads_private(step: &Value) -> bool {
-    const PRIVATE: [&str; 4] = [
-        coglet_llm::computer::calendar::EVENTS,
+    const PRIVATE: [&str; 3] = [
         "browser.history",
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t))
+    step["tool"]
+        .as_str()
+        .is_some_and(|t| PRIVATE.contains(&t) || coglet_llm::computer::private::TOOLS.contains(&t))
 }
 
-/// Visits, cookies and calendar events are asked for one task, and do not outlive it here. Once
+/// Visits, cookies, calendar events and what accounts hold are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
 fn hide_private(step: &mut Value, already: bool) -> bool {
@@ -690,6 +691,11 @@ mod tests {
             assert!(!log.read_private());
             log.step("tool", json!({"tool":"calendar.events","result":{}}));
             assert!(log.read_private());
+            for tool in ["slack.search", "github.notifications", "gmail.search"] {
+                let account = logs.begin(tool);
+                account.step("tool", json!({"tool":tool,"result":{}}));
+                assert!(account.read_private(), "{tool}");
+            }
 
             let long = logs.begin("u");
             for _ in 0..200 {
@@ -709,6 +715,22 @@ mod tests {
             late.0.hand_over("hub_stopped");
             assert!(late.read_private());
         });
+    }
+
+    #[test]
+    fn what_an_account_holds_stays_out_of_everything_after_it() {
+        for tool in ["slack.search", "github.notifications", "gmail.search"] {
+            let lines = logged(|logs| {
+                let log = logs.begin("t");
+                log.step(
+                    "tool",
+                    json!({"tool":tool,"args":{"query":"clinic"},"result":{"messages":["clinic"]}}),
+                );
+                log.step("model", json!({"text":"About the clinic"}));
+                log.set("reply", json!("About the clinic"));
+            });
+            assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+        }
     }
 
     #[test]

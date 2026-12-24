@@ -83,9 +83,9 @@ controls for cogents refuse to turn it. A change restarts the app's router, so i
 within seconds; an answer that is being sent at that moment can still arrive. Only the app's own
 computer conversation is shared, not those of apps with a coglet of their own, such as Minecraft.
 
-**What the app's own log hides is not shared either.** A turn that read calendar events, browsing
-history or cookies stays on the Mac, question and answer. So do the eight turns after it, because
-the app still remembers the first one then and can repeat it. The app's own conversation keeps all
+**What the app's own log hides is not shared either.** A turn that read calendar events, a Slack,
+GitHub or Gmail account, browsing history or cookies stays on the Mac, question and answer. So do
+the eight turns after it, because the app still remembers the first one then and can repeat it. The app's own conversation keeps all
 of them. This is a rule about turns, not about words: what the app repeats even later, or a
 reminder that the person made from an event, is shared like anything else.
 

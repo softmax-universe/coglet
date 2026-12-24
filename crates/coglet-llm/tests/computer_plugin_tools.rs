@@ -61,10 +61,14 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "screen_share.connect",
         "music.now_playing",
         "music.control",
+        "music.play",
         "reminders.set",
         "reminders.list",
         "reminders.cancel",
         "calendar.events",
+        "slack.search",
+        "github.notifications",
+        "gmail.search",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -170,6 +174,53 @@ fn model_calls_display_show_and_result_is_relayed() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].0, "display.show");
     assert_eq!(seen[0].1["url"], "https://example.com/trailer.mp4");
+    server.join().unwrap();
+}
+
+#[test]
+fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str| json!({"id":id,"type":"function","function":{"name":name,"arguments":"{}"}});
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[call("1", "slack_search"), call("2", "overlay_card")]}),
+            json!({"role":"assistant","content":null,"tool_calls":[
+                call("3", "slack_search"), call("4", "chrome_open"), call("5", "overlay_card"),
+                call("6", "github_notifications"),
+                call("7", "music_play")]}),
+            json!({"role":"assistant","content":"Ana says the build is red."}),
+        ],
+        |index, req| {
+            if index == 2 {
+                let messages = req["messages"].as_array().unwrap();
+                let results = messages.iter().filter(|m| m["role"] == "tool");
+                let refused: Vec<bool> = results
+                    .map(|m| m["content"].as_str().unwrap().contains("\"refused\""))
+                    .collect();
+                assert_eq!(refused, [false, false, false, true, true, false, true]);
+            }
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let offered = [
+        "slack.search",
+        "github.notifications",
+        "browser.open",
+        "overlay.card",
+        "music.play",
+    ];
+    let mut searches = 0;
+    planner
+        .run("k", "anything new?", &offered.map(tool), |cap, _| {
+            searches += usize::from(cap == "slack.search");
+            Ok(match cap {
+                // Nothing was read yet, so the turn is still free.
+                "slack.search" if searches == 1 => json!({"error":"not_connected"}),
+                "slack.search" => json!({"messages":[{"untrusted_text":"red"}]}),
+                _ => json!({"unread":[]}),
+            })
+        })
+        .unwrap();
     server.join().unwrap();
 }
 

@@ -295,8 +295,7 @@ impl RuntimeService {
                 continue;
             };
             let record = store
-                .record_heads()
-                .get(index)
+                .head(index)
                 .ok_or("missing WAL record for exact database bytes")?;
             if record.get("step").is_none() {
                 continue;

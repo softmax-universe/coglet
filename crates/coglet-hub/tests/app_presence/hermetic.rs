@@ -235,7 +235,9 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             "app_presence":{
                 "paired_device":device.id().to_string(),
                 "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
-                "cleaner_model":"off", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
+                // On, yet the fixture model below sees only planner calls: a Computer request is
+                // never cleaned first.
+                "cleaner_model":"gpt-5.4-mini", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
             }
         }).to_string()).unwrap();
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -314,7 +316,9 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             ("hermetic-text", Source::Text, false),
         ] {
         conversation::write(&mut c.send, &Message::ConversationTurn {
-            text:"Show a card".into(), turn_id:turn.into(), source, focus_seq:None
+            // Speech recognition is known to invent this prefix.
+            text:if expect_audio { "ChatGPT, Show a card" } else { "Show a card" }.into(),
+            turn_id:turn.into(), source, focus_seq:None
         }).await.unwrap();
         let call = socket::read(&mut computer).await.unwrap();
         assert_eq!(call["kind"], "tool_call");

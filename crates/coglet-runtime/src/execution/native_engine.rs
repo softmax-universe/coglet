@@ -455,9 +455,10 @@ impl crate::RuntimeService {
         self.guard_gateway_trace(&json!(config.trace_id))?;
         Self::validate_gateway_origin(
             &self.state,
-            self.store.record_heads(),
+            self.store.origins(),
             self.gateway_origin.as_ref(),
         )?;
+        self.store.release_records();
         if self.detached_execution {
             return Err("runtime execution already reserved".into());
         }

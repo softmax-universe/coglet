@@ -281,7 +281,7 @@ impl RuntimeService {
                     "original WAL origin/catalog/profile pins differ from configuration".into(),
                 );
             }
-            Self::validate_gateway_origin(&original, &[], gateway_origin.as_ref())?;
+            Self::validate_gateway_origin(&original, std::iter::empty(), gateway_origin.as_ref())?;
             let mut expected_root = configured.initial_setup.clone();
             let original_root = original
                 .completed_segments
@@ -359,7 +359,7 @@ impl RuntimeService {
                 queue_capacity,
             )?
         };
-        Self::validate_gateway_origin(&state, store.record_heads(), gateway_origin.as_ref())?;
+        Self::validate_gateway_origin(&state, store.origins(), gateway_origin.as_ref())?;
         let policy_adopted = state.gateway_origin != gateway_origin;
         state.gateway_origin = gateway_origin.clone();
         // Reconstruct from immutable initial intent order and committed call

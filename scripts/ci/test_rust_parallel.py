@@ -209,6 +209,21 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('name: visualizer-native-proof-', workflow['rust-visualizer'])
         self.assertNotIn('visualizer/check-native.sh', e2e)
 
+    def test_standalone_crates_run_once_in_the_memory_leg(self):
+        workflow = jobs()
+        all_jobs = ''.join(workflow.values())
+        for command in (
+            'cargo test --locked --manifest-path tools/arc-eval/Cargo.toml',
+            'cargo test --locked --manifest-path coglets/browser-work/Cargo.toml',
+            'cargo test --locked --manifest-path surfaces/browser-runtime/core/Cargo.toml',
+            'cargo test --locked --manifest-path coglets/standing-rules/Cargo.toml --test native',
+            'bash coglets/standing-rules/tests/replay.sh',
+            'bash coglets/skills/check.sh',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(all_jobs.count(command), 1)
+                self.assertIn(command, workflow['memory'])
+
     def test_core_builds_production_transform_tools_before_workspace_tests(self):
         core = jobs()['rust-core']
         build = 'cargo build --locked -p coglet-transform --bins'

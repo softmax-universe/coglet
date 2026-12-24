@@ -22,7 +22,7 @@ const model = createServer(async (request, response) => {
   for await (const part of request) body += part;
   asked.push(JSON.parse(body).messages.at(-1).content);
   await new Promise((resolve) => setTimeout(resolve, thinks));
-  response.end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: "Done." } }] }));
 }).listen(0, "127.0.0.1");
 await once(model, "listening");
 const heard = await ears();
@@ -44,6 +44,7 @@ const cogora = await serve({ cogorad, chat: {
 await store(cogora.call, `/user/${USER}/cogent`, demos.cogent, { route_targets: [`/user/${USER}/runtimes`] });
 await cogora.call("POST", `/v1/coglets/user/${USER}/cogent:start`);
 const browser = await chromium.launch({ args: [
+  "--autoplay-policy=document-user-activation-required", // As Chrome has it, and not Playwright.
   "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${dir}/tone.wav`,
 ] });
 

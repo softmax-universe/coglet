@@ -3,8 +3,8 @@ use crate::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
-pub mod calendar;
 pub mod context;
+pub mod private;
 pub mod skills;
 pub const CAPABILITIES: &[&str] = &[
     context::CAPABILITY,
@@ -20,10 +20,14 @@ pub const CAPABILITIES: &[&str] = &[
     "screen_share.connect",
     "music.now_playing",
     "music.control",
+    "music.play",
     "reminders.set",
     "reminders.list",
     "reminders.cancel",
-    calendar::EVENTS,
+    private::EVENTS,
+    private::SLACK,
+    private::GITHUB,
+    private::GMAIL,
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -387,7 +391,7 @@ impl Planner {
             .unwrap_or_else(|| "unavailable; do not guess the current time".into());
         let modality_context = match modality {
             TurnModality::Voice => {
-                "The user spoke aloud into their Mac microphone, and the Mac host transcribed their speech to text for this turn. Your reply is spoken aloud via text-to-speech. If asked whether you can hear them, confirm yes, via live speech transcription. You do not receive raw audio: do not claim perception of raw tone, pitch, or ambient background noise."
+                "The user spoke aloud into their Mac microphone, and the Mac host transcribed their speech to text for this turn. Your reply is spoken aloud via text-to-speech. If asked whether you can hear them, confirm yes, via live speech transcription. You do not receive raw audio: do not claim perception of raw tone, pitch, or ambient background noise. The transcript is exactly as heard: ignore filler words and stutters, follow a self-correction (\"five, no wait, six\") to its final version, and read a word that was clearly misheard as the one that fits. When it matters which of two readings is meant and a wrong guess could not be put right, ask."
             }
             TurnModality::Text => {
                 "The user typed this turn on their Mac. They can also speak aloud to Babybear via microphone speech transcription. Your reply is spoken/shown on their Mac. Do not describe this typed turn as microphone speech."
@@ -487,7 +491,7 @@ impl Planner {
                 "instructions_bytes":messages[0].to_string().len()})
         });
         let mut calls = 0;
-        let mut read_calendar = false;
+        let mut read_private = false;
         let mut warned = false;
         let mut session = browser::Session::new(now);
         session.about(text);
@@ -686,8 +690,8 @@ impl Planner {
                 } else if skill {
                     // Our own text, so it is fine after a page has been read.
                     skills.answer(name, &args)
-                } else if read_calendar && !calendar::allowed_after(cap) {
-                    json!({"error":"refused","note":calendar::REFUSED})
+                } else if read_private && !private::allowed_after(cap) {
+                    json!({"error":"refused","note":private::REFUSED})
                 } else if code {
                     let stop = || {
                         if !active() {
@@ -717,7 +721,7 @@ impl Planner {
                     }
                 } else {
                     let result = execute(cap, args)?;
-                    read_calendar |= cap == calendar::EVENTS && result.get("events").is_some();
+                    read_private |= private::read(cap, &result);
                     result
                 };
                 if browser::PAGE_KEYS

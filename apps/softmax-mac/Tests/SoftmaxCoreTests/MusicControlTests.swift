@@ -15,6 +15,15 @@ import XCTest
     }
 }
 
+@MainActor final class FakeSpotify: SpotifyFinding {
+    var result: Result<SpotifyItem?, SpotifyFailure> = .success(nil)
+    private(set) var asked: [String] = []
+    func find(_ words: String, kind: SpotifyKind, within limit: Duration) async throws -> SpotifyItem? {
+        asked.append("\(kind.rawValue) \(words)")
+        return try result.get()
+    }
+}
+
 @MainActor final class MusicControlTests: XCTestCase {
     private func denied(_ args: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertThrowsError(try MusicControlCore.request(args), "\(args)", file: file, line: line)
@@ -40,7 +49,7 @@ import XCTest
     }
 
     func testAPlayerThatIsNotOpenIsNeverAsked() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         let none = try await core.control(["action": "play"])
         XCTAssertEqual(none["error"] as? String, "NotOpen")
         players.open = [.music: .playing]
@@ -50,7 +59,7 @@ import XCTest
     }
 
     func testTheOnlyOpenPlayerIsUsedWithoutAskingFirst() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.music: .paused]
         let result = try await core.control(["action": "set_volume", "volume": 40])
         XCTAssertEqual(players.ran, ["set_volume 40 on music"])
@@ -62,7 +71,7 @@ import XCTest
     }
 
     func testWithBothOpenThePlayingOneIsUsedWithinTheRoutersLimit() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .paused, .music: .playing]
         _ = try await core.control(["action": "pause"])
         XCTAssertEqual(players.ran, ["now_playing on spotify", "now_playing on music", "pause on music"])
@@ -73,7 +82,7 @@ import XCTest
     }
 
     func testWithBothOpenARefusedPlayerDoesNotHideTheOther() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .paused, .music: .paused]
         players.outcomes = [.spotify: .notAllowed]
         let played = try await core.control(["action": "play"])
@@ -92,7 +101,7 @@ import XCTest
     }
 
     func testAPendingPromptIsNotFollowedByASecondOne() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .playing, .music: .paused]
         players.outcomes = [.spotify: .noAnswer]
         let result = try await core.control(["action": "next"])
@@ -102,7 +111,7 @@ import XCTest
     }
 
     func testWithBothOpenNowPlayingAsksEachPlayerOnce() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .stopped, .music: .paused]
         let result = try await core.nowPlaying([:])
         XCTAssertEqual(result["player"] as? String, "music")
@@ -110,14 +119,58 @@ import XCTest
     }
 
     func testFailuresSayWhatThePersonCanDo() async throws {
-        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players)
+        let players = FakeMusicPlayers(), core = MusicControlCore(controller: players, spotify: FakeSpotify())
         players.open = [.spotify: .playing]
-        for (outcome, error) in [(MusicOutcome.notAllowed, "NotAllowed"), (.noAnswer, "NoAnswer"), (.failed, "Unavailable")] {
+        for (outcome, error) in [(MusicOutcome.notAllowed, "NotAllowed"), (.noAnswer, "NoAnswer"), (.notStarted, "NotStarted"), (.failed, "Unavailable")] {
             players.outcomes = [.spotify: outcome]
             let result = try await core.control(["action": "pause"])
             XCTAssertEqual(result["error"] as? String, error)
             XCTAssertNil(result["state"])
         }
+    }
+
+    func testPlayFindsByNameAndPlaysThatAddressInSpotify() async throws {
+        let players = FakeMusicPlayers(), spotify = FakeSpotify()
+        let core = MusicControlCore(controller: players, spotify: spotify)
+        let address = try XCTUnwrap(SpotifyAddress("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", kind: .album))
+        spotify.result = .success(SpotifyItem(address: address, name: "Album", by: "Band"))
+        let args = ["query": "album band", "kind": "album"]
+        players.open = [.music: .playing]
+        let closed = try await core.play(args)
+        XCTAssertEqual(closed["error"] as? String, "NotOpen")
+        XCTAssertTrue(spotify.asked.isEmpty, "nothing is looked up for a closed player")
+
+        players.open = [.spotify: .playing, .music: .playing]
+        let result = try await core.play(args)
+        XCTAssertEqual(spotify.asked, ["album album band"])
+        XCTAssertEqual(players.ran, ["play_item spotify:album:4aawyAB9vmqN3uQ7FjRGTy on spotify"])
+        XCTAssertLessThanOrEqual(MusicControlCore.findWait + MusicControlCore.playWait, MusicControlCore.wholeWait)
+        XCTAssertEqual(result["found"] as? [String: String], ["kind": "album", "untrusted_name": "Album", "untrusted_by": "Band"])
+        XCTAssertEqual(result["state"] as? String, "playing")
+
+        for bad: [String: Any] in [[:], ["query": "a"], ["kind": "track"], ["query": " ", "kind": "track"], ["query": "a", "kind": "show"],
+                                   ["query": "a", "kind": "track", "uri": "x"], ["query": String(repeating: "a", count: 201), "kind": "track"]] {
+            do { _ = try await core.play(bad); XCTFail("\(bad)") } catch {}
+        }
+    }
+
+    func testPlayLeavesTheMusicAloneWhenNothingIsFound() async throws {
+        let players = FakeMusicPlayers(), spotify = FakeSpotify()
+        let core = MusicControlCore(controller: players, spotify: spotify)
+        players.open = [.spotify: .playing]
+        let cases: [(Result<SpotifyItem?, SpotifyFailure>, String)] = [
+            (.success(nil), "NotFound"), (.failure(.signedOut), "SignedOut"), (.failure(.refused), "Refused"), (.failure(.unavailable), "Unavailable")]
+        for (found, error) in cases {
+            spotify.result = found
+            let result = try await core.play(["query": "x", "kind": "track"])
+            XCTAssertEqual(result["error"] as? String, error)
+        }
+        XCTAssertTrue(players.ran.isEmpty)
+    }
+
+    func testOnlySpotifysScriptCanPlayAnAddress() {
+        XCTAssertTrue(MusicScript.source(for: .spotify).contains("play track wantedItem"))
+        XCTAssertFalse(MusicScript.source(for: .music).contains("spotify"))
     }
 
     func testScriptOutputIsParsedAndCleaned() {
@@ -131,6 +184,7 @@ import XCTest
         XCTAssertEqual(status.title.count, 200)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 0, output: "surprise"), .failed)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Not authorized to send Apple events to Spotify. (-1743)"), .notAllowed)
+        XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Not started (1001)"), .notStarted)
         XCTAssertEqual(MusicScript.outcome(exitStatus: 1, output: "execution error: Spotify got an error: AppleEvent timed out. (-1712)"), .failed)
     }
 

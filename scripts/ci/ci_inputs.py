@@ -263,7 +263,8 @@ def is_skip_safe(suite: str, path: str) -> bool:
 
     if suite == "rust":
         # The AIDE adapter is Python, and its native check runs a compiled guest.
-        if path.startswith("surfaces/aide/"):
+        # The browser core is a standalone crate that compiles in non-Rust files.
+        if path.startswith(("surfaces/aide/", "surfaces/browser-runtime/core/")):
             return False
         # Standalone non-Rust product/SDK trees outside the Cargo workspace.
         return path.startswith((

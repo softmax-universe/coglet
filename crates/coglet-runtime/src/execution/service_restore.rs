@@ -93,7 +93,7 @@ impl RuntimeService {
             root["manifest"]["version"] = stored_root["manifest"]["version"].clone();
         }
         let offset = Self::validate_segments(&state, &root, store)?;
-        state.runtime.records = record_history::RecordHistory::adopt(store.record_rows(offset));
+        state.runtime.records = record_history::RecordHistory::adopt(store.history(offset));
         let code_files = |runtime: &Runtime| {
             runtime
                 .files

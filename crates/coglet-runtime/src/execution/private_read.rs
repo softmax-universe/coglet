@@ -156,12 +156,7 @@ impl RuntimeService {
         // attributable current trace and refuse pending/unresolved/fault state.
         let mut stamps: BTreeSet<_> = self.private_status_gate(actor)?.into_iter().collect();
         let mut counts = BTreeMap::<u64, usize>::new();
-        for step in self
-            .store
-            .record_heads()
-            .iter()
-            .filter_map(|r| r["step"].as_u64())
-        {
+        for step in self.store.steps() {
             *counts.entry(step).or_default() += 1;
         }
         let mut end = 0;
@@ -169,7 +164,7 @@ impl RuntimeService {
             if next <= end || next > self.store.log_highwater() {
                 return Err(deny());
             }
-            let record = self.store.record_heads().get(index).ok_or_else(deny)?;
+            let record = self.store.head(index).ok_or_else(deny)?;
             let step = record["step"].as_u64().ok_or_else(deny)?;
             // A boundary/legacy append has no step custody. Do not borrow a
             // later snapshot's provenance, even when its file bytes match.
@@ -210,17 +205,11 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.record_heads().last().ok_or_else(deny)?;
+        let record = self.store.last_head().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
-                != 1
+            || self.store.step_indices(step).count() != 1
         {
             return Err(deny());
         }
@@ -253,14 +242,7 @@ impl RuntimeService {
                 .ok_or_else(deny)?;
             // Step numbers restart at code cuts. The paging receiver chooses
             // the first numeric match, so ambiguity MUST NOT use newer custody.
-            if self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
-                != 1
-            {
+            if self.store.step_indices(step).count() != 1 {
                 return Err(deny());
             }
             return self.private_sources_authorized(actor, entry);
@@ -287,17 +269,11 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.record_heads().last().ok_or_else(deny)?;
+        let record = self.store.last_head().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
-            || self
-                .store
-                .record_heads()
-                .iter()
-                .filter(|r| r["step"].as_u64() == Some(step))
-                .count()
-                != 1
+            || self.store.step_indices(step).count() != 1
         {
             return Err(deny());
         }
@@ -334,11 +310,7 @@ impl RuntimeService {
                 .private_step_provenance
                 .values()
                 .any(|p| p.tainted || !p.sources.is_empty())
-            || self
-                .store
-                .record_heads()
-                .iter()
-                .any(Self::record_has_private_content)
+            || self.store.has_private_records()
             || self
                 .receiver_snapshot()
                 .files
@@ -385,17 +357,10 @@ impl RuntimeService {
     ) {
         // Every journal includes full input/output file snapshots. Carry all
         // earlier dependencies, even when this turn only receives a timer.
-        let mut entry = if let Some(previous) = self.store.record_heads().last() {
+        let mut entry = if let Some(previous) = self.store.last_head() {
             previous["step"]
                 .as_u64()
-                .filter(|step| {
-                    self.store
-                        .record_heads()
-                        .iter()
-                        .filter(|r| r["step"].as_u64() == Some(*step))
-                        .count()
-                        == 1
-                })
+                .filter(|step| self.store.step_indices(*step).count() == 1)
                 .and_then(|step| self.state.private_step_provenance.get(&step))
                 .cloned()
                 .unwrap_or(FileProvenance {
@@ -506,7 +471,7 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    pub(super) fn record_has_private_content(record: &Value) -> bool {
+    pub(crate) fn record_has_private_content(record: &Value) -> bool {
         let private = |v: &Value| {
             v.as_array().is_some_and(|events| {
                 events

@@ -153,8 +153,8 @@ private struct AliasesField: View {
         field("Aliases", label: label, text: $text)
             .onChange(of: text) { _, typed in aliases = splitAliases(typed) }
             // Saving can drop some, and reloading brings back the saved ones.
-            .onChange(of: aliases) { _, kept in
-                if splitAliases(text) != kept { text = kept.joined(separator: ", ") }
+            .onChange(of: aliases) {
+                if splitAliases(text) != aliases { text = aliases.joined(separator: ", ") }
             }
     }
 }

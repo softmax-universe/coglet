@@ -13,7 +13,7 @@ enum BuiltInPlugins {
         MusicControlCore.descriptor,
         RemindersCore.descriptor,
         CalendarCore.descriptor
-    ]
+    ] + AccountService.allCases.map(\.descriptor)
 }
 
 struct PluginsSettings: View {
@@ -29,6 +29,12 @@ struct PluginsSettings: View {
                     MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
                     }
+                    SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
+                                      registry: model.appControls, failure: model.appControlFailure)
+                }
+                if let service = AccountService(rawValue: descriptor.id), model.plugins.isEnabled(descriptor.id) {
+                    AccountRow(accounts: model.accounts, service: service, registry: model.appControls,
+                               failure: model.appControlFailure)
                 }
             }
         }

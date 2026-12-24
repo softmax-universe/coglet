@@ -407,3 +407,64 @@ async fn authenticated_journal_cancel_deadline_and_consumer_failure_never_advanc
     f.device.close().await;
     f.hub.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_journal_waits_out_a_briefly_busy_session_registry() {
+    let f = Fixture::new().await;
+    let stop = AtomicBool::new(false);
+    let device = f.device.id().to_string();
+    // Another Hub task holds the registry until `run` returns, or only for a moment.
+    let held = |momentary: bool, run: &dyn Fn()| {
+        std::thread::scope(|scope| {
+            let (held_tx, held_rx) = std::sync::mpsc::sync_channel(1);
+            let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+            let service = &f.service;
+            scope.spawn(move || {
+                service.while_sessions_held(|| {
+                    held_tx.send(()).unwrap();
+                    let limit = Duration::from_millis(if momentary { 100 } else { 10_000 });
+                    let _ = done_rx.recv_timeout(limit);
+                });
+            });
+            held_rx.recv().unwrap();
+            run();
+            let _ = done_tx.send(());
+        });
+    };
+    let busy = |run: &dyn Fn()| held(false, run);
+    let briefly_busy = |run: &dyn Fn()| held(true, run);
+    // The fence for provider effects still refuses at once.
+    busy(&|| assert!(f.service.pin_gateway_session(&device).is_err()));
+    briefly_busy(&|| drop(f.journal()));
+    let j = f.journal();
+    briefly_busy(&|| j.check(Instant::now() + Duration::from_secs(3)).unwrap());
+    // A deadline ends the wait, and is not reported as a lost connection.
+    busy(&|| {
+        assert_eq!(
+            j.check(Instant::now() + Duration::from_millis(10))
+                .unwrap_err(),
+            "gateway read deadline"
+        )
+    });
+    // So does a stop that arrives in the middle of the wait.
+    busy(&|| {
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                stop.store(true, Ordering::SeqCst);
+            });
+            let control = Control {
+                deadline: Instant::now() + Duration::from_secs(5),
+                cancelled: &stop,
+            };
+            assert_eq!(
+                f.service
+                    .pin_gateway_session_waiting(&device, &control)
+                    .err(),
+                Some(coglet_llm::pool_http::Error::Cancelled)
+            );
+        });
+    });
+    f.device.close().await;
+    f.hub.close().await;
+}

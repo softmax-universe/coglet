@@ -405,7 +405,13 @@ impl RuntimeService {
             // Only this replay needs whole records; none is retained after it.
             let mut records = journal.records_from(offset);
             records.push(record.clone());
-            Runtime::reconstruct(&state.runtime.initial_setup, &records)?
+            let mut replayed = Runtime::reconstruct(&state.runtime.initial_setup, &records)?;
+            // Replay matched each record against the store's, so share the
+            // store's rows: spilling the replayed copies would write the whole
+            // history to the scratch file again on every step.
+            replayed.records = record_history::RecordHistory::adopt(journal.history(offset));
+            replayed.records.push(record.clone());
+            replayed
         };
         recovered.next_source_seq = recovered.next_source_seq.max(state.runtime.next_source_seq);
         recovered.time = recovered.time.max(state.runtime.time);
@@ -416,6 +422,8 @@ impl RuntimeService {
         let mut next = state.clone();
         Self::retain_work_origins(&mut next, record)?;
         next.runtime = recovered;
+        // A detached step is adopted here, not from `begin_attempt`.
+        next.runtime.records.spill_to(journal.spill());
         Self::retire_browser_attempt_outputs(&mut next);
         if let Some(managed) = &mut next.managed {
             // The actual begin is already durable: reconcile only its outcome.
@@ -437,12 +445,7 @@ impl RuntimeService {
         }
         #[cfg(feature = "device")]
         Self::receiver_finish_step(&mut next, &json!({"journal":record}), &state.runtime.files)?;
-        Self::finish_pending_stops(
-            &mut next,
-            (journal.record_heads().iter())
-                .filter(|r| r.get("step").is_some())
-                .count() as u64,
-        )?;
+        Self::finish_pending_stops(&mut next, journal.step_count() as u64)?;
         Ok(next)
     }
 

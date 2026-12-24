@@ -24,7 +24,7 @@ const provider = createServer(async (request, response) => {
   model.asked.push(JSON.parse(body));
   const content = await model.answer(model.asked.at(-1).messages.at(-1).content);
   if (content === null) return response.writeHead(401).end("{}");
-  response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content } }] }));
 }).listen(0, "127.0.0.1");
 await once(provider, "listening");
 const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);

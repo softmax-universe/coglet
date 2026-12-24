@@ -63,21 +63,20 @@ impl CleanerPool {
         *self.cached.lock().unwrap() = Some((Instant::now(), cfg.clone()));
         Some(cfg)
     }
+    /// `None` when the raw words must do: no answer in time, or not a usable one.
     /// Call strictly inside spawn_blocking. No cache lock spans an HTTP call.
     pub fn clean_blocking(
         &self,
         raw: &str,
         context: &VoiceContext,
         active: impl Fn() -> bool,
-    ) -> String {
+    ) -> Option<String> {
         if !active() {
-            return raw.to_owned();
+            return None;
         }
-        let Some(cfg) = self.config() else {
-            return raw.to_owned();
-        };
+        let cfg = self.config()?;
         if !active() {
-            return raw.to_owned();
+            return None;
         }
         let result = clean_transcript(raw, context, &cfg);
         if !active()
@@ -85,9 +84,9 @@ impl CleanerPool {
             || result.cleaned.trim().is_empty()
             || result.cleaned.len() > 4096
         {
-            raw.to_owned()
+            None
         } else {
-            result.cleaned
+            Some(result.cleaned)
         }
     }
 }
@@ -105,7 +104,6 @@ pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>)
         } else {
             match target {
                 "minecraft" => "Minecraft",
-                "computer" => "macOS Desktop",
                 _ => target,
             }
         }
@@ -121,22 +119,6 @@ pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>)
                 "block", "blocks", "clear", "dig", "mine", "chop", "cut", "build", "place",
                 "craft", "follow", "stop", "come", "house", "wall", "roof", "bridge", "chest",
                 "torch", "stone", "dirt", "grass", "water", "lava", "plot",
-            ]
-        }
-        "computer" => {
-            context.entities = vec!["Babybear".into(), "Softmax".into()];
-            &[
-                "window",
-                "active window",
-                "screen",
-                "overlay",
-                "card",
-                "image",
-                "clear overlay",
-                "open file",
-                "Safari",
-                "Finder",
-                "Terminal",
             ]
         }
         _ => &[],

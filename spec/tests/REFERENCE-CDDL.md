@@ -33,7 +33,7 @@ Byte strings therefore never become text and integer precision is preserved.
 This does not replace the separate deterministic/profile wire checks.
 
 A serialized, on-demand subprocess amortizes startup. Its parser cache is
-bounded to 32 schema documents; no validation verdicts or expected fixture
+bounded to 256 schemas and 512 KB of schema text; no validation verdicts or expected fixture
 labels are cached or supplied. Every invocation performs real validation.
 Tool failures are fatal, with a 30-second response deadline. The worker is
 closed/reaped at interpreter exit; tests exercise reuse, rejection/recovery,

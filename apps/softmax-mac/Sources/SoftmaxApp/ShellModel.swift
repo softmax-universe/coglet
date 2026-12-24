@@ -277,15 +277,25 @@ final class ShellModel: ObservableObject {
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
     let music = AppleScriptMusicController()
+    lazy var spotify = SpotifyAccount(keychain: testing ? EmptyKeychain() : SecurityHubKeychain(), send: SpotifyWeb.send)
+    lazy var spotifySignIn = SpotifySignInFlow(account: spotify)
     lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
     private var reminderClock: ReminderClock?
     private let calendar = CalendarCore(reader: EventKitCalendar())
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*, calendar.events), gated per plugin.
+    lazy var accounts: ConnectedAccounts = makeAccounts()
+    private func makeAccounts() -> ConnectedAccounts {
+        ConnectedAccounts(ask: { [weak self] service, action in
+            guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
+            return await HubAccounts.ask(service, action, root: root)
+        }, open: { NSWorkspace.shared.open($0) })
+    }
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*, calendar.events, slack.search, github.notifications, gmail.search), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
         music: music,
+        spotify: spotify,
         reminders: reminders,
         calendar: calendar,
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })

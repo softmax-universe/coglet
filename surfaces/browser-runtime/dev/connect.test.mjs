@@ -32,7 +32,7 @@ const asked = [];
 const provider = await site((url, body, response) => {
   asked.push(body.messages);
   const turns = body.messages.filter((m) => m.role === "user").length;
-  response.end(JSON.stringify({ choices: [{ message: { content: `Answer ${turns}` } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: `Answer ${turns}` } }] }));
 });
 /** Whoever arrives at softmax.com is `account`, once they click. */
 let account = "ann";
