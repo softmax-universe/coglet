@@ -303,6 +303,10 @@ fn parse_connect(head: &[u8]) -> Result<(String, u16), &'static str> {
 /// Serve one worker channel: read a `CONNECT`, authorise it, and either refuse
 /// or tunnel until a limit or a peer ends it. The returned outcome is also the
 /// only report of how a tunnel ended; the guard's sink holds the decisions.
+///
+/// [`ProxyLimits`] does not bound the dial: DNS resolution has no timeout and
+/// the connector's timeout applies to each resolved address in turn. A caller
+/// that limits concurrency must allow for a call outlasting these limits.
 pub fn serve_connection<S, C, W>(
     guard: &EgressGuard<S, C>,
     worker: &str,
