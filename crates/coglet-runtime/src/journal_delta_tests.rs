@@ -123,7 +123,10 @@ fn delta_database_exact_bytes_artifact_receipt_and_logs_survive_reopen() {
     assert!(frames(&path)[1].get(STAGED_KEY).is_some());
     let reopened = DurableStore::open_completed(&path).unwrap();
     assert_eq!(reopened.state(), Some(&state));
-    assert_eq!(reopened.database_record_bytes(0), Some(exact.as_slice()));
+    assert_eq!(
+        reopened.database_record_bytes(0).as_deref(),
+        Some(exact.as_slice())
+    );
     assert_eq!(
         reopened.database_artifacts_hash(0),
         Some(crate::digest(artifacts).as_str())
