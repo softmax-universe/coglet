@@ -111,4 +111,5 @@ The report's main finding: low-level control is no longer the bottleneck;
 - [x] Replay of a frozen trace reproduces each step's context exactly (notes are
       recorded outputs, not hidden state).
 - [x] Fast steps keep their latency budget while a note is being written
-      (scripted voice timeline, p99 reported; test host only).
+      (scripted voice timeline, p99 reported; test host and compiled guest, no
+      provider or voice).
