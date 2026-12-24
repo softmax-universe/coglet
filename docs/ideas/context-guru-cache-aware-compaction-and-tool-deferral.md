@@ -64,8 +64,10 @@ No criterion is ticked, because each asks for more than the library tests show. 
   `PrefixController` keeps the warm prefix byte-identical and swaps the staged summary in at expiry
   or the hard ceiling. Open: a test through the next `llm.complete`. Provider cache hits are not measured.
 - **Deterministic trimming and replay:** [`trim.rs`](../../sdk/memory/tests/trim.rs) shows smaller
-  output and an equal state hash across re-runs. Open: input-token reduction and the same hash under
-  `coglet replay`.
+  output and an equal state hash across re-runs.
+  [`trim_chat_replay.rs`](../../crates/coglet-cli/tests/trim_chat_replay.rs) shows smaller `llm.chat`
+  input (JSON bytes) on a multi-step trace, and `coglet replay` reaching the run's state hash. Open:
+  input tokens are not measured.
 - **Tool deferral and attribution:** [`tool_deferral.rs`](../../sdk/guest-rust/tests/tool_deferral.rs)
   shows that unused tools become stubs, and [`tool_overhead.rs`](../../sdk/guest-rust/tests/tool_overhead.rs)
   accounts for schema tokens that the caller supplies. Open: loading a stub on demand, and per-tool
