@@ -1,19 +1,19 @@
 //! Actual Rust Wasm, restricted transactional WASI, fresh instance on every wake.
-mod support;
 #[path = "support/wasm.rs"]
 mod guest;
+mod support;
 #[path = "../../fast-loop/tests/support/mod.rs"]
 mod wasi;
 use coglet_engine::{Engine, Instance, Limits, StepInput};
 use coglet_engine_wamr::Wamr;
 use coglet_engine_wasmtime::Wasmtime;
 use coglet_narrator::{CURSOR, DIARY, TRACE, output_path};
+use guest::wasm;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
-use guest::wasm;
 use support::*;
 fn profile(v: &Value) -> coglet_types::Value {
     use coglet_types::Value as C;
