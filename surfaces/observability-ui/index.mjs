@@ -202,28 +202,41 @@ export function createObservabilityUI(container, options = {}) {
     errorBanner.textContent = msg;
   }
 
+  /** Puts a model on the map and, through the selection, into the details. */
+  function drawMap(next, isNewScope) {
+    held = null;
+    if (isNewScope) panel.resetState();
+    currentModel = next;
+    currentScope = next.scope;
+    brandTitle.textContent = next.brand.toUpperCase();
+    canvas.setModel(next, isNewScope);
+  }
+
+  /** Nothing of an earlier snapshot stays on the page, paused or not. */
+  function reject(err) {
+    held = null;
+    currentModel = null;
+    currentScope = null;
+    canvas.clear();
+    table.render(null);
+    panel.resetState();
+    panel.render(null, new Set());
+    statusRight.textContent = 'Invalid snapshot';
+    showError(`Invalid snapshot: ${err.message}`);
+    reportSelection([]);
+  }
+
   return {
     update(snapshot) {
       try {
         const next = normalizeSnapshot(snapshot);
         if (errorBanner) { errorBanner.remove(); errorBanner = null; }
         const isNewScope = currentScope !== next.scope;
-        if (isNewScope) panel.resetState();
-        currentModel = next;
-        currentScope = next.scope;
-        brandTitle.textContent = next.brand.toUpperCase();
-        canvas.setModel(next, isNewScope);
-        table.render(next, isNewScope);
+        if (paused && !isNewScope) held = next;
+        else drawMap(next, isNewScope);
+        table.render(next, isNewScope); // holds it too while paused, and counts it
       } catch (err) {
-        currentModel = null;
-        currentScope = null;
-        canvas.clear();
-        table.render(null);
-        panel.resetState();
-        panel.render(null, new Set());
-        statusRight.textContent = 'Invalid snapshot';
-        showError(`Invalid snapshot: ${err.message}`);
-        reportSelection([]);
+        reject(err);
       }
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
