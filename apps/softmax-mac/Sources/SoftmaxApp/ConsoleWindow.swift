@@ -33,9 +33,10 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       <link rel="stylesheet" href="./styles.css">
       <style>
         html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d11; }
+        @media (prefers-color-scheme: light) { html, body, #app { background: #f3f6f9; } }
         #host-controls { display: flex; gap: 6px; }
-        #host-controls button { font: 11px ui-monospace, Menlo, monospace; color: #b6cad4; background: #0d151b; border: 1px solid #273943; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
-        #host-controls button:hover { border-color: #82dfb0; color: #e2edf2; }
+        #host-controls button { font: 11px ui-monospace, Menlo, monospace; color: var(--ink-soft); background: var(--bg-elev); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+        #host-controls button:hover { border-color: var(--mint); color: var(--ink); }
       </style>
     </head>
     <body>
@@ -262,6 +263,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     /// One reload for each `show()`, so a process that dies again at once cannot loop.
     private var mayReload = true
     private var observation: AnyCancellable?
+    /// Lasts as long as the window, so that a theme chosen while it is closed is there on reopen.
+    private var appearanceObservation: AnyCancellable?
     /// The coglets outside this app's runtime. Read only while the Console is on screen.
     private let cohortReader = ConsoleCohortReader()
     /// Host-owned inspectable nodes. Empty by default: inspection fails closed.
@@ -302,6 +305,30 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         self.model = model
         self.onVisibilityChanged = onVisibilityChanged
         super.init()
+    }
+
+    /// The appearance for the Theme setting. `nil` makes the window, and so the page's
+    /// `prefers-color-scheme`, follow macOS.
+    static func windowAppearanceName(for setting: String?) -> NSAppearance.Name? {
+        switch setting {
+        case "Light": .aqua
+        case "Dark": .darkAqua
+        default: nil
+        }
+    }
+
+    private func syncAppearance() {
+        guard let window else { return }
+        let name = Self.windowAppearanceName(for: UserDefaults.standard.string(forKey: "appearance"))
+        // This runs on every change of the defaults, and setting an appearance redraws the window.
+        if window.appearance?.name != name { window.appearance = name.flatMap { NSAppearance(named: $0) } }
+    }
+
+    /// The page's `--bg` in each theme.
+    private static let windowBackground = NSColor(name: nil) { @Sendable appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(red: 0.031, green: 0.051, blue: 0.067, alpha: 1.0)
+            : NSColor(red: 0.953, green: 0.965, blue: 0.976, alpha: 1.0)
     }
 
     /// Origin gate: only the main frame of our own scheme/host may use the bridge.
@@ -518,7 +545,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         win.identifier = NSUserInterfaceItemIdentifier("softmax.console")
         win.isReleasedWhenClosed = false
         win.contentMinSize = NSSize(width: 760, height: 520)
-        win.backgroundColor = NSColor(red: 0.031, green: 0.051, blue: 0.067, alpha: 1.0)
+        win.backgroundColor = Self.windowBackground
         win.contentView = wv
         win.delegate = self
         if let name = frameAutosaveName {
@@ -530,6 +557,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
         self.webView = wv
         self.window = win
+        syncAppearance()
+        appearanceObservation = NotificationCenter.default
+            .publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncAppearance() }
         loadPage(in: wv)
         return win
     }
