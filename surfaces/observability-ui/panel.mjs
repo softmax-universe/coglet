@@ -766,7 +766,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const peer = id => [id, model.nodes.get(id)?.address];
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
-      model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target)]),
+      model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
       nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
     ], (key, value) => (key.startsWith('_') ? undefined : value)); } catch { return null; }
