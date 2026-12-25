@@ -59,7 +59,7 @@ final class ConsoleLayoutTests: XCTestCase {
         let frame = try XCTUnwrap(first.window?.frame)
         first.window?.close()
 
-        let second = makeController()
+        let second = makeController(defaults, frameName: suite)
         second.show()
         defer { second.window?.close() }
         XCTAssertEqual(second.window?.frame, frame)
