@@ -998,6 +998,29 @@ test('an overview refits a picture that grew until the person moves the camera, 
   assert.deepEqual(canvas.getCamera(), moved, 'a camera the person moved stays');
 }, { overview: true }));
 
+for (const [what, move] of [['zoom', canvas => canvas.zoomBy(1.25)], ['pan', canvas => canvas.panBy(80, 0)]]) {
+  test(`an overview no longer refits after a ${what} by key`, withCanvas(({ canvas, env }) => {
+    canvas.setModel(freshModel(), true);
+    assert.equal(move(canvas), true);
+    env.flushRaf();
+    const moved = canvas.getCamera();
+    canvas.setModel(wider(), false);
+    env.resize();
+    assert.deepEqual(canvas.getCamera(), moved);
+  }, { overview: true }));
+}
+
+test('a camera key ends a running fit animation', withCanvas(({ canvas, env }) => {
+  canvas.setModel(freshModel(), true);
+  canvas.zoomBy(2);
+  canvas.fitWholePicture(true);
+  canvas.panBy(80, 0);
+  const moved = canvas.getCamera();
+  env.advance(1000);
+  env.flushRaf();
+  assert.deepEqual(canvas.getCamera(), moved);
+}));
+
 test('an overview that grows during a Shift-drag refits on release, not under the rectangle', withCanvas(({ canvas, viewport }) => {
   canvas.setModel(freshModel(), true);
   const svg = viewport.children[0];
