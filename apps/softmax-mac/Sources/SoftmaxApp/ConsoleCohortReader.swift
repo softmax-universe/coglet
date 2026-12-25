@@ -102,20 +102,23 @@ final class ConsoleCohortReader {
         guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = cloudflaredPath() else { return }
         // It prints the token: nothing reads or keeps that output.
         let process = Self.command(tool, ["access", "login", Self.cogora])
-        process.terminationHandler = { [weak self] ended in
-            Task { @MainActor [weak self] in self?.loginEnded(ended) }
+        attempt += 1
+        let number = attempt
+        process.terminationHandler = { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in self?.loginEnded(number) }
         }
         do { try process.run() } catch { return }
         login = process
         cohort.cloud = .signingIn
-        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(180)) {
+        Task {
+            try? await Task.sleep(for: .seconds(180))
             if process.isRunning { process.terminate() }
         }
     }
 
-    private func loginEnded(_ process: Process) {
+    private func loginEnded(_ number: Int) {
         // One that `stop()` ended says nothing about a sign-in that began since.
-        guard login === process else { return }
+        guard number == attempt, login != nil else { return }
         login = nil
         if cloud != nil { watchCloud() }
     }
