@@ -85,8 +85,8 @@ const share = (cogents, all, each, steps) => ({
 /** Store the templates of Cogora's `--connect-templates PATH`. `steps` is an adapter with `chat.step`. */
 export async function storeConnect(call, path, adapter, steps) {
   const bound = (name, also) => ({ ...demos[name], adapter_bindings: { "chat.complete": adapter, ...also } });
-  const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500, 2000, 40));
-  await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000, 5000, 200, { all: 2000, each: 400 }));
+  const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500, 200, 40));
+  await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000, 200, 40, { all: 2000, each: 400 }));
   await store(call, `${path}/face`, { ...demos.babybear, adapter_bindings: {} });
   return missing;
 }
