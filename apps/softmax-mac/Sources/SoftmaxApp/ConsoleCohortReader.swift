@@ -23,15 +23,20 @@ final class ConsoleCohortReader {
         guard local == nil else { return }
         self.isWatched = isWatched
         local = Task { [weak self] in
+            var tally = ConsoleCohort.Tally()
             while !Task.isCancelled {
                 if isWatched() {
                     let root = hubRoot()
                     let own = Bundle.main.bundlePath + "/"
-                    let (hub, programs) = await Self.offMain { () -> (ConsoleCohort.Hub?, [ConsoleCohort.Program]) in
+                    let before = tally
+                    let (hub, programs, after) = await Self.offMain { () -> (ConsoleCohort.Hub?, [ConsoleCohort.Program], ConsoleCohort.Tally) in
                         let hub = root.flatMap(Self.readHub)
                         let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
-                        return (hub, Self.readPrograms(excluding: own, connected: connected))
+                        var tally = before
+                        let programs = Self.readPrograms(excluding: own, connected: connected, tally: &tally)
+                        return (hub, programs, tally)
                     }
+                    tally = after
                     guard !Task.isCancelled, let self else { return }
                     var next = self.cohort
                     next.hub = hub
@@ -121,7 +126,9 @@ final class ConsoleCohortReader {
 
     /// This user's coglet programs, without the ones this app started, and the programs behind the
     /// app domains (`connected`). See `ConsoleCohort.programs`.
-    nonisolated static func readPrograms(excluding own: String, connected: Set<Int32>) -> [ConsoleCohort.Program] {
+    nonisolated static func readPrograms(excluding own: String, connected: Set<Int32>,
+                                         tally: inout ConsoleCohort.Tally) -> [ConsoleCohort.Program] {
+        let at = Date().timeIntervalSince1970 * 1000
         var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
         var running: [ConsoleCohort.Running] = []
@@ -133,9 +140,11 @@ final class ConsoleCohortReader {
             let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
             // Empty where it can't be read. A connected program is measured all the same.
             let path = String(decoding: buffer.prefix(Int(max(0, length))), as: UTF8.self)
-            running.append(.init(pid: pid, parent: pid_t(info.pbi_ppid), path: path))
+            let started = Double(info.pbi_start_tvsec) * 1000 + Double(info.pbi_start_tvusec) / 1000
+            running.append(.init(pid: pid, parent: pid_t(info.pbi_ppid), path: path, started: started))
         }
-        return ConsoleCohort.programs(of: running, excluding: own, connected: connected, use: use(of:))
+        return ConsoleCohort.programs(of: running, excluding: own, connected: connected,
+                                      at: at, tally: &tally, use: use(of:))
     }
 
     /// Processor time comes in ticks of the Mac's clock, which are not nanoseconds on Apple silicon.

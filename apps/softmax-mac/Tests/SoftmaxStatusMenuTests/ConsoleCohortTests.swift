@@ -171,8 +171,10 @@ final class ConsoleCohortTests: XCTestCase {
     /// What `programs(of:)` makes of a process list in which every process used as much as its pid says,
     /// by pid: processor seconds, and nil where the use can't be read.
     private func used(_ running: [(Int32, Int32, String)], connected: Set<Int32> = [], unreadable: Set<Int32> = []) -> [Int32: Double?] {
+        var tally = ConsoleCohort.Tally()
         let programs = ConsoleCohort.programs(
             of: running.map { .init(pid: $0.0, parent: $0.1, path: $0.2) }, excluding: "/own/", connected: connected,
+            at: 1_000, tally: &tally,
             use: { unreadable.contains($0) ? nil : ConsoleCohort.Use(at: 1_000, cpuSeconds: Double($0), residentBytes: Double($0) * 10) })
         for program in programs { XCTAssertEqual(program.use?.residentBytes, program.use.map { $0.cpuSeconds * 10 }) }
         return Dictionary(uniqueKeysWithValues: programs.map { ($0.pid, $0.use?.cpuSeconds) })
@@ -201,6 +203,50 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(used(tree, connected: [10]), [10: 30, 40: 40])
     }
 
+    /// One read of several: parent 10, and under it the workers in `cpu`, which has the processor seconds
+    /// of every running process (nil where they can't be read). Gives the processor seconds of each row.
+    private func read(_ cpu: [Int32: Double?], connected: Set<Int32> = [], started: [Int32: Double] = [:],
+                      at: Double, _ tally: inout ConsoleCohort.Tally) -> [Int32: Double] {
+        let running: [ConsoleCohort.Running] = cpu.keys.sorted().map {
+            .init(pid: $0, parent: $0 == 10 ? 1 : 10, path: "/x/cogletd", started: started[$0] ?? 0)
+        }
+        let programs = ConsoleCohort.programs(
+            of: running, excluding: "/own/", connected: connected, at: at, tally: &tally,
+            use: { pid in (cpu[pid] ?? nil).map { ConsoleCohort.Use(at: at, cpuSeconds: $0, residentBytes: 10) } })
+        for program in programs {
+            let readable = cpu.filter { $0.value != nil && ($0.key == program.pid || (program.pid == 10 && !connected.contains($0.key))) }
+            XCTAssertEqual(program.use?.residentBytes, Double(readable.count) * 10, "memory is of what runs now")
+        }
+        return Dictionary(uniqueKeysWithValues: programs.compactMap { program in program.use.map { (program.pid, $0.cpuSeconds) } })
+    }
+
+    func testAWorkerThatEndsStaysInItsRowsProcessorTime() {
+        var tally = ConsoleCohort.Tally()
+        XCTAssertEqual(read([10: 100, 20: 50], at: 1_000, &tally), [10: 150])
+        XCTAssertEqual(read([10: 101, 20: 53], at: 3_000, &tally), [10: 154])
+        XCTAssertEqual(read([10: 102], at: 5_000, &tally), [10: 155], "it does not fall")
+    }
+
+    /// As when a worker's app domain disconnects, or one read of the hub fails.
+    func testAWorkerThatJoinsItsParentsRowBringsNoEarlierTime() {
+        var tally = ConsoleCohort.Tally()
+        XCTAssertEqual(read([10: 100, 20: 600], connected: [10, 20], at: 1_000, &tally), [10: 100, 20: 600])
+        XCTAssertEqual(read([10: 101, 20: 602], at: 3_000, &tally), [10: 103])
+        XCTAssertEqual(read([10: 102, 20: 603], connected: [10, 20], at: 5_000, &tally), [10: 104, 20: 603])
+    }
+
+    func testOnlyANewProcessAddsAllItsTime() {
+        var tally = ConsoleCohort.Tally()
+        XCTAssertEqual(read([10: 100], at: 1_000, &tally), [10: 100])
+        XCTAssertEqual(read([10: 100, 20: 3], started: [20: 2_000], at: 3_000, &tally), [10: 103], "started since the last read")
+        XCTAssertEqual(read([10: 100, 20: 4, 30: 500], started: [20: 2_000], at: 5_000, &tally), [10: 104], "30 is older")
+        XCTAssertEqual(read([10: 100, 20: nil, 30: 501], started: [20: 2_000], at: 7_000, &tally), [10: 105])
+        XCTAssertEqual(read([10: 100, 20: 6, 30: 501], started: [20: 2_000], at: 9_000, &tally), [10: 107], "readable again")
+        XCTAssertEqual(read([10: 100, 20: 1, 30: 501], started: [20: 10_000], at: 11_000, &tally), [10: 108], "its pid was used again")
+        XCTAssertEqual(read([10: nil, 20: 2, 30: 501], started: [20: 10_000], at: 13_000, &tally), [:])
+        XCTAssertEqual(read([10: 100, 20: 2, 30: 501], started: [20: 10_000], at: 15_000, &tally), [10: 109])
+    }
+
     func testDomainsOfOneProgramCountItOnce() {
         var cohort = ConsoleCohort()
         cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
@@ -223,10 +269,13 @@ final class ConsoleCohortTests: XCTestCase {
         try child.run()
         defer { child.terminate(); child.waitUntilExit() }
         let pid = child.processIdentifier
-        let read = ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: [pid, 1])
+        var tally = ConsoleCohort.Tally()
+        let read = ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: [pid, 1], tally: &tally)
+        let started = try XCTUnwrap(tally.measured.keys.first { $0.pid == pid }).started
+        XCTAssertEqual(started, Date().timeIntervalSince1970 * 1000, accuracy: 60_000)
         XCTAssertGreaterThan(try XCTUnwrap(read.first { $0.pid == pid }?.use).residentBytes, 0)
         XCTAssertFalse(read.contains { $0.pid == 1 }, "another user's process is not measured")
-        XCTAssertFalse(ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: []).contains { $0.pid == pid })
+        XCTAssertFalse(ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: [], tally: &tally).contains { $0.pid == pid })
     }
 
     func testStatesWithoutACloudListSayWhy() {
