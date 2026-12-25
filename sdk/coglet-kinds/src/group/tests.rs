@@ -101,7 +101,164 @@ fn steering_follows_a_request_to_its_next_member() {
         .map(|m| (m.0, m.1))
         .collect();
     let expect = |k: &str| ("/b".to_owned(), k.to_owned());
-    assert_eq!(kinds, [expect("worker.job"), expect("worker.steer")]);
+    // It is not certain that the first one never got it.
+    let end = ("/a".to_owned(), "worker.cancel".to_owned());
+    assert_eq!(kinds, [end, expect("worker.job"), expect("worker.steer")]);
+}
+
+#[test]
+fn a_request_stays_with_a_member_that_lost_an_event() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    feed(&mut state, message("/me", "worker.job", job));
+    let steer = json!({"id": "x", "message": "left"});
+    feed(&mut state, message("/me", "worker.steer", steer));
+    let mut n = 0;
+    let mut drop_one = |state: &mut State| {
+        let mut all = Vec::new();
+        for _ in 0..2 {
+            n += 1;
+            let fault = Fault {
+                coglet: "a".into(),
+                revision: "r".into(),
+                reason: "?".into(),
+                event_id: format!("e{}", (n - 1) / 2),
+                fault_id: format!("f{n}"),
+            };
+            all.extend(sent(feed(state, Input::Fault(fault))));
+            all.extend(sent(feed(state, done("start:a", json!({})))));
+        }
+        all.into_iter().map(|m| (m.0, m.1)).collect::<Vec<_>>()
+    };
+    let to = |path: &str, kind: &str| (path.to_owned(), kind.to_owned());
+    let news = json!({"id": "0", "update": 1});
+    let raised = json!({"id": "e", "about": {"job": "0"}, "kind": "question", "message": "?"});
+    let raised = message("/a", "exception.raised", raised);
+    // Whatever it says about it will do.
+    for sign in [message("/a", "worker.progress", news.clone()), raised] {
+        feed(&mut state, sign);
+        // Nothing goes to b, which has nothing to do.
+        let again = [to("/a", "worker.job"), to("/a", "worker.steer")];
+        assert_eq!(drop_one(&mut state), again);
+        assert_eq!(state.requests[&0].attempts, 1);
+    }
+    // Nothing was heard of it since, so it may be what the member fails on.
+    let open = serde_json::to_value(&state).unwrap();
+    let mut moved = vec![to("/a", "worker.cancel")];
+    moved.extend(["worker.job", "worker.steer"].map(|kind| to("/b", kind)));
+    assert_eq!(drop_one(&mut state), moved);
+    assert_eq!(state.requests[&0].attempts, 2);
+
+    // It says something each time and fails all the same. That does not go on for ever.
+    let mut state: State = serde_json::from_value(open).unwrap();
+    feed(&mut state, message("/a", "worker.progress", news.clone()));
+    assert_eq!(drop_one(&mut state).len(), 2);
+    feed(&mut state, message("/a", "worker.progress", news));
+    assert_eq!(drop_one(&mut state), moved);
+}
+
+/// The job of a member goes to another one, because a message to it was not delivered.
+fn lose(state: &mut State, from: &str, id: &str) -> Vec<(String, String, Value)> {
+    // Those that were looked at after the last time run.
+    for name in ["a", "b"] {
+        if state.members[name].status == Status::Starting {
+            feed(state, done(&format!("start:{name}"), json!({})));
+        }
+    }
+    let lost = Input::Undelivered {
+        to: from.into(),
+        kind: "worker.job".into(),
+        body: json!({"id": id}),
+        failure: Failure {
+            code: "internal".into(),
+            message: "unknown".into(),
+            retryable: false,
+        },
+    };
+    sent(feed(state, lost))
+}
+
+#[test]
+fn a_late_answer_of_an_earlier_member_ends_nothing() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    feed(&mut state, message("/me", "worker.job", job));
+    let told = |path: &str, kind: &str, body: Value| (path.to_owned(), kind.to_owned(), body);
+    let moved = |id: &str| json!({"id": id, "moved": true});
+    let expect = [
+        told("/a", "worker.cancel", moved("0")),
+        told("/b", "worker.job", json!({"id": "0.1", "spec": 1})),
+    ];
+    assert_eq!(lose(&mut state, "/a", "0"), expect);
+    // It comes back to a, which still ends what it had before.
+    let expect = [
+        told("/b", "worker.cancel", moved("0.1")),
+        told("/a", "worker.job", json!({"id": "0.2", "spec": 1})),
+    ];
+    assert_eq!(lose(&mut state, "/b", "0.1"), expect);
+    let failure = json!({"code": "cancelled", "message": "", "retryable": false});
+    let late = |id: &str| json!({"id": id, "result": {"error": failure}});
+    for (from, id) in [("/a", "0"), ("/b", "0.1"), ("/a", "0.1"), ("/a", "0.02")] {
+        let late = message(from, "worker.done", late(id));
+        assert_eq!(sent(feed(&mut state, late)), []);
+    }
+    // Nor does a message to it that comes back late.
+    assert_eq!(lose(&mut state, "/a", "0"), []);
+    let steer = message("/me", "worker.steer", json!({"id": "x", "message": "left"}));
+    let steered = json!({"id": "0.2", "message": "left"});
+    assert_eq!(
+        sent(feed(&mut state, steer)),
+        [told("/a", "worker.steer", steered)]
+    );
+    // Three had it, which is enough. The last one is to stop as well.
+    let up = lose(&mut state, "/a", "0.2");
+    assert_eq!((up[0].0.as_str(), up[0].1.as_str()), ("/me", "worker.done"));
+    assert_eq!(up[1..], [told("/a", "worker.cancel", json!({"id": "0.2"}))]);
+    assert!(state.requests.is_empty());
+}
+
+#[test]
+fn a_member_that_answers_forgets_what_it_may_hear_once_more() {
+    for repeats in [0, 1] {
+        let mut state = up();
+        feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+        state.requests.get_mut(&0).unwrap().repeats = repeats;
+        let over = message("/a", "worker.done", json!({"id": "0", "result": {"ok": 1}}));
+        let mut to: Vec<_> = sent(feed(&mut state, over))
+            .into_iter()
+            .map(|m| (m.0, m.1))
+            .collect();
+        to.sort();
+        let mut expect = vec![("/me".to_owned(), "worker.done".to_owned())];
+        if repeats > 0 {
+            expect.insert(0, ("/a".into(), "worker.cancel".into()));
+        }
+        assert_eq!(to, expect);
+    }
+}
+
+#[test]
+fn work_handed_out_once_more_keeps_its_name_at_the_same_member() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let r = state.requests.get_mut(&0).unwrap();
+    (r.heard, r.again, r.repeats) = (true, true, 2);
+    state.repeat("a", 0);
+    let r = &state.requests[&0];
+    assert_eq!((r.heard, r.again, r.repeats), (false, false, 0));
+    // The oldest member with the least to do is the same one.
+    let again = sent(feed(&mut state, message("/a", PONG, json!({}))));
+    let job = ("/a".to_owned(), "worker.job".to_owned(), json!({"id": "0"}));
+    assert_eq!(again, [job]);
+    state.repeat("a", 0);
+    state.members.get_mut("a").unwrap().status = Status::GivenUp;
+    let next = sent(feed(&mut state, message("/a", PONG, json!({}))));
+    let job = (
+        "/b".to_owned(),
+        "worker.job".to_owned(),
+        json!({"id": "0.1"}),
+    );
+    assert_eq!(next, [job], "the one that was given up hears nothing");
 }
 
 #[test]

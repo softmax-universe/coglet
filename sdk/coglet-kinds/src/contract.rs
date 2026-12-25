@@ -121,6 +121,15 @@ impl Contract {
     pub fn has_history(&self) -> bool {
         matches!(self.name, "store" | "aggregator" | "interface")
     }
+    /// The message that has a coglet end a request before it is done, for the contracts
+    /// that have one. `moved` says that it is no longer that of this coglet.
+    pub fn cancel(&self, id: &str, moved: bool) -> Option<(&'static str, Value)> {
+        let mut body = json!({"id": id});
+        if moved {
+            body["moved"] = true.into();
+        }
+        (self.name == "worker").then_some(("worker.cancel", body))
+    }
     /// The closing message for a request nobody could complete.
     pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
         let (kind, _) = self
@@ -181,6 +190,9 @@ pub enum Interface {
 }
 
 /// Does a job. A lane speaks this contract too.
+///
+/// A job may be said again while it is open, if something may have got lost. What was
+/// said about it since then follows once more, in the same order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "body")]
 pub enum Worker {
@@ -189,7 +201,14 @@ pub enum Worker {
     #[serde(rename = "worker.steer")]
     Steer { id: String, message: Value },
     #[serde(rename = "worker.cancel")]
-    Cancel { id: String },
+    Cancel {
+        id: String,
+        /// It is no job of this member any more: another one has it, or it is answered. What both would use, such as a session that
+        /// belongs to the job, stays as it is. The job is answered all the same if it is open, as
+        /// whoever stands in between may wait for that.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        moved: bool,
+    },
     #[serde(rename = "worker.progress")]
     Progress { id: String, update: Value },
     #[serde(rename = "worker.done")]

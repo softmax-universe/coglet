@@ -53,7 +53,13 @@ impl Lane {
             result: Ok(info),
         })
     }
-    fn say(&mut self, id: &str, path: &str, kind: &str, body: Value) -> Sent {
+    fn say(&mut self, id: &str, path: &str, kind: &str, mut body: Value) -> Sent {
+        // Members name a job as it was told to them last.
+        let job = body["about"]["job"].as_str().and_then(|n| n.parse().ok());
+        let request = job.and_then(|key: u64| Some((key, self.state.requests.get(&key)?)));
+        if let Some((key, request)) = request.filter(|(_, r)| r.is_with(id)) {
+            body["about"]["job"] = request.name(key).into();
+        }
         self.feed(Input::Message(Message {
             from: path.into(),
             from_id: id.into(),
@@ -163,7 +169,8 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
     let id = up[0].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
     let late = lane.feed(Input::Timer(BEAT.into()));
-    let late: Vec<_> = late.iter().map(|m| m.2["id"].as_str().unwrap()).collect();
+    let to_me = late.iter().filter(|m| m.0 == "/me");
+    let late: Vec<_> = to_me.map(|m| m.2["id"].as_str().unwrap()).collect();
     assert_eq!(late, ["2", "3"], "these two took too long");
     lane.gate(&id, &yes());
     lane.now += patience;
@@ -191,6 +198,25 @@ fn the_answer_reaches_the_member_that_took_the_job_over() {
     // The first one has no say in the job any more.
     let late = lane.raise("a", "e2", json!({"job": "0"}));
     assert_eq!(late[0].2["result"]["error"]["code"], "not_found");
+}
+
+#[test]
+fn an_exception_about_waiting_work_is_not_answered_yet() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    // It was taken back and nobody can have it now. The member may get it again, and
+    // would give it up if it heard that the job is not its own.
+    let request = lane.state.requests.get_mut(&0).unwrap();
+    request.member = None;
+    request.had = Some(("/a".into(), "a".into()));
+    for member in lane.state.members.values_mut() {
+        member.status = Status::Starting;
+    }
+    assert_eq!(lane.raise("a", "e1", json!({"job": "0"})), []);
+    lane.state.members.get_mut("a").unwrap().status = Status::Up;
+    lane.feed(Input::Timer(BEAT.into()));
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
 }
 
 #[test]
@@ -547,7 +573,8 @@ fn tries_are_those_of_the_job_and_not_of_the_member() {
         lane.trouble("a", "e1", "stuck", json!({})),
         again("/a", "e1")
     );
-    assert_eq!(kinds(&lane.lose("a", &job)), [("/b", "worker.job")]);
+    let moved = [("/a", "worker.cancel"), ("/b", "worker.job")];
+    assert_eq!(kinds(&lane.lose("a", &job)), moved);
     // The same trouble at the next member is the second try.
     assert_eq!(lane.trouble("b", "e1", "stuck", json!({})), []);
     assert_eq!(lane.beat(60 * SECOND), again("/b", "e1"));
