@@ -197,8 +197,12 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private(set) var window: NSWindow?
     private var webView: WKWebView?
     /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
-    private var isPageReady = false
-    private var lastPushed: String?
+    private(set) var isPageReady = false
+    private(set) var lastPushed: String?
+    /// The content process died and the page has not been loaded again yet.
+    private var isPageDead = false
+    /// One reload for each `show()`, so a process that dies again at once cannot loop.
+    private var mayReload = true
     private var observation: AnyCancellable?
     /// The coglets outside this app's runtime. Read only while the Console is on screen.
     private let cohortReader = ConsoleCohortReader()
@@ -384,6 +388,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         startObserving()
         win.makeKeyAndOrderFront(nil)
         onVisibilityChanged()
+        mayReload = true
+        reloadDeadPage()
         startReadingCohort()
         pushSnapshot()
         refreshPatchHistory()
@@ -430,10 +436,29 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
         self.webView = wv
         self.window = win
-        if let entry = URL(string: "\(ConsoleSchemeHandler.scheme)://\(ConsoleSchemeHandler.host)/index.html") {
-            wv.load(URLRequest(url: entry))
-        }
+        loadPage(in: wv)
         return win
+    }
+
+    private func loadPage(in webView: WKWebView) {
+        if let entry = URL(string: "\(ConsoleSchemeHandler.scheme)://\(ConsoleSchemeHandler.host)/index.html") {
+            webView.load(URLRequest(url: entry))
+        }
+    }
+
+    /// The window and its web view outlive a close, so nothing else would ever load the page again.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isPageReady = false
+        lastPushed = nil
+        isPageDead = true
+        reloadDeadPage()
+    }
+
+    private func reloadDeadPage() {
+        guard isPageDead, mayReload, let webView else { return }
+        isPageDead = false
+        mayReload = false
+        loadPage(in: webView)
     }
 
     private func startObserving() {
