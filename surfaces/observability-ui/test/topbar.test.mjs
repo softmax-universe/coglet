@@ -313,6 +313,40 @@ test('Load/Pure lens buttons are mutually exclusive and drive load-bar visibilit
   assert.ok(bars.every(g => g.style.display === ''), 'Load restores load bars');
 }));
 
+test('Load/Pure shows only while the drawn snapshot has load, and keeps the choice', withUi(({ ui, rootEl }) => {
+  const group = all(rootEl, n => n.getAttribute('aria-label') === 'Load indicator lens')[0];
+  const withLoad = () => {
+    const next = snap('running');
+    next.root.children[0].load = { tokensPerMin: 10, runsPerMin: 1 };
+    return next;
+  };
+  assert.equal(group.style.display, 'none', 'nothing drawn yet');
+  ui.update(snap('idle'));
+  assert.equal(group.style.display, 'none', 'no node has load');
+  ui.update(withLoad());
+  assert.equal(group.style.display, '', 'the stylesheet decides again');
+
+  textBtn(group, 'Pure').click();
+  ui.update(snap('idle'));
+  assert.equal(group.style.display, 'none');
+  ui.update(withLoad());
+  assert.equal(group.style.display, '');
+  assert.ok(textBtn(group, 'Pure').classList.contains('active'));
+  assert.ok(!textBtn(group, 'Load').classList.contains('active'));
+  const bars = loadBarGroups(rootEl);
+  assert.ok(bars.length > 0 && bars.every(g => g.style.display === 'none'), 'still Pure');
+
+  pressLive(rootEl);
+  ui.update(snap('idle'));
+  assert.equal(group.style.display, '', 'a held snapshot is not drawn yet');
+  pressLive(rootEl);
+  assert.equal(group.style.display, 'none');
+
+  ui.update(withLoad());
+  ui.update(null);
+  assert.equal(group.style.display, 'none', 'an invalid snapshot leaves no load');
+}));
+
 test('Live button toggles aria-pressed, label and root .paused class', withUi(({ rootEl }) => {
   const live = btnStartingWith(rootEl, '\u25c9 Live');
   assert.ok(live, 'Live button exists');

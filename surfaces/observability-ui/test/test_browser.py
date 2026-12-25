@@ -91,6 +91,21 @@ def check_host_toolbar(browser, url, errors, screenshots):
     page.close()
 
 
+def check_load_lens(browser, url, errors):
+    """Load/Pure is on screen only while a coglet reports load."""
+    page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(url, wait_until='networkidle')
+    group = page.locator('[aria-label="Load indicator lens"]')
+    expect(group).to_be_visible()  # the demo reports load
+    page.evaluate("""() => __obsUI.update({ scope: 'bare', edges: [],
+        root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy' } })""")
+    expect(group).to_be_hidden()
+    page.evaluate("async () => __obsUI.update((await import('./demo-fixture.mjs')).createDemoSnapshot())")
+    expect(group).to_be_visible()
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--screenshots', type=Path, default=None)
@@ -678,6 +693,7 @@ def main():
                 assert size('.obs-panel', 'width') == 420
                 assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
 
+                check_load_lens(browser, url, errors)
                 check_host_toolbar(browser, url, errors, args.screenshots)
 
                 assert not errors, errors
