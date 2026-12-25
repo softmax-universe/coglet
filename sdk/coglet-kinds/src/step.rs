@@ -28,6 +28,11 @@ const TRIES: u32 = 1400;
 /// A timer this late does not come any more: whoever watches this coglet had it go on
 /// without the event.
 const LOST_AFTER: u64 = 60 * SECOND;
+/// Most bytes and messages of a queue that go out in one step, far below what a step may send.
+const BATCH: usize = 512 * 1024;
+const BATCH_LEN: usize = 100;
+/// Bytes that are enough for one message.
+const ONE: usize = 1;
 /// Deepest message body taken in. The saved state wraps bodies in more levels,
 /// and a state too deep to parse would end the coglet for good.
 const MAX_DEPTH: usize = 64;
@@ -198,6 +203,10 @@ struct Blocked {
     /// When they are sent again.
     #[serde(default)]
     due: u64,
+    /// The one of them that is on its way, to see whether the path is open again. All
+    /// others would only fail with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    probe: Option<u64>,
     waiting: BTreeMap<u64, Send>,
 }
 
@@ -419,7 +428,7 @@ impl<H: Host> Desk<'_, '_, H> {
                 return Ok(match self.alarms.remove(&text(payload, "id")?) {
                     Some(Alarm::Named(name)) => Some(Input::Timer(name)),
                     Some(Alarm::Resend(to)) => {
-                        self.resend(&to)?;
+                        self.resend(&to, ONE)?;
                         None
                     }
                     Some(Alarm::Wake) | None => None,
@@ -474,22 +483,29 @@ impl<H: Host> Desk<'_, '_, H> {
         };
         Ok(match (self.pending.remove(&text(payload, "id")?), result) {
             (Some(Pending::Call { tag }), result) => Some(Input::Outcome { tag, result }),
-            (Some(Pending::Send(_, send)), Ok(_)) => {
-                if self
-                    .blocked
-                    .get(&send.to)
-                    .is_some_and(|b| b.waiting.is_empty())
+            (Some(Pending::Send(n, send)), Ok(_)) => {
+                // The path is open again, so more of what waits can go.
+                if let Some(blocked) = self.blocked.get_mut(&send.to)
+                    && blocked.probe.is_none_or(|probe| probe == n)
                 {
-                    self.blocked.remove(&send.to);
+                    blocked.probe = None;
+                    self.resend(&send.to, BATCH)?;
                 }
                 None
             }
             (Some(Pending::Send(n, send)), Err(failure)) => {
                 let blocked = self.blocked.entry(send.to.clone()).or_default();
+                let was_probe = blocked.probe == Some(n);
+                if was_probe {
+                    blocked.probe = None;
+                }
                 // A late sign of life is worth nothing.
-                let probe = [PING, PONG].contains(&send.kind.as_str());
-                if !failure.retryable || probe || blocked.tries > TRIES {
-                    if blocked.waiting.is_empty() {
+                let sign = [PING, PONG].contains(&send.kind.as_str());
+                if !failure.retryable || sign || blocked.tries > TRIES {
+                    if was_probe && !blocked.waiting.is_empty() {
+                        // The next one may fare better.
+                        self.resend(&send.to, ONE)?;
+                    } else if blocked.waiting.is_empty() && blocked.probe.is_none() {
                         self.blocked.remove(&send.to);
                     }
                     return Ok(Some(Input::Undelivered {
@@ -499,7 +515,9 @@ impl<H: Host> Desk<'_, '_, H> {
                         failure,
                     }));
                 }
-                if blocked.waiting.is_empty() {
+                let mut alarms = self.alarms.values();
+                let set = alarms.any(|alarm| matches!(alarm, Alarm::Resend(to) if *to == send.to));
+                if !set && blocked.probe.is_none() {
                     let at = self.ctx.logical_time + (SECOND << blocked.tries.min(6));
                     blocked.tries += 1;
                     blocked.due = at;
@@ -538,7 +556,7 @@ impl<H: Host> Desk<'_, '_, H> {
         let n = *self.sent;
         *self.sent += 1;
         match self.blocked.get_mut(&send.to) {
-            Some(b) if !b.waiting.is_empty() && send.kind != PING => {
+            Some(b) if (b.probe.is_some() || !b.waiting.is_empty()) && send.kind != PING => {
                 b.waiting.insert(n, send);
                 Ok(())
             }
@@ -546,28 +564,47 @@ impl<H: Host> Desk<'_, '_, H> {
         }
     }
 
-    fn resend(&mut self, to: &str) -> Result<(), HostError> {
-        let blocked = self.blocked.get_mut(to);
-        let waiting = blocked.map(|b| std::mem::take(&mut b.waiting));
-        for (n, send) in waiting.unwrap_or_default() {
+    /// Sends the first ones that wait for this path, up to about so many bytes. If the last
+    /// of them arrives, the others follow. All at once could be more than a step may send, and
+    /// then no step would ever succeed.
+    fn resend(&mut self, to: &str, bytes: usize) -> Result<(), HostError> {
+        self.alarms
+            .retain(|_, alarm| !matches!(alarm, Alarm::Resend(t) if t == to));
+        let Some(blocked) = self.blocked.get_mut(to) else {
+            return Ok(());
+        };
+        let (mut size, mut now) = (0, Vec::new());
+        while let Some((n, send)) = blocked.waiting.pop_first() {
+            size += send.body.to_string().len();
+            now.push((n, send));
+            if size >= bytes || now.len() == BATCH_LEN {
+                break;
+            }
+        }
+        if bytes == BATCH && blocked.waiting.is_empty() {
+            self.blocked.remove(to);
+        } else {
+            blocked.probe = now.last().map(|(n, _)| *n);
+            // Its outcome comes before that, or never.
+            blocked.due = self.ctx.logical_time.saturating_add(ACTION_DEADLINE);
+        }
+        for (n, send) in now {
             self.emit(n, send)?;
         }
         Ok(())
     }
 
-    /// Sends what still waits for a timer that got lost. Nothing else would, and all that
-    /// is said to that path later waits behind it.
+    /// Sends the first message of a path for which a timer or an outcome got lost. Nothing else
+    /// would, and all that is said to that path later waits behind it. Other such paths have
+    /// their turn with the next events.
     fn overdue(&mut self) -> Result<(), HostError> {
         let now = self.ctx.logical_time;
         let late = |b: &Blocked| !b.waiting.is_empty() && now > b.due.saturating_add(LOST_AFTER);
-        let late = self.blocked.iter().filter(|(_, b)| late(b));
-        let late: Vec<_> = late.map(|(to, _)| to.clone()).collect();
-        for to in late {
-            self.alarms
-                .retain(|_, alarm| !matches!(alarm, Alarm::Resend(t) if *t == to));
-            self.resend(&to)?;
+        let mut late = self.blocked.iter().filter(|(_, b)| late(b));
+        match late.next().map(|(to, _)| to.clone()) {
+            Some(to) => self.resend(&to, ONE),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn emit(&mut self, n: u64, send: Send) -> Result<(), HostError> {
@@ -849,13 +886,92 @@ mod tests {
         assert_eq!(host.timers.len(), 1);
         let timer = host.timers.remove(0);
         host.wake("runtime.timer", timer).unwrap();
+        // One of them is enough to see that the path is still closed.
         let (again, bodies) = host.sent();
-        assert_eq!(bodies, ["1", "2", "3"]);
-        for action in &again {
-            host.answer(action, json!({"status": "succeeded", "result": {}}));
-        }
+        assert_eq!(bodies, ["1"]);
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
         host.message("x.y", "4").unwrap();
-        assert_eq!(host.sent().1, ["4"]);
+        host.answer(&again[0], no);
+        assert!(host.sent().1.is_empty());
+        let timer = host.timers.remove(0);
+        host.wake("runtime.timer", timer).unwrap();
+        let (again, bodies) = host.sent();
+        assert_eq!(bodies, ["1"]);
+        let yes = json!({"status": "succeeded", "result": {}});
+        host.answer(&again[0], yes.clone());
+        let (rest, bodies) = host.sent();
+        assert_eq!(bodies, ["2", "3", "4"]);
+        for action in &rest {
+            host.answer(action, yes.clone());
+        }
+        host.message("x.y", "5").unwrap();
+        assert_eq!(host.sent().1, ["5"]);
+        assert!(host.timers.is_empty());
+    }
+
+    #[test]
+    fn a_long_queue_goes_out_in_parts() {
+        let mut host = Fake::default();
+        let big = format!("\"{}\"", "x".repeat(BATCH / 4));
+        host.message("x.y", "1").unwrap();
+        let (first, _) = host.sent();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        let yes = json!({"status": "succeeded", "result": {}});
+        host.answer(&first[0], no.clone());
+        for _ in 0..9 {
+            host.message("x.y", &big).unwrap();
+        }
+        let timer = host.timers.remove(0);
+        host.wake("runtime.timer", timer).unwrap();
+        let (probe, _) = host.sent();
+        host.answer(&probe[0], yes.clone());
+        let (part, _) = host.sent();
+        assert_eq!(part.len(), 4);
+        // One of them is refused. It waits for the last one and goes with the next part.
+        host.answer(&part[0], no);
+        for action in &part[1..3] {
+            host.answer(action, yes.clone());
+        }
+        assert!(host.sent().0.is_empty() && host.timers.is_empty());
+        host.answer(&part[3], yes.clone());
+        let (part, _) = host.sent();
+        assert_eq!(part.len(), 4);
+        for action in &part {
+            host.answer(action, yes.clone());
+        }
+        let (rest, _) = host.sent();
+        assert_eq!(rest.len(), 2);
+        for action in &rest {
+            host.answer(action, yes.clone());
+        }
+        host.message("x.y", "2").unwrap();
+        assert_eq!(host.sent().1, ["2"]);
+    }
+
+    #[test]
+    fn one_that_never_arrives_keeps_no_other_back() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        host.message("x.y", "2").unwrap();
+        let (first, _) = host.sent();
+        let error = |retryable: bool| {
+            json!({"status": "failed",
+                "error": {"code": "unavailable", "message": "", "retryable": retryable}})
+        };
+        host.answer(&first[0], error(true));
+        host.answer(&first[1], error(true));
+        let timer = host.timers.remove(0);
+        host.wake("runtime.timer", timer).unwrap();
+        let (probe, _) = host.sent();
+        host.answer(&probe[0], error(false));
+        assert_eq!(host.sent().1, ["2"]);
+        // Its outcome gets lost.
+        host.message("x.y", "3").unwrap();
+        host.now = ACTION_DEADLINE + LOST_AFTER + 1;
+        host.message("x.y", "4").unwrap();
+        assert_eq!(host.sent().1, ["3"]);
     }
 
     #[test]
@@ -872,7 +988,10 @@ mod tests {
         assert!(host.sent().1.is_empty(), "it may still come");
         host.now += 1;
         host.message("x.y", "3").unwrap();
-        assert_eq!(host.sent().1, ["1", "2", "3"]);
+        let (probe, bodies) = host.sent();
+        assert_eq!(bodies, ["1"]);
+        host.answer(&probe[0], json!({"status": "succeeded", "result": {}}));
+        assert_eq!(host.sent().1, ["2", "3"]);
         host.wake("runtime.timer", timer).unwrap();
         assert!(host.sent().1.is_empty(), "each goes out once");
     }
