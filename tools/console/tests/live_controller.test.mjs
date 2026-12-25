@@ -340,7 +340,7 @@ test('a focused map node keeps focus, in the same view, across polls', async () 
   const now = document.activeElement;
   assert.notEqual(now, old, 'the node was redrawn');
   assert.equal(now.dataset.node, COGLET);
-  assert.equal(viewOf(now), viewOf(old));
+  assert.equal(viewOf(now), view);
   assert.deepEqual(now.focusCalls, [{preventScroll: true}]);
 });
 
