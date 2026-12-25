@@ -77,20 +77,10 @@ fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Re
         Ok(())
     };
     if stream {
-        let (mut line, mut data) = (String::new(), String::new());
-        while reply.result.is_none() {
-            line.clear();
-            if body.read_line(&mut line).map_err(|e| broken(&e))? == 0 {
-                break;
-            }
-            let text = line.trim_end_matches(['\r', '\n']);
-            if let Some(rest) = text.strip_prefix("data:") {
-                data.push_str(rest.strip_prefix(' ').unwrap_or(rest));
-            } else if text.is_empty() && !data.is_empty() {
-                accept(&mut reply, &data)?;
-                data.clear();
-            }
-        }
+        events(body, |data| {
+            accept(&mut reply, data)?;
+            Ok(reply.result.is_some())
+        })?;
     } else {
         let mut text = String::new();
         body.read_to_string(&mut text).map_err(|e| broken(&e))?;
