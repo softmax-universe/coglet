@@ -66,7 +66,7 @@ export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
   await start();
   process.once("exit", () => { model?.kill(); daemon.kill(); }); // Also after an error.
   if (chat) {
-    const catalog = JSON.parse(readFileSync(new URL("guests/chat.catalog.json", root)));
+    const catalog = JSON.parse(readFileSync(new URL("guests/cogent.catalog.json", root)));
     if (chat.hear || !chat.url) catalog.actions["chat.hear"] = { request: "payload_json" };
     if (chat.speak || !chat.url) for (const name of ["chat.follow", "chat.speak"]) catalog.actions[name] = { request: "payload_json" };
     const made = await call("POST", "/v1/adapters", { name: "Chat model", catalog: { adapter_id: "chat-model", ...catalog } });
@@ -80,7 +80,7 @@ export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
     ], { stdio: "inherit", env: { ...process.env, RUST_LOG: log } });
   }
   for (const [name, { wasm, ...manifest }] of Object.entries(demos)) await store(name, wasm, manifest);
-  if (accounts) await storeConnect(call, `/user/${USER}/connect`, "chat-model");
+  if (accounts) await storeConnect(call, `/user/${USER}/connect`, "chat-model", "chat-model");
   // Those that Cogora runs itself.
   for (const name of ["echo", "cogent"]) {
     const started = await call("POST", `/v1/coglets/user/${USER}/demo/${name}:start`);

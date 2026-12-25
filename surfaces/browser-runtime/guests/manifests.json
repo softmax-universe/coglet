@@ -8,10 +8,12 @@
   },
   "cogent": {
     "wasm": "cogent.wasm",
-    "files": {"catalogs/chat.json": "guests/chat.catalog.json", "instructions.md": "guests/cogent.md"},
-    "adapter_bindings": {"chat.complete": "chat-model"},
+    "files": {"catalogs/chat.json": "guests/cogent.catalog.json", "instructions.md": "guests/cogent.md"},
+    "adapter_bindings": {"chat.complete": "chat-model", "chat.step": "chat-model"},
     "subscriptions": ["router.message"],
-    "required_capabilities": ["chat.complete", "router.message", "router.send"]
+    "required_capabilities": ["chat.complete", "chat.step", "router.message", "router.send"],
+    "forget_read_answers": true,
+    "budgets": {"compute": 500000000, "max_events": 8, "host_bytes": 8388608}
   },
   "visitor": {
     "wasm": "cogent.wasm",

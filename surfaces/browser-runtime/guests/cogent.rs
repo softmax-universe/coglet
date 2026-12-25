@@ -18,10 +18,12 @@
 //! "number": N}` adds what was said there to the conversation, each id once, and is answered
 //! with the latest exchanges, wherever they happened: `{"past": [[SAID, ANSWER], ...], "number": N}`.
 //!
+//! It also looks after the Primer of its owner, if they have one: see `primer`.
+//!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
 use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
-use crate::{act, inbox, manifest};
+use crate::{act, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -40,6 +42,8 @@ const MAX_FACTS: usize = 8 * 1024;
 const MAX_ANSWER: usize = 32 * 1024;
 /// Exchanges that another face gets, and may tell at once. The app reminds its model of 8.
 const RECENT: usize = 8;
+/// Kinds that end like those of sites, and are from whoever may talk to it.
+const OWNERS: [&str; 2] = ["cogent.ask", "babybear.ask"];
 /// Ids of exchanges from the app that are remembered, in case it tells one again.
 const MAX_TOLD: usize = 64;
 const MAX_ID: usize = 128;
@@ -147,19 +151,33 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let manifest = manifest(ctx)?;
     let instructions = ctx.read_file("/code/instructions.md")?.unwrap_or_default();
     let instructions = String::from_utf8_lossy(&instructions);
+    let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         match event.kind.as_str() {
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
+                match payload["kind"].as_str().unwrap_or_default() {
+                    primer::ASK => {
+                        primer::heard(ctx, &manifest, from, json, event)?;
+                        continue;
+                    }
+                    // From a site that this one does not know. Only its owner's faces talk to it.
+                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) => continue,
+                    _ => {}
+                }
                 match serde_json::from_str(json) {
                     Ok(Place::Keep(text)) if text.len() <= MAX_PLACE => {
                         ctx.write_file(PLACE, text.as_bytes())?;
                     }
                     Ok(Place::Recall(true)) => {
                         let place = ctx.read_file(PLACE)?.unwrap_or_default();
-                        let place = json!({"place": String::from_utf8_lossy(&place)});
+                        let mut place = json!({"place": String::from_utf8_lossy(&place)});
+                        let look = primer::look(ctx)?;
+                        if !look.is_null() {
+                            place["look"] = look;
+                        }
                         let args = json!({"target_path": from, "kind": "cogent.place",
                             "correlation_id": "", "payload_json": place.to_string()});
                         act(ctx, &manifest, "router.send", args, event)?;
@@ -218,6 +236,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
+                    if let Some(primer) = primer::about(ctx)? {
+                        rules += "\n\n";
+                        rules += &primer;
+                    }
                     // Then the page wrote the words, and only the person may ask for a task.
                     let tasks = chrome.tasks && !turn.seen;
                     if tasks {
@@ -247,38 +269,57 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 keep(ctx, &talk)?;
             }
             "runtime.inbox" => {
-                let outcome = inbox(ctx, payload["index"].as_u64())?;
-                let mut talk: Talk = read(ctx)?;
-                let Some(at) = talk.waiting.iter().position(|w| outcome["id"] == *w.id) else {
+                // The first event finds the outcomes of all. Many can come at once, and a step
+                // may move only so many bytes.
+                if std::mem::replace(&mut inbox_read, true) {
                     continue;
-                };
-                let asked = talk.waiting.remove(at);
-                let body = match answer(&outcome) {
-                    Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
-                        Some(task) => {
-                            let body = json!({"chrome_task": {"id": asked.id, "task": task}});
-                            let (id, said) = (asked.id, asked.said);
-                            talk.tasks.push(Task { id, said });
-                            let old = talk.tasks.len().saturating_sub(MAX_WAITING);
-                            talk.tasks.drain(..old);
-                            body
-                        }
-                        None => {
-                            talk.past.push((asked.said, cut(&text).to_owned()));
-                            forget(&mut talk.past);
-                            let (say, done) = split(&text);
-                            json!({"say": say, "do": done})
-                        }
-                    },
-                    Err(why) => json!({"trouble": why}),
-                };
-                keep(ctx, &talk)?;
-                reply(ctx, &manifest, &asked.from, asked.number, body, event)?;
+                }
+                let mut talk: Talk = read(ctx)?;
+                let mut wanted = primer::waiting(ctx)?;
+                wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
+                let mut answers = Vec::new();
+                for outcome in inbox::news(ctx, &wanted)? {
+                    if !primer::came_back(ctx, &manifest, &outcome, event)? {
+                        answers.extend(came_back(&mut talk, &outcome));
+                    }
+                }
+                if !answers.is_empty() {
+                    keep(ctx, &talk)?;
+                }
+                for (to, number, body) in answers {
+                    reply(ctx, &manifest, &to, number, body, event)?;
+                }
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// What became of an action, if the conversation waits for it: whom to answer, and what.
+fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
+    let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
+    let asked = talk.waiting.remove(at);
+    let body = match answer(outcome) {
+        Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
+            Some(task) => {
+                let body = json!({"chrome_task": {"id": asked.id, "task": task}});
+                let (id, said) = (asked.id, asked.said);
+                talk.tasks.push(Task { id, said });
+                let old = talk.tasks.len().saturating_sub(MAX_WAITING);
+                talk.tasks.drain(..old);
+                body
+            }
+            None => {
+                talk.past.push((asked.said, cut(&text).to_owned()));
+                forget(&mut talk.past);
+                let (say, done) = split(&text);
+                json!({"say": say, "do": done})
+            }
+        },
+        Err(why) => json!({"trouble": why}),
+    };
+    Some((asked.from, asked.number, body))
 }
 
 /// Adds what was said in another face. False if all of it was known.

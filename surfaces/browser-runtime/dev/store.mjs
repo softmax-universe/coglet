@@ -8,7 +8,8 @@
 //
 // The second one also starts: Cogora runs it, and it may send to ME's tabs. The third
 // one stores what Softmax Connect makes Cogents from, bound to the adapter in
-// CHAT_ADAPTER, or else to `connect-chat`. The limits in it hold when they are stored
+// CHAT_ADAPTER, or else to `connect-chat`. For a Primer an adopted Cogent uses the one in
+// STEP_ADAPTER, or else `chat-model`, which has to offer `chat.step`. The limits in it hold when they are stored
 // for the first time. After that, change them in Cogora.
 //
 // COGORA_TOKEN needs the scope `manage`. CF_ACCESS_CLIENT_ID and
@@ -43,7 +44,7 @@ export const caller = (url, headers = {}) => async (method, path, body) => {
 
 /** Store `coglet`, an entry of manifests.json, at `path`. Returns the adapters
  *  that it asks for and the user has not registered. It is stored without those. */
-export async function store(call, path, { wasm, files = {}, adapter_bindings = {}, ...manifest }, { budgets, ...meta } = {}) {
+export async function store(call, path, { wasm, files = {}, adapter_bindings = {}, budgets: needs, ...manifest }, { budgets, ...meta } = {}) {
   const done = async (method, route, body, also) => {
     const answer = await call(method, route, body);
     if (answer.status >= 300 && answer.status !== also) {
@@ -53,7 +54,7 @@ export async function store(call, path, { wasm, files = {}, adapter_bindings = {
   };
   const { body: { revision } } = await done("POST", "/v1/revisions", {
     wasm_b64: base64(`build/${wasm}`),
-    manifest: { version: "1.0", exclusive_outputs: [], ...manifest, budgets: { ...BUDGETS, ...budgets } },
+    manifest: { version: "1.0", exclusive_outputs: [], ...manifest, budgets: { ...BUDGETS, ...needs, ...budgets } },
     files: {
       "catalogs/page.json": btoa(JSON.stringify(PAGE)),
       ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, base64(file)])),
@@ -69,26 +70,30 @@ export async function store(call, path, { wasm, files = {}, adapter_bindings = {
 }
 
 const DAY = 86_400;
-/** What strangers may use: `all` of them together a day, and `each`. */
-const share = (cogents, all, each) => ({
-  limits: { "chat.complete": { max: all, per_s: DAY } },
+/** What strangers may use: `all` of them together a day, and `each`. `steps` is the same for
+ *  `chat.step`, which a Cogent uses only for its owner's Primer. */
+const share = (cogents, all, each, steps) => ({
+  limits: { "chat.complete": { max: all, per_s: DAY }, ...(steps && { "chat.step": { max: steps.all, per_s: DAY } }) },
   management: {
     actions: ["coglet.read"], max_coglets: cogents, // `read` is only there because one has to be.
-    limits: { "chat.complete": { max: each, per_s: DAY }, "router.send": { max: 10 * each, per_s: DAY } },
+    limits: {
+      "chat.complete": { max: each, per_s: DAY }, "router.send": { max: 10 * each, per_s: DAY },
+      ...(steps && { "chat.step": { max: steps.each, per_s: DAY } }),
+    },
   },
 });
-/** Store the templates of Cogora's `--connect-templates PATH`. */
-export async function storeConnect(call, path, adapter) {
-  const bound = (name) => ({ ...demos[name], adapter_bindings: { "chat.complete": adapter } });
+/** Store the templates of Cogora's `--connect-templates PATH`. `steps` is an adapter with `chat.step`. */
+export async function storeConnect(call, path, adapter, steps) {
+  const bound = (name, also) => ({ ...demos[name], adapter_bindings: { "chat.complete": adapter, ...also } });
   const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500, 2000, 40));
-  await store(call, `${path}/adopted`, bound("cogent"), share(5000, 5000, 200));
+  await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000, 5000, 200, { all: 2000, each: 400 }));
   await store(call, `${path}/face`, { ...demos.babybear, adapter_bindings: {} });
   return missing;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [name, path] = process.argv.slice(2);
-  const { COGORA_URL, COGORA_TOKEN, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, CHAT_ADAPTER } = process.env;
+  const { COGORA_URL, COGORA_TOKEN, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, CHAT_ADAPTER, STEP_ADAPTER } = process.env;
   const connect = name === "connect";
   if (!(connect || Object.hasOwn(demos, name ?? "")) || !path || !COGORA_URL || !COGORA_TOKEN) {
     console.error(`COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs ${Object.keys(demos).join("|")}|connect PATH`);
@@ -101,7 +106,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const call = caller(COGORA_URL.replace(/\/$/, ""), headers), runs = name === "cogent";
   const tabs = `${path.split("/").slice(0, 3).join("/")}/runtimes`;
-  const missing = connect ? await storeConnect(call, path, CHAT_ADAPTER ?? "connect-chat")
+  const missing = connect ? await storeConnect(call, path, CHAT_ADAPTER ?? "connect-chat", STEP_ADAPTER ?? "chat-model")
     : await store(call, path, demos[name], runs ? { route_targets: [tabs] } : {});
   console.log(`Stored ${name} at ${path}.`);
   if (runs) {
