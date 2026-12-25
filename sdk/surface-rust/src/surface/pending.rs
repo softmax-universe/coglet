@@ -16,7 +16,7 @@ pub(super) struct Pending {
 
 impl Surface {
     /// Commit a backend result; one that violates the output schema fails the action.
-    fn succeed(
+    pub(super) fn succeed(
         &mut self,
         now: u64,
         id: &str,
