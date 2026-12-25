@@ -67,7 +67,8 @@ enum ConsoleSnapshotBuilder {
             ]
         ]
 
-        let hubConnected = model.hubConnection != nil
+        // The connection object outlives its link, so its state decides, not its existence.
+        let hub = hubNode(model.hubConnection?.state)
         let substrates: [[String: Any]] = [
             [
                 "id": "sub.hub",
