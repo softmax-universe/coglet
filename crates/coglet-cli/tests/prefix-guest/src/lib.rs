@@ -3,7 +3,9 @@
 //! of every wake. Compaction is off unless the start event asks for it.
 use coglet_guest_rust::{
     Context, Event, Host, HostError, LlmRequest, LogEntry,
-    chat::{ChatConfig, Message, SystemBlock, build_request, cbor_to_json, json_object_to_profile_map},
+    chat::{
+        ChatConfig, Message, SystemBlock, build_request, cbor_to_json, json_object_to_profile_map,
+    },
     coglet,
 };
 use coglet_memory::context::pre_expiry::{Occupancy, PrefixController, ProducedSummary};
@@ -34,8 +36,8 @@ fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostE
                 .as_u64()
                 .ok_or(HostError::InvalidArgument)?;
             let prefix = format!("{OLD}{KEPT}");
-            let mut new = PrefixController::new(prefix, OLD.len(), now, expires, 9000)
-                .map_err(invalid)?;
+            let mut new =
+                PrefixController::new(prefix, OLD.len(), now, expires, 9000).map_err(invalid)?;
             // The summary is produced elsewhere; the event only carries it.
             if let Some(text) = setting["summary"].as_str() {
                 let job = ProducedSummary::new(new.binding(), text).map_err(invalid)?;
