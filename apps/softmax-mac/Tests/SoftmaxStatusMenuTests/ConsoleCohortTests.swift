@@ -123,6 +123,22 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(snapshot["cloudSignIn"] as? Bool, false)
     }
 
+    /// Presence and focus are not traffic, and an active wire is drawn as data flowing.
+    func testPresenceAndFocusAnimateNoWire() throws {
+        var cohort = ConsoleCohort()
+        cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
+                           domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true)])
+        cohort.cloud = .loaded
+        cohort.cloudCoglets = [cloud("/user/me/a", targets: ["/user/me/b"]), cloud("/user/me/b")]
+        let edges = try XCTUnwrap(snapshot(cohort)["edges"] as? [[String: Any]])
+        // The app's own wires come first and have short ids; ConsoleWireActivityTests covers them.
+        let wires = edges.filter { ($0["id"] as? String)?.contains(">") == true }
+        XCTAssertEqual(wires.compactMap { $0["id"] as? String },
+                       ["data:sub.hub>local.face", "data:sub.hub>local.attention", "data:sub.hub>local.app.minecraft",
+                        "data:cloud:/user/me/a>cloud:/user/me/b"])
+        XCTAssertEqual(wires.map { $0["active"] as? Bool }, [false, false, false, false])
+    }
+
     func testAProgramsUseOfThisMacIsRead() throws {
         let first = try XCTUnwrap(ConsoleCohortReader.use(of: getpid()))
         var clock = timespec()

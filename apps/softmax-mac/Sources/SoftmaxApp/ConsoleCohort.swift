@@ -151,22 +151,22 @@ extension ConsoleCohort {
     private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
         func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
-                 pid: Int32? = nil, hubActive: Bool?) {
+                 pid: Int32? = nil, onHub: Bool = true) {
             var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
                                        "subtitle": subtitle, "role": role, "description": about]
             if let pid { node["stats"] = Self.stats(of: pid, programs.first { $0.pid == pid }?.use) }
             children.append(node)
-            if let hubActive { edges.append(Self.wire("sub.hub", id, "data", active: hubActive)) }
+            if onHub { edges.append(Self.wire("sub.hub", id, "data")) }
         }
         if let hub {
             add("local.face", "Babybear", hub.facePresent ? "running" : "idle",
-                hub.facePresent ? "connected" : "not connected", role: "The face you talk to", hub.face, hubActive: hub.facePresent)
+                hub.facePresent ? "connected" : "not connected", role: "The face you talk to", hub.face)
             add("local.attention", "Attention", "running", "in the hub",
-                role: "Follows which app you are using", hub.attention, hubActive: true)
+                role: "Follows which app you are using", hub.attention)
             for domain in hub.domains {
                 add("local.app.\(domain.name)", domain.label, "running", domain.inFront ? "connected · in front" : "connected",
                     role: "Coglet of the app domain \(domain.name)", domain.coglet,
-                    pid: domain.pid, hubActive: domain.inFront)
+                    pid: domain.pid)
             }
         }
         // A program that connected a coglet to the hub is there already, as that coglet.
@@ -175,7 +175,7 @@ extension ConsoleCohort {
             add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
                 "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
                 role: "Runs its own coglets, apart from this app's hub", (program.path as NSString).abbreviatingWithTildeInPath,
-                pid: program.pid, hubActive: nil)
+                pid: program.pid, onHub: false)
         }
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
                  "status": hub == nil ? "unknown" : "healthy",
@@ -188,8 +188,9 @@ extension ConsoleCohort {
         return ["pid": Int(pid), "at": use.at, "busySeconds": use.cpuSeconds, "rssBytes": use.residentBytes]
     }
 
-    private static func wire(_ source: String, _ target: String, _ stream: String, active: Bool) -> [String: Any] {
-        ["id": "\(stream):\(source)>\(target)", "source": source, "target": target, "stream": stream, "active": active]
+    /// Never active: the hub and Cogora tell who is connected to whom, not what passes between them.
+    private static func wire(_ source: String, _ target: String, _ stream: String) -> [String: Any] {
+        ["id": "\(stream):\(source)>\(target)", "source": source, "target": target, "stream": stream, "active": false]
     }
 
     /// Cogora's coglets by path, with a folder wherever a path leads through no coglet.
@@ -286,7 +287,7 @@ extension ConsoleCohort {
             guard let from = source.flatMap({ folders[$0] }), let to = target.flatMap({ folders[$0] }),
                   from !== to, from.coglet != nil, to.coglet != nil else { return }
             guard seen.insert("\(stream):\(from.path)>\(to.path)").inserted else { return }
-            edges.append(Self.wire("cloud:\(from.path)", "cloud:\(to.path)", stream, active: false))
+            edges.append(Self.wire("cloud:\(from.path)", "cloud:\(to.path)", stream))
         }
         for folder in folders.values.sorted(by: { $0.path < $1.path }) {
             guard let coglet = folder.coglet else { continue }
