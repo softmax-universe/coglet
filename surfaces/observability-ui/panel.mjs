@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, isBroken } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
