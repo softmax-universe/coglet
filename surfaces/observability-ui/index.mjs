@@ -136,7 +136,7 @@ export function createObservabilityUI(container, options = {}) {
   });
   const table = createTable(rootEl, {
     // A paused table can hold rows that are gone.
-    onSelect: (id, multi) => currentModel?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
+    onSelect: (id, multi) => (held ?? currentModel)?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
     onStatus: (text) => { statusRight.textContent = text; },
     onWindow: panel.setTimeRange,
     loadTrends: options.loadTrends,
