@@ -132,18 +132,29 @@ fn a_request_stays_with_a_member_that_lost_an_event() {
     };
     let to = |path: &str, kind: &str| (path.to_owned(), kind.to_owned());
     let news = json!({"id": "0", "update": 1});
-    for _ in 0..3 {
-        feed(&mut state, message("/a", "worker.progress", news.clone()));
+    let raised = json!({"id": "e", "about": {"job": "0"}, "kind": "question", "message": "?"});
+    let raised = message("/a", "exception.raised", raised);
+    // Whatever it says about it will do.
+    for sign in [message("/a", "worker.progress", news.clone()), raised] {
+        feed(&mut state, sign);
         // Nothing goes to b, which has nothing to do.
         let again = [to("/a", "worker.job"), to("/a", "worker.steer")];
         assert_eq!(drop_one(&mut state), again);
         assert_eq!(state.requests[&0].attempts, 1);
     }
     // Nothing was heard of it since, so it may be what the member fails on.
+    let open = serde_json::to_value(&state).unwrap();
     let mut moved = vec![to("/a", "worker.cancel")];
     moved.extend(["worker.job", "worker.steer"].map(|kind| to("/b", kind)));
     assert_eq!(drop_one(&mut state), moved);
     assert_eq!(state.requests[&0].attempts, 2);
+
+    // It says something each time and fails all the same. That does not go on for ever.
+    let mut state: State = serde_json::from_value(open).unwrap();
+    feed(&mut state, message("/a", "worker.progress", news.clone()));
+    assert_eq!(drop_one(&mut state).len(), 2);
+    feed(&mut state, message("/a", "worker.progress", news));
+    assert_eq!(drop_one(&mut state), moved);
 }
 
 #[test]

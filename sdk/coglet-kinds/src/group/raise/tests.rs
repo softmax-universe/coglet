@@ -195,6 +195,23 @@ fn the_answer_reaches_the_member_that_took_the_job_over() {
 }
 
 #[test]
+fn an_exception_about_waiting_work_is_not_answered_yet() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    // It was taken back and nobody can have it now. The member may get it again, and
+    // would give it up if it heard that the job is not its own.
+    lane.state.requests.get_mut(&0).unwrap().member = None;
+    for member in lane.state.members.values_mut() {
+        member.status = Status::Starting;
+    }
+    assert_eq!(lane.raise("a", "e1", json!({"job": "0"})), []);
+    lane.state.members.get_mut("a").unwrap().status = Status::Up;
+    lane.feed(Input::Timer(BEAT.into()));
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
+}
+
+#[test]
 fn an_exception_ends_with_its_cause() {
     let mut lane = Lane::new(json!({}));
     lane.job("1");

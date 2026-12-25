@@ -190,6 +190,9 @@ pub enum Interface {
 }
 
 /// Does a job. A lane speaks this contract too.
+///
+/// A job may be said again while it is open, if something may have got lost. What was
+/// said about it since then follows once more, in the same order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "body")]
 pub enum Worker {
@@ -201,7 +204,8 @@ pub enum Worker {
     Cancel {
         id: String,
         /// Another member has it now. What both would use, such as a session that
-        /// belongs to the job, stays as it is, and nobody waits for an answer.
+        /// belongs to the job, stays as it is. The job is answered all the same, as
+        /// whoever stands in between may wait for that.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         moved: bool,
     },

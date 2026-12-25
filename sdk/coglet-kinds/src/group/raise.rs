@@ -159,6 +159,10 @@ impl<P: Policy> Group<P> {
             if let Some(name) = &member {
                 let key = theirs.parse::<u64>().ok();
                 let request = key.and_then(|key| state.requests.get(&key));
+                if request.is_some_and(|r| r.member.is_none()) {
+                    // It was taken from it and may come back, so that is no answer yet.
+                    return cx.log(format!("{} from {name} about waiting work", m.kind));
+                }
                 let Some(request) = request.filter(|r| r.is_with(name)) else {
                     return refuse(cx, &m.from, id, "not_found", "not a job of this coglet");
                 };

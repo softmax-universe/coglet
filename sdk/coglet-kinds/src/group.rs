@@ -25,6 +25,8 @@ mod host;
 use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
 mod raise;
 use raise::Raised;
+mod requests;
+use requests::Request;
 mod policy;
 pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
@@ -154,55 +156,6 @@ impl Owed {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Request {
-    from: String,
-    id: String,
-    kind: String,
-    body: Value,
-    /// Later messages about it, replayed when another member takes over.
-    follows: Vec<(String, Value)>,
-    /// Member working on it, and the code that member had.
-    member: Option<(String, String)>,
-    attempts: u32,
-    /// Attempts the policy does not count.
-    #[serde(default)]
-    free: u32,
-    /// How many exceptions of a kind the policy has answered.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    handled: BTreeMap<contract::Trouble, usize>,
-    given_at: u64,
-    /// Its member has to hear it once more: an event was dropped there that may have
-    /// been about it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    again: bool,
-    /// Its member has said something about it since it was told, so it can work on it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    heard: bool,
-    /// Path and id of the member it was taken from, if that one may still work on it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    had: Option<(String, String)>,
-}
-
-impl Request {
-    fn is_with(&self, name: &str) -> bool {
-        self.member.as_ref().is_some_and(|(n, _)| n == name)
-    }
-    /// Sends it to a member, with all that was said about it since.
-    fn give(&self, key: u64, path: &str, cx: &mut Cx) {
-        let mut body = self.body.clone();
-        body["id"] = key.to_string().into();
-        cx.send(path, &self.kind, body);
-        for (kind, body) in &self.follows {
-            cx.send(path, kind, body.clone());
-        }
-    }
-    fn bytes(&self) -> usize {
-        let follows = self.follows.iter().map(|(_, body)| bytes(body));
-        bytes(&self.body) + follows.sum::<usize>()
-    }
-}
-
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub members: BTreeMap<String, Member>,
@@ -243,17 +196,6 @@ pub(crate) struct Served {
 }
 
 impl State {
-    /// Has the requests this member got since then handed out once more. A member
-    /// that still works on one ignores the repetition.
-    pub(crate) fn repeat(&mut self, name: &str, since: u64) {
-        for r in self.requests.values_mut() {
-            if r.is_with(name) && r.given_at >= since {
-                r.member = None;
-                r.again = false;
-                r.attempts = r.attempts.saturating_sub(1);
-            }
-        }
-    }
     fn bytes(&self) -> usize {
         let items = self.items.iter().map(|(_, body)| bytes(body));
         let raised = self.raised.values().map(Raised::bytes);
@@ -434,6 +376,14 @@ impl<P: Policy> Group<P> {
             }
         }
         if EXCEPTION.role(&m.kind).is_some() {
+            let about = m.body["about"]["job"].as_str().and_then(|n| n.parse().ok());
+            let request = about.and_then(|n: u64| state.requests.get_mut(&n));
+            let member = state.members.iter().find(|(_, x)| x.path == m.from);
+            if let (Some(r), Some((name, _))) = (request, member)
+                && r.is_with(name)
+            {
+                r.heard = true;
+            }
             return self.exception(state, m, cx);
         }
         // A guarded coglet may ask for work like any other caller.
@@ -518,6 +468,7 @@ impl<P: Policy> Group<P> {
                     given_at: 0,
                     again: false,
                     heard: false,
+                    repeats: 0,
                     had: None,
                 };
                 state.requests.insert(state.next, request);
@@ -538,164 +489,6 @@ impl<P: Policy> Group<P> {
             }
             _ => cx.log(format!("ignored {} from {}", m.kind, m.from)),
         }
-    }
-
-    /// The member that keeps the stream a message is about, if it is about one.
-    fn keeper(&self, members: &BTreeMap<String, Member>, body: &Value) -> Option<String> {
-        let names: Vec<_> = members
-            .iter()
-            .filter(|(_, m)| m.status != Status::GivenUp)
-            .map(|(name, _)| name.as_str())
-            .collect();
-        let i = self.config.policy.keep(&names, body["stream"].as_str()?)?;
-        Some(names[i].to_owned())
-    }
-
-    /// Gives stream items and waiting requests to members, oldest first.
-    fn hand_out(&self, state: &mut State, cx: &mut Cx) {
-        for (kind, body) in std::mem::take(&mut state.items) {
-            match self.keeper(&state.members, &body) {
-                Some(name) if !state.members[&name].path.is_empty() => {
-                    state.active = true;
-                    cx.send(&state.members[&name].path, &kind, body);
-                }
-                _ => state.items.push((kind, body)),
-            }
-        }
-        let streams = self.contract.messages.iter().any(|(_, r)| *r == Role::Feed);
-        let waiting = raise::waiting(state);
-        let mut load: BTreeMap<&str, usize> = BTreeMap::new();
-        // One that waits for a decision keeps nobody busy.
-        for (_, r) in state.requests.iter().filter(|(k, _)| !waiting.contains(k)) {
-            if let Some((name, _)) = &r.member {
-                *load.entry(name).or_default() += 1;
-            }
-        }
-        let mut candidates: Vec<_> = state
-            .members
-            .iter()
-            .filter(|(_, m)| m.status == Status::Up)
-            .map(|(name, _)| Candidate {
-                name,
-                open_requests: load.get(name.as_str()).copied().unwrap_or(0),
-            })
-            .collect();
-        for (key, request) in state.requests.iter_mut().filter(|(_, r)| r.again) {
-            let with = request.member.as_ref();
-            let member = with.and_then(|(name, _)| state.members.get(name));
-            if let Some(member) = member.filter(|m| m.status == Status::Up) {
-                state.active = true;
-                request.again = false;
-                request.given_at = cx.now;
-                request.give(*key, &member.path, cx);
-            }
-        }
-        for (key, request) in state
-            .requests
-            .iter_mut()
-            .filter(|(_, r)| r.member.is_none())
-        {
-            let chosen = if streams {
-                let keeper = self.keeper(&state.members, &request.body);
-                candidates
-                    .iter()
-                    .position(|c| keeper.as_deref() == Some(c.name))
-            } else {
-                self.config
-                    .policy
-                    .pick(&candidates, &request.body, request.attempts)
-            };
-            let Some(i) = chosen else {
-                continue;
-            };
-            candidates[i].open_requests += 1;
-            state.active = true;
-            let member = &state.members[candidates[i].name];
-            request.member = Some((candidates[i].name.into(), member.have.clone()));
-            request.attempts += 1;
-            request.given_at = cx.now;
-            // Two of them must not work on it.
-            let had = request.had.take().filter(|(_, id)| *id != member.coglet);
-            if let Some((path, _)) = had {
-                self.cancel(*key, &path, true, cx);
-            }
-            request.give(*key, &member.path, cx);
-        }
-    }
-
-    /// Has a member end a request that is no longer its own.
-    fn cancel(&self, key: u64, path: &str, moved: bool, cx: &mut Cx) {
-        if let Some((kind, body)) = self.contract.cancel(&key.to_string(), moved) {
-            cx.send(path, kind, body);
-        }
-    }
-
-    /// Has a member that goes on without one of its events hear again what it works on
-    /// once it runs. The event may have been about any of it, and a member knows what it
-    /// still has. Another one would begin anew while this one goes on.
-    ///
-    /// What it has said nothing about since it was told may be what it fails on, so that
-    /// goes to others.
-    fn say_again(&self, state: &mut State, name: &str, cx: &mut Cx) {
-        self.take_back(state, |_, r| r.is_with(name) && !r.heard, cx);
-        let have = state.members.get(name).map(|m| m.have.clone());
-        for r in state.requests.values_mut() {
-            let Some((_, code)) = r.member.as_ref().filter(|(n, _)| n == name) else {
-                continue;
-            };
-            if have.as_ref() == Some(code) {
-                state.served.push(Served {
-                    code: code.clone(),
-                    given_at: r.given_at,
-                    request: r.body.clone(),
-                    answer: None,
-                });
-            }
-            r.again = true;
-            r.heard = false;
-        }
-    }
-
-    /// Frees requests their member lost; answers those tried too often.
-    fn take_back(&self, state: &mut State, lost: impl Fn(u64, &Request) -> bool, cx: &mut Cx) {
-        let (served, members) = (&mut state.served, &state.members);
-        state.requests.retain(|key, request| {
-            if !lost(*key, request) {
-                return true;
-            }
-            if let Some((name, code)) = request.member.take() {
-                request.free += u32::from(!self.config.policy.counts(&name));
-                // As for answers. A replacement has no code yet.
-                let member = members.get(&name).filter(|m| !m.have.is_empty());
-                request.again = false;
-                request.heard = false;
-                request.had = member
-                    .filter(|m| matches!(m.status, Status::Up | Status::Starting))
-                    .map(|m| (m.path.clone(), m.coglet.clone()));
-                if member.is_none_or(|m| m.have == code) {
-                    served.push(Served {
-                        code,
-                        given_at: request.given_at,
-                        request: request.body.clone(),
-                        answer: None,
-                    });
-                }
-            }
-            if request.attempts < self.config.policy.attempts() + request.free {
-                return true;
-            }
-            let failure = Failure {
-                code: "unavailable".into(),
-                message: format!("{} members failed on this request", request.attempts),
-                retryable: false,
-            };
-            let (kind, body) = self.contract.failed(&request.id, failure);
-            cx.send(&request.from, kind, body);
-            if let Some((path, _)) = &request.had {
-                self.cancel(*key, path, false, cx);
-            }
-            false
-        });
     }
 
     fn fault(&self, state: &mut State, fault: Fault, cx: &mut Cx) {
