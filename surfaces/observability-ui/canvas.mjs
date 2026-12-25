@@ -977,11 +977,12 @@ export function createCanvas(rootEl, instId, callbacks) {
       if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
       undrawn = null;
       syncSelection();
-      // A zoom asked for right after showing the map (Zoom Inside) glides from where the camera was.
-      const before = { ...cam };
-      revealSelected();
-      cameraAsShown = before;
-      queueMicrotask(() => { cameraAsShown = null; });
+      // Not at once: a zoom asked for right after showing the map (Zoom Inside) takes its place.
+      revealOwed = true;
+      queueMicrotask(() => {
+        if (revealOwed && shown && model) revealSelected();
+        revealOwed = false;
+      });
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
