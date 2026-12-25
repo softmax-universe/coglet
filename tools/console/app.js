@@ -48,8 +48,11 @@ function inspect(node) {
   const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
   for(const [label,value] of sections)fields.append(el('h3',{},label),el('pre',{},typeof value==='string'?value:JSON.stringify(value,null,2)));
   if(liveMode && tailEnabled && node.kind==='coglet'){
-    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');button.disabled=tailBusy;
+    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');
+    // A disabled button cannot hold focus; readTail already ignores clicks while busy.
+    button.disabled=tailBusy && !tailFocused;button.setAttribute('aria-disabled',String(tailBusy));
     button.onclick=()=>readTail(node);fields.prepend(button);
+    if(tailFocused)button.focus({preventScroll:true});
   }
 }
 async function readTail(node){
