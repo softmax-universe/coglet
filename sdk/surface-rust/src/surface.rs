@@ -24,7 +24,7 @@ use crate::transport::{ControlPeer, MAX_FRAME};
 use coglet_extension_catalog::ContractProfile;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
