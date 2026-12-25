@@ -58,6 +58,28 @@ name = "coglet-decision-core"
 version = "0.1.0"
 
 [[package]]
+name = "coglet-fast-loop"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "coglet-grounding-app"
+version = "0.1.0"
+dependencies = [
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-guest-macros"
 version = "0.1.0"
 dependencies = [
@@ -76,14 +98,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
-]
-
-[[package]]
-name = "coglet-speech-echo"
-version = "0.1.0"
-dependencies = [
- "coglet-guest-rust",
- "coglet-types",
 ]
 
 [[package]]
