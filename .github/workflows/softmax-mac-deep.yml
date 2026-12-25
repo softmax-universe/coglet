@@ -759,8 +759,7 @@ jobs:
       - name: Build mock peer and real speech fixture for GUI qualification
         run: |
           set -euo pipefail
-          cargo build --locked -p coglet-mock --example app_surface_peer
-          cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
+          cargo build --locked -p coglet-mock --example app_surface_peer -p coglet-runtime --features coglet-runtime/native-engine --example qualify_apple_guest
           export COGLET_QUALIFY_APPLE_GUEST="$PWD/target/debug/examples/qualify_apple_guest"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
       - name: Install XcodeGen
