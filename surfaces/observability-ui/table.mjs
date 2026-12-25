@@ -20,6 +20,7 @@ const OPEN_ROWS = 40; // a tree opens as far as it fits in about this many rows
 const DEEPEST = 10; // levels below this one are not moved in further, so that the names stay readable
 const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
 const CHOSEN_WINDOW = 'coglet-console-window', CHOSEN_MODES = 'coglet-console-columns';
+const CHOSEN_SORT = 'coglet-console-sort'; // the column's key and `up` or `down`, with a space between
 const WINDOW_NAMES = { '5m': '5 minutes', '1h': 'hour', '6h': '6 hours', '24h': '24 hours' };
 const MODE_NAMES = { number: 'Number', line: 'Line', both: 'Both' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
