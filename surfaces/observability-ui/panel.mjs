@@ -810,6 +810,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       roleEl.hidden = true;
       descEl.hidden = false;
       descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
+      stateEl.hidden = true;
+      stateEl.textContent = '';
       const sec = el('section', { class: 'sp-section' });
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
