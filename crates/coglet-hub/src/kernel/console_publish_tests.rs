@@ -133,6 +133,38 @@ async fn publishes_replace_atomically_and_leave_no_staging() {
 }
 
 #[tokio::test]
+async fn a_failed_publish_is_retried_after_the_cause_is_gone() {
+    let (f, target) = registered().await;
+    let root = tempfile::tempdir().unwrap();
+    // A directory at the export path makes every rename fail.
+    let path = root.path().join("console.json");
+    std::fs::create_dir(&path).unwrap();
+    let task = tokio::spawn(run(
+        f.kernel.clone(),
+        settings(vec![target]),
+        root.path().to_owned(),
+    ));
+    // Past the immediate tick and the next one. This runtime has one thread and
+    // a publication never yields, so no staging file is seen mid-write.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!task.is_finished(), "a failed rename ended the publisher");
+    assert!(
+        pending(root.path()).is_empty(),
+        "{:?}",
+        pending(root.path())
+    );
+    std::fs::remove_dir(&path).unwrap();
+    let v = wait_for(root.path(), |_| true).await;
+    assert_eq!(v["version"], 1);
+    assert!(
+        pending(root.path()).is_empty(),
+        "{:?}",
+        pending(root.path())
+    );
+    task.abort();
+}
+
+#[tokio::test]
 async fn invalid_settings_fail_before_writing_anything() {
     let f = Fixture::new().await;
     let root = tempfile::tempdir().unwrap();
