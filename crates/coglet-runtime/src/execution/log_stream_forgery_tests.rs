@@ -285,8 +285,13 @@ fn legacy_prefix_is_lenient_only_before_activation_and_never_backfilled() {
             let files = &state["runtime"]["files"];
             let basis = json!({"input_files":files,"output_files":files});
             let mut record = crate::journal::state_delta::apply_compact(&basis, &delta).unwrap();
-            crate::journal::state_delta::boundary_fields(&mut record["boundary"], files, true)
-                .unwrap();
+            crate::journal::state_delta::boundary_fields(
+                &mut record["boundary"],
+                files,
+                true,
+                crate::journal::state_delta::Basis::Files,
+            )
+            .unwrap();
             *field(frame, "journal") = crate::profile_value(&record, 0).unwrap();
         }
     }

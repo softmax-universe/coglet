@@ -15,6 +15,11 @@ layout. ABI step records from the same size are stored relative to their state
 (`journal_delta_v2`), unless the delta would exceed the profile depth. A host can
 lower the bound for its own service with `store_deltas_from`; raw-frame readers
 that expect full states keep working on every journal written with the default.
+A batch of admitted events is one boundary change to the inbox per event, each with
+the whole file before and after. When a state or a record has several changes to one
+file, each is stored relative to the one before it (`state_delta_v3`,
+`journal_delta_v3`), so the batch takes what it admits, not that times its length.
+Frames without such changes stay v2, and readers accept both.
 Each delta is covered by the ordinary frame checksum and its predecessor
 hash, alongside the unchanged journal/database bytes and log-stream metadata.
 

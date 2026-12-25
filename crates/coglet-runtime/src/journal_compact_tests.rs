@@ -28,7 +28,10 @@ fn compact_splices_roundtrip_unicode_append_truncate_and_type_changes() {
 #[test]
 fn ordinary_state_packing_borrows_and_roundtrips_without_copying_payloads() {
     let before = json!({"runtime":{"files":{"/code/bin/step.wasm":"ab".repeat(1024*1024)},"step":0,"unresolved_attempt":null},"staged_boundary":null});
-    assert!(matches!(packed(&before), std::borrow::Cow::Borrowed(_)));
+    assert!(matches!(
+        packed(&before, Basis::Files),
+        std::borrow::Cow::Borrowed(_)
+    ));
     let mut after = before.clone();
     after["runtime"]["step"] = json!(1);
     let (key, encoded) = encode(Some(&before), &after, MIN_DELTA).unwrap();
@@ -75,4 +78,92 @@ fn staged_code_update_and_removal_survive_v2_recovery() {
             .state(),
         Some(&state)
     );
+}
+
+/// The state after each of `n` admissions of one batch, and the changes of all.
+fn a_batch(n: usize) -> (Vec<Value>, Value) {
+    let inbox = "/data/inbox.jsonl";
+    let mut text = "ab".repeat(1024);
+    let mut state = json!({"runtime":{"files":{inbox:text},"unresolved_attempt":null},
+        "staged_boundary":null});
+    let (mut states, mut changes) = (vec![state.clone()], Vec::new());
+    for i in 0..n {
+        let before = text.clone();
+        text += &format!("{i:04x}").repeat(256);
+        changes.push(json!({"path":inbox,"before":before,"after":text}));
+        state["staged_boundary"] = json!({"changes":changes,"runtime":{"files":{inbox:text},
+            "unresolved_attempt":null}});
+        states.push(state.clone());
+    }
+    (states, json!(changes))
+}
+
+#[test]
+fn a_batch_of_admissions_takes_what_it_admits_once_per_change() {
+    let (states, changes) = a_batch(100);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("batch.wal");
+    let mut store = super::super::DurableStore::open(&path).unwrap();
+    store.min_delta = 1024;
+    let mut sizes = Vec::new();
+    for state in &states {
+        store.commit(state, None).unwrap();
+        sizes.push(std::fs::metadata(&path).unwrap().len());
+    }
+    drop(store);
+    let taken: Vec<u64> = sizes.windows(2).map(|s| s[1] - s[0]).collect();
+    // Each admits 1 KiB, and the inbox has 102 KiB in the end.
+    assert!(taken.iter().all(|t| *t < 3 * 1024), "{taken:?}");
+    let store = super::super::DurableStore::open_completed(&path).unwrap();
+    assert_eq!(store.state(), states.last());
+
+    let files = &states[0]["runtime"]["files"];
+    let record = json!({"input_files":files,"output_files":files,"boundary":changes});
+    let (key, delta) = super::super::snapshot::record_delta(&states[0], &record).unwrap();
+    assert_eq!(key, super::super::snapshot::CHAINED_KEY);
+    assert!(coglet_types::encode_profile(&delta).unwrap().len() < 100 * 2 * 1024);
+}
+
+#[test]
+fn boundary_changes_come_back_from_either_basis() {
+    let (states, _) = a_batch(3);
+    let files = json!({"/a":"ab".repeat(100),"/b":"cd".repeat(100)});
+    let grown = format!("{}ef", "ab".repeat(100));
+    let changes = json!([
+        {"path":"/a","before":"ab".repeat(100),"after":grown},
+        {"path":"/b","before":"cd".repeat(100),"after":null},
+        {"path":"/a","before":grown,"after":format!("{grown}01")},
+        {"path":"/new","before":null,"after":"00"},
+        {"path":"/b","after":"cd".repeat(101)},
+        {"path":"/new","before":"00"},
+        {"path":"/a","before":format!("{grown}01"),"after":"23"},
+        {"step":1},
+    ]);
+    for against in [Basis::Files, Basis::Chain] {
+        let mut packed = changes.clone();
+        boundary_fields(&mut packed, &files, false, against).unwrap();
+        assert_ne!(packed, changes);
+        boundary_fields(&mut packed, &files, true, against).unwrap();
+        assert_eq!(packed, changes);
+        let mut state = states[0].clone();
+        for next in &states[1..] {
+            let delta = compact_difference(
+                &super::packed(&state, against),
+                &super::packed(next, against),
+            );
+            state = apply_staged(&state, &delta, against).unwrap();
+            assert_eq!(state, *next);
+        }
+    }
+}
+
+#[test]
+fn a_single_change_is_written_as_before() {
+    let (states, changes) = a_batch(1);
+    let (key, _) = encode(Some(&states[0]), &states[1], 1024).unwrap();
+    assert_eq!(key, STAGED_KEY);
+    let files = &states[0]["runtime"]["files"];
+    let record = json!({"input_files":files,"output_files":files,"boundary":changes});
+    let (key, _) = super::super::snapshot::record_delta(&states[0], &record).unwrap();
+    assert_eq!(key, super::super::snapshot::KEY);
 }

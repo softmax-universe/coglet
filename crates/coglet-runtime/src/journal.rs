@@ -25,6 +25,7 @@ mod snapshot;
 mod staged_tests;
 #[path = "journal_delta.rs"]
 pub(crate) mod state_delta;
+use state_delta::Basis;
 
 /// Internal WAL, NOT the exported ABI journal. One fsynced frame atomically
 /// holds all runtime host state and an optional ABI record. The ABI stream is
@@ -379,8 +380,8 @@ impl DurableStore {
             }
             let record_delta = entries
                 .iter()
-                .position(|(k, _)| is_text(k, "journal_delta_v2"))
-                .map(|i| entries.remove(i).1);
+                .position(|(k, _)| is_text(k, snapshot::KEY) || is_text(k, snapshot::CHAINED_KEY))
+                .map(|i| entries.remove(i));
             let mut transaction: Value = V::Map(entries.clone())
                 .deserialized()
                 .map_err(|e| e.to_string())?;
@@ -397,9 +398,7 @@ impl DurableStore {
             let expected = if db_record.is_some() || modern {
                 let mut unhashed = entries;
                 unhashed.retain(|(k, _)| !is_text(k, "hash"));
-                if let Some(delta) = &record_delta {
-                    unhashed.push((V::Text("journal_delta_v2".into()), delta.clone()));
-                }
+                unhashed.extend(record_delta.clone());
                 if let Some(hex_text) = &db_record {
                     unhashed.push((V::Text("db_record".into()), V::Text(hex_text.clone())));
                 }
@@ -425,29 +424,28 @@ impl DurableStore {
             // Verify the original physical frame BEFORE reconstructing state.
             // The hash binds both the delta and its exact predecessor. Never
             // rewrite committed bytes, ABI records or the initial trust basis.
-            let staged_delta = transaction.get(state_delta::STAGED_KEY).is_some();
-            if let Some(delta) = transaction
-                .get(state_delta::KEY)
-                .or_else(|| transaction.get(state_delta::STAGED_KEY))
-            {
-                if !modern
-                    || transaction.get("state").is_some()
-                    || (staged_delta && transaction.get(state_delta::KEY).is_some())
-                {
+            let deltas = [
+                (state_delta::KEY, None),
+                (state_delta::STAGED_KEY, Some(Basis::Files)),
+                (state_delta::CHAINED_KEY, Some(Basis::Chain)),
+            ];
+            let mut found = deltas
+                .iter()
+                .filter_map(|(key, against)| Some((*key, *against, transaction.get(key)?)));
+            if let Some((key, against, delta)) = found.next() {
+                if !modern || transaction.get("state").is_some() || found.next().is_some() {
                     return Err("invalid WAL state delta frame".into());
                 }
                 let basis = state.as_ref().ok_or("WAL delta without a predecessor")?;
-                let recovered = if staged_delta {
-                    state_delta::apply_staged(basis, delta)?
-                } else {
-                    state_delta::apply(basis, delta)?
+                let recovered = match against {
+                    Some(against) => state_delta::apply_staged(basis, delta, against)?,
+                    None => state_delta::apply(basis, delta)?,
                 };
                 let object = transaction.as_object_mut().unwrap();
-                object.remove(state_delta::KEY);
-                object.remove(state_delta::STAGED_KEY);
+                object.remove(key);
                 object.insert("state".into(), recovered);
             }
-            if let Some(delta) = record_delta {
+            if let Some((key, delta)) = record_delta {
                 if !transaction["journal"].is_null() {
                     return Err("WAL journal delta alongside record".into());
                 }
@@ -461,6 +459,10 @@ impl DurableStore {
                         changes,
                         &transaction["state"]["runtime"]["files"],
                         true,
+                        match is_text(&key, snapshot::CHAINED_KEY) {
+                            true => Basis::Chain,
+                            false => Basis::Files,
+                        },
                     )?;
                 }
                 transaction["journal"] = record;
@@ -632,7 +634,7 @@ impl DurableStore {
                 let factored =
                     (size >= self.min_delta).then(|| snapshot::record_delta(state, record));
                 match factored {
-                    Some(Ok(delta)) => map.push((V::Text("journal_delta_v2".into()), delta)),
+                    Some(Ok((key, delta))) => map.push((V::Text(key.into()), delta)),
                     // The delta's wrappers can exceed the profile depth where
                     // the record itself does not.
                     None | Some(Err(_)) if size <= MAX_TRANSACTION => {
