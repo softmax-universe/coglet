@@ -1,6 +1,7 @@
 //! Compiled, signed Face origin for the joined portable path. No provider SDK,
 //! native browser enrollment or deployment is implied by this test surface.
 use super::*;
+use coglet_runtime::ContractProfileExt;
 const GRANTS: &[&str] = &[
     "intent.request",
     "intent.cancel",
