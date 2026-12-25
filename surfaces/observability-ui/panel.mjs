@@ -445,6 +445,27 @@ export function createPanel(rootEl, callbacks, options = {}) {
     return sec;
   }
 
+  /** What failed below the node, each entry leading there; null if nothing did. */
+  function renderFailedInside(model, node) {
+    const { shown, total } = failedBelow(model, node.id);
+    if (!total) return null;
+    const sec = el('section', { class: 'sp-section failed-inside' });
+    sec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Failed inside (${total})`)).parentNode);
+    const list = el('div', { class: 'peer-list' });
+    for (const f of shown) {
+      const row = el('div', { class: 'peer-row' });
+      const button = el('button', { type: 'button', class: 'peer-open', title: 'Select this node and bring it into view' });
+      button.append(el('span', {}, f.address));
+      if (f.reason) button.append(el('br'), el('span', { class: 'ev-payload' }, f.reason));
+      button.addEventListener('click', () => callbacks.onFocusAndSelect(f.id));
+      row.append(button);
+      list.append(row);
+    }
+    sec.append(list);
+    if (total > shown.length) sec.append(el('div', { class: 'obs-empty' }, `${total - shown.length} more not listed`));
+    return sec;
+  }
+
   function renderMetrics(telemetry) {
     const sec = el('section', { class: 'sp-section' });
     const head = el('div', { class: 'sp-section-head' });
