@@ -1,6 +1,7 @@
 //! Manifest admission against an explicitly supplied trusted catalog and current
 //! authorization snapshot. Transport authentication/lease freshness is the caller's
 //! responsibility; this never instantiates a guest.
+use crate::ContractProfileExt;
 use crate::Result;
 #[cfg(feature = "native-engine")]
 use crate::validate;

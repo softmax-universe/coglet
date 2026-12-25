@@ -1,6 +1,5 @@
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 /// A filesystem seam independent of the eventual coglet-fs storage backend.
@@ -63,9 +62,7 @@ fn legacy_path(path: &str) -> bool {
     }
 }
 
-pub fn digest(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
+pub use coglet_extension_catalog::digest;
 
 // Single-pass, strict lowercase hex conversion. No intermediate
 // string parsing or redundant validation pass over immutable snapshot content.

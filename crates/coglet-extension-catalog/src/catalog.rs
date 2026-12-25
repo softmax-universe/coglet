@@ -1,5 +1,5 @@
 //! Release-pinned schema selection. Peer-provided URIs are compared, never fetched.
-use crate::{Result, validate};
+use crate::{ContractProfile, Result};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -12,7 +12,7 @@ fn operations() -> &'static Value {
 }
 /// Reserved private-store ingress namespaces. Catalog pinning authenticates the
 /// schema, not privacy: these can never fall back to public event admission.
-pub(crate) fn private_store_kind(kind: &str) -> bool {
+pub fn private_store_kind(kind: &str) -> bool {
     [
         "mail.",
         "health.",
@@ -26,16 +26,16 @@ pub(crate) fn private_store_kind(kind: &str) -> bool {
     .any(|prefix| kind.starts_with(prefix))
 }
 
-pub(crate) fn private_kind(kind: &str) -> bool {
+pub fn private_kind(kind: &str) -> bool {
     kind.starts_with("speech.") || private_store_kind(kind)
 }
 
 /// True for a built-in adapter operation, in any direction.
-pub(crate) fn is_operation(name: &str) -> bool {
+pub fn is_operation(name: &str) -> bool {
     operations().get(name).is_some()
 }
 
-pub(crate) fn operation(name: &str, direction: &str) -> Result<&'static Value> {
+pub fn operation(name: &str, direction: &str) -> Result<&'static Value> {
     let op = operations().get(name).ok_or("unsupported operation")?;
     if op["direction"] != direction {
         return Err("operation direction mismatch".into());
@@ -44,7 +44,7 @@ pub(crate) fn operation(name: &str, direction: &str) -> Result<&'static Value> {
 }
 
 /// ADR-0014: immutable trusted fixture selection, never inferred from peer data.
-pub(crate) fn operation_with_echo(
+pub fn operation_with_echo(
     echo_fixture: bool,
     name: &str,
     direction: &str,
@@ -64,8 +64,9 @@ pub(crate) fn operation_with_echo(
     }
     operation(name, direction)
 }
-pub(crate) fn check(rule: &Value, value: &Value) -> Result<()> {
-    validate(
+pub fn check(rule: &Value, value: &Value) -> Result<()> {
+    // Binding rules are never retained historical roots: current codec only.
+    ContractProfile::Surface01.validate_current(
         &rule
             .as_str()
             .ok_or("missing catalog rule")?
@@ -73,7 +74,7 @@ pub(crate) fn check(rule: &Value, value: &Value) -> Result<()> {
         value,
     )
 }
-pub(crate) fn uri(rule: &Value) -> Result<String> {
+pub fn uri(rule: &Value) -> Result<String> {
     let (family, name) = rule
         .as_str()
         .ok_or("missing catalog rule")?
@@ -83,7 +84,7 @@ pub(crate) fn uri(rule: &Value) -> Result<String> {
         "https://coglet.dev/spec/messages/{family}.schema.json#/$defs/{name}"
     ))
 }
-pub(crate) fn resources(name: &str) -> &'static [&'static str] {
+pub fn resources(name: &str) -> &'static [&'static str] {
     match name {
         "expression.set_expression" => &["display.face"],
         "speech.speak_chunk" | "speech.stop" | "speech.backchannel" | "speech.position"

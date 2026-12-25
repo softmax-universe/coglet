@@ -1,5 +1,6 @@
 //! Durable private observation admission and lease-scoped queue retention.
 use super::*;
+use crate::ContractProfileExt;
 use crate::SurfaceSession;
 
 /// Private-observation ownership classification captured at admission from the

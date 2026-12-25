@@ -199,6 +199,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-extension-catalog"
+version = "0.1.0"
+dependencies = [
+ "coglet-types",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "coglet-fs"
 version = "0.1.0"
 dependencies = [
@@ -245,6 +256,7 @@ dependencies = [
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
+ "coglet-extension-catalog",
  "coglet-fs",
  "coglet-types",
  "coglet-wasi",

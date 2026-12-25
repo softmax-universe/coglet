@@ -2,6 +2,7 @@
 //! It calculates host calls/ledgers and checks attributed guest filesystem deltas.
 //! Use Runtime::replay with an independently pinned engine/program for replay.
 use super::*;
+use crate::ContractProfileExt;
 
 /// An observed transition checker, never a Wasm engine. Only private recovery
 /// and original detached-return validation accept recorded deltas; it cannot

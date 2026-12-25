@@ -17,6 +17,10 @@ pub trait ControlPeer {
     fn receive(&mut self, bytes: &[u8], now: u64) -> Result<Vec<Vec<u8>>, String>;
     fn tick(&mut self, now: u64) -> Result<Vec<Vec<u8>>, String>;
     fn disconnect(&mut self, now: u64) -> Result<(), String>;
+    /// Supervisor-pinned runtime PID, checked by `SocketConnection::connect`.
+    fn runtime_pid(&self) -> Option<u32> {
+        None
+    }
 }
 
 fn valid_size(n: usize) -> io::Result<()> {
@@ -263,6 +267,11 @@ use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
+mod peer;
+#[cfg(unix)]
+use peer::{peer_pid, runtime_uid};
+
 /// Authenticated surface-side client. Owns its peer so EOF, fatal errors and Drop
 /// always apply core disconnect. Call poll frequently (<=1s); tick serializes health.
 /// `now` values are monotonic microseconds, not wall-clock timestamps.
@@ -297,72 +306,6 @@ fn private_socket(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(unix)]
-fn runtime_uid(stream: &UnixStream) -> io::Result<u32> {
-    use std::os::fd::AsRawFd;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
-        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        // SAFETY: output points to correctly sized writable ucred storage; len is
-        // initialized and live; getsockopt initializes storage on success.
-        let rc = unsafe {
-            libc::getsockopt(
-                stream.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                credentials.as_mut_ptr().cast(),
-                &mut len,
-            )
-        };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if len as usize != std::mem::size_of::<libc::ucred>() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "bad peer credential size",
-            ));
-        }
-        // SAFETY: successful getsockopt with exact ucred length initialized it.
-        Ok(unsafe { credentials.assume_init() }.uid)
-    }
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        let mut uid = 0;
-        let mut gid = 0;
-        // SAFETY: both output pointers reference live uid_t/gid_t storage.
-        if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(uid)
-    }
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )))]
-    {
-        let _ = stream;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "peer credentials unavailable",
-        ))
-    }
-}
-
-#[cfg(unix)]
 impl<P: ControlPeer> SocketConnection<P> {
     /// The supervisor-configured runtime UID is not inferred from hello. Core
     /// configuration separately authenticates surface/coglet key bindings.
@@ -372,11 +315,17 @@ impl<P: ControlPeer> SocketConnection<P> {
         mut peer: P,
         now: u64,
     ) -> Result<Self, String> {
+        let runtime_pid = peer.runtime_pid();
         let result = (|| {
             private_socket(path)?;
             let stream = UnixStream::connect(path).map_err(|e| e.to_string())?;
             if runtime_uid(&stream).map_err(|e| e.to_string())? != configured_runtime_uid {
                 return Err("unauthenticated: runtime UID mismatch".into());
+            }
+            if let Some(pid) = runtime_pid
+                && peer_pid(&stream).map_err(|e| e.to_string())? != pid
+            {
+                return Err("unauthenticated: runtime PID mismatch".into());
             }
             // Recheck filesystem permissions after connect as defense in depth.
             // Same-UID hostile processes are explicitly outside this boundary.
@@ -413,6 +362,10 @@ impl<P: ControlPeer> SocketConnection<P> {
             return Err(e);
         }
         Ok(link)
+    }
+    /// The owned core peer, for local inspection.
+    pub fn peer(&self) -> &P {
+        &self.peer
     }
     fn write_batch(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
         if frames.len() > QUEUE_BOUND {

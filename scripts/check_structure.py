@@ -59,12 +59,16 @@ def dependency_tables(table):
 def forbidden(source, destination, directory):
     if source in {"coglet-types", "coglet-actors"}:
         return True
+    if source == "coglet-extension-catalog":
+        # Shared host-only leaf: its parser must not grow host authority.
+        return destination != "coglet-types"
     guest = directory in {"sdk/guest-rust", "sdk/fast-loop", "sdk/memory", "sdk/skills", "sdk/coglet-kinds"}
     # sim/coglet-gate is Python-only, so it has no Cargo graph entry.
     # Match identities too, so a rename/move cannot silently drop the boundary.
     guest |= source in {"coglet-guest-rust", "coglet-fast-loop", "coglet-memory", "coglet-skills", "coglet-kinds"}
     if guest or source.startswith("coglet-engine") or source == "coglet-gate":
-        return destination in {"coglet-hub", "coglet-llm"}
+        return destination in {"coglet-hub", "coglet-llm"} or (
+            guest and destination == "coglet-extension-catalog")
     return False
 
 

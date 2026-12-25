@@ -248,3 +248,4 @@ include!("surface_wire_profile/negotiation.rs");
 include!("surface_wire_profile/downgrade.rs");
 include!("surface_wire_profile/daemon.rs");
 include!("surface_wire_profile/native.rs");
+include!("surface_wire_profile/adapter.rs");

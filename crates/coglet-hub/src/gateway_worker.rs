@@ -16,6 +16,7 @@ use coglet_proto::{
     authority::{Authority, Scope},
     transport::Session,
 };
+use coglet_runtime::ContractProfileExt;
 use coglet_runtime::{GatewayOriginPin, GatewayReadiness};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

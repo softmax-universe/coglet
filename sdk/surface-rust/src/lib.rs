@@ -1,4 +1,4 @@
-//! Coglet surface SDK core for spec-v0 (surface protocol 0.1).
+//! Coglet surface SDK core for spec-v0 (surface protocol 0.1 and 0.2).
 //!
 //! See `README.md` for scope, guarantees and the list of open qualification gates.
 
@@ -48,6 +48,7 @@ pub mod watch_expr;
 pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};
+pub use coglet_extension_catalog::{ContractProfile, TrustedExtensionCatalog};
 pub use config::{AdapterFixture, Config, ExpressionState, GrantSpec, Limits, SpeechConfig};
 pub use error::{ApiError, Code};
 pub use reference::SemanticBackend;

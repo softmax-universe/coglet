@@ -6,6 +6,7 @@
 //! `RuntimeService::recover_database` (re-exported below): both publish through
 //! one idempotent WAL `Journal` collaborator, so live completion and no-guest
 //! recovery cannot diverge.
+use crate::ContractProfileExt;
 use crate::{ContractProfile, Result, StepHost, digest, profile_value};
 use coglet_db::{Admission, CallResult, Catalog, Database, Pins, Unit};
 use coglet_engine::{

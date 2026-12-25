@@ -1,6 +1,7 @@
 //! Serialized installed-code transitions. A code revision pins a NEW ABI trace;
 //! it is not a debug mutation and never rewrites an existing trace's code pin.
 use super::*;
+use crate::ContractProfileExt;
 
 /// Verified by the router-link owner before entering this private coordinator
 /// seam. Retained in the WAL to derive the successor from its predecessor rather

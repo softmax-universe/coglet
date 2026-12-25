@@ -1,4 +1,5 @@
 //! Private ABI 1.2 custody shared by execution and journal reconstruction.
+use crate::ContractProfileExt;
 use crate::{ContractProfile, Result, cbor, digest, validate};
 use coglet_types::staged_read::{MAX_REQUEST_BYTES, Request};
 use serde::{Deserialize, Serialize};

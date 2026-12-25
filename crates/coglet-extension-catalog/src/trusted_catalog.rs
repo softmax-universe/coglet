@@ -4,21 +4,21 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct TrustedExtensionCatalog {
     // ADR-0014: in-process only; never parsed from an extension artifact.
-    pub(crate) echo_fixture: bool,
+    echo_fixture: bool,
     pin: Option<String>,
     profile: ContractProfile,
     units: Vec<CatalogUnit>,
 }
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct CatalogUnit {
     pin: String,
     artifact: Artifact,
     ir: String,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Artifact {
     version: u32,
@@ -28,7 +28,7 @@ struct Artifact {
     entries: BTreeMap<String, Vec<String>>,
     operations: BTreeMap<String, Operation>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Operation {
     entry: String,
@@ -39,7 +39,7 @@ struct Operation {
     single_owner: bool,
     selection: Option<Selection>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Selection {
     operation_field: String,
@@ -48,17 +48,31 @@ struct Selection {
     reads: Vec<String>,
 }
 impl TrustedExtensionCatalog {
-    pub(crate) fn without_artifact(profile: ContractProfile) -> Self {
+    pub fn without_artifact(profile: ContractProfile) -> Self {
         Self {
             profile,
             ..Self::default()
         }
     }
-    pub(crate) fn echo_fixture() -> Self {
+    #[doc(hidden)]
+    pub fn echo_fixture() -> Self {
         Self {
             echo_fixture: true,
             ..Default::default()
         }
+    }
+    #[doc(hidden)]
+    pub fn is_echo_fixture(&self) -> bool {
+        self.echo_fixture
+    }
+    #[doc(hidden)]
+    pub fn set_echo_fixture(&mut self, enabled: bool) {
+        self.echo_fixture = enabled;
+    }
+    /// Declared direction of a provisioned product operation; `None` for
+    /// built-in and unknown names.
+    pub fn extension_direction(&self, name: &str) -> Option<&str> {
+        self.extension(name).map(|op| op.direction.as_str())
     }
     /// Hash the exact bytes, including local schemas. A missing/invalid pin never enables extensions.
     pub fn from_pinned_bytes(raw: &[u8], sha256: &str) -> Result<Self> {
@@ -158,7 +172,7 @@ impl TrustedExtensionCatalog {
             units,
         })
     }
-    pub(crate) fn pin(&self) -> Option<&str> {
+    pub fn pin(&self) -> Option<&str> {
         self.pin.as_deref()
     }
     /// Pin of the individual artifact supplying this operation in the composed set.
@@ -171,13 +185,13 @@ impl TrustedExtensionCatalog {
         self.profile
     }
     /// True for a provisioned product operation, in any direction.
-    pub(crate) fn is_extension_operation(&self, name: &str) -> bool {
+    pub fn is_extension_operation(&self, name: &str) -> bool {
         self.extension(name).is_some()
     }
     /// True for any capability/entry/resource name owned by the provisioned
     /// product namespace, including empty entries and resources that no
     /// operation uses. Local trusted data only; never peer-derived.
-    pub(crate) fn is_extension_name(&self, name: &str) -> bool {
+    pub fn is_extension_name(&self, name: &str) -> bool {
         self.units.iter().any(|unit| {
             let a = &unit.artifact;
             a.operations.contains_key(name)
@@ -194,7 +208,7 @@ impl TrustedExtensionCatalog {
     fn extension(&self, name: &str) -> Option<&Operation> {
         self.extension_unit(name).map(|(_, op)| op)
     }
-    pub(crate) fn binding(&self, name: &str, direction: &str) -> Result<(String, String)> {
+    pub fn binding(&self, name: &str, direction: &str) -> Result<(String, String)> {
         if let Some((_, op)) = self.extension_unit(name) {
             if op.direction != direction {
                 return Err("operation direction mismatch".into());
@@ -220,13 +234,7 @@ impl TrustedExtensionCatalog {
             )?,
         ))
     }
-    pub(crate) fn check(
-        &self,
-        name: &str,
-        direction: &str,
-        output: bool,
-        value: &Value,
-    ) -> Result<()> {
+    pub fn check(&self, name: &str, direction: &str, output: bool, value: &Value) -> Result<()> {
         if let Some((unit, op)) = self.extension_unit(name) {
             self.binding(name, direction)?;
             let uri = if output {
@@ -244,12 +252,12 @@ impl TrustedExtensionCatalog {
             )
         }
     }
-    pub(crate) fn resources(&self, name: &str) -> Vec<&str> {
+    pub fn resources(&self, name: &str) -> Vec<&str> {
         self.extension(name)
             .map(|op| op.resources.iter().map(String::as_str).collect())
             .unwrap_or_else(|| catalog::resources(name).to_vec())
     }
-    pub(crate) fn resource_in_entry(&self, entry: &str, resource: &str) -> bool {
+    pub fn resource_in_entry(&self, entry: &str, resource: &str) -> bool {
         self.units.iter().any(|unit| {
             unit.artifact
                 .entries
@@ -257,15 +265,11 @@ impl TrustedExtensionCatalog {
                 .is_some_and(|rs| rs.iter().any(|r| r == resource))
         })
     }
-    pub(crate) fn single_owner(&self, name: &str) -> bool {
+    pub fn single_owner(&self, name: &str) -> bool {
         self.extension(name).is_some_and(|op| op.single_owner)
     }
     /// Return selected read after exact sibling validation. The caller must intersect BOTH grants.
-    pub(crate) fn selected_read<'a>(
-        &self,
-        name: &str,
-        payload: &'a Value,
-    ) -> Result<Option<&'a str>> {
+    pub fn selected_read<'a>(&self, name: &str, payload: &'a Value) -> Result<Option<&'a str>> {
         let Some((unit, op)) = self.extension_unit(name) else {
             return Ok(None);
         };

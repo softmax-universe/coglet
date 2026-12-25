@@ -6,7 +6,10 @@
 
 use crate::catalog::{Direction, catalog};
 use crate::error::ApiError;
-use crate::ids::{is_capability_name, is_coglet_id, is_correlation_id, is_surface_id};
+use crate::ids::{
+    is_capability_name, is_capability_name_s02, is_coglet_id, is_correlation_id, is_surface_id,
+};
+use coglet_extension_catalog::{ContractProfile, TrustedExtensionCatalog};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -71,8 +74,15 @@ pub struct Config {
     pub bound_coglets: Vec<String>,
     /// Supervisor-configured runtime UID the transport must verify (informational here).
     pub runtime_uid: Option<u32>,
-    /// Version offer; only "0.1" is supported by this SDK.
+    /// Version offer: "0.1", "0.2" or both.
     pub versions: Vec<String>,
+    /// Supervisor-pinned product catalog, loaded with
+    /// `TrustedExtensionCatalog::from_pinned_bytes_with_profile` (SHA-256 pin,
+    /// Surface 0.2). Its operations exist only on a link that selects "0.2".
+    pub extension_catalog: Option<TrustedExtensionCatalog>,
+    /// Supervisor-configured runtime PID. When set, `SocketConnection::connect`
+    /// verifies it from the kernel peer credentials before sending `hello`.
+    pub runtime_pid: Option<u32>,
     /// Surface clock reading at `start()` (microseconds).
     pub start_clock: u64,
     /// Fixed hello correlation id (fixtures); `None` allocates a random one.
@@ -91,11 +101,22 @@ impl Config {
             bound_coglets: Vec::new(),
             runtime_uid: None,
             versions: vec!["0.1".into()],
+            extension_catalog: None,
+            runtime_pid: None,
             start_clock: 0,
             hello_correlation: None,
             grants: Vec::new(),
             initial_grant_epoch: 1,
             limits: Limits::default(),
+        }
+    }
+
+    /// Highest protocol minor this configuration offers.
+    pub(crate) fn ceiling(&self) -> ContractProfile {
+        if self.versions.iter().any(|v| v == "0.2") {
+            ContractProfile::Surface02
+        } else {
+            ContractProfile::Surface01
         }
     }
 
@@ -106,8 +127,22 @@ impl Config {
         if !is_surface_id(&self.surface) {
             return Err("surface id violates grammar".into());
         }
-        if self.versions != ["0.1"] {
-            return Err("only protocol 0.1 is supported".into());
+        let versions: BTreeSet<&str> = self.versions.iter().map(String::as_str).collect();
+        if versions.is_empty()
+            || versions.len() != self.versions.len()
+            || !versions.iter().all(|v| matches!(*v, "0.1" | "0.2"))
+        {
+            return Err("version offer must list \"0.1\" and/or \"0.2\" once".into());
+        }
+        if let Some(extension) = &self.extension_catalog
+            && (self.ceiling() != ContractProfile::Surface02
+                || extension.contract_profile() != ContractProfile::Surface02
+                || extension.is_echo_fixture())
+        {
+            return Err("extension catalog requires protocol 0.2".into());
+        }
+        if self.runtime_pid == Some(0) {
+            return Err("runtime pid must be positive".into());
         }
         if let Some(c) = &self.hello_correlation
             && !is_correlation_id(c)
@@ -151,8 +186,15 @@ impl Config {
         }
         // Operator grants must be well formed and bound. Operations the backend lacks are
         // dropped (and reported) later; unknown or malformed names are config errors.
-        check_grants_catalog(&self.grants, None, &self.bound_coglets, cat)
-            .map_err(|e| e.message)?;
+        check_grants_catalog(
+            &self.grants,
+            None,
+            &self.bound_coglets,
+            cat,
+            self.ceiling(),
+            self.extension_catalog.as_ref(),
+        )
+        .map_err(|e| e.message)?;
         Ok(())
     }
 }
@@ -164,14 +206,21 @@ pub fn check_grants(
     now: Option<u64>,
     bound: &[String],
 ) -> Result<(), ApiError> {
-    check_grants_catalog(entries, now, bound, catalog().map_err(ApiError::internal)?)
+    let cat = catalog().map_err(ApiError::internal)?;
+    check_grants_catalog(entries, now, bound, cat, ContractProfile::Surface01, None)
 }
 pub(crate) fn check_grants_catalog(
     entries: &[GrantSpec],
     now: Option<u64>,
     bound: &[String],
     cat: &crate::catalog::Catalog,
+    ceiling: ContractProfile,
+    extension: Option<&TrustedExtensionCatalog>,
 ) -> Result<(), ApiError> {
+    let is_name = match ceiling {
+        ContractProfile::Surface01 => is_capability_name,
+        ContractProfile::Surface02 => is_capability_name_s02,
+    };
     let mut seen_coglets = BTreeSet::new();
     let mut owners: BTreeMap<&str, &str> = BTreeMap::new();
     for e in entries {
@@ -191,15 +240,16 @@ pub(crate) fn check_grants_catalog(
         for op in &e.operations {
             let known = cat
                 .op(op)
-                .is_some_and(|o| o.direction != Direction::Gateway && op != "action.outcome");
-            if !is_capability_name(op) || !known {
+                .is_some_and(|o| o.direction != Direction::Gateway && op != "action.outcome")
+                || extension.is_some_and(|x| x.extension_direction(op).is_some());
+            if !is_name(op) || !known {
                 return Err(ApiError::invalid(format!(
                     "unknown operation {op:?} in grant"
                 )));
             }
         }
         for r in &e.resources {
-            if !is_capability_name(r) {
+            if !is_name(r) {
                 return Err(ApiError::invalid("resource name violates grammar"));
             }
             if let Some(prev) = owners.insert(r.as_str(), e.coglet.as_str())
@@ -407,7 +457,16 @@ mod tests {
         c.grants[0].coglet = format!("coglet:{}", "c".repeat(64));
         assert!(c.validate().is_err(), "grant outside binding");
         let mut c = base();
-        c.versions = vec!["0.1".into(), "0.2".into()];
+        for offer in [&["0.2"][..], &["0.1", "0.2"], &["0.2", "0.1"]] {
+            c.versions = offer.iter().map(|v| (*v).into()).collect();
+            c.validate().unwrap();
+        }
+        for offer in [&[][..], &["0.3"], &["0.2", "0.2"], &["0.1", "0.3"]] {
+            c.versions = offer.iter().map(|v| (*v).into()).collect();
+            assert!(c.validate().is_err(), "{offer:?}");
+        }
+        let mut c = base();
+        c.runtime_pid = Some(0);
         assert!(c.validate().is_err());
         let mut c = base();
         c.surface = "surface:xyz".into();

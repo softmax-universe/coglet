@@ -1,6 +1,6 @@
 //! Shared surface-message boundary: catalog/grants, private events/reads,
 //! durable receipt authority and native committed-dispatch pumping.
-use crate::{Result, cbor, validate};
+use crate::{ContractProfileExt, Result, cbor, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -886,9 +886,9 @@ impl SurfaceSession {
             {
                 // Keep provisioned identity in the service; this link sees
                 // only built-ins, with no extension names in any direction.
-                let echo = self.catalog.echo_fixture;
+                let echo = self.catalog.is_echo_fixture();
                 let mut builtin = crate::TrustedExtensionCatalog::without_artifact(selected);
-                builtin.echo_fixture = echo;
+                builtin.set_echo_fixture(echo);
                 self.withheld = Some(std::mem::replace(
                     &mut self.catalog,
                     std::sync::Arc::new(builtin),

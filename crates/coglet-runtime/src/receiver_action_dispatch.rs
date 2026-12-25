@@ -2,6 +2,7 @@
 //! request and the common adapter dispatch metadata in the same receiver WAL.
 //! Preparing bytes burns publication custody: retries never send them again.
 use super::*;
+use crate::ContractProfileExt;
 use crate::execution::dispatch::Dispatch;
 use crate::{SurfaceSession, TrustedExtensionCatalog};
 #[path = "receiver_action_lifecycle.rs"]

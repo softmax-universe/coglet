@@ -6,6 +6,7 @@
 
 pub mod tool_deferral;
 
+use coglet_extension_catalog::{TrustedExtensionCatalog, cbor_size};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -137,6 +138,85 @@ impl Catalog {
             Some(r) => validate_rule(r, value),
             None => Err("operation has no output".into()),
         }
+    }
+}
+
+/// Largest canonical CBOR payload the runtime accepts for an extension event.
+const MAX_EXTENSION_EVENT_BYTES: usize = 262_144;
+
+/// One link's operations: the pinned built-in catalog, plus the supervisor's
+/// extension catalog when the link may use it. The built-in catalog is never
+/// mutated, and a built-in name is never resolved as an extension.
+#[derive(Clone, Copy)]
+pub(crate) struct LinkCatalog<'a> {
+    pub core: &'a Catalog,
+    pub extension: Option<&'a TrustedExtensionCatalog>,
+}
+
+impl<'a> LinkCatalog<'a> {
+    /// The extension catalog and declared direction, for extension names only.
+    pub fn extension_op(&self, name: &str) -> Option<(&'a TrustedExtensionCatalog, Direction)> {
+        if self.core.op(name).is_some() {
+            return None;
+        }
+        let extension = self.extension?;
+        let direction = match extension.extension_direction(name)? {
+            "event" => Direction::Event,
+            "read" => Direction::Read,
+            "action" => Direction::Action,
+            _ => return None,
+        };
+        Some((extension, direction))
+    }
+    pub fn direction(&self, name: &str) -> Option<Direction> {
+        match self.core.op(name) {
+            Some(op) => Some(op.direction),
+            None => self.extension_op(name).map(|(_, direction)| direction),
+        }
+    }
+    pub fn resources<'n>(&self, name: &'n str) -> Vec<&'n str>
+    where
+        'a: 'n,
+    {
+        match self.extension_op(name) {
+            Some((extension, _)) => extension.resources(name),
+            None => required_resources(name).to_vec(),
+        }
+    }
+    /// Action or read arguments.
+    pub fn validate_input(&self, name: &str, value: &Json) -> Result<(), String> {
+        match self.extension_op(name) {
+            Some((extension, Direction::Read)) => extension.check(name, "read", false, value),
+            Some((extension, Direction::Action)) => extension.check(name, "action", false, value),
+            Some(_) => Err("operation takes no input".into()),
+            None => self.core.validate_input(name, value),
+        }
+    }
+    /// Action result or read value.
+    pub fn validate_output(&self, name: &str, value: &Json) -> Result<(), String> {
+        match self.extension_op(name) {
+            Some((extension, Direction::Read)) => extension.check(name, "read", true, value),
+            Some((extension, Direction::Action)) => extension.check(name, "action", true, value),
+            Some(_) => Err("operation has no output".into()),
+            None => self.core.validate_output(name, value),
+        }
+    }
+    /// Event payload. Returns the read an extension event selects, which the
+    /// recipient's grant must also cover.
+    pub fn validate_event<'v>(
+        &self,
+        name: &str,
+        value: &'v Json,
+    ) -> Result<Option<&'v str>, String> {
+        let Some((extension, _)) = self.extension_op(name) else {
+            self.core.validate_input(name, value)?;
+            return Ok(None);
+        };
+        extension.check(name, "event", false, value)?;
+        if cbor_size(value)? > MAX_EXTENSION_EVENT_BYTES {
+            return Err("extension event payload too large".into());
+        }
+        extension.selected_read(name, value)
     }
 }
 
