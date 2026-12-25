@@ -73,6 +73,13 @@ reason of a fault. Without either the column has `subtitle`. Rates cover the las
 seen, so the host calls `update()` with every reading. A number that no
 host reported stays blank and is never shown as 0.
 
+The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
+totals and what is so now, in the table's formats, with no rates and no history. A missing field has no line, and a
+cost keeps its `+` or `?`. A node with `telemetry.metrics`, or with `metrics` cards in `inspectorSections`, has no
+such list, so that no number is there twice. With either list or cards, the panel does not say that no metrics
+were reported. An `update()` that changes only these values writes them in place, so what is typed or open in the
+panel stays. A selection of several nodes does not list them.
+
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
 `←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.

@@ -7,7 +7,7 @@
  */
 
 import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor } from './model.mjs';
-import { NO_ROLE } from './rows.mjs';
+import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => {
@@ -154,6 +154,47 @@ export function renderDescriptors(descriptors, node, options = {}) {
   return wrap;
 }
 
+const costOf = COLUMNS.find(c => c.key === 'spent').show;
+const hasMetricCards = views => views.some(d => d && Object.getPrototypeOf(d) === Object.prototype && d.type === 'metrics'
+  && Array.isArray(d.items) && d.items.some(m => m && typeof m === 'object'));
+
+/**
+ * What a node's `stats` say, as [label, text], for a host that shows its numbers in no other way. A field
+ * that is missing has no line. Totals and what is so now, as reported: no rates.
+ */
+function reportedNumbers(node, views) {
+  const s = node.stats;
+  if (!s || node.telemetry.metrics.length || hasMetricCards(views)) return [];
+  const out = [];
+  const add = (label, v, show = short) => { if (v !== null && v !== undefined && v !== '') out.push([label, show(v)]); };
+  add('Waiting events', s.waiting);
+  add('Steps', s.steps);
+  add('Failed steps', s.failed);
+  add('Messages sent', s.sent);
+  // Without steps it is the processor time of a program; see the table of fields in the README.
+  add(s.steps !== null ? 'Time in steps' : s.cpuSeconds === null ? 'Processor time' : 'Busy time', s.busySeconds, clock);
+  add('Processor time', s.cpuSeconds, clock);
+  add('Tokens in', s.tokensIn);
+  add('Tokens out', s.tokensOut);
+  add('Tokens per minute', s.tokensPerMin);
+  // As in the table: `+` or `?` where calls told no price.
+  add('Estimated cost ($)', s.costUsd ?? (s.unpriced > 0 ? 0 : null), v => costOf(v, { unpricedEver: s.unpriced }));
+  add('Calls without a price', s.unpriced);
+  add('Memory in use', s.rssBytes, bytes);
+  add('PID', s.pid, String);
+  add('Owner', s.owner, String);
+  add('Code', s.code, v => v.slice(0, 8));
+  return out;
+}
+
+/** Puts the lines into the list. Lines that stay keep their elements, so selected text outlasts an update. */
+function writeNumbers(dl, lines) {
+  const old = [...dl.children];
+  if (old.length === 2 * lines.length && lines.every(([label], i) => old[2 * i].textContent === label)) {
+    lines.forEach(([, v], i) => { if (old[2 * i + 1].textContent !== v) old[2 * i + 1].textContent = v; });
+  } else dl.replaceChildren(...lines.flatMap(([label, v]) => [el('dt', {}, label), el('dd', {}, v)]));
+}
+
 /**
  * An edge that is dragged to resize something: also with the arrow keys, and a double click takes the first
  * size back. The size is the CSS variable `name` on the root, in px, so that it outlasts a panel drawn again.
@@ -238,6 +279,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     ioOpen: false,
     lastModel: null,
     lastSelectedIds: new Set(),
+    summary: null,
   };
 
   // One element for all drawings of the panel, so that an update does not take the focus from it.
@@ -412,6 +454,29 @@ export function createPanel(rootEl, callbacks, options = {}) {
     return sec;
   }
 
+  /** The reported numbers, or else Metrics. Nothing says that none were reported where the panel has some. */
+  function renderSummary(telemetry, lines, views) {
+    if (!lines.length) {
+      const section = telemetry.metrics.length || !hasMetricCards(views) ? renderMetrics(telemetry) : null;
+      return { section, dl: null };
+    }
+    const section = el('section', { class: 'sp-section sp-stats' }), dl = el('dl');
+    writeNumbers(dl, lines);
+    section.append(el('h3', {}, 'Reported numbers'), dl);
+    return { section, dl };
+  }
+
+  /** Brings only these numbers up to date: drawing all again would drop what is typed or open in the panel. */
+  function updateNumbers(node) {
+    const views = viewDescriptors(options, node, 'inspectorSections'), lines = reportedNumbers(node, views);
+    const { section, dl } = state.summary;
+    if (dl && lines.length) writeNumbers(dl, lines);
+    else if (dl || lines.length) {
+      state.summary = renderSummary(node.telemetry, lines, views);
+      section.replaceWith(state.summary.section);
+    }
+  }
+
   function renderEvents(telemetry) {
     const sec = el('section', { class: 'sp-section' });
     const head = el('div', { class: 'sp-section-head' });
@@ -584,7 +649,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
   }
 
-  /** Everything of the model that the panel shows. The numbers of the table and places on the map are not. Null if a host's section can't be compared. */
+  /** Everything of the model that the panel shows, but the reported numbers (see updateNumbers). The places on the map are not. Null if a host's section can't be compared. */
   function contentOf(model, selectedIds) {
     const nodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     const peer = id => [id, model.nodes.get(id)?.address];
@@ -600,6 +665,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
     if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
+      if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).find(Boolean));
       return;
     }
     state.content = content;
@@ -629,6 +695,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function draw(model, selectedIds, key) {
     if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; }
     state.generation++;
+    state.summary = null;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
     if (!model || selectedIds.size === 0) { aside.hidden = true; return; }
@@ -641,6 +708,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     actionsEl.replaceChildren();
     body.replaceChildren();
     const isMulti = selNodes.length >= 2;
+    const views = isMulti ? [] : viewDescriptors(options, selNodes[0], 'inspectorSections');
     statusEl.hidden = isMulti;
     statusEl.textContent = isMulti ? '' : `Status: ${selNodes[0].status || 'unknown'}`;
     if (!isMulti) {
@@ -666,7 +734,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       renderHostActions(n);
       if (state.tab === 'overview') {
         body.append(renderIoContract(n));
-        body.append(renderDescriptors(viewDescriptors(options, n, 'inspectorSections'), n, options));
+        body.append(renderDescriptors(views, n, options));
       }
     } else {
       addrEl.textContent = `${selNodes.length} selected nodes`;
@@ -690,7 +758,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const telemetry = aggregateTelemetry(selNodes);
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
-    body.append(renderMetrics(telemetry), renderEvents(telemetry), renderLogs(telemetry));
+    const numbers = isMulti ? [] : reportedNumbers(selNodes[0], views);
+    const summary = renderSummary(telemetry, numbers, views);
+    if (summary.section) body.append(summary.section);
+    if (!isMulti) state.summary = summary;
+    body.append(renderEvents(telemetry), renderLogs(telemetry));
 
     // Connected peers (+ button adds peer into multi-select)
     const peerIds = new Set();

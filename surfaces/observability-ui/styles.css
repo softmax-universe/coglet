@@ -618,6 +618,9 @@ pre.io-struct {
 }
 
 /* Metrics, Events, Logs, Peers, Search, Statusbar */
+.obs-root .sp-stats dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 7px 0 0; font: 11px var(--mono); }
+.obs-root .sp-stats dt { color: var(--muted); }
+.obs-root .sp-stats dd { margin: 0; min-width: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .metric-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; cursor: pointer; }
 .metric-card:hover, .metric-card.active-metric { border-color: var(--line-hi); background: var(--surface-3); }
