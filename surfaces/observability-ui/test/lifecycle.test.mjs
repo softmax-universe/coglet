@@ -375,7 +375,8 @@ test('a connected peer opens alone on the map and in the table; + still adds it'
   try {
     const { ui, rootEl } = env;
     ui.update(createDemoSnapshot());
-    const button = (name, id) => rootEl.querySelector('.obs-panel').querySelector(`[data-${name}-peer="${id}"]`);
+    const button = (name, id) => rootEl.querySelector('.obs-panel').querySelectorAll('button')
+      .find(b => b.getAttribute(`data-${name}-peer`) === id);
     const open = id => button('open', id);
     const camera = () => rootEl.querySelectorAll('g').map(g => g.getAttribute('transform'))
       .find(t => t?.includes('scale('));
