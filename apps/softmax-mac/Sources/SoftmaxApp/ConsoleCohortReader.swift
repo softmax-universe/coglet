@@ -79,18 +79,10 @@ final class ConsoleCohortReader {
         // A sign-in that began meanwhile stays on show; the list is read again when it ends.
         guard login == nil || outcome.state == .loaded else { return }
         var next = cohort
-        next.cloud = outcome.state
-        switch outcome.state {
-        case .loaded:
-            next.cloudCoglets = outcome.coglets
-            next.cloudHasMore = outcome.hasMore
-            next.cloudReadAt = Date().timeIntervalSince1970 * 1000
-        case .failed: break
-        default:
-            next.cloudCoglets = []
-            next.cloudHasMore = false
-        }
-        cohort = next
+        next.readCloud(outcome.state, coglets: outcome.coglets, hasMore: outcome.hasMore,
+                       at: Date().timeIntervalSince1970 * 1000)
+        // An older list gets its date at midnight, though nothing that was read changed.
+        if next == cohort { changed?() } else { cohort = next }
     }
 
     /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
@@ -171,7 +163,7 @@ final class ConsoleCohortReader {
         var hasMore = false
         var token: String?
     }
-    private enum CloudError: Error { case signedOut, failed }
+    enum CloudError: Error { case signedOut, refused, failed }
 
     /// Answers a redirect with itself: Cloudflare sends one to its sign-in page, and the token must not follow it.
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -189,6 +181,8 @@ final class ConsoleCohortReader {
         if let known {
             do { return try await loaded(known) }
             catch CloudError.signedOut { /* It ran out. cloudflared may hold a newer one. */ }
+            // The token is dropped, so that the next read sees a sign-in with another account.
+            catch CloudError.refused { return Outcome(state: .refused) }
             catch { return Outcome(state: .failed, token: known) }
         }
         guard let tool = cloudflared() else { return Outcome(state: .noTool) }
@@ -200,6 +194,7 @@ final class ConsoleCohortReader {
         }
         do { return try await loaded(token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
+        catch CloudError.refused { return Outcome(state: .refused) }
         catch { return Outcome(state: .failed, token: token) }
     }
 
@@ -219,11 +214,17 @@ final class ConsoleCohortReader {
             request.setValue(token, forHTTPHeaderField: "cf-access-token")
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            // Not 403: signing in again gives nobody a right they don't have.
-            if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
-            guard status == 200, let answer = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
-            return answer
+            return try answer(status: status, data: data)
         }
+    }
+
+    /// The page in one answer of Cogora, or what the answer says instead.
+    nonisolated static func answer(status: Int, data: Data) throws -> (coglets: [ConsoleCohort.CloudCoglet], next: String?) {
+        // Not 403: signing in again gives nobody a right they don't have.
+        if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
+        if status == 403 { throw CloudError.refused }
+        guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
+        return page
     }
 
     /// Reads page after page, up to `ConsoleCohort.mostCloudCoglets`, and says whether that cut the list.
