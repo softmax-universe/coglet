@@ -120,9 +120,12 @@ struct Recorded {
     calls: Vec<Value>,
     hash: String,
 }
-fn replay<E: Engine>(engine: E, frames: &[Frame]) -> Vec<Recorded> {
+fn replay<E: Engine>(
+    engine: E,
+    mut files: BTreeMap<String, Vec<u8>>,
+    frames: &[Frame],
+) -> Vec<Recorded> {
     let code = wasm();
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut recorded = vec![];
     // Module admission is outside each step's deadline, just like the runtime.
     let limits = || Limits {
@@ -170,13 +173,20 @@ fn replay<E: Engine>(engine: E, frames: &[Frame]) -> Vec<Recorded> {
     recorded
 }
 fn both(frames: &[Frame]) -> Vec<Recorded> {
+    both_from(&BTreeMap::new(), frames)
+}
+fn both_from(files: &BTreeMap<String, Vec<u8>>, frames: &[Frame]) -> Vec<Recorded> {
     let _lock = ENGINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let wamr = replay(Wamr::interpreter(), frames);
-    assert_eq!(wamr, replay(Wamr::interpreter(), frames), "WAMR replay");
-    let wasmtime = replay(Wasmtime::default(), frames);
+    let wamr = replay(Wamr::interpreter(), files.clone(), frames);
+    assert_eq!(
+        wamr,
+        replay(Wamr::interpreter(), files.clone(), frames),
+        "WAMR replay"
+    );
+    let wasmtime = replay(Wasmtime::default(), files.clone(), frames);
     assert_eq!(
         wasmtime,
-        replay(Wasmtime::default(), frames),
+        replay(Wasmtime::default(), files.clone(), frames),
         "Wasmtime replay"
     );
     assert_eq!(
@@ -373,6 +383,57 @@ fn compiled_live_routing_pause_receipts_resume_and_escalation() {
     assert_eq!(action.capability, "slow.route");
     assert_eq!(state(11).mode, Mode::Reflex);
     assert_eq!(r.iter().map(|r| calls(r, "llm")).sum::<usize>(), 0);
+}
+
+#[test]
+fn compiled_guest_run_aligned_compaction_replays_to_the_same_state_hash() {
+    use coglet_fast_loop_reference::USER;
+    let frames: Vec<_> = (1..=4)
+        .map(|seq| {
+            let intent = if seq < 4 {
+                "How is it going?"
+            } else {
+                "Explain the report"
+            };
+            let mut event = ev("user.request", json!({"intent":intent}));
+            event["source"] = json!(USER);
+            event["seq"] = json!(seq);
+            Frame {
+                events: vec![event],
+                append: None,
+                refuse: false,
+            }
+        })
+        .collect();
+    let concierge = |r: &[Recorded]| -> Value {
+        serde_json::from_slice(&r[3].files["/data/concierge.json"]).unwrap()
+    };
+    let user = |r: &[Recorded]| -> Value {
+        serde_json::from_str(concierge(r)["pending"]["data"].as_str().unwrap()).unwrap()
+    };
+    let plain = both(&frames);
+    let history = concierge(&plain)["exchanges"].clone();
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    // The model request is the fourth wake, at logical time 3.
+    for (cold_at_us, applied) in [(3, true), (4, false)] {
+        let result = json!({"version":1,"covered":[history[0],history[1]],
+            "summary":"Asked twice.","cold_at_us":cold_at_us});
+        let files = BTreeMap::from([(
+            "/data/concierge-compaction.json".to_string(),
+            result.to_string().into_bytes(),
+        )]);
+        let r = both_from(&files, &frames);
+        assert_eq!(calls(&r[3], "llm"), 1);
+        assert_eq!(concierge(&r)["exchanges"], history);
+        if applied {
+            assert_eq!(user(&r)["exchanges"], json!([history[2]]));
+            assert_eq!(user(&r)["exchange_summary"], "Asked twice.");
+            assert_ne!(r[3].calls, plain[3].calls);
+        } else {
+            assert_eq!(concierge(&r), concierge(&plain));
+            assert_eq!(r[3].calls, plain[3].calls);
+        }
+    }
 }
 
 #[test]

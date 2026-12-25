@@ -241,6 +241,74 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
 }
 
 #[test]
+fn run_aligned_compaction_applies_only_to_a_cold_matching_prefix() {
+    const FILE: &str = "/data/concierge-compaction.json";
+    // The next request's data and the stored history, after `turns` exchanges.
+    let next = |turns: usize, file: Option<Vec<u8>>| {
+        let mut r = Rig::default();
+        for n in 0..turns {
+            let request = r.request(&format!("Explain part {n} of the report"));
+            r.reply(
+                &request,
+                json!({"face_reply":{"kind":"answer",
+                    "text":format!("Here is a plain and fairly long answer about part {n}.")}}),
+            );
+        }
+        if let Some(file) = file {
+            r.files.insert(FILE.into(), file);
+        }
+        let request = r.request("Explain the rest of the report");
+        let stored: Value = serde_json::from_slice(&r.files["/data/concierge.json"]).unwrap();
+        (request, stored["exchanges"].clone())
+    };
+    let (plain, history) = next(3, None);
+    let covered = json!([history[0], history[1]]);
+    // Three exchanges take two wakes each, so the next request is at time 7.
+    let result = json!({"version":1,"covered":covered,"summary":"Parts 0 and 1 are explained.",
+                        "cold_at_us":7});
+    let bytes = |v: &Value| Some(v.to_string().into_bytes());
+
+    let (compacted, stored) = next(3, bytes(&result));
+    assert_eq!(stored, history);
+    assert_eq!(compacted.input["system"], plain.input["system"]);
+    let mut expected = data(&plain);
+    expected["exchanges"] = json!([history[2]]);
+    expected["exchange_summary"] = result["summary"].clone();
+    assert_eq!(data(&compacted), expected);
+
+    let with = |key: &str, value: Value| {
+        let mut changed = result.clone();
+        changed[key] = value;
+        bytes(&changed)
+    };
+    let mut oversize = result.to_string().into_bytes();
+    oversize.resize(8 * 1024 + 1, b' ');
+    for refused in [
+        with("cold_at_us", json!(8)),
+        with("version", json!(2)),
+        with("covered", json!([])),
+        with("covered", json!([history[1]])),
+        with("covered", json!([history[0], [history[1][0], "Other."]])),
+        with("covered", history.clone()),
+        with("summary", json!("  ")),
+        with("summary", json!("x".repeat(513))),
+        // Valid, but longer than the exchanges it would replace.
+        with("summary", json!("x".repeat(512))),
+        with("extra", json!(true)),
+        Some(oversize),
+        Some(b"not json".to_vec()),
+    ] {
+        let (request, stored) = next(3, refused);
+        assert_eq!(request.input, plain.input);
+        assert_eq!(stored, history);
+    }
+
+    // Stale: the five-exchange window has dropped the oldest covered run.
+    let stale = with("cold_at_us", json!(0));
+    assert_eq!(next(6, stale).0.input, next(6, None).0.input);
+}
+
+#[test]
 fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_and_ack() {
     let mut r = Rig::default();
     r.send(SLOW, "user.request", json!({"intent":"spoof"}));
