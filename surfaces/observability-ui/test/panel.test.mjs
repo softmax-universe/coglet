@@ -299,6 +299,13 @@ test('the mark stops at both ends and leaves modified arrows to the field', () =
   assert.deepEqual(markedRows(h), [18]);
 });
 
+test('the mark goes along with a row that gets the focus', () => {
+  const h = makePanel(many(5));
+  h.panel.openSearch(h.model);
+  h.items()[3].dispatch('focus');
+  assert.deepEqual(markedRows(h), [3]);
+});
+
 test('typing and reopening mark the first result again', () => {
   const h = makePanel(many(5));
   h.panel.openSearch(h.model);
