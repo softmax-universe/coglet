@@ -117,6 +117,31 @@ impl Sim {
 }
 
 #[test]
+fn new_code_from_the_owner_lets_a_trial_finish_its_requests() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
+    sim.propose("w2");
+    sim.propose("w3");
+    let beside = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{beside}");
+    sim.ask("1");
+    sim.optimizer.config.child = "w4".into();
+    sim.feed(Input::Timer("nothing".into()));
+    assert_eq!(sim.verdicts(), [("w2", false)]);
+    assert_eq!(sim.state.live, "w4");
+    // It keeps its request, gets no other, and nobody else does the same work.
+    let given = sim.count(&trial);
+    let live = sim.count("/live");
+    sim.ask("2");
+    assert_eq!((sim.count(&trial), sim.count("/live")), (given, live + 1));
+    sim.answer(&trial);
+    let me = |m: &&(String, String, Value)| m.0 == "/me" && m.2["id"] == "1";
+    assert_eq!(sim.sent.iter().filter(me).count(), 1);
+    assert!(!sim.state.group.members.contains_key(&beside));
+    let next = sim.state.trial.as_ref().unwrap();
+    assert_eq!(next.proposed.revision, "w3");
+}
+
+#[test]
 fn a_late_score_does_not_count_for_the_next_trial() {
     let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
     sim.optimizer.config.judge = Some("/judge".into());

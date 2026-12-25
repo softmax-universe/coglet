@@ -458,9 +458,9 @@ impl<P: Promotion> Optimizer<P> {
             .is_some_and(|t| t.stage != Stage::Draining)
         {
             self.verdict(state, false, "the owner installed other code".into(), cx)?;
-            self.end(state, true);
+            // The code on trial did not fail, so it may finish what it has.
+            self.end(state, false);
         }
-        state.trial = None;
         self.go_live(state, child.clone(), "the owner installed it".into(), cx)
     }
 
