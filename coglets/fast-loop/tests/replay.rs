@@ -120,9 +120,12 @@ struct Recorded {
     calls: Vec<Value>,
     hash: String,
 }
-fn replay<E: Engine>(engine: E, frames: &[Frame]) -> Vec<Recorded> {
+fn replay<E: Engine>(
+    engine: E,
+    mut files: BTreeMap<String, Vec<u8>>,
+    frames: &[Frame],
+) -> Vec<Recorded> {
     let code = wasm();
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut recorded = vec![];
     // Module admission is outside each step's deadline, just like the runtime.
     let limits = || Limits {
