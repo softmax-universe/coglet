@@ -30,6 +30,8 @@ use std::sync::{Arc, Mutex};
 
 mod advertise;
 mod kill;
+mod pending;
+use pending::Pending;
 pub use advertise::Advertisement;
 use advertise::advertise;
 use kill::KillInner;
@@ -43,15 +45,6 @@ enum Phase {
     AwaitReply,
     Active,
     Closed,
-}
-
-struct Pending {
-    wire_id: String,
-    coglet: String,
-    op: String,
-    args: Json,
-    corr: String,
-    deadline: u64,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -576,14 +569,14 @@ impl Surface {
             };
             let ok = status == "succeeded";
             let outcome = if ok {
-                json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "result": {}})
+                json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "result": p.result})
             } else {
                 let e = err.unwrap_or_else(|| ApiError::internal("action failed"));
                 json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "error": e.to_json()})
             };
             if ok {
                 self.link()
-                    .validate_output(&p.op, &json!({}))
+                    .validate_output(&p.op, &p.result)
                     .map_err(|e| format!("internal: {e}"))?;
             }
             let retain = self.retain_until(p.deadline, now);
@@ -607,6 +600,21 @@ impl Surface {
             }
         }
         Ok(())
+    }
+
+    /// Commit a backend result; one that violates the output schema fails the action.
+    fn succeed(&mut self, now: u64, id: &str, value: Json, out: &mut Vec<Json>) -> Result<(), String> {
+        let Some(op) = self.pending.get(id).map(|p| p.op.clone()) else {
+            return Ok(());
+        };
+        if self.link().validate_output(&op, &value).is_err() {
+            let e = ApiError::internal("backend result violates schema");
+            return self.finish(now, id, "failed", Some(e), out);
+        }
+        if let Some(p) = self.pending.get_mut(id) {
+            p.result = value;
+        }
+        self.finish(now, id, "succeeded", None, out)
     }
 
     fn fail_status(e: &ApiError) -> &'static str {
@@ -792,6 +800,7 @@ impl Surface {
                 args: args.clone(),
                 corr: corr.into(),
                 deadline,
+                result: json!({}),
             },
         );
         out.push(Self::accept_msg(id, corr, None));
@@ -1072,7 +1081,7 @@ impl Surface {
                         continue;
                     }
                     match result {
-                        Ok(()) => self.finish(now, &id, "succeeded", None, out)?,
+                        Ok(value) => self.succeed(now, &id, value, out)?,
                         Err(e) => {
                             let status = Self::fail_status(&e);
                             self.finish(now, &id, status, Some(e), out)?;
