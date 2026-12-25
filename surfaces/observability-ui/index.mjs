@@ -11,6 +11,12 @@ import { createTable } from './table.mjs';
 
 let instanceSeq = 0;
 
+// The class draws the state, aria-pressed tells it to screen readers.
+function setPressed(button, on) {
+  button.classList.toggle('active', on);
+  button.setAttribute('aria-pressed', String(on));
+}
+
 export function createObservabilityUI(container, options = {}) {
   if (!container) throw new Error('Container element is required');
   const instId = ++instanceSeq;
@@ -53,7 +59,7 @@ export function createObservabilityUI(container, options = {}) {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.stream = key;
-    if (on) b.className = 'active';
+    setPressed(b, on);
     const dot = document.createElement('i');
     dot.style.background = color;
     b.append(dot, document.createTextNode(label));
@@ -65,8 +71,10 @@ export function createObservabilityUI(container, options = {}) {
   lensGroup.className = 'obs-pill-group obs-hide-narrow';
   lensGroup.setAttribute('role', 'group');
   lensGroup.setAttribute('aria-label', 'Load indicator lens');
-  const loadBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'active', textContent: 'Load' });
+  const loadBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load' });
   const pureBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Pure' });
+  setPressed(loadBtn, true);
+  setPressed(pureBtn, false);
   lensGroup.append(loadBtn, pureBtn);
   // The lens only changes load bars, so it shows once the drawn snapshot has load. An inline style, since the
   // class sets `display`; '' leaves the table view and narrow windows to the stylesheet.
@@ -172,10 +180,10 @@ export function createObservabilityUI(container, options = {}) {
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
   for (const [key, b] of streamBtns) {
-    b.addEventListener('click', () => b.classList.toggle('active', canvas.toggleStream(key)));
+    b.addEventListener('click', () => setPressed(b, canvas.toggleStream(key)));
   }
-  loadBtn.addEventListener('click', () => { loadBtn.classList.add('active'); pureBtn.classList.remove('active'); canvas.setLoadLens(true); });
-  pureBtn.addEventListener('click', () => { pureBtn.classList.add('active'); loadBtn.classList.remove('active'); canvas.setLoadLens(false); });
+  loadBtn.addEventListener('click', () => { setPressed(loadBtn, true); setPressed(pureBtn, false); canvas.setLoadLens(true); });
+  pureBtn.addEventListener('click', () => { setPressed(pureBtn, true); setPressed(loadBtn, false); canvas.setLoadLens(false); });
   const find = () => {
     if (!currentModel) return;
     if (showsTable) table.focusFilter(); else panel.openSearch(currentModel);
