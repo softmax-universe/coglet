@@ -1,7 +1,9 @@
 //! What the coglets of a group cannot deal with, and what the group itself cannot:
 //! handled by the policy, or raised further, and the answer brought back.
-use super::{Group, Member, Policy, State, Status, find, guard::GUARDED, read, requests::meant};
-use crate::contract::{self, About, Do, EXCEPTION, Failure, Handling, Outcome};
+use super::{
+    Group, Member, Policy, Served, State, Status, find, guard::GUARDED, read, requests::meant,
+};
+use crate::contract::{self, About, Do, EXCEPTION, Failure, Handling, Outcome, Trouble};
 use crate::step::{Cx, Message, SECOND};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -127,6 +129,26 @@ fn is_lost(name: &str, m: &Member) -> bool {
     }
 }
 
+/// Counts a request as one its member couldn't do. Its end may come much later, or it is
+/// done only because somebody helped, and whoever compares code would see just the others.
+fn needs_help(state: &mut State, job: Option<u64>) {
+    let Some(request) = job.and_then(|job| state.requests.get_mut(&job)) else {
+        return;
+    };
+    let Some((name, code)) = request.member.as_ref().filter(|_| !request.helped) else {
+        return;
+    };
+    if state.members.get(name).is_some_and(|m| m.have == *code) {
+        state.served.push(Served {
+            code: code.clone(),
+            given_at: request.given_at,
+            request: request.body.clone(),
+            answer: None,
+        });
+        request.helped = true;
+    }
+}
+
 impl<P: Policy> Group<P> {
     /// A message about an exception, from above or from a coglet of this group.
     pub(super) fn exception(&self, state: &mut State, m: Message, cx: &mut Cx) {
@@ -220,8 +242,12 @@ impl<P: Policy> Group<P> {
         if let Some(raised) = same.and_then(|(key, ..)| state.raised.get_mut(key)) {
             // It got stuck where the last one did.
             raised.source = source;
+            let ours = raised.ours.is_some();
             if let Some(result) = &raised.answer {
                 answer(cx, &m.from, id, result);
+            }
+            if read.kind == Trouble::Stuck && !ours {
+                needs_help(state, job);
             }
             return;
         }
@@ -243,11 +269,25 @@ impl<P: Policy> Group<P> {
             let result = json!(Outcome::Ok(handling));
             Some(Ours { since, at, result })
         });
+        if let (Some(name), Some(key), Trouble::Stuck) = (&member, job, read.kind)
+            && ours.is_none()
+            && self.is_open_to_others(state, name)
+        {
+            // It can't do it, also not with new tries. Another member may, with tries of its
+            // own, so no need to ask anybody.
+            if let Some(request) = state.requests.get_mut(&key) {
+                request.handled.remove(&Trouble::Stuck);
+            }
+            return self.take_back(state, |k, _| k == key, cx);
+        }
         if ours.is_none() && self.config.raise_to.is_none() {
             return refuse(cx, &m.from, id, "unavailable", "nobody to ask");
         }
         if state.bytes() + super::bytes(&body) > self.config.max_bytes {
             return refuse(cx, &m.from, id, "resource_exhausted", "too much is open");
+        }
+        if read.kind == Trouble::Stuck && ours.is_none() {
+            needs_help(state, job);
         }
         raise(state, body, source, ours);
     }

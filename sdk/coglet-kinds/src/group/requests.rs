@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(super) struct Request {
+pub(crate) struct Request {
     pub(super) from: String,
     pub(super) id: String,
     pub(super) kind: String,
@@ -19,14 +19,14 @@ pub(super) struct Request {
     /// How many exceptions of a kind the policy has answered.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) handled: BTreeMap<contract::Trouble, usize>,
-    pub(super) given_at: u64,
+    pub(crate) given_at: u64,
     /// Its member has to hear it once more: an event was dropped there that may have
     /// been about it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) again: bool,
     /// Its member has said something about it since it was told, so it can work on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) heard: bool,
+    pub(crate) heard: bool,
     /// How often its member has heard it once more.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) repeats: u32,
@@ -37,6 +37,9 @@ pub(super) struct Request {
     /// that a late answer of an earlier one ends nothing, also if it comes back there.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) moves: u32,
+    /// Its member got stuck on it and needed somebody's help. That is its result.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) helped: bool,
     /// Path and id of the member it was taken from, which may still work on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) had: Option<(String, String)>,
@@ -88,17 +91,18 @@ impl Request {
 }
 
 impl State {
-    /// Has the requests this member got since then handed out once more. A member
-    /// that still works on one ignores the repetition.
-    pub(crate) fn repeat(&mut self, name: &str, since: u64) {
+    /// Has these requests of a member handed out once more. A member that still works on
+    /// one ignores the repetition.
+    pub(crate) fn repeat(&mut self, name: &str, which: impl Fn(&Request) -> bool) {
         let member = self.members.get(name);
         let had = member.map(|m| (m.path.clone(), m.coglet.clone()));
         for r in self.requests.values_mut() {
-            if r.is_with(name) && r.given_at >= since {
+            if r.is_with(name) && which(r) {
                 r.member = None;
                 r.had.clone_from(&had);
                 r.again = false;
                 r.heard = false;
+                r.helped = false;
                 r.repeats = 0;
                 r.attempts = r.attempts.saturating_sub(1);
             }
@@ -193,6 +197,22 @@ impl<P: Policy> Group<P> {
         }
     }
 
+    /// Tells a member now, and not when somebody else gets them, which requests were taken
+    /// from it: nobody else may be there to get them.
+    pub(crate) fn let_go(&self, state: &mut State, name: &str, cx: &mut Cx) {
+        let Some(member) = state.members.get(name) else {
+            return;
+        };
+        let its = |r: &&mut Request| r.had.as_ref().is_some_and(|(_, id)| *id == member.coglet);
+        let taken = state.requests.iter_mut().filter(|(_, r)| its(r));
+        for (key, request) in taken {
+            request.had = None;
+            if matches!(member.status, Status::Up | Status::Starting) {
+                self.cancel(&request.name(*key), &member.path, true, cx);
+            }
+        }
+    }
+
     /// Has a member end a request that is no longer its own.
     pub(super) fn cancel(&self, id: &str, path: &str, moved: bool, cx: &mut Cx) {
         if let Some((kind, body)) = self.contract.cancel(id, moved) {
@@ -216,7 +236,7 @@ impl<P: Policy> Group<P> {
             let Some((_, code)) = r.member.as_ref().filter(|(n, _)| n == name) else {
                 continue;
             };
-            if have.as_ref() == Some(code) {
+            if have.as_ref() == Some(code) && !r.helped {
                 state.served.push(Served {
                     code: code.clone(),
                     given_at: r.given_at,
@@ -250,7 +270,8 @@ impl<P: Policy> Group<P> {
                 request.heard = false;
                 request.repeats = 0;
                 request.had = member.map(|m| (m.path.clone(), m.coglet.clone()));
-                if member.is_none_or(|m| m.have == code) {
+                let counted = std::mem::take(&mut request.helped);
+                if !counted && member.is_none_or(|m| m.have == code) {
                     served.push(Served {
                         code,
                         given_at: request.given_at,

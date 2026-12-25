@@ -10,6 +10,8 @@ struct Sim {
     state: State,
     now: u64,
     faults: u64,
+    /// Whether nobody answers whether it is there.
+    deaf: bool,
     sent: Vec<(String, String, Value)>,
 }
 impl Sim {
@@ -21,6 +23,7 @@ impl Sim {
             state: State::default(),
             now: SECOND,
             faults: 0,
+            deaf: false,
             sent: Vec::new(),
         };
         sim.feed(Input::Timer("nothing".into()));
@@ -35,7 +38,17 @@ impl Sim {
             self.optimizer.handle(state, input, &mut cx).unwrap();
             for effect in cx.effects {
                 match effect {
-                    Effect::Send(s) => self.sent.push((s.to, s.kind, s.body)),
+                    Effect::Send(s) => {
+                        if s.kind == PING && !self.deaf {
+                            inputs.push_back(Input::Message(Message {
+                                from: s.to.clone(),
+                                from_id: s.to.trim_start_matches('/').into(),
+                                kind: PONG.into(),
+                                body: s.body.clone(),
+                            }));
+                        }
+                        self.sent.push((s.to, s.kind, s.body));
+                    }
                     Effect::Call {
                         tag,
                         capability,
@@ -173,9 +186,33 @@ fn a_rollback_to_the_code_on_trial_ends_the_trial() {
     sim.propose("w1");
     sim.ask("2");
     sim.fault("live", "w2", "e");
+    sim.fault("live", "w2", "e");
     assert_eq!(sim.state.live, "w1");
     assert_eq!(sim.verdicts(), [("w1", true)]);
     assert!(sim.state.trial.is_none());
+}
+
+#[test]
+fn code_that_did_well_on_trial_outlives_a_chance_failure() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"samples": 1, "margin": -2000}));
+    sim.ask("1");
+    sim.answer("/live");
+    sim.propose("w2");
+    for n in 2..200 {
+        sim.ask(&n.to_string());
+        let member = sim.sent.last().unwrap().0.clone();
+        sim.answer(&member);
+        if !sim.verdicts().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.verdicts(), [("w2", true)]);
+    assert_eq!(sim.state.group.members[LIVE].good.as_deref(), Some("w1"));
+    sim.fault("live", "w2", "e");
+    assert_eq!(sim.state.live, "w2");
+    // The same event again is no chance.
+    sim.fault("live", "w2", "e");
+    assert_eq!(sim.state.live, "w1");
 }
 
 #[test]
@@ -234,6 +271,149 @@ fn a_trial_does_not_use_up_the_only_attempt() {
     sim.fault(&trial, "w2", "e");
     assert_eq!(sim.verdicts(), [("w2", false)]);
     assert_eq!((sim.count("/live"), sim.count("/me")), (1, 0));
+}
+
+#[test]
+fn a_trial_that_fails_goes_on_with_what_it_works_on() {
+    let recovery = json!({"share": 1000, "recovery": {"capacity": 2}});
+    let mut sim = Sim::new(&WORKER, "w1", recovery);
+    sim.propose("w2");
+    let name = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{name}");
+    sim.ask("1");
+    let id = sim.sent.iter().find(|m| m.0 == trial).unwrap().2["id"].clone();
+    sim.message(&trial, "worker.progress", json!({"id": id, "update": {}}));
+    sim.ask("2");
+    assert_eq!((sim.count(&trial), sim.count("/live")), (2, 0));
+    sim.fault(&name, "w2", "e");
+    assert_eq!(sim.verdicts(), [("w2", false)]);
+    // Only what it has said nothing about goes to the live code.
+    let live = sim
+        .sent
+        .iter()
+        .filter(|m| m.0 == "/live" && m.1 == "worker.job");
+    assert_eq!(live.count(), 1);
+    assert!(sim.state.group.members.contains_key(&name));
+    let done = json!({"id": id, "result": {"ok": 1}});
+    sim.message(&trial, "worker.done", done);
+    let done = sim.sent.iter().filter(|m| m.1 == "worker.done");
+    assert_eq!(done.map(|m| m.2["id"].clone()).collect::<Vec<_>>(), ["1"]);
+    assert!(!sim.state.group.members.contains_key(&name));
+}
+
+#[test]
+fn what_nobody_in_a_trial_could_do_goes_to_the_live_code() {
+    let recovery = json!({"share": 1000, "recovery": {"attempts": 1}});
+    let mut sim = Sim::new(&WORKER, "w1", recovery);
+    sim.propose("w2");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{trial}");
+    let error = |code: &str| json!({"error": {"code": code, "message": "", "retryable": false}});
+    for (id, code, live) in [("1", "unavailable", 1), ("2", "failed", 1)] {
+        sim.ask(id);
+        let last = sim.sent.iter().rev().find(|m| m.0 == trial).unwrap();
+        let body = json!({"id": last.2["id"], "result": error(code)});
+        sim.message(&trial, "worker.done", body);
+        assert_eq!(sim.count("/live"), live);
+    }
+    let done = sim.sent.iter().filter(|m| m.1 == "worker.done");
+    assert_eq!(done.map(|m| m.2["id"].clone()).collect::<Vec<_>>(), ["2"]);
+    assert_eq!(sim.state.trial.as_ref().unwrap().trial.count, 2);
+}
+
+#[test]
+fn a_request_that_gets_stuck_counts_once_as_a_failure() {
+    let policy = json!({"share": 1000, "recovery": {"retries_us": {"stuck": [0]}}});
+    let mut sim = Sim::new(&WORKER, "w1", policy);
+    sim.optimizer.config.raise_to = Some("/above".into());
+    sim.propose("w2");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{trial}");
+    let count = |sim: &Sim| {
+        let t = sim.state.trial.as_ref().unwrap();
+        [t.live, t.trial].map(|tally| (tally.count, tally.score))
+    };
+    let stuck = |sim: &mut Sim, member: &str, id: &str, kind: &str| {
+        let job = sim.sent.iter().rev();
+        let mut job = job.filter(|m| m.0 == member && m.1 == "worker.job");
+        let job = job.next().unwrap().2["id"].clone();
+        let body = json!({"id": id, "about": {"job": job}, "kind": kind, "message": id});
+        sim.message(member, "exception.raised", body);
+    };
+    sim.ask("1");
+    stuck(&mut sim, &trial, "a", "question");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0); 2], 0));
+    // It has the same tries as the live code.
+    stuck(&mut sim, &trial, "b", "stuck");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0); 2], 0));
+    sim.feed(Input::Timer("nothing".into()));
+    // The live code gets it, and nobody is asked.
+    stuck(&mut sim, &trial, "f", "stuck");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0), (1, 0)], 1));
+    let last = sim.sent.iter().rev().find(|m| m.0 == trial);
+    assert_eq!(last.unwrap().1, "worker.cancel");
+    // The policy has it try again before anybody has to help.
+    stuck(&mut sim, "/live", "c", "stuck");
+    assert_eq!(count(&sim), [(0, 0), (1, 0)]);
+    stuck(&mut sim, "/live", "d", "stuck");
+    stuck(&mut sim, "/live", "e", "stuck");
+    assert_eq!(count(&sim), [(1, 0), (1, 0)]);
+    sim.answer("/live");
+    assert_eq!(count(&sim), [(1, 0), (1, 0)]);
+    sim.ask("2");
+    sim.answer(&trial);
+    assert_eq!(count(&sim), [(1, 0), (2, 1000)]);
+}
+
+#[test]
+fn a_trial_ends_also_if_the_live_code_can_take_nothing_from_it() {
+    for unavailable in [false, true] {
+        let policy = json!({"share": 1000, "samples": 1, "margin": 1});
+        let mut sim = Sim::new(&WORKER, "missing", policy);
+        sim.propose("w2");
+        sim.propose("w3");
+        let beside = |sim: &Sim| sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+        let trial = beside(&sim);
+        sim.ask("1");
+        if unavailable {
+            let path = format!("/{trial}");
+            let last = sim.sent.iter().rev().find(|m| m.0 == path).unwrap();
+            let failure = json!({"code": "unavailable", "message": "", "retryable": false});
+            let body = json!({"id": last.2["id"], "result": {"error": failure}});
+            sim.message(&path, "worker.done", body);
+            // Nobody else can do it either.
+            assert_eq!(sim.count("/me"), 1);
+        } else {
+            sim.fault(&trial, "w2", "event");
+        }
+        sim.feed(Input::Timer("nothing".into()));
+        assert_eq!(sim.verdicts(), [("w2", false)]);
+        assert_ne!(beside(&sim), trial, "the next one began");
+    }
+}
+
+#[test]
+fn a_trial_that_never_answers_holds_up_no_other() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
+    sim.propose("w2");
+    sim.propose("w3");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    sim.deaf = true;
+    sim.fault(&trial, "w2", "event");
+    let every = sim.optimizer.config.heartbeat_us;
+    for n in 1..=PINGS {
+        assert_eq!(
+            sim.state.trial.as_ref().unwrap().beside.as_ref(),
+            Some(&trial),
+            "{n}"
+        );
+        sim.now += every;
+        sim.feed(Input::Timer("nothing".into()));
+    }
+    assert_ne!(
+        sim.state.trial.as_ref().unwrap().beside.as_ref(),
+        Some(&trial)
+    );
 }
 
 #[test]

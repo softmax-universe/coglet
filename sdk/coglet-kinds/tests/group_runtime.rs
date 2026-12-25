@@ -135,7 +135,9 @@ fn bad_code_is_rolled_back_and_the_request_survives() {
             answer(&host, "2").unwrap()["ok"],
             json!({"by": "one", "done": 2, "spec": "job"})
         );
-        assert_eq!(host.faults, [("/lane/a".to_owned(), "w2".to_owned())]);
+        // Once can be chance.
+        let fault = ("/lane/a".to_owned(), "w2".to_owned());
+        assert_eq!(host.faults, [fault.clone(), fault]);
         // The next revision is installed on the running member.
         host.set_code(&id, "g3");
         job(&mut host, "3", json!("job"));
@@ -338,7 +340,12 @@ fn a_group_brings_back_every_coglet_it_guards() {
         finish(&mut host, &["3"]);
         let by = json!({"by": "one", "done": 2, "spec": "job"});
         assert_eq!(answer(&host, "3").unwrap()["ok"], by);
-        let expected = [("/notes", "w1"), ("/notes", "w1"), ("/desk", "w2")];
+        let expected = [
+            ("/notes", "w1"),
+            ("/notes", "w1"),
+            ("/desk", "w2"),
+            ("/desk", "w2"),
+        ];
         let expected = expected.map(|(path, code)| (path.to_owned(), code.to_owned()));
         assert_eq!(host.faults, expected);
     });

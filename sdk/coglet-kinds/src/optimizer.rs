@@ -5,8 +5,14 @@
 //! tried beside the live coglet, on a share of the requests. Code with a history
 //! or a connection to the outside is tried in place, because a second coglet would
 //! not have either: the live coglet is measured, gets the new code, and is measured
-//! again. A trial that fails once is over, and its requests go to the live code.
-//! Its answers are real ones: when it answers with an error, that is the answer.
+//! again. A trial that fails once is over: it gets nothing more, what it has said
+//! nothing about goes to the live code, and it finishes the rest if it can go on.
+//! Whoever serves requests below it goes on too, and nobody else could tell them to stop.
+//! So it is stopped only once it has heard what was taken from it.
+//! Its answers are real ones: when it answers with an error, that is the answer. Only
+//! `unavailable` says that nobody there could do it, so the live code gets that request.
+//! So does it when the trial says that it is stuck. If the live code says so, somebody
+//! has to help, and the request counts as a failure at once like those of the trial.
 //!
 //! [`Optimizer`] keeps the books, and a [`Promotion`] decides. Restarts and
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
@@ -17,7 +23,7 @@ use crate::contract::{
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
 use crate::group::{Status, Trouble, Wanted};
 use crate::panel::Panel;
-use crate::step::{Coglet, Cx, Input, Message, ReadCode, SECOND, code_json};
+use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -29,6 +35,10 @@ mod panel;
 pub const CONFIG_PATH: &str = "/code/optimizer.json";
 /// The member every request can go to.
 const LIVE: &str = "live";
+/// Id of the question whether a trial that is over has heard everything.
+const HEARD: &str = "heard";
+/// How often to ask that.
+const PINGS: u32 = 5;
 const MAX_WAITING: usize = 16;
 /// Answers a judge may owe a score before further ones are not sent to it.
 const MAX_UNSCORED: usize = 64;
@@ -281,6 +291,10 @@ impl<P: Policy> Policy for Split<P> {
         members.iter().position(|m| *m == LIVE)
     }
     fn recover(&self, failure: &Trouble<'_>) -> Recovery {
+        // The trial is over, so its code must not run again.
+        if self.unproven && failure.good.is_some() {
+            return Recovery::RollBack;
+        }
         self.inner.recover(failure)
     }
     fn proof(&self) -> u32 {
@@ -334,6 +348,15 @@ struct Trial {
     alone: bool,
     live: Tally,
     trial: Tally,
+    /// When it was last asked whether it has heard everything, once it has nothing left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asked: Option<u64>,
+    /// How often it was asked. One that never answers can't hold up the next trial.
+    #[serde(default)]
+    pings: u32,
+    /// It has, also what was taken from it, so it can be stopped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    heard: bool,
 }
 
 /// An answer the judge has not scored yet.
@@ -378,6 +401,14 @@ impl<P: Promotion + DeserializeOwned> Coglet for Optimizer<P> {
             Input::Message(m) if m.kind == "optimizer.propose" => self.propose(state, m, cx)?,
             Input::Message(m) if judge(&m.from) && JUDGE.role(&m.kind) == Some(Role::Close) => {
                 scored(state, &m.body, cx);
+            }
+            Input::Message(m) if m.kind == PONG && m.body["id"] == HEARD => {
+                let name = state.trial.as_ref().and_then(|t| t.beside.as_ref());
+                let member = name.and_then(|name| state.group.members.get(name));
+                let from_trial = member.is_some_and(|x| x.path == m.from);
+                if let Some(t) = state.trial.as_mut().filter(|_| from_trial) {
+                    t.heard = true;
+                }
             }
             Input::Undelivered { to, body, .. } if judge(&to) => {
                 state
@@ -568,9 +599,26 @@ impl<P: Promotion> Optimizer<P> {
                         .and_then(|m| m.failed.as_ref())
                         .is_some_and(|(code, at)| code == revision && *at >= t.since));
             if t.stage == Stage::Draining {
-                let name = t.beside.as_deref().unwrap_or_default();
-                if failed || !self.group(state).is_busy(&state.group, name, cx.now) {
+                let name = &t.beside.clone().unwrap_or_default();
+                self.group(state).let_go(&mut state.group, name, cx);
+                let member = state.group.members.get(name);
+                // The live coglet may have given that code up. This one goes on with it.
+                let over = member.is_none_or(|m| m.status == Status::GivenUp);
+                let busy = self.group(state).is_busy(&state.group, name, cx.now);
+                let path = member.map(|m| m.path.clone()).unwrap_or_default();
+                let every = self.config.heartbeat_us;
+                let waited = |at: u64| cx.now.saturating_sub(at) >= every;
+                let deaf = t.pings >= PINGS && t.asked.is_some_and(waited);
+                if over || (!busy && (t.heard || deaf || path.is_empty())) {
                     state.trial = None;
+                } else if let Some(t) = &mut state.trial {
+                    if busy {
+                        (t.asked, t.pings, t.heard) = (None, 0, false);
+                    } else if t.asked.is_none_or(waited) {
+                        t.asked = Some(cx.now);
+                        t.pings += 1;
+                        cx.send(&path, PING, json!({"id": HEARD}));
+                    }
                 }
             } else if failed {
                 self.verdict(state, false, "it failed".into(), cx)?;
@@ -632,6 +680,9 @@ impl<P: Promotion> Optimizer<P> {
             alone: given_up(state),
             live: Tally::default(),
             trial: Tally::default(),
+            asked: None,
+            pings: 0,
+            heard: false,
         });
         if already {
             self.verdict(state, true, "it is the live code".into(), cx)?;
@@ -693,7 +744,7 @@ impl<P: Promotion> Optimizer<P> {
         cx.tell(from, &Proposal::Verdict { id, result })
     }
 
-    /// Ends a trial after its verdict. Code that failed gets no time to finish.
+    /// Ends a trial after its verdict. One beside the live coglet finishes what it has.
     fn end(&self, state: &mut State, failed: bool) {
         state.unscored.clear();
         let Some(t) = &mut state.trial else {
@@ -708,9 +759,13 @@ impl<P: Promotion> Optimizer<P> {
                 live.good = Some(state.live.clone());
             }
             // Whatever the code on trial left lying.
-            state.group.repeat(LIVE, t.since);
+            let since = t.since;
+            state.group.repeat(LIVE, |r| r.given_at >= since);
         }
-        if in_place || failed {
+        if let (Some(name), true) = (&t.beside, failed) {
+            state.group.repeat(name, |r| !r.heard);
+        }
+        if in_place {
             state.trial = None;
         }
     }

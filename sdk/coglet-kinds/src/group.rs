@@ -114,6 +114,9 @@ pub struct Member {
     pub want: String,
     pub have: String,
     pub good: Option<String>,
+    /// It was lent the code of another member and has proved none since.
+    #[serde(default)]
+    lent: bool,
     proved: u32,
     tries: u32,
     unanswered: u32,
@@ -124,6 +127,9 @@ pub struct Member {
     /// The code that failed last, and when. A replacement keeps it.
     pub(crate) failed: Option<(String, u64)>,
     failures: Vec<u64>,
+    /// When its code was taken back. The failures until then were not of the code since.
+    #[serde(default)]
+    back: u64,
     replacements: Vec<u64>,
     /// Only of a guarded coglet: somebody stopped it, so it is not asked anything.
     #[serde(default)]
@@ -192,7 +198,7 @@ pub struct State {
     pub(crate) served: Vec<Served>,
 }
 
-/// A request a member answered or lost.
+/// A request a member answered, lost, or got stuck on.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Served {
     /// The code it had when it got the request. If that changed since, an answer
@@ -247,6 +253,18 @@ impl<P: Policy> Group<P> {
         let late = |at: u64| now.saturating_sub(at) > self.config.policy.patience();
         let mut its = state.requests.iter().filter(|(_, r)| r.is_with(name));
         its.any(|(key, r)| !waiting.contains(key) || !late(r.given_at))
+    }
+
+    /// Whether what this member can't do is no answer yet, as there is another one that
+    /// counts and may do it.
+    fn is_open_to_others(&self, state: &State, name: &str) -> bool {
+        let counts = |name: &str| self.config.policy.counts(name);
+        let may = |m: &Member| match m.status {
+            Status::GivenUp => false,
+            Status::Creating => !state.rejected.contains(&m.want),
+            _ => true,
+        };
+        !counts(name) && state.members.iter().any(|(n, m)| counts(n) && may(m))
     }
 
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
@@ -358,6 +376,7 @@ impl<P: Policy> Group<P> {
             };
             if member.want != w.revision && !state.rejected.contains(&w.revision) {
                 member.want.clone_from(&w.revision);
+                member.lent = false;
                 if member.status == Status::GivenUp {
                     member.status = Status::Starting;
                     member.failures.clear();
@@ -403,6 +422,9 @@ impl<P: Policy> Group<P> {
             return self.exception(state, m, cx);
         }
         // A guarded coglet may ask for work like any other caller.
+        let from = |(_, x): &(&String, &Member)| x.path == m.from;
+        let from = state.members.iter().find(from);
+        let others_may = from.is_some_and(|(name, _)| self.is_open_to_others(state, name));
         let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
         if m.kind == PONG {
             if let Some((_, member)) = member {
@@ -429,6 +451,12 @@ impl<P: Policy> Group<P> {
             let Some(request) = request else {
                 return cx.log(format!("{} from {name} matches no request", m.kind));
             };
+            // Nobody there could do it, which this member does not decide.
+            let nobody = m.body["result"]["error"]["code"] == "unavailable";
+            if role == Some(Role::Close) && nobody && others_may {
+                let name = name.clone();
+                return self.take_back(state, |k, r| k == key && r.is_with(&name), cx);
+            }
             let mut body = m.body;
             body["id"] = request.id.as_str().into();
             let answer = (role == Some(Role::Close)).then(|| body.clone());
@@ -444,15 +472,18 @@ impl<P: Policy> Group<P> {
                 }
                 let code = request.member.map(|(_, code)| code);
                 if let Some(code) = code.filter(|code| *code == member.have) {
-                    state.served.push(Served {
-                        code,
-                        given_at: request.given_at,
-                        request: request.body,
-                        answer,
-                    });
+                    if !request.helped {
+                        state.served.push(Served {
+                            code,
+                            given_at: request.given_at,
+                            request: request.body,
+                            answer,
+                        });
+                    }
                     member.proved += 1;
                     if member.proved >= self.config.policy.proof() {
                         member.good = Some(member.have.clone());
+                        member.lent = false;
                     }
                 }
             }
@@ -491,6 +522,7 @@ impl<P: Policy> Group<P> {
                     repeats: 0,
                     told: false,
                     moves: 0,
+                    helped: false,
                     had: None,
                 };
                 state.requests.insert(state.next, request);
@@ -527,8 +559,25 @@ impl<P: Policy> Group<P> {
             guard(state, &fault.coglet, "");
         }
         let name = name.unwrap_or_else(|| format!("{GUARDED}{}", fault.coglet));
+        // What another member had before this code, if this one has proved none yet and no
+        // other one has proved this code.
+        let same = |m: &&Member| {
+            let failed = m.failed.as_ref().map(|(code, _)| code);
+            [Some(&m.have), Some(&m.want), failed].contains(&Some(&fault.revision))
+        };
+        let others = state.members.values().filter(same);
+        let others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
+        let known = match others.contains(&fault.revision) {
+            true => None,
+            false => others.into_iter().find(|g| !state.rejected.contains(g)),
+        };
         let member = find(&name, &mut state.members, &mut state.guarded);
         let member = member.expect("found or added above");
+        // Once only, or code that the host refuses would be lent again and again.
+        if !guarded && member.good.is_none() && !member.lent {
+            member.lent = known.is_some();
+            member.good = known;
+        }
         let event_failures = match &member.fault {
             Some((id, _, _)) if *id == fault.fault_id => return,
             Some((_, event, n)) if *event == fault.event_id => n + 1,
@@ -564,7 +613,7 @@ impl<P: Policy> Group<P> {
             fault: &fault,
             good: member.good.as_deref().filter(|g| *g != fault.revision),
             event_failures,
-            failures: &member.failures,
+            failures: &member.failures[member.failures.partition_point(|at| *at <= member.back)..],
             replacements: &member.replacements,
             now: cx.now,
         });
@@ -585,6 +634,7 @@ impl<P: Policy> Group<P> {
                 if let Some(good) = member.good.clone() {
                     state.rejected.insert(fault.revision);
                     member.want = good;
+                    member.back = cx.now;
                 }
                 member.owed = Some(Owed::new(event_id, true));
                 bring_back(&name, member, cx);

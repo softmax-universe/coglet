@@ -138,10 +138,10 @@ fn a_trial_that_crashes_costs_no_request() {
             (&verdict["promoted"], &verdict["reason"]),
             (&json!(false), &json!("it failed"))
         );
-        assert_eq!(host.faults.len(), 1);
-        assert_eq!(host.faults[0].1, "w2");
         assert_eq!(jobs(&mut host, "b", 5, "job")[4]["ok"]["by"], "one");
-        assert_eq!(host.faults.len(), 1);
+        // The trial is brought back to finish what it has, and meets the job once more.
+        assert!((1..=2).contains(&host.faults.len()), "{:?}", host.faults);
+        assert!(host.faults.iter().all(|(_, code)| code == "w2"));
     }
 }
 
@@ -293,7 +293,7 @@ fn optimizer_and_group_bring_each_other_back() {
         host.set_code(&group, "g3");
         assert_eq!(jobs(&mut host, "c", 1, "job")[0]["ok"]["by"], "one");
         let failed: Vec<_> = host.faults.iter().map(|(_, r)| r.as_str()).collect();
-        assert_eq!(failed, ["o2", "g3"]);
+        assert_eq!(failed, ["o2", "o2", "g3"]);
 
         if restarts {
             continue; // As above.

@@ -301,13 +301,13 @@ fn one_that_never_arrives_keeps_no_other_back() {
     assert_eq!(host.sent().1, ["2"]);
     // Its outcome gets lost.
     host.message("x.y", "3").unwrap();
-    host.now = 2 * LOST_AFTER + 1;
+    host.now = 11 * LOST_AFTER + 1;
     host.message("x.y", "4").unwrap();
     assert_eq!(host.sent().1, ["3"]);
 }
 
 #[test]
-fn a_path_closed_for_a_day_is_tried_once_a_minute() {
+fn a_path_closed_for_a_day_is_tried_once_a_second() {
     let mut host = Fake::default();
     host.message("x.y", "1").unwrap();
     host.message("x.y", "2").unwrap();
