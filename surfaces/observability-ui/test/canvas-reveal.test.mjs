@@ -99,7 +99,7 @@ test('an off-screen card, or one under the details, is panned into view at the s
 test('a card already in view, or filling all of it, leaves the camera where it is', async () => {
   const { canvas, zoomTo, place, viaTable } = setup();
   zoomTo(1);
-  place(ID, 100, 100);
+  place(ID, 20, 100); // a wide card: further right it would be under the details
   let before = canvas.getCamera();
   await viaTable(ID);
   assert.deepEqual(canvas.getCamera(), before);
