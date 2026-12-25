@@ -53,12 +53,12 @@ mod guest_read_service;
 mod guest_read_tests;
 mod supervisor_reads;
 mod taint_gate;
-pub use taint_gate::SessionTaintPolicy;
 use crate::{EffectLedger, Result, Snapshot, StepHost, cbor, digest, profile_value, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
+pub use taint_gate::SessionTaintPolicy;
 
 mod work_retirement;
 pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};

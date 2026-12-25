@@ -12,9 +12,7 @@
 //! Taint and approvals live in this process only. A host that reopens a journal
 //! must restore labels with `record_sensitive_read` before it attaches a session.
 use super::*;
-use crate::session_taint::{
-    AuditEvent, AuditJournal, Call, InterceptError, SessionTaint, Sink,
-};
+use crate::session_taint::{AuditEvent, AuditJournal, Call, InterceptError, SessionTaint, Sink};
 use std::collections::BTreeSet;
 
 pub(super) const REFUSED: &str = "permission_denied: session taint refused external dispatch";

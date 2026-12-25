@@ -129,6 +129,7 @@ pub use execution::guest_read_return::{
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 
+pub use execution::SessionTaintPolicy;
 #[cfg(feature = "portable-engine")]
 pub use execution::portable_engine::PortableEngine;
 pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
@@ -136,7 +137,6 @@ pub use execution::{
     CheckpointChange, Engine, EngineReport, GatewayOriginPin, HostedDispatch, MockEngine, Runtime,
     RuntimeService,
 };
-pub use execution::SessionTaintPolicy;
 pub use execution::{ClockMode, RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 /// Encoded trusted-local Work recovery file/frame ceiling. Full original signed
