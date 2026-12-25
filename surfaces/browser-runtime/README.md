@@ -190,6 +190,10 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
+- **For a Primer**, the book at `daveey-dev/primer`, the same cogent also keeps what its reader
+  did and its own notes, and writes changes to the book, when the Primer's server asks it.
+  `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
+  registered with `--steps`. A cogent without a Primer has nothing of this.
   From the Softmax extension it can hand over whole tasks in Chrome, as
   `guests/cogent_chrome.md` tells it to. `guests/babybear.rs` passes those on: the
   question comes with `chrome`, the page gets `{"chrome_task": {"id", "task"}}`, and submits
