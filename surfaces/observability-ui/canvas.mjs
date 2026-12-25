@@ -406,6 +406,32 @@ export function createCanvas(rootEl, instId, callbacks) {
     applyCamera();
   }
 
+  /** Brings the one selected card into view when the map is shown; other selections leave the camera alone. */
+  function revealSelected() {
+    const [id] = selectedIds;
+    const n = model.nodes.get(id); // a paused table can select a card the map does not have yet
+    if (selectedIds.size !== 1 || !n) return;
+    // Cards in a compact container are drawn from 225% on; cards deeper in a top container only when zoomed in
+    // enough to take the pointer.
+    const compact = !!model.nodes.get(n.parentId)?._lod2Container;
+    let top = n;
+    while (top.depth > 1 && model.nodes.has(top.parentId)) top = model.nodes.get(top.parentId);
+    const folded = compact ? cam.z < 2.25
+      : top !== n && top.kind !== 'external' && top.kind !== 'substrate' && insides(cam.z) <= 0.45;
+    if (folded) {
+      showsWhole = false;
+      // The zoom that select() goes to, but never one that leaves the card undrawn.
+      fitBox(n.x, n.y, n.w, n.h, 48, false, true, compact ? 2.25 : 1.5);
+      const z = compact ? 2.25 : 0.62;
+      if (cam.z < z) { cam = { x: 12 - n.x * z, y: 48 - n.y * z, z }; applyCamera(); }
+      return;
+    }
+    // A card that fills all the room beside the details is in view as it is.
+    const x = cam.x + n.x * cam.z, y = cam.y + n.y * cam.z;
+    if (x <= 12 && y <= 48 && x + n.w * cam.z >= vp.width - panelWidth() && y + n.h * cam.z >= vp.height) return;
+    revealNode(id);
+  }
+
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
     const side = reservePanel ? panelWidth() : 0;
