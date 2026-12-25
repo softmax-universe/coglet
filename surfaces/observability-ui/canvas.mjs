@@ -713,6 +713,21 @@ export function createCanvas(rootEl, instId, callbacks) {
     cam.z = nextZ;
     scheduleCameraFrame();
   }
+  // Camera moves of the keyboard. Each returns false if there is no map to move.
+  function zoomBy(factor) {
+    if (!model) return false;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    zoomAtPointer({ clientX: vp.left + vp.width / 2, clientY: vp.top + vp.height / 2 }, cam.z * factor);
+    return true;
+  }
+  function panBy(dx, dy) {
+    if (!model) return false;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    markInteracting();
+    cam.x += dx; cam.y += dy;
+    scheduleCameraFrame();
+    return true;
+  }
   const onWheel = (e) => {
     if (!model) return;
     e.preventDefault();
