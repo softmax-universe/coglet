@@ -15,10 +15,12 @@ use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, Role};
 use crate::manage::{Fault, Info, Manage};
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
-use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod guard;
+use guard::{GUARDED, find, guard, one_or_many};
 mod policy;
 pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
@@ -27,9 +29,6 @@ pub const CONFIG_PATH: &str = "/code/group.json";
 const MAX_BACKOFF: u64 = 64 * SECOND;
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
-/// In front of the id of a guarded coglet, where members have their name. A group
-/// that could guard only one kept it under this among the members.
-const GUARDED: &str = "(guarded)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,18 +59,6 @@ pub struct Config<P> {
     #[serde(default, deserialize_with = "one_or_many")]
     pub guards: Vec<String>,
     pub policy: P,
-}
-fn one_or_many<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Guards {
-        Many(Vec<String>),
-        One(Option<String>),
-    }
-    Ok(match Guards::deserialize(from)? {
-        Guards::Many(paths) => paths,
-        Guards::One(path) => path.into_iter().collect(),
-    })
 }
 pub(crate) fn a_mebibyte() -> usize {
     1024 * 1024
@@ -899,38 +886,6 @@ impl<P: Policy> Group<P> {
         state.active = false;
         next_beat(state, self.pace(state, cx.now), cx);
     }
-}
-
-/// A member or, by its id after [`GUARDED`], a guarded coglet.
-fn find<'a>(
-    name: &str,
-    members: &'a mut BTreeMap<String, Member>,
-    guarded: &'a mut BTreeMap<String, Member>,
-) -> Option<&'a mut Member> {
-    match name.strip_prefix(GUARDED) {
-        Some(coglet) => guarded.get_mut(coglet),
-        None => members.get_mut(name),
-    }
-}
-
-/// The guarded coglet with this id, from now on if it was not one yet. An empty path
-/// is not known.
-fn guard<'a>(state: &'a mut State, coglet: &str, path: &str) -> &'a mut Member {
-    // Another one that was there before is gone.
-    let other = |id: &String, m: &Member| id != coglet && m.path == path && !path.is_empty();
-    state.guarded.retain(|id, m| !other(id, m));
-    let member = state
-        .guarded
-        .entry(coglet.to_owned())
-        .or_insert_with(|| Member {
-            status: Status::Up,
-            coglet: coglet.to_owned(),
-            ..Member::default()
-        });
-    if !path.is_empty() {
-        path.clone_into(&mut member.path);
-    }
-    member
 }
 
 fn next_beat(state: &mut State, wait: u64, cx: &mut Cx) {
