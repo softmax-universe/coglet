@@ -520,7 +520,12 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         win.backgroundColor = NSColor(red: 0.031, green: 0.051, blue: 0.067, alpha: 1.0)
         win.contentView = wv
         win.delegate = self
-        win.center()
+        if let name = frameAutosaveName {
+            if !win.setFrameUsingName(name) { win.center() }
+            win.setFrameAutosaveName(name)
+        } else {
+            win.center()
+        }
 
         self.webView = wv
         self.window = win
