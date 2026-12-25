@@ -1,5 +1,6 @@
 use super::*;
 use crate::contract::WORKER;
+use crate::group::host::tag;
 use crate::step::Effect;
 use serde_json::json;
 
@@ -24,10 +25,10 @@ fn message(from: &str, kind: &str, body: Value) -> Input {
         body,
     })
 }
-fn done(tag: &str, result: Value) -> Input {
-    let (step, name) = tag.split_once(':').unwrap();
+fn done(about: &str, result: Value) -> Input {
+    let (step, name) = about.split_once(':').unwrap();
     Input::Outcome {
-        tag: super::tag(step, name, ""),
+        tag: tag(step, name, ""),
         result: Ok(result),
     }
 }
@@ -541,7 +542,7 @@ fn a_coglet_that_cannot_be_read_is_forgotten_and_found_again_at_its_path() {
         cx.effects
     };
     let lost = |id: &str, code: &str| Input::Outcome {
-        tag: super::tag("read", &format!("{GUARDED}{id}"), ""),
+        tag: tag("read", &format!("{GUARDED}{id}"), ""),
         result: Err(Failure {
             code: code.into(),
             message: String::new(),

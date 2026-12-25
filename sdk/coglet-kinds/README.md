@@ -50,6 +50,29 @@ It is asked after every wake, and the answer is committed with the state as
 who may read the coglet sees the panel, so keep secrets out of it. The builders are
 in [`src/panel.rs`](src/panel.rs).
 
+## Raise what a coglet cannot deal with
+
+A coglet that gets stuck does not ask a person. It sends `exception.raised` to its
+supervisor, the coglet that manages it, keeps the job open and goes on when
+`exception.handled` comes. The bodies are `Raised` and `Handling` in
+[`src/contract.rs`](src/contract.rs).
+
+- Repeat it with the same `id` until the answer comes, and send `exception.withdrawn`
+  if the cause is gone. Closing the job ends its exceptions, too. An `id` stands for one
+  question: take a new one for the next, also for another job.
+- A Group answers by its policy (`Policy::handle`) or raises it further to `raise_to`,
+  with the job under the name its own caller gave it, and that caller in `caller`
+  unless it is `raise_to` itself. It repeats that about every ten minutes, so whoever
+  gets it may forget one that has not come for an hour.
+- A Group also raises a member that it gave up and a guarded coglet that it cannot
+  bring back. `retry` has it try again, `give_up` leaves that coglet alone until it gets
+  other code or somebody starts it.
+- A job whose member waits for an answer takes no place of that member and does not run
+  out of time. If another member takes the job over and asks the very same, it gets the
+  answer to the first question, and to nothing else.
+- An error as the result means that nobody decided, such as `unavailable` if there is
+  no `raise_to`. Then the job has to end by itself, or ask again later.
+
 ## Files next to the Wasm
 
 A composite reads these under `/code/`:

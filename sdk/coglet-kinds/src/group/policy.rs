@@ -1,4 +1,5 @@
 //! What a group decides, and the policy it starts with.
+use crate::contract::Handling;
 use crate::manage::Fault;
 use crate::step::SECOND;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,11 @@ pub trait Policy {
     /// Whether a request this member loses has used up an attempt.
     fn counts(&self, _member: &str) -> bool {
         true
+    }
+    /// The answer to an exception a member raised, or `None` to raise it further. Its
+    /// body is that of [`Raised`](crate::contract::Raised).
+    fn handle(&self, _exception: &Value) -> Option<Handling> {
+        None
     }
     /// How long a member may keep a request before it counts as an attempt.
     fn patience(&self) -> u64;
@@ -56,7 +62,7 @@ pub enum Recovery {
     DropEvent,
     /// A new member with fresh state.
     Replace,
-    /// Leave it stopped and tell the listener.
+    /// Leave it stopped and raise it.
     GiveUp,
 }
 

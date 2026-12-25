@@ -89,6 +89,19 @@ pub const AGGREGATOR: Contract = Contract {
         ("aggregate.summary", Role::Notice),
     ],
 };
+/// What a coglet says to its supervisor when something comes up that it cannot deal
+/// with. Every type may speak it besides its own contract, so no coglet declares it.
+/// The supervisor handles an exception or raises it to its own, and the one on top asks
+/// a person. Whoever raised it repeats it until the answer comes, and goes on then.
+pub const EXCEPTION: Contract = Contract {
+    name: "exception",
+    version: 1,
+    messages: &[
+        ("exception.raised", Role::Open),
+        ("exception.withdrawn", Role::Follow),
+        ("exception.handled", Role::Close),
+    ],
+};
 pub const CONTRACTS: [&Contract; 6] = [&ROUTER, &INTERFACE, &WORKER, &STORE, &JUDGE, &AGGREGATOR];
 
 impl Contract {
@@ -233,6 +246,99 @@ pub enum Aggregator {
         stream: String,
         summary: Condensed,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Exception {
+    #[serde(rename = "exception.raised")]
+    Raised(Raised),
+    /// The cause is gone, so nobody has to answer any more.
+    #[serde(rename = "exception.withdrawn")]
+    Withdrawn { id: String },
+    #[serde(rename = "exception.handled")]
+    Handled {
+        id: String,
+        result: Outcome<Handling>,
+    },
+}
+
+/// Something a coglet cannot deal with. A job it is about stays open meanwhile. The id
+/// names one question of this coglet; whoever asks another one takes another id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Raised {
+    pub id: String,
+    pub about: About,
+    /// Who calls the job so, if not the receiver of this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller: Option<String>,
+    pub kind: Trouble,
+    /// What happened, for people.
+    pub message: String,
+    /// What would help, such as the name of a permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<String>,
+    /// Answers to choose from, for `say` of the decision, and the one to prefer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tried: Option<String>,
+    /// When it may work by itself, in microseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum About {
+    /// The id of a request, as the receiver knows it, or else `caller`.
+    Job(String),
+    /// The path of a coglet.
+    Coglet(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trouble {
+    /// A person has to allow something.
+    Permission,
+    /// A login, key or right is missing.
+    Access,
+    /// Tokens, sessions, money or time are used up.
+    Limit,
+    /// Something has to be decided.
+    Question,
+    /// It tried and cannot get further.
+    Stuck,
+    /// A service does not work.
+    Outage,
+    /// A coglet keeps failing.
+    Fault,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handling {
+    #[serde(rename = "do")]
+    pub what: Do,
+    /// For whoever goes on with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
+    /// Who decided.
+    pub by: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Do {
+    /// Go on from here.
+    Continue,
+    /// Try the same once more.
+    Retry,
+    /// End it as failed. A coglet stays down until it gets other code or somebody
+    /// starts it.
+    GiveUp,
 }
 
 /// `items` is how many stream items the content stands for.

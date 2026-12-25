@@ -27,7 +27,8 @@ fn group(members: &[(&str, &str)], policy: Value) -> Code {
         .iter()
         .map(|(n, r)| json!({"name": n, "revision": r}))
         .collect();
-    let config = json!({"members": members, "listener": "/boss", "policy": policy});
+    let config =
+        json!({"members": members, "listener": "/boss", "raise_to": "/boss", "policy": policy});
     Code {
         wasm: group_wasm(),
         files: json!({"contract.json": contract(), "group.json": config}),
@@ -178,7 +179,7 @@ fn a_member_that_keeps_failing_is_replaced_then_given_up() {
     host.until(|h| {
         h.outside
             .iter()
-            .any(|(to, kind, _)| to == "/boss" && kind == "group.gave_up")
+            .any(|(to, kind, _)| to == "/boss" && kind == "exception.raised")
     });
     let paths: Vec<_> = host.faults.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(paths, ["/lane/a", "/lane/a", "/lane/a-1", "/lane/a-1"]);
