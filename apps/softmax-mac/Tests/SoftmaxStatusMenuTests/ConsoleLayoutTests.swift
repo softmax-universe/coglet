@@ -12,7 +12,7 @@ final class ConsoleLayoutTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ConsoleLayoutStore(defaults: defaults)
         func save(_ key: String, _ value: Any) -> Any? {
-            store.handle(["kind": "save", "key": key, "value": value])
+            store.handle(["kind": "save", "key": key, "value": value] as [String: Any])
         }
         XCTAssertNotNil(save("coglet-console-table", "list"))
         XCTAssertNil(save("coglet-console-other", "x"), "unknown key")
