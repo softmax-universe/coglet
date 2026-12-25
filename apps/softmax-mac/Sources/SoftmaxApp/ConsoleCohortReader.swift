@@ -97,7 +97,7 @@ final class ConsoleCohortReader {
 
     /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
     func signIn() {
-        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = tool() else { return }
+        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = cloudflaredPath() else { return }
         // It prints the token: nothing reads or keeps that output.
         let process = Self.command(tool, ["access", "login", Self.cogora])
         process.terminationHandler = { [weak self] ended in
