@@ -194,6 +194,17 @@ export function createObservabilityUI(container, options = {}) {
     table.setPaused(paused);
   });
 
+  // An arrow moves the view its way, so the picture goes the other way.
+  const PAN = 80, ZOOM = 1.25;
+  const cameraKeys = new Map([
+    ['+', () => canvas.zoomBy(ZOOM)],
+    ['-', () => canvas.zoomBy(1 / ZOOM)],
+    ['ArrowLeft', () => canvas.panBy(PAN, 0)],
+    ['ArrowRight', () => canvas.panBy(-PAN, 0)],
+    ['ArrowUp', () => canvas.panBy(0, PAN)],
+    ['ArrowDown', () => canvas.panBy(0, -PAN)],
+  ]);
+
   const onKeyDown = (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target?.tagName === 'SELECT') {
       if (e.key === 'Escape') panel.closeSearch();
