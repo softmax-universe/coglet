@@ -25,6 +25,9 @@ const ACTION_DEADLINE: u64 = 3600 * SECOND;
 /// A message that certainly was not delivered is sent again after 1 s, then 2 s,
 /// up to 64 s apart, for about a day.
 const TRIES: u32 = 1400;
+/// A timer this late does not come any more: whoever watches this coglet had it go on
+/// without the event.
+const LOST_AFTER: u64 = 60 * SECOND;
 /// Deepest message body taken in. The saved state wraps bodies in more levels,
 /// and a state too deep to parse would end the coglet for good.
 const MAX_DEPTH: usize = 64;
@@ -192,6 +195,9 @@ enum Alarm {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Blocked {
     tries: u32,
+    /// When they are sent again.
+    #[serde(default)]
+    due: u64,
     waiting: BTreeMap<u64, Send>,
 }
 
@@ -281,6 +287,7 @@ pub fn run<C: Coglet, H: Host>(
             alarms: &mut saved.alarms,
         };
         desk.release()?;
+        desk.overdue()?;
         for value in deliveries {
             if let Some(input) = desk.receive(&value)? {
                 let mut cx = Cx::at(desk.ctx.logical_time);
@@ -412,13 +419,7 @@ impl<H: Host> Desk<'_, '_, H> {
                 return Ok(match self.alarms.remove(&text(payload, "id")?) {
                     Some(Alarm::Named(name)) => Some(Input::Timer(name)),
                     Some(Alarm::Resend(to)) => {
-                        let blocked = self.blocked.get_mut(&to);
-                        for (n, send) in blocked
-                            .map(|b| std::mem::take(&mut b.waiting))
-                            .unwrap_or_default()
-                        {
-                            self.emit(n, send)?;
-                        }
+                        self.resend(&to)?;
                         None
                     }
                     Some(Alarm::Wake) | None => None,
@@ -501,6 +502,7 @@ impl<H: Host> Desk<'_, '_, H> {
                 if blocked.waiting.is_empty() {
                     let at = self.ctx.logical_time + (SECOND << blocked.tries.min(6));
                     blocked.tries += 1;
+                    blocked.due = at;
                     self.alarm(Alarm::Resend(send.to.clone()), at)?;
                 }
                 let blocked = self.blocked.get_mut(&send.to).expect("made above");
@@ -542,6 +544,30 @@ impl<H: Host> Desk<'_, '_, H> {
             }
             _ => self.emit(n, send),
         }
+    }
+
+    fn resend(&mut self, to: &str) -> Result<(), HostError> {
+        let blocked = self.blocked.get_mut(to);
+        let waiting = blocked.map(|b| std::mem::take(&mut b.waiting));
+        for (n, send) in waiting.unwrap_or_default() {
+            self.emit(n, send)?;
+        }
+        Ok(())
+    }
+
+    /// Sends what still waits for a timer that got lost. Nothing else would, and all that
+    /// is said to that path later waits behind it.
+    fn overdue(&mut self) -> Result<(), HostError> {
+        let now = self.ctx.logical_time;
+        let late = |b: &Blocked| !b.waiting.is_empty() && now > b.due.saturating_add(LOST_AFTER);
+        let late = self.blocked.iter().filter(|(_, b)| late(b));
+        let late: Vec<_> = late.map(|(to, _)| to.clone()).collect();
+        for to in late {
+            self.alarms
+                .retain(|_, alarm| !matches!(alarm, Alarm::Resend(t) if *t == to));
+            self.resend(&to)?;
+        }
+        Ok(())
     }
 
     fn emit(&mut self, n: u64, send: Send) -> Result<(), HostError> {
@@ -625,6 +651,7 @@ mod tests {
         timers: Vec<Value>,
         inbox: u64,
         step: u64,
+        now: u64,
     }
     impl Host for Fake {
         fn call(&mut self, op: coglet_guest_rust::Operation, bytes: &[u8]) -> i32 {
@@ -663,7 +690,8 @@ mod tests {
                 "payload": payload, "correlation_id": "0".repeat(32)});
             let event = json_to_cbor(&event).unwrap().deserialized().unwrap();
             self.step += 1;
-            run::<Echo, _>(&mut Context::new(self, self.step, 0, 0), &[event])
+            let now = self.now;
+            run::<Echo, _>(&mut Context::new(self, self.step, now, 0), &[event])
         }
         fn message(&mut self, kind: &str, payload: &str) -> Result<(), HostError> {
             self.wake(
@@ -828,5 +856,24 @@ mod tests {
         }
         host.message("x.y", "4").unwrap();
         assert_eq!(host.sent().1, ["4"]);
+    }
+
+    #[test]
+    fn a_lost_timer_keeps_no_message_back() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        let (first, _) = host.sent();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        host.answer(&first[0], no);
+        let timer = host.timers.remove(0);
+        host.now = SECOND + LOST_AFTER;
+        host.message("x.y", "2").unwrap();
+        assert!(host.sent().1.is_empty(), "it may still come");
+        host.now += 1;
+        host.message("x.y", "3").unwrap();
+        assert_eq!(host.sent().1, ["1", "2", "3"]);
+        host.wake("runtime.timer", timer).unwrap();
+        assert!(host.sent().1.is_empty(), "each goes out once");
     }
 }
