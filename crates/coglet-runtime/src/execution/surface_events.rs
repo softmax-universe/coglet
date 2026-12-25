@@ -160,7 +160,8 @@ impl RuntimeService {
         }
         let coglet = self.state.runtime.manifest["id"].as_str().unwrap();
         let expires = session.event_lease(coglet, kind, now)?;
-        if let Some(read) = catalog.selected_read(kind, &event["payload"])? {
+        let selected = catalog.selected_read(kind, &event["payload"])?;
+        if let Some(read) = selected {
             if kind == "game.observation"
                 && event["payload"]["grant_epoch"] != session.grant_epoch()
             {
@@ -279,6 +280,10 @@ impl RuntimeService {
         }
         join(&mut next)?;
         check(self)?;
+        self.taint_observation(kind);
+        if let Some(read) = selected {
+            self.taint_observation(read);
+        }
         self.commit_surface_state(next)?;
         #[cfg(feature = "device")]
         if deliver {

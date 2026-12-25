@@ -264,6 +264,16 @@ impl SurfaceSession {
         let id = body["correlation_id"]
             .as_str()
             .ok_or("missing read correlation")?;
+        // Before any path below can expose the value.
+        if body["ok"] == true
+            && let Some(read) = self.reads.get(id)
+            && let Some(service) = &self.service
+        {
+            service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .taint_observation(&read.operation);
+        }
         #[cfg(feature = "native-engine")]
         if let Some((read_id, _)) = self.guest_reads.get(id) {
             let service = self.service.clone().ok_or("no guest read coordinator")?;

@@ -312,7 +312,12 @@ impl RuntimeService {
                     continue;
                 }
             }
-            let bytes = self.prepare_dispatch(session, &id, now)?;
+            let bytes = match self.prepare_dispatch(session, &id, now) {
+                // Hold the queue in call order until the host decides or the
+                // deadline passes; a refusal is not a transport failure.
+                Err(e) if e == super::taint_gate::REFUSED => return Ok(None),
+                bytes => bytes?,
+            };
             return Ok(Some((id, bytes)));
         }
         Ok(None)
@@ -593,6 +598,18 @@ impl RuntimeService {
             stopped: false,
             retention_retired_at: None,
         };
+        // Last, so only an otherwise dispatchable call spends an approval.
+        if self.taint.is_some() {
+            let granted = session
+                .authorize(
+                    dispatch.intent["coglet"].as_str().ok_or("missing owner")?,
+                    dispatch.operation(),
+                    "action",
+                    now,
+                )
+                .is_ok();
+            self.check_session_taint(session.surface(), &dispatch.intent, granted)?;
+        }
         let mut next = self.state.clone();
         if let Some(work) = browser_work {
             let request = work.request["request"]
@@ -753,6 +770,9 @@ impl RuntimeService {
             }
             self.commit_dispatch(next)?;
             return Ok(false);
+        }
+        if event["payload"]["status"] == "succeeded" {
+            self.taint_observation(dispatch.operation());
         }
         // Keep late effects as durable audit, but never materialize extension
         // private results under a replacement/revoked grant. Built-in receipt

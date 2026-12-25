@@ -136,6 +136,7 @@ pub use execution::{
     CheckpointChange, Engine, EngineReport, GatewayOriginPin, HostedDispatch, MockEngine, Runtime,
     RuntimeService,
 };
+pub use execution::SessionTaintPolicy;
 pub use execution::{ClockMode, RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 /// Encoded trusted-local Work recovery file/frame ceiling. Full original signed
