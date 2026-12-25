@@ -325,6 +325,19 @@ export function failedInside(model) {
   return counts;
 }
 
+const FAILED_SHOWN = 8;
+/** The nodes below a node that report that they failed, in the order of the tree: the first ones and how many there are. */
+export function failedBelow(model, id) {
+  const all = [];
+  const walk = parent => (model.childrenMap?.get(parent) || []).forEach((kid) => {
+    const n = model.nodes.get(kid);
+    if (isBroken(n.status)) all.push({ id: kid, address: n.address, status: n.status, reason: n.note || n.subtitle || '' });
+    walk(kid);
+  });
+  walk(id);
+  return { shown: all.slice(0, FAILED_SHOWN), total: all.length };
+}
+
 export function belongsTo(model, endpointId, ancestorId) {
   let cur = endpointId;
   while (cur) {
