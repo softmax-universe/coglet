@@ -501,13 +501,6 @@ impl Surface {
         }
     }
 
-    fn select_wire(&mut self, wire: ContractProfile) {
-        self.wire = wire;
-        self.downgraded = self.cfg.ceiling() == ContractProfile::Surface02
-            && wire == ContractProfile::Surface01
-            && self.phase != Phase::AwaitReply;
-    }
-
     fn readvertise(&mut self) {
         self.adv = advertise(
             self.link(),
@@ -1358,7 +1351,8 @@ impl ControlPeer for Surface {
             return Err(serr(e));
         }
         self.phase = Phase::AwaitReply;
-        self.select_wire(ContractProfile::Surface01);
+        self.wire = ContractProfile::Surface01;
+        self.downgraded = false;
         self.readvertise();
         self.last_rx = self.now;
         self.grants.entries.clear();
@@ -1398,9 +1392,8 @@ impl ControlPeer for Surface {
                 } else {
                     ContractProfile::Surface01
                 };
-                // Leave AwaitReply first so a 0.1 answer counts as a downgrade.
-                self.phase = Phase::Active;
-                self.select_wire(wire);
+                self.wire = wire;
+                self.downgraded = wire != self.cfg.ceiling();
                 self.negotiate(now, &mut out)?;
             }
             (Phase::AwaitReply, "error") | (Phase::Active, "error") => {

@@ -486,6 +486,10 @@ impl<P: ControlPeer> SocketConnection<P> {
         }
         Ok(link)
     }
+    /// The owned core peer, for local inspection.
+    pub fn peer(&self) -> &P {
+        &self.peer
+    }
     fn write_batch(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
         if frames.len() > QUEUE_BOUND {
             return Err("resource_exhausted: control queue".into());
