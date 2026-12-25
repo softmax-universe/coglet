@@ -9,7 +9,7 @@ mod run {
 
     const USAGE: &str = "coglet-mcp-surface --config FILE --socket PATH --runtime-uid UID \
         --surface ID --coglet ID --state DIR [--kill-file PATH] [--grant-seconds N] \
-        [--approve-writes-at-terminal] [--reset-kill]";
+        [--approve-writes-at-terminal] [--allow-unsandboxed-stdio] [--reset-kill]";
 
     static STOP: AtomicBool = AtomicBool::new(false);
     extern "C" fn stop(_: libc::c_int) {
@@ -18,12 +18,13 @@ mod run {
 
     pub fn main() -> Result<(), String> {
         let mut values = std::collections::BTreeMap::new();
-        let (mut terminal, mut reset) = (false, false);
+        let (mut terminal, mut reset, mut unsandboxed) = (false, false, false);
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--approve-writes-at-terminal" => terminal = true,
                 "--reset-kill" => reset = true,
+                "--allow-unsandboxed-stdio" => unsandboxed = true,
                 "--config" | "--socket" | "--runtime-uid" | "--surface" | "--coglet"
                 | "--state" | "--kill-file" | "--grant-seconds" => {
                     values.insert(arg, args.next().ok_or(USAGE)?);
@@ -40,11 +41,14 @@ mod run {
         let expires = seconds.checked_mul(1_000_000).ok_or(USAGE)?;
         let config = surface_config(value("--surface")?, value("--coglet")?, expires)?;
         let servers = Config::load(&PathBuf::from(value("--config")?))?;
+        servers.require_stdio_opt_in(unsandboxed)?;
         let backend = if terminal {
             McpBackend::with_terminal_approval(servers)?
         } else {
             McpBackend::new(servers)?
         };
+        // Every exit path below closes the backend, which reaps the servers.
+        let serve = || -> Result<(), String> {
         let mut surface =
             Surface::open(config, &PathBuf::from(value("--state")?), backend.clone())?;
         if reset {
@@ -59,14 +63,16 @@ mod run {
             libc::signal(libc::SIGTERM, handler);
         }
         let socket = PathBuf::from(value("--socket")?);
-        let result = SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
+        SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
             link.serve(|| {
                 if kill_file.as_ref().is_some_and(|p| p.exists()) {
                     kill.trigger("operator kill file");
                 }
                 STOP.load(Ordering::SeqCst)
             })
-        });
+        })
+        };
+        let result = serve();
         backend.close();
         result
     }

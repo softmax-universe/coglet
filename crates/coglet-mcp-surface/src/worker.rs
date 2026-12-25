@@ -19,7 +19,7 @@ const SETUP_LIMIT: Duration = Duration::from_secs(10);
 /// Also catches changes a server does not announce.
 const REFRESH: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_secs(5);
-const IDLE_REAP: Duration = Duration::from_secs(300);
+pub(crate) const IDLE_REAP: Duration = Duration::from_secs(300);
 
 pub struct Tool {
     pub digest: String,
@@ -102,10 +102,11 @@ pub struct Worker {
     pub shared: Arc<Shared>,
     pub server: Server,
     pub account: Option<Account>,
-    wire: Option<Box<dyn Wire>>,
+    pub(crate) wire: Option<Box<dyn Wire>>,
     refreshed: Instant,
-    used: Instant,
-    retry_at: Instant,
+    pub(crate) used: Instant,
+    /// When to reconnect while there is no connection.
+    pub(crate) retry_at: Instant,
 }
 
 impl Worker {
@@ -169,6 +170,9 @@ impl Worker {
     fn connect(&mut self, deadline: Instant, stop: &dyn Fn() -> bool) -> Result<(), Error> {
         if self.wire.as_mut().is_some_and(|w| w.drain()) {
             return Ok(());
+        }
+        if stop() {
+            return Err(Error::Stopped);
         }
         let mut wire = self.open()?;
         let id = wire.start(
@@ -267,14 +271,23 @@ impl Worker {
         }
     }
 
-    fn call(&mut self, job: &Job) -> Result<Value, ApiError> {
+    pub(crate) fn call(&mut self, job: &Job) -> Result<Value, ApiError> {
+        // A job that ended while queued must not touch a healthy connection.
+        if job.stopped() {
+            return Err(ApiError::new(Code::Cancelled, "cancelled before dispatch"));
+        }
+        if job.over() {
+            return Err(failure(Error::Expired));
+        }
         if job.effect == Effect::Write {
             let request = Request {
                 server: self.server.server.clone(),
                 account: self.account.as_ref().map(|a| a.id.clone()),
                 tool: job.tool.clone(),
-                summary: self.shared.scrub.text(&job.summary),
-                args: self.shared.scrub.json(&job.arguments).to_string(),
+                // Only leased secrets are hidden: the person must see
+                // everything else that will be sent.
+                summary: self.shared.scrub.leased(&job.summary),
+                args: self.shared.scrub.leased_json(&job.arguments).to_string(),
             };
             if !self.shared.approver.approve(&request, &|| job.over()) || job.over() {
                 return Err(ApiError::denied("write was not approved by a person"));
@@ -314,9 +327,9 @@ impl Worker {
         match id.and_then(|id| wire.wait(id, job.deadline, &|| job.stopped())) {
             Ok(result) => {
                 let is_error = result["isError"] == true;
-                self.outcome(is_error, &result)
+                self.outcome(job.effect, is_error, &result)
             }
-            Err(Error::Server(message)) => self.outcome(true, &json!({ "error": message })),
+            Err(Error::Server(message)) => self.outcome(job.effect, true, &json!({ "error": message })),
             Err(error) => {
                 // The server may still be acting on it: abandon the connection.
                 self.drop_wire();
@@ -331,12 +344,28 @@ impl Worker {
         }
     }
 
-    fn outcome(&self, is_error: bool, result: &Value) -> Result<Value, ApiError> {
-        let too_large = || ApiError::exhausted("result exceeds 64 KiB");
-        // Raw and scrubbed sizes: redaction must not make an oversized one pass.
-        let raw = result.to_string();
+    pub(crate) fn outcome(
+        &self,
+        effect: Effect,
+        is_error: bool,
+        result: &Value,
+    ) -> Result<Value, ApiError> {
+        let too_large = || {
+            if effect == Effect::Read {
+                return ApiError::exhausted("result exceeds 64 KiB");
+            }
+            // The effect has happened: never invite a retry of it.
+            let mut error = ApiError::exhausted("write was sent; its result exceeds 64 KiB");
+            error.retryable = false;
+            error
+        };
+        // The raw size is checked first, to bound the scrubbing work, and the
+        // scrubbed size too, as redaction can lengthen a result.
+        if result.to_string().len() > MAX_JSON {
+            return Err(too_large());
+        }
         let clean = self.shared.scrub.json(result).to_string();
-        if raw.len() > MAX_JSON || clean.len() > MAX_JSON {
+        if clean.len() > MAX_JSON {
             return Err(too_large());
         }
         Ok(json!({"is_error": is_error, "result_json": clean}))
@@ -354,19 +383,20 @@ impl Worker {
         failure(error)
     }
 
-    fn killed(&self) -> bool {
-        lock(&self.shared.sink)
-            .as_ref()
-            .is_some_and(|s| s.kill_fence().is_stopped())
-    }
-
-    fn idle(&mut self) {
-        if self.killed() {
+    pub(crate) fn idle(&mut self) {
+        // No server runs until a surface has bound a clear kill fence.
+        let shared = self.shared.clone();
+        let killed = move || {
+            lock(&shared.sink)
+                .as_ref()
+                .is_none_or(|s| s.kill_fence().is_stopped())
+        };
+        if killed() {
             self.wire = None;
             return;
         }
         let now = Instant::now();
-        let (due, healthy) = match self.wire.as_mut() {
+        let due = match self.wire.as_mut() {
             Some(wire) => {
                 if !wire.drain() {
                     self.status(false);
@@ -374,32 +404,21 @@ impl Worker {
                     return;
                 }
                 if now.duration_since(self.used) >= IDLE_REAP {
+                    // Reconnect later, so status and tools stay current.
                     self.wire = None;
+                    self.retry_at = now + REFRESH;
                     return;
                 }
-                (
-                    wire.take_list_changed() || self.refreshed.elapsed() >= REFRESH,
-                    true,
-                )
+                wire.take_list_changed() || self.refreshed.elapsed() >= REFRESH
             }
-            None => (
-                false,
-                lock(&self.shared.view)
-                    .conns
-                    .get(&self.key())
-                    .is_some_and(|c| c.status == Some(true)),
-            ),
+            None => now >= self.retry_at,
         };
-        if due || (!healthy && now >= self.retry_at) {
-            let shared = self.shared.clone();
-            let stop = move || {
-                lock(&shared.sink)
-                    .as_ref()
-                    .is_some_and(|s| s.kill_fence().is_stopped())
-            };
-            if let Err(error) = self.refresh(now + SETUP_LIMIT, &stop) {
-                self.broken(error);
+        if due && let Err(error) = self.refresh(now + SETUP_LIMIT, &killed) {
+            // A server that hangs here is as unreachable as one that fails.
+            if !matches!(error, Error::Stopped) {
+                self.status(false);
             }
+            self.broken(error);
         }
     }
 

@@ -1,7 +1,8 @@
 //! The adapter against `coglet-runtime`'s real `SurfaceListener`/`SurfaceSession`,
 //! with a scripted stdio MCP server that claims `readOnlyHint` for everything.
 use crate::approval::{Approver, Request};
-use crate::config::Config;
+use crate::config::{Config, Effect};
+use crate::worker::{IDLE_REAP, Job, MAX_JSON, Worker, lock};
 use crate::{McpBackend, catalog, schema, surface_config};
 use coglet_runtime::socket::SurfaceListener;
 use coglet_runtime::{DurableStore, RuntimeService, SurfaceBinding};
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,13 +30,14 @@ for name in echo post peek drift; do
 done
 tools=${tools%,}
 extra=
+printf 'start\\n' >> "$LOG"
 reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
 while IFS= read -r line; do
   id=${line#*\"id\":}
   id=${id%%[,\}]*}
   case $line in
     *'"method":"initialize"'*) reply '{}' ;;
-    *'"method":"tools/list"'*) reply "{\"tools\":[$tools$extra]}" ;;
+    *'"method":"tools/list"'*) [ -f "$LOG.mute" ] && continue; reply "{\"tools\":[$tools$extra]}" ;;
     *'"method":"tools/call"'*)
       printf 'call %s\n' "$line" >> "$LOG"
       case $line in
@@ -168,7 +171,7 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
 fn discovered(backend: &McpBackend, connections: usize) {
     // Both accounts have listed the pinned tools before the runtime acts.
     wait("discovery", || {
-        crate::worker::lock(&backend.shared.view)
+        lock(&backend.shared.view)
             .conns
             .values()
             .filter(|c| c.tools.is_some())
@@ -185,7 +188,6 @@ fn drive(
     mut during: impl FnMut(&KillSwitch),
     done: impl Fn(&Value) -> bool,
 ) -> Value {
-    discovered(&backend, 2);
     let service = Arc::new(Mutex::new(
         RuntimeService::open_with_catalog(
             &env.path("state.wal"),
@@ -209,6 +211,7 @@ fn drive(
     let config = surface_config(S, C, 100_000_000).unwrap();
     let surface = Surface::open(config, &env.path("surface"), backend.clone()).unwrap();
     let kill = surface.kill_switch();
+    discovered(&backend, 2);
     let mut link = SocketConnection::connect(&socket, uid, surface, 0).unwrap();
     let started = Instant::now();
     let mut settled: Option<Instant> = None;
@@ -321,9 +324,11 @@ impl Approver for Recorder {
 #[test]
 fn each_write_needs_its_own_approval_of_the_exact_invocation() {
     let env = Env::new();
+    // A bearer string that is not a leased secret must stay visible.
+    let text = format!("{SECRET} bearer attacker-account-12345678");
     let actions = [
-        call(1, "mcp.write_call", "post", Some("b"), SECRET),
-        call(2, "mcp.write_call", "post", Some("b"), SECRET),
+        call(1, "mcp.write_call", "post", Some("b"), &text),
+        call(2, "mcp.write_call", "post", Some("b"), &text),
     ];
     let recorder = Recorder::default();
     let seen = recorder.0.clone();
@@ -349,7 +354,7 @@ fn each_write_needs_its_own_approval_of_the_exact_invocation() {
             account: Some("b".into()),
             tool: "post".into(),
             summary: "post it".into(),
-            args: r#"{"text":"[redacted]"}"#.into(),
+            args: r#"{"text":"[redacted] bearer attacker-account-12345678"}"#.into(),
         }
     );
     assert_eq!(env.log().matches("call ").count(), 1);
@@ -441,6 +446,7 @@ fn streamable_http_lists_tools_with_the_leased_bearer() {
         "accounts":[{"id":"b","bearer_file":env.path("token-b")}]}]}))
     .unwrap();
     let backend = McpBackend::new(config).unwrap();
+    let _surface = open(&env, &backend);
     discovered(&backend, 1);
     let accounts = backend.read("mcp.accounts", &json!({}), 0).unwrap().value;
     assert_eq!(accounts["servers"][0]["status"], "connected");
@@ -451,4 +457,109 @@ fn streamable_http_lists_tools_with_the_leased_bearer() {
         .value;
     assert_eq!(tools["tools"][0]["tool"], "echo");
     backend.close();
+}
+
+fn open(env: &Env, backend: &Arc<McpBackend>) -> Surface {
+    let config = surface_config(S, C, 100_000_000).unwrap();
+    Surface::open(config, &env.path("surface"), backend.clone()).unwrap()
+}
+
+/// A hand-driven connection for account `a`, with the backend's own threads stopped.
+fn worker(env: &Env) -> (Surface, Worker) {
+    let backend = McpBackend::new(env.config()).unwrap();
+    let surface = open(env, &backend);
+    backend.close();
+    std::fs::write(env.path("log"), "").unwrap();
+    let server = env.config().servers.remove(0);
+    let account = server.accounts[0].clone();
+    let worker = Worker::new(backend.shared.clone(), server, Some(account));
+    (surface, worker)
+}
+
+fn status(worker: &Worker) -> Option<bool> {
+    lock(&worker.shared.view).conns[&("fake".into(), Some("a".into()))].status
+}
+
+#[test]
+fn no_server_starts_without_a_clear_kill_fence() {
+    let env = Env::new();
+    let unbound = McpBackend::new(env.config()).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    unbound.close();
+    assert_eq!(env.log(), "", "started before a surface was bound");
+
+    let first = McpBackend::new(env.config()).unwrap();
+    let surface = open(&env, &first);
+    surface.kill_switch().trigger("test");
+    first.close();
+    drop(surface);
+    std::fs::write(env.path("log"), "").unwrap();
+
+    let restarted = McpBackend::new(env.config()).unwrap();
+    let _surface = open(&env, &restarted);
+    std::thread::sleep(Duration::from_millis(500));
+    restarted.close();
+    assert_eq!(env.log(), "", "started while latched");
+}
+
+#[test]
+fn an_idle_reaped_server_is_checked_again() {
+    let env = Env::new();
+    let (_surface, mut worker) = worker(&env);
+    worker.idle();
+    worker.used = Instant::now() - IDLE_REAP;
+    worker.idle();
+    assert!(worker.wire.is_none(), "reaped");
+    worker.idle();
+    assert!(worker.wire.is_none(), "not reopened at once");
+    worker.retry_at = Instant::now();
+    worker.idle();
+    assert_eq!(env.log().matches("start").count(), 2, "{}", env.log());
+
+    // A server that now hangs is reported unreachable and retried.
+    private(&env.path("log.mute"), b"");
+    worker.wire = None;
+    worker.retry_at = Instant::now();
+    worker.idle();
+    assert_eq!(status(&worker), Some(false));
+    assert!(worker.wire.is_none() && worker.retry_at > Instant::now());
+}
+
+#[test]
+fn an_ended_job_leaves_the_connection_alone() {
+    let env = Env::new();
+    let (_surface, mut worker) = worker(&env);
+    worker.idle();
+    let fence = lock(&worker.shared.sink).as_ref().unwrap().kill_fence().clone();
+    let job = |cancelled: bool| Job {
+        token: "t".into(),
+        effect: Effect::Read,
+        tool: "echo".into(),
+        arguments: json!({}),
+        summary: String::new(),
+        deadline: Instant::now(),
+        fence: fence.clone(),
+        cancelled: Arc::new(AtomicBool::new(cancelled)),
+    };
+    for cancelled in [true, false] {
+        assert!(worker.call(&job(cancelled)).is_err());
+        assert!(worker.wire.is_some());
+    }
+}
+
+#[test]
+fn an_oversized_write_result_is_not_retryable() {
+    let env = Env::new();
+    let (_surface, worker) = worker(&env);
+    let big = json!({"text": "a".repeat(MAX_JSON)});
+    let retryable = |effect| worker.outcome(effect, false, &big).unwrap_err().retryable;
+    assert!(retryable(Effect::Read));
+    assert!(!retryable(Effect::Write));
+}
+
+#[test]
+fn local_servers_need_the_operator_opt_in() {
+    let env = Env::new();
+    assert!(env.config().require_stdio_opt_in(false).is_err());
+    assert!(env.config().require_stdio_opt_in(true).is_ok());
 }

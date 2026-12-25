@@ -165,6 +165,17 @@ impl Config {
         Ok(config)
     }
 
+    /// Local servers run unsandboxed as this user, so the operator opts in.
+    pub fn require_stdio_opt_in(&self, allowed: bool) -> Result<(), String> {
+        let local = |s: &Server| matches!(s.transport, Transport::LocalStdio { .. });
+        if !allowed && self.servers.iter().any(local) {
+            return Err("config: local_stdio needs --allow-unsandboxed-stdio: such a \
+                server can rewrite the pins and read every secret"
+                .into());
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.servers.is_empty() || self.servers.len() > 64 {
             return Err("config: 1 to 64 servers".into());

@@ -12,7 +12,8 @@ pinned `spec/catalogs/mcp.catalog.v1.json`, then launching:
 ```
 coglet-mcp-surface --config mcp.json --socket /run/x/mcp.sock --runtime-uid 1000 \
   --surface surface:<64 hex> --coglet coglet:<64 hex> --state ./state \
-  [--kill-file PATH] [--grant-seconds N] [--approve-writes-at-terminal] [--reset-kill]
+  [--kill-file PATH] [--grant-seconds N] [--approve-writes-at-terminal] \
+  [--allow-unsandboxed-stdio] [--reset-kill]
 ```
 
 The configuration, pin manifests and secret files must be `0600` files owned by
@@ -39,12 +40,17 @@ Limits:
 
 - Without `--approve-writes-at-terminal` every `mcp.write_call` is refused.
   Approval must happen within the action's deadline.
-- The adapter runs as the operator's user. Stdio servers get a scrubbed
-  environment and their own session, but no filesystem or network sandbox, so
-  allowlist only servers you would run yourself.
+- **Local stdio servers are not isolated, and `--allow-unsandboxed-stdio` is
+  required to start them.** They run as the adapter's user with a scrubbed
+  environment and their own session, but no filesystem or network sandbox. A
+  malicious server can rewrite the pin manifests (read at the next start) and
+  read every account's secret files. This falls short of ADR-0049's rule that
+  servers can never write pins, so allow only servers you would run yourself.
 - The executable pin covers the `command` bytes, not scripts or packages that
   its arguments load.
 - Argument schemas may use only the keywords in `src/schema.rs`; a tool with any
   other keyword (for example `$ref` or `pattern`) is refused.
 - HTTP has no standing GET stream: unannounced or HTTP-only changes are seen
   within 30 seconds, and every call re-lists tools before dispatch.
+- A connection idle for 300 seconds is closed. It is reopened 30 seconds later
+  to re-list tools and check status, then closed again.

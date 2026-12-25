@@ -22,39 +22,57 @@ impl Scrubber {
         Ok(())
     }
 
-    pub fn text(&self, text: &str) -> String {
+    /// Replace leased secrets only.
+    pub fn leased(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for secret in self.0.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             out = out.replace(secret, MARK);
         }
-        // Bearer strings we never leased (for example echoed by a server).
-        let mut from = 0;
-        while let Some(found) = out[from..].to_ascii_lowercase().find("bearer ") {
-            let start = from + found + 7;
+        out
+    }
+
+    /// Leased secrets, and bearer strings we never leased (for example echoed
+    /// by a server). One pass, whatever the input.
+    pub fn text(&self, text: &str) -> String {
+        let out = self.leased(text);
+        let lower = out.to_ascii_lowercase();
+        let (mut clean, mut copied) = (String::with_capacity(out.len()), 0);
+        for (found, prefix) in lower.match_indices("bearer ") {
+            let start = found + prefix.len();
             let len = out[start..]
                 .find(|c: char| !(c.is_ascii_alphanumeric() || "-._~+/=".contains(c)))
                 .unwrap_or(out.len() - start);
             if len >= 8 {
-                out.replace_range(start..start + len, MARK);
+                clean.push_str(&out[copied..start]);
+                clean.push_str(MARK);
+                copied = start + len;
             }
-            from = start;
         }
-        out
+        clean.push_str(&out[copied..]);
+        clean
     }
 
     pub fn json(&self, value: &Value) -> Value {
-        match value {
-            Value::String(s) => Value::String(self.text(s)),
-            Value::Array(a) => a.iter().map(|v| self.json(v)).collect(),
-            Value::Object(m) => Value::Object(
-                m.iter()
-                    .map(|(k, v)| (self.text(k), self.json(v)))
-                    .collect(),
-            ),
-            // A numeric secret must not survive as a JSON number.
-            Value::Number(n) if self.text(&n.to_string()) != n.to_string() => MARK.into(),
-            other => other.clone(),
-        }
+        redact(value, &|s| self.text(s))
+    }
+
+    pub fn leased_json(&self, value: &Value) -> Value {
+        redact(value, &|s| self.leased(s))
+    }
+}
+
+fn redact(value: &Value, text: &dyn Fn(&str) -> String) -> Value {
+    match value {
+        Value::String(s) => Value::String(text(s)),
+        Value::Array(a) => a.iter().map(|v| redact(v, text)).collect(),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| (text(k), redact(v, text)))
+                .collect(),
+        ),
+        // A numeric secret must not survive as a JSON number.
+        Value::Number(n) if text(&n.to_string()) != n.to_string() => MARK.into(),
+        other => other.clone(),
     }
 }
 
@@ -75,5 +93,19 @@ mod tests {
         for secret in ["sk-live", "123456789", "abcdefgh"] {
             assert!(!out.contains(secret), "{out}");
         }
+    }
+
+    #[test]
+    fn bearer_scan_is_linear_and_previews_keep_unleased_text() {
+        let s = Scrubber::default();
+        let flood = "bearer ".repeat(600_000);
+        let started = std::time::Instant::now();
+        assert_eq!(s.text(&flood), flood);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(
+            s.text("Bearer abcdefghbearer ijklmnop"),
+            "Bearer [redacted] [redacted]"
+        );
+        assert_eq!(s.leased("bearer account-1234"), "bearer account-1234");
     }
 }

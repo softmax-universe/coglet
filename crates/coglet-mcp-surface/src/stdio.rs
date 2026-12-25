@@ -167,6 +167,16 @@ impl Wire for Server {
     }
 }
 
+/// Whether the child has exited, leaving it unreaped so its group id stays ours.
+fn exited(pid: u32) -> bool {
+    // SAFETY: a zeroed siginfo_t is valid, and waitid only writes into it.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) != 0 || info.si_pid() != 0
+    }
+}
+
 impl Drop for Server {
     fn drop(&mut self) {
         self.input = None;
@@ -174,13 +184,36 @@ impl Drop for Server {
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
             while self.output.try_recv().is_ok() {}
-            if !matches!(self.child.try_wait(), Ok(None)) {
-                return;
+            if exited(self.child.id()) {
+                break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+        // Also after a clean exit: a wrapper may leave its own children behind.
         // SAFETY: the unreaped child leads its own process group.
         unsafe { libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL) };
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_exit_still_reaps_the_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("survived");
+        let script = "(sleep 1; : > \"$MARKER\") </dev/null >/dev/null 2>&1 & echo '{}'; read -r _";
+        let env = BTreeMap::from([
+            ("PATH".to_owned(), "/bin:/usr/bin".to_owned()),
+            ("MARKER".to_owned(), marker.display().to_string()),
+        ]);
+        let args = ["-c".to_owned(), script.to_owned()];
+        let server = Server::spawn(Path::new("/bin/sh"), &args, &env).unwrap();
+        server.output.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(server);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!marker.exists());
     }
 }
