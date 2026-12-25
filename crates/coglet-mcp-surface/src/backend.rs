@@ -18,7 +18,7 @@ type Key = (String, Option<String>);
 
 pub struct McpBackend {
     servers: BTreeMap<String, Server>,
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     workers: Mutex<BTreeMap<Key, Sender<Job>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
