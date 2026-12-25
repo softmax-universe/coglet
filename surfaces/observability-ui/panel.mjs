@@ -192,6 +192,24 @@ function reportedNumbers(node, views) {
   return out;
 }
 
+const FAILED_SHOWN = 8;
+/** The nodes below a node that report that they failed, in the order of the tree: the first ones and how many there are. */
+function failedBelow(model, id) {
+  const shown = [];
+  let total = 0;
+  const walk = (parent) => {
+    for (const kid of model.childrenMap?.get(parent) || []) {
+      const n = model.nodes.get(kid);
+      if (isBroken(n.status) && ++total <= FAILED_SHOWN) {
+        shown.push({ id: kid, address: n.address, status: n.status, reason: n.note || n.subtitle || '' });
+      }
+      walk(kid);
+    }
+  };
+  walk(id);
+  return { shown, total };
+}
+
 /**
  * The lines of each selected node, or none if no node has any, or if there are metrics, which stand for all.
  * Nodes are not added up: a number stays with the node that reported it.
