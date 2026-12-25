@@ -366,7 +366,7 @@ impl<E: Engine> Graph<E> {
             })
             .collect::<Result<_>>()?;
         let now = wall_clock();
-        Ok(Self {
+        let mut graph = Self {
             slots,
             answers: channel(),
             out: VecDeque::new(),
