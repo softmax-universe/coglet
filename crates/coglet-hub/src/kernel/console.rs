@@ -80,8 +80,38 @@ impl Kernel {
     }
 }
 
+/// One publication. A failure leaves any earlier export in place.
+fn publish(root: &Path, raw: &[u8]) -> std::io::Result<()> {
+    if raw.len() > 2 * 1024 * 1024 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "console export bound",
+        ));
+    }
+    // The root is service-owned 0700; create_new refuses stale/symlink staging.
+    let staging = root.join(format!(
+        ".console-{}.pending",
+        iroh::SecretKey::generate().public()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&staging)?;
+    let published = file
+        .write_all(raw)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&staging, root.join("console.json")));
+    if published.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    published
+}
+
 /// Called only by the router host. Publication is private and atomic in its
 /// already-locked 0700 state directory. Browser freshness is independently timed.
+/// A failed publication is retried on the next tick; meanwhile the last export
+/// ages out.
 pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::Result<()> {
     settings.validate().map_err(std::io::Error::other)?;
     kernel
