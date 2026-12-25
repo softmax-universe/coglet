@@ -106,7 +106,7 @@ function setup() {
   const nodes = new Map([
     ['top', node('top')],
     ['one', node('one', { parentId: 'top', sessions: [{ id: 's1' }], telemetry: telemetry() })],
-    ['bad', node('bad', { parentId: 'one', status: 'failed' })],
+    ['bad', node('bad', { parentId: 'one', status: 'error' })],
     ['peer', node('peer')],
   ]);
   const model = {
