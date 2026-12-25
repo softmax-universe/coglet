@@ -144,8 +144,9 @@ extension ConsoleCohort {
         var edges: [[String: Any]]
     }
 
-    var projection: Projection {
-        let (local, localEdges) = localGroup()
+    /// `remoteHub`: this Mac's hub is elsewhere, so the app starts none here.
+    func projection(remoteHub: Bool) -> Projection {
+        let (local, localEdges) = localGroup(remoteHub: remoteHub)
         let (cloud, cloudEdges) = cloudGroup()
         let here = local["children"] as? [[String: Any]] ?? []
         let mac = macRead || hub != nil ? "\(here.count) on this Mac" : "Reading this Mac…"
@@ -154,7 +155,7 @@ extension ConsoleCohort {
         return Projection(summary: "\(mac) · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
     }
 
-    private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
+    private func localGroup(remoteHub: Bool) -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
         func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
                  pid: Int32? = nil, onHub: Bool = true) {
@@ -183,11 +184,13 @@ extension ConsoleCohort {
                 role: "Runs its own coglets, apart from this app's hub", (program.path as NSString).abbreviatingWithTildeInPath,
                 pid: program.pid, onHub: false)
         }
+        // A hub that answers is shown, even where none should have been started.
+        let (status, subtitle) = hub != nil ? ("healthy", "connected to the hub, and other coglet programs")
+            : !macRead ? ("unknown", "Reading this Mac…")
+            : remoteHub ? ("idle", "This Mac uses a remote hub, so no local one runs here")
+            : ("unknown", "Softmax's hub isn't answering")
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
-                 "status": hub == nil ? "unknown" : "healthy",
-                 "subtitle": hub != nil ? "connected to the hub, and other coglet programs"
-                    : macRead ? "Softmax's hub isn't answering" : "Reading this Mac…",
-                 "children": children], edges)
+                 "status": status, "subtitle": subtitle, "children": children], edges)
     }
 
     private static func stats(of pid: Int32, _ use: Use?) -> [String: Any] {

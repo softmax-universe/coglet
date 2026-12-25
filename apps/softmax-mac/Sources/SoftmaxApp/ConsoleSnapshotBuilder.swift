@@ -23,7 +23,8 @@ enum ConsoleSnapshotBuilder {
         let surfaceChildren = buildSurfaceChildren(model: model)
 
         // First, because they are what a person opens the Console for.
-        let elsewhere = cohort?.projection
+        // Without a connection object nothing says where the hub is.
+        let elsewhere = cohort?.projection(remoteHub: model.hubConnection?.isLocalManaged == false)
         var root: [String: Any] = [
             "id": "softmax",
             "segment": "Softmax",
