@@ -18,10 +18,17 @@ const COGLET = 'hub.router';
 const SESSION = 'session-1';
 
 // ---- minimal DOM stub -------------------------------------------------------
+// Focus: elements made by createElement are attached only while they have a parent
+// chain up to a queried root; a detached or disabled element cannot hold focus.
+let focused = null;
+const body = {tag: 'body', dataset: {}, root: true};
+const connected = e => !!e && (e.root || connected(e.parent));
+
 function stubElement(tag = 'div') {
   const attrs = new Map(), classes = new Set(), listeners = {};
+  const adopt = n => { for (const c of n) if (c && typeof c === 'object') c.parent = el; return n; };
   const el = {
-    tag, hidden: false, textContent: '', value: '', disabled: false, open: false, dataset: {}, style: {}, children: [],
+    tag, parent: null, focusCalls: [], hidden: false, textContent: '', value: '', disabled: false, open: false, dataset: {}, style: {}, children: [],
     clientWidth: 1000, clientHeight: 800, listeners,
     classList: {
       toggle: (c, on) => { ((on ?? !classes.has(c)) ? classes.add(c) : classes.delete(c)); },
