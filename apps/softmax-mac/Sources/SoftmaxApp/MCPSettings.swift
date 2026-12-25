@@ -230,7 +230,9 @@ final class MCPSettingsOwner: ObservableObject {
                         }
                     }
                 } catch {
-                    connectionEnded("Off — MCP account status channel ended", deadline: deadline); return
+                    connectionEnded("Off — MCP account status channel ended", deadline: deadline,
+                                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
+                    return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
             }
