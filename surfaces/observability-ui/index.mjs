@@ -118,6 +118,7 @@ export function createObservabilityUI(container, options = {}) {
 
   const canvas = createCanvas(rootEl, instId, {
     overview: options.overview === true,
+    cardBadges: (node) => viewDescriptors(options, node, 'cardBadges'),
     renderCardBadges: (node) => renderDescriptors(viewDescriptors(options, node, 'cardBadges'), node, options),
     onZoomChange: (pct) => { zoomOut.textContent = `${pct}%`; },
     onSelectionChange: (selIds, wireCount) => {

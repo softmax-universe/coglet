@@ -163,13 +163,14 @@ function installEnv() {
 // but we install per-test anyway so each test gets clean rAF/listener state).
 const { createCanvas } = await import('../canvas.mjs');
 
-function setup() {
+function setup(extra = {}) {
   const env = installEnv();
   const rootEl = new FakeNode('div');
   const log = { zoom: [], selection: [] };
   const callbacks = {
     onZoomChange: pct => log.zoom.push(pct),
     onSelectionChange: (ids, visible) => log.selection.push({ ids: new Set(ids), visible }),
+    ...extra,
   };
   const canvas = createCanvas(rootEl, 't', callbacks);
   const viewport = findAll(rootEl, n => n.classList.contains('obs-viewport'))[0];
@@ -182,6 +183,22 @@ function setup() {
 }
 
 const freshModel = () => normalizeSnapshot(createDemoSnapshot());
+
+/** The demo picture after `change` of its raw snapshot. */
+function demoWith(change) {
+  const raw = createDemoSnapshot();
+  change(raw);
+  return normalizeSnapshot(raw);
+}
+const rawNode = (raw, id) => {
+  const find = n => (n.id === id ? n : (n.children || []).map(find).find(Boolean));
+  return find(raw.root);
+};
+/** An update the map draws anew, and one it does not. */
+const UPDATES = [
+  ['redrawing', () => demoWith(raw => { rawNode(raw, 'beta').status = 'error'; })],
+  ['unchanged', freshModel],
+];
 
 /** Run body with a fresh env, always restoring globals. */
 function withCanvas(fn) {
@@ -476,66 +493,72 @@ function release(ctx, target, x, y, extra) {
   ctx.viewport.dispatch('pointerup', ptr({ target, clientX: x, clientY: y, ...extra }));
 }
 
-test('a pan goes on over a same-scope update', withCanvas((ctx) => {
-  const { canvas, viewport, env } = ctx;
-  canvas.setModel(freshModel(), true);
-  const svg = viewport.children[0];
-  const cam0 = canvas.getCamera();
-
-  press(ctx, svg, 10, 10);
-  moveTo(ctx, 40, 30);
-  canvas.setModel(freshModel(), false);
-  assert.ok(viewport.captured.has(1) && viewport.classList.contains('panning'));
-  moveTo(ctx, 70, 60);
-  env.flushRaf();
-  release(ctx, svg, 70, 60);
-
-  assert.equal(canvas.getCamera().x, cam0.x + 60);
-  assert.equal(canvas.getCamera().y, cam0.y + 50);
-  assert.equal(viewport.captured.size, 0);
-  assert.ok(!viewport.classList.contains('panning'));
-}));
-
-test('a Shift-drag selection goes on over a same-scope update', withCanvas((ctx) => {
-  const { canvas, viewport, marquee, lastSel } = ctx;
-  canvas.setModel(freshModel(), true);
-  const svg = viewport.children[0];
-
-  press(ctx, svg, 0, 0, { shiftKey: true });
-  moveTo(ctx, 600, 400);
-  canvas.setModel(freshModel(), false);
-  assert.equal(marquee.style.display, 'block');
-  moveTo(ctx, 1200, 800);
-  release(ctx, svg, 1200, 800);
-
-  assert.equal(marquee.style.display, 'none');
-  assert.ok(lastSel().size >= 2, `selected ${[...lastSel()]}`);
-}));
-
-for (const flushed of [true, false]) {
-  test(`a card drag goes on over a same-scope update and moves the card once (move ${flushed ? 'drawn' : 'waiting for its frame'})`, withCanvas((ctx) => {
-    const { canvas, viewport, nodeGroup, env } = ctx;
+for (const [kind, update] of UPDATES) {
+  test(`a pan goes on over a same-scope update (${kind})`, withCanvas((ctx) => {
+    const { canvas, viewport, env } = ctx;
     canvas.setModel(freshModel(), true);
-    const z = canvas.getCamera().z;
+    const svg = viewport.children[0];
+    const cam0 = canvas.getCamera();
 
-    press(ctx, nodeGroup('alpha.exec'), 100, 100);
-    moveTo(ctx, 160, 130);
-    if (flushed) env.flushRaf();
-    canvas.setModel(freshModel(), false);
-    moveTo(ctx, 190, 150);
+    press(ctx, svg, 10, 10);
+    moveTo(ctx, 40, 30);
+    canvas.setModel(update(), false);
+    assert.ok(viewport.captured.has(1) && viewport.classList.contains('panning'));
+    moveTo(ctx, 70, 60);
     env.flushRaf();
-    const next = freshModel();
-    canvas.setModel(next, false);
-    release(ctx, nodeGroup('alpha.exec'), 190, 150);
+    release(ctx, svg, 70, 60);
 
-    for (const id of ['alpha.exec', 'alpha.wd']) {
-      const from = freshModel().nodes.get(id), to = next.nodes.get(id);
-      assert.ok(Math.abs(to.x - (from.x + 90 / z)) < 1e-6, `${id}.x`);
-      assert.ok(Math.abs(to.y - (from.y + 50 / z)) < 1e-6, `${id}.y`);
-    }
-    assert.equal(next.nodes.get('alpha.mgr').x, freshModel().nodes.get('alpha.mgr').x);
+    assert.equal(canvas.getCamera().x, cam0.x + 60);
+    assert.equal(canvas.getCamera().y, cam0.y + 50);
     assert.equal(viewport.captured.size, 0);
+    assert.ok(!viewport.classList.contains('panning'));
   }));
+}
+
+for (const [kind, update] of UPDATES) {
+  test(`a Shift-drag selection goes on over a same-scope update (${kind})`, withCanvas((ctx) => {
+    const { canvas, viewport, marquee, lastSel } = ctx;
+    canvas.setModel(freshModel(), true);
+    const svg = viewport.children[0];
+
+    press(ctx, svg, 0, 0, { shiftKey: true });
+    moveTo(ctx, 600, 400);
+    canvas.setModel(update(), false);
+    assert.equal(marquee.style.display, 'block');
+    moveTo(ctx, 1200, 800);
+    release(ctx, svg, 1200, 800);
+
+    assert.equal(marquee.style.display, 'none');
+    assert.ok(lastSel().size >= 2, `selected ${[...lastSel()]}`);
+  }));
+}
+
+for (const [kind, update] of UPDATES) {
+  for (const flushed of [true, false]) {
+    test(`a card drag goes on over a same-scope update and moves the card once (${kind}, move ${flushed ? 'drawn' : 'waiting for its frame'})`, withCanvas((ctx) => {
+      const { canvas, viewport, nodeGroup, env } = ctx;
+      canvas.setModel(freshModel(), true);
+      const z = canvas.getCamera().z;
+
+      press(ctx, nodeGroup('alpha.exec'), 100, 100);
+      moveTo(ctx, 160, 130);
+      if (flushed) env.flushRaf();
+      canvas.setModel(update(), false);
+      moveTo(ctx, 190, 150);
+      env.flushRaf();
+      const next = update();
+      canvas.setModel(next, false);
+      release(ctx, nodeGroup('alpha.exec'), 190, 150);
+
+      for (const id of ['alpha.exec', 'alpha.wd']) {
+        const from = freshModel().nodes.get(id), to = next.nodes.get(id);
+        assert.ok(Math.abs(to.x - (from.x + 90 / z)) < 1e-6, `${id}.x`);
+        assert.ok(Math.abs(to.y - (from.y + 50 / z)) < 1e-6, `${id}.y`);
+      }
+      assert.equal(next.nodes.get('alpha.mgr').x, freshModel().nodes.get('alpha.mgr').x);
+      assert.equal(viewport.captured.size, 0);
+    }));
+  }
 }
 
 test('a new scope cancels each gesture', withCanvas((ctx) => {
@@ -604,9 +627,13 @@ test('a press whose release was never seen does not turn into a pan without a bu
 test('a press and release on a card with an update in between selects it', withCanvas((ctx) => {
   const { canvas, viewport, nodeGroup, env, lastSel, log } = ctx;
   canvas.setModel(freshModel(), true);
+  let failed = false;
   const click = (id, extra, on = id) => {
     press(ctx, nodeGroup(id), 100, 100, extra);
-    canvas.setModel(freshModel(), false);
+    const card = nodeGroup(id);
+    failed = !failed; // each update draws the map anew
+    canvas.setModel(failed ? UPDATES[0][1]() : freshModel(), false);
+    assert.notEqual(nodeGroup(id), card);
     release(ctx, on ? nodeGroup(on) : viewport.children[0], 101, 100, extra);
     env.flushTimers();
   };
@@ -628,6 +655,98 @@ test('a press and release on a card with an update in between selects it', withC
   press(ctx, nodeGroup('alpha'), 100, 100);
   release(ctx, nodeGroup('alpha'), 100, 100);
   assert.equal(log.selection.length, count);
+}));
+
+// ---------------------------------------------------------------------------
+// Updates that change nothing on the map
+// ---------------------------------------------------------------------------
+
+/** Every element of the map and the small map, and the breadcrumb buttons. */
+const drawn = ({ rootEl }) => findAll(rootEl, n => ['obs-canvas', 'obs-minimap', 'obs-breadcrumbs']
+  .some(c => n.classList.contains(c))).flatMap(top => findAll(top, n => n !== top));
+const sameElements = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
+
+test('an update of stats alone keeps the elements and breadcrumb buttons, and holds the new model', withCanvas((ctx) => {
+  const { canvas, rootEl, nodeGroup, lastSel } = ctx;
+  canvas.setModel(freshModel(), true);
+  canvas.selectSingle('alpha.exec');
+  const before = drawn(ctx);
+  assert.ok(before.some(n => n.tagName === 'button'), 'breadcrumbs are drawn');
+
+  const next = demoWith(raw => { rawNode(raw, 'alpha.exec').stats = { at: 2, cpuSeconds: 7 }; });
+  canvas.setModel(next, false);
+  assert.ok(sameElements(drawn(ctx), before));
+  assert.deepEqual([...lastSel()], ['alpha.exec']);
+  assert.ok(nodeGroup('alpha.exec').classList.contains('is-selected'));
+
+  // A drag moves the nodes of the new model, on the same elements.
+  const z = canvas.getCamera().z, x = next.nodes.get('alpha.exec').x;
+  const card = nodeGroup('alpha.exec');
+  dragNode(ctx, 'alpha.exec', 60, 0);
+  assert.ok(Math.abs(next.nodes.get('alpha.exec').x - (x + 60 / z)) < 1e-6);
+  assert.equal(nodeGroup('alpha.exec'), card);
+
+  // The dragged place is kept by the next such update, again without drawing.
+  const moved = card.getAttribute('transform'), elements = drawn(ctx);
+  const later = freshModel();
+  canvas.setModel(later, false);
+  assert.ok(sameElements(drawn(ctx), elements));
+  assert.equal(card.getAttribute('transform'), moved);
+  assert.ok(Math.abs(later.nodes.get('alpha.exec').x - (x + 60 / z)) < 1e-6);
+  assert.equal(findAll(rootEl, n => n.classList.contains('obs-reset-layout'))[0].hidden, false);
+}));
+
+test('an update that changes what is drawn redraws, and keeps dragged places', withCanvas((ctx) => {
+  const { canvas, nodeGroup } = ctx;
+  canvas.setModel(freshModel(), true);
+  dragNode(ctx, 'alpha.exec', 60, 0);
+  const changes = {
+    status: raw => { rawNode(raw, 'beta').status = 'error'; },
+    label: raw => { rawNode(raw, 'beta').label = 'Renamed'; },
+    subtitle: raw => { rawNode(raw, 'beta').subtitle = 'new words'; },
+    load: raw => { rawNode(raw, 'beta').load = { tokensPerMin: 1, runsPerMin: 2 }; },
+    edge: raw => { raw.edges[0].active = !raw.edges[0].active; },
+    removed: raw => { raw.edges.pop(); },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    canvas.setModel(freshModel(), false);
+    const card = nodeGroup('alpha.exec'), place = card.getAttribute('transform');
+    canvas.setModel(demoWith(change), false);
+    assert.notEqual(nodeGroup('alpha.exec'), card, name);
+    assert.equal(nodeGroup('alpha.exec').getAttribute('transform'), place, name);
+  }
+}));
+
+test('a changed card badge redraws, the same badge does not', async () => {
+  let value = null;
+  const ctx = setup({ cardBadges: () => [{ type: 'kv', items: [['n', value]] }] });
+  try {
+    const { canvas, nodeGroup } = ctx;
+    canvas.setModel(freshModel(), true);
+    let card = nodeGroup('alpha');
+    canvas.setModel(freshModel(), false);
+    assert.equal(nodeGroup('alpha'), card);
+    for (value of [1, NaN]) {
+      canvas.setModel(freshModel(), false);
+      assert.notEqual(nodeGroup('alpha'), card, String(value));
+      card = nodeGroup('alpha');
+    }
+  } finally { ctx.env.restore(); }
+});
+
+test('after clear() or a new scope the same picture is drawn anew; a hidden map keeps its elements', withCanvas((ctx) => {
+  const { canvas, nodeGroup } = ctx;
+  canvas.setModel(freshModel(), true);
+  let card = nodeGroup('alpha');
+  canvas.setShown(false);
+  canvas.setModel(freshModel(), false);
+  canvas.setShown(true);
+  assert.equal(nodeGroup('alpha'), card);
+  canvas.setModel(freshModel(), true);
+  assert.notEqual(nodeGroup('alpha'), card);
+  canvas.clear();
+  canvas.setModel(freshModel(), false);
+  assert.ok(nodeGroup('alpha'));
 }));
 
 // ---------------------------------------------------------------------------
