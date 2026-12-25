@@ -59,10 +59,11 @@ final class ConsoleCohortReader {
         watchCloud()
     }
 
-    /// Closing the Console ends the reading and forgets what was read.
+    /// Closing the Console ends the reading and a sign-in that is under way, and forgets what was read.
     func stop() {
         local?.cancel(); local = nil
         cloud?.cancel(); cloud = nil
+        login?.terminate(); login = nil
         token = nil
         changed = nil
         cohort = ConsoleCohort()
