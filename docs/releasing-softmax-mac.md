@@ -239,6 +239,9 @@ The cut refuses a commit that:
   `softmax-mac-deep.yml` on `main` to get one; merges to main can continue meanwhile;
 - has different workflow files from main. GitHub does not let the workflow token tag it.
 
+A cut that an app or bot starts, such as the lane that looks after the Mac app, is also refused if
+any release was started in the last 24 hours. People have no such limit.
+
 Nothing is tagged if the proof fails. Stable versions still need a tag pushed by a person.
 
 ```sh

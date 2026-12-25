@@ -397,21 +397,24 @@ class ReleasePolicyTests(unittest.TestCase):
             git('checkout', '-q', '-b', 'side', tested)
             side = commit('app', '6')
             gh = Path(d) / 'gh'
-            gh.write_text('#!/bin/bash\ncase "$2" in */jobs*) echo "$JOBS";; *) echo "$RUNS";; esac\n')
+            gh.write_text('#!/bin/bash\ncase "$2" in */softmax-mac-release.yml/runs*) echo "$RECENT";; */jobs*) echo "$JOBS";; *) echo "$RUNS";; esac\n')
             gh.chmod(0o755)
 
-            def check(sha=tested, runs='7', passed=jobs):
+            def check(sha=tested, runs='7', passed=jobs, actor='someone', recent=''):
                 env = {**os.environ, 'PATH': f'{d}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r',
-                       'RUNS': runs, 'JOBS': passed}
+                       'RUNS': runs, 'JOBS': passed, 'ACTOR': actor, 'RECENT': recent}
                 done = subprocess.run(['bash', SCRIPTS/'check-cut-commit.sh', sha, main],
                                       cwd=repo, env=env, capture_output=True, text=True)
                 return done.returncode, done.stdout, done.stderr
 
             self.assertEqual(check()[:2], (0, f'commit={tested}\n'))
             self.assertEqual(check(sha=main)[0], 0)
+            self.assertEqual(check(recent='softmax-mac-v0.0.1-rc2')[0], 0)  # people have no daily limit
+            self.assertEqual(check(actor='app[bot]')[0], 0)
             for refused, reason in (({'sha': tested[:8]}, 'full commit SHA'), ({'sha': side}, 'not on main'),
                                     ({'sha': released}, 'already released'), ({'sha': older}, 'already released'),
                                     ({'sha': before_workflow}, 'workflow files changed'),
+                                    ({'actor': 'app[bot]', 'recent': 'softmax-mac-v0.0.1-rc2'}, 'one release in 24 hours'),
                                     ({'runs': ''}, 'no passing full Mac run'),
                                     ({'passed': jobs.replace('macos-snapshots ', '')}, 'no passing full Mac run')):
                 with self.subTest(refused):

@@ -50,6 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ inputs.commit || github.sha }}
+          ACTOR: ${{ github.triggering_actor }}
         run: bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   proof:
     needs: select
