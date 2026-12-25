@@ -61,7 +61,7 @@ async function readTail(node){
   try{
     const response=await fetch('/tail',{method:'POST',headers:{Authorization:'Bearer '+liveToken,'Content-Type':'application/json'},body:JSON.stringify({target:node.id,from_offset:previous?.offset??'0'}),signal:AbortSignal.timeout(6500)});
     if(!response.ok)throw Error('Log tail unavailable or not disclosed');
-    const result=await response.json();if(generation!==epoch || !liveMode || session!==liveSession)return;
+    const result=await response.json();if(generation!==epoch || !liveMode || session!==liveSession || !index.has(node.id))return;
     if(result.target!==node.id || result.session!==session)throw Error('Log source changed; request again');
     liveLogs.set(node.id,{text:appendTail(previous?.text,result.hex),offset:result.next_offset});
   }catch(error){if(generation===epoch && liveMode){liveLogs.delete(node.id);status(error.message,true);}}
@@ -192,6 +192,10 @@ function addRegion(r) {
   };
   links();
 }
+function newRegionId() {
+  let id;do{id='view-new-'+(++serial);}while(data.nodes.some(n=>n.id===id)||data.edges.some(e=>e.id===id)||regions.some(r=>r.id===id));
+  return id;
+}
 function openRegion(id,parent) {
   if(!data)return;
   $('#inspector').hidden=true;
@@ -199,8 +203,7 @@ function openRegion(id,parent) {
   if(existing){existing.element.style.zIndex=++z;fit();return;}
   if(regions.length>=100){status('At most 100 open views. Close a view first.',true);return;}
   const p=regions.find(r=>r.id===parent);
-  let rid;do{rid='view-new-'+(++serial);}while(data.nodes.some(n=>n.id===rid)||data.edges.some(e=>e.id===rid)||regions.some(r=>r.id===rid));
-  addRegion({id:rid,node:id,x:p?Math.min(99000,p.x+W+65):(regions.length?Math.min(99000,Math.max(...regions.map(r=>r.x+W))+65):35),y:p?Math.min(99000,p.y+90):45,...(p?{parent:p.id}:{})});fit();
+  addRegion({id:newRegionId(),node:id,x:p?Math.min(99000,p.x+W+65):(regions.length?Math.min(99000,Math.max(...regions.map(r=>r.x+W))+65):35),y:p?Math.min(99000,p.y+90):45,...(p?{parent:p.id}:{})});fit();
 }
 function clear() {
   liveLogs.clear();
@@ -210,6 +213,46 @@ function clear() {
 function install(d,source) {
   clear();data=d;index=new Map(d.nodes.map(n=>[n.id,n]));$('#title').textContent=d.title ?? 'Topology workspace';$('#source').textContent=source;
   d.layout.regions.forEach(r=>addRegion({...r}));links();fit();status(`${d.nodes.length} objects · ${d.edges.length} synthetic edges · click to inspect`);
+}
+// The source places a device's surfaces by their order, so a new one can be sent
+// to where a surviving card stays. Give it another of the device's places.
+function placeSurfaces(d,before) {
+  // Devices only: the traffic view shares their cells and may overlap.
+  for(const owner of d.nodes.filter(n=>n.kind==='device')) {
+    const surfaces=d.nodes.filter(n=>n.kind==='surface' && owner.children.includes(n.id));
+    const sent=surfaces.filter(n=>!before.has(n.id)).map(n=>[n,[n,...surfaces].map(s=>s.position)]);
+    const taken=surfaces.filter(n=>before.has(n.id)).map(n=>before.get(n.id).position);
+    for(const [n,places] of sent) {
+      n.position=places.find(p=>!taken.some(t=>Math.abs(t.x-p.x)<172 && Math.abs(t.y-p.y)<88))
+        ?? places.find(p=>!taken.some(t=>t.x===p.x && t.y===p.y)) ?? n.position;
+      n.position={...n.position};
+      taken.push(n.position);
+    }
+  }
+}
+// A later snapshot of the same live session: apply it in place. Only views and
+// state of vanished nodes are dropped; zoom, pan and moved positions stay.
+function update(d) {
+  const before=index,changed=before.size!==d.nodes.length || d.nodes.some(n=>!before.has(n.id));
+  placeSurfaces(d,before);
+  for(const n of d.nodes)n.position=before.get(n.id)?.position ?? n.position;
+  data=d;index=new Map(d.nodes.map(n=>[n.id,n]));
+  for(const r of regions.filter(r=>!index.has(r.node))) {
+    r.element.remove();regions=regions.filter(q=>q!==r);
+    for(const q of regions)if(q.parent===r.id)delete q.parent;
+  }
+  for(const id of liveLogs.keys())if(!index.has(id))liveLogs.delete(id);
+  if(selected!==null && !index.has(selected)){selected=null;$('#inspector').hidden=true;$('#details').replaceChildren();$('#detail-title').textContent='';}
+  regions.forEach(draw);
+  // Default views of new nodes only, so a view the user closed stays closed.
+  for(const {parent,...r} of d.layout.regions) {
+    if(before.has(r.node) || regions.length>=100 || regions.some(q=>q.node===r.node))continue;
+    if(regions.some(q=>q.id===r.id))r.id=newRegionId();
+    if(regions.some(q=>Math.abs(q.x-r.x)<W && Math.abs(q.y-r.y)<H))r.x=Math.min(99000,Math.max(...regions.map(q=>q.x+W))+65);
+    addRegion({...r,...(regions.some(q=>q.id===parent)?{parent}:{})});
+  }
+  links();$('#title').textContent=d.title ?? 'Topology workspace';
+  if(changed && $('#search-dialog').open)results();
 }
 async function reload() {
   mode(false);
@@ -289,16 +332,10 @@ function followLive(){
       const now=performance.now();
       applyActivity(d.edges,snapshot.events,seenEvents,activity,now);
       const provenance=`LIVE · router ${snapshot.hub.slice(0,12)} · published ${snapshot.published_at} · presence ${snapshot.presence_revision??'unknown'}`;
-      const same=data && data.nodes.map(n=>n.id).join('|')===d.nodes.map(n=>n.id).join('|');
       // Do not replace canonical node objects underneath an active gesture.
       if(cancelComponentDrag){setTimeout(poll,1000);return;}
-      if(!same)install(d,provenance);
-      else{
-        for(const n of d.nodes)n.position=index.get(n.id).position;
-        data=d;index=new Map(d.nodes.map(n=>[n.id,n]));
-        if(!cancelComponentDrag)regions.forEach(draw);
-        $('#source').textContent=provenance;
-      }
+      if(!data)install(d,provenance);
+      else{update(d);$('#source').textContent=provenance;}
       refocus();
       if(selected && index.has(selected) && !$('#inspector').hidden)inspect(index.get(selected));
       status(`${d.nodes.length} live objects · ${snapshot.events.length} retained event observations · no runtime controls`);

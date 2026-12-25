@@ -321,7 +321,7 @@ async function nextPoll(h, over) {
   h.respond('/live', snapshot(over));
   await h.tick();
 }
-// The demo topology without one node, which forces the install() path.
+// The demo topology without one node.
 function without(id) {
   const topology = structuredClone(demo);
   topology.nodes = topology.nodes.filter(n => n.id !== id);
@@ -344,7 +344,7 @@ test('a focused map node keeps focus, in the same view, across polls', async () 
   assert.deepEqual(now.focusCalls, [{preventScroll: true}]);
 });
 
-test('a focused map node keeps focus when membership or session changes rebuild the views', async () => {
+test('a focused map node keeps focus when membership or session changes', async () => {
   for (const over of [{topology: without('hub.verifier')}, {session: 'session-2'}]) {
     const h = await live();
     h.nodeGroup(COGLET).focus();
@@ -402,4 +402,189 @@ test('focus elsewhere is left alone by polls and tail replies', async () => {
     await nextPoll(h, {topology: without('hub.verifier')});
     assert.equal(document.activeElement, h.byId(id));
   }
+});
+
+// ---- (8) a changed node set within one session is applied in place -----------
+const SURFACE = 'surface:' + 'a'.repeat(64);
+// The demo topology plus one surface source, with an optional default view for it.
+function withSurface({view = false} = {}) {
+  const topology = structuredClone(demo);
+  topology.nodes.push({id: SURFACE, kind: 'surface', label: 'surface:aaaa', children: [], position: {x: 40, y: 230}});
+  for (const n of topology.nodes) if (n.id === 'hub' || n.id === 'cogent') n.children.push(SURFACE);
+  if (view) topology.layout.regions.push({id: 'view-new-1', node: SURFACE, x: 35, y: 45});
+  return topology;
+}
+const views = h => h.byId('plane').children;
+const viewIds = h => views(h).map(r => r.getAttribute('data-region'));
+const shows = h => views(h).map(r => r.getAttribute('aria-label'));
+const click = e => e.listeners.click[0]({stopPropagation() {}});
+const openInterior = (h, id) => h.nodeGroup(id).listeners.dblclick[0]({stopPropagation() {}});
+const closeView = (h, id) => views(h).find(r => r.getAttribute('data-region') === id).children[0].children[3].onclick();
+async function captureTail(h, id, text) {
+  click(h.nodeGroup(id));
+  tailButton(h).onclick(); await h.tick();
+  h.respond('/tail', tailBody({target: id, hex: hex(text)})); await h.tick();
+}
+const logs = h => h.byId('details').children.filter(c => c.tag === 'pre').map(c => c.textContent);
+// Starts a component drag and leaves the pointer down, 40px right and 30px down.
+function startDrag(h, id) {
+  globalThis.DOMPoint = class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } };
+  const g = h.nodeGroup(id);
+  Object.assign(g, {ownerSVGElement: {getScreenCTM: () => ({inverse: () => null})}, hasPointerCapture: () => false});
+  g.listeners.pointerdown[0]({button: 0, pointerId: 1, clientX: 0, clientY: 0, stopPropagation() {}});
+  g.onpointermove({pointerId: 1, clientX: 40, clientY: 30});
+  return g;
+}
+
+test('a node added in the same session keeps views, moves, zoom/pan, inspector, search and tail', async () => {
+  const h = await live();
+  openInterior(h, 'hub');
+  closeView(h, 'view-mac');
+  startDrag(h, COGLET).onpointerup({pointerId: 1});
+  await captureTail(h, COGLET, 'kept\n');
+  h.byId('plus').onclick();
+  h.byId('query').value = 'router';
+  const before = {views: viewIds(h), plane: h.byId('plane').style.transform,
+    node: h.nodeGroup(COGLET).getAttribute('transform'), elements: [...views(h)]};
+  await nextPoll(h, {topology: withSurface()});
+  assert.ok(h.nodeGroup(SURFACE), 'the new node is drawn');
+  assert.deepEqual(viewIds(h), before.views, 'opened views stay, the closed one stays closed');
+  views(h).forEach((v, i) => assert.equal(v, before.elements[i]));
+  assert.equal(h.byId('plane').style.transform, before.plane);
+  assert.equal(h.nodeGroup(COGLET).getAttribute('transform'), before.node);
+  assert.equal(h.byId('query').value, 'router');
+  assert.equal(h.byId('inspector').hidden, false);
+  assert.equal(h.text('detail-title'), 'Router / attention');
+  assert.ok(logs(h).includes('kept\n'));
+  assert.equal(buttonLabel(h), 'Read next log tail');
+});
+
+test('a new node with a default view gets one, under a free id and clear of open views', async () => {
+  const h = await live();
+  openInterior(h, 'hub'); // takes the id the new default view asks for
+  const before = viewIds(h), plane = h.byId('plane').style.transform;
+  await nextPoll(h, {topology: withSurface({view: true})});
+  assert.deepEqual(viewIds(h).slice(0, -1), before);
+  assert.equal(shows(h).at(-1), 'surface:aaaa interior');
+  assert.equal(new Set(viewIds(h)).size, viewIds(h).length);
+  assert.ok(parseInt(views(h).at(-1).style.left, 10) >= 835 + 700);
+  assert.equal(h.byId('plane').style.transform, plane);
+});
+
+test('a removed node closes only its views and drops only its inspector and tail', async () => {
+  const h = await live();
+  openInterior(h, 'hub');
+  openInterior(h, 'hub.runtime');
+  openInterior(h, 'hub.verifier');
+  await captureTail(h, COGLET, 'router log\n');
+  await captureTail(h, 'hub.verifier', 'verifier log\n');
+  const before = shows(h), plane = h.byId('plane').style.transform;
+  assert.ok(before.includes('Verifier interior'));
+  await nextPoll(h, {topology: without('hub.verifier')});
+  assert.deepEqual(shows(h), before.filter(label => label !== 'Verifier interior'));
+  assert.equal(h.byId('plane').style.transform, plane);
+  assert.equal(h.byId('inspector').hidden, true);
+  assert.equal(h.text('detail-title'), '');
+  assert.equal(h.byId('details').children.length, 0);
+  click(h.nodeGroup(COGLET));
+  assert.ok(logs(h).includes('router log\n'), 'the surviving tail is kept');
+  await nextPoll(h);
+  click(h.nodeGroup('hub.verifier'));
+  assert.equal(buttonLabel(h), 'Read log tail', 'the removed tail does not come back');
+});
+
+test('a tail reply for a node removed while it was read is dropped', async () => {
+  const h = await live();
+  tailButton(h).onclick(); await h.tick();
+  await nextPoll(h, {topology: without(COGLET)});
+  h.respond('/tail', tailBody()); await h.tick();
+  await nextPoll(h);
+  await select(h);
+  assert.equal(buttonLabel(h), 'Read log tail');
+});
+
+test('open search results drop a removed node and keep the query', async () => {
+  const h = await live();
+  Object.assign(h.byId('search-dialog'), {open: true});
+  h.byId('query').value = 'verifier';
+  h.byId('query').oninput();
+  assert.equal(h.byId('results').children[0].tag, 'button');
+  await nextPoll(h, {topology: without('hub.verifier')});
+  assert.equal(h.byId('query').value, 'verifier');
+  assert.deepEqual(h.byId('results').children.map(c => c.textContent), ['No matching objects']);
+});
+
+test('a changed node set waits for an active component drag to end', async () => {
+  const h = await live();
+  const g = startDrag(h, COGLET);
+  await nextPoll(h, {topology: withSurface()});
+  assert.equal(h.nodeGroup(COGLET), g);
+  assert.equal(h.nodeGroup(SURFACE), undefined);
+  const moved = g.getAttribute('transform');
+  g.onpointerup({pointerId: 1});
+  await nextPoll(h, {topology: withSurface()});
+  assert.ok(h.nodeGroup(SURFACE));
+  assert.equal(h.nodeGroup(COGLET).getAttribute('transform'), moved);
+});
+
+test('a new session with a changed node set still clears views, inspector, search, moves and tail', async () => {
+  const h = await live();
+  const defaults = viewIds(h).length;
+  openInterior(h, 'hub');
+  const original = h.nodeGroup(COGLET).getAttribute('transform');
+  startDrag(h, COGLET).onpointerup({pointerId: 1});
+  await captureTail(h, COGLET, 'old\n');
+  h.byId('query').value = 'router';
+  await nextPoll(h, {session: 'session-2', topology: withSurface()});
+  assert.ok(viewIds(h).length <= defaults);
+  assert.ok(!shows(h).includes('Hub interior'));
+  assert.equal(h.byId('inspector').hidden, true);
+  assert.equal(h.byId('query').value, '');
+  assert.equal(h.nodeGroup(COGLET).getAttribute('transform'), original);
+  await select(h);
+  assert.equal(buttonLabel(h), 'Read log tail');
+});
+
+test('a new surface does not land on a surviving one when the source reorders cells', async () => {
+  const ids = ['b', 'c', 'd'].map(x => 'surface:' + x.repeat(64));
+  // Places are by order among the retained surfaces, as live.py assigns them.
+  const cells = [{x: 450, y: 300}, {x: 240, y: 300}];
+  const surfaces = (...list) => {
+    const topology = structuredClone(demo);
+    list.forEach((id, i) => {
+      topology.nodes.push({id, kind: 'surface', label: id.slice(0, 12), children: [], position: {...cells[i]}});
+      topology.nodes.find(n => n.id === 'hub').children.push(id);
+    });
+    return {topology};
+  };
+  const h = await live(surfaces(ids[0], ids[1]));
+  openInterior(h, 'hub');
+  const at = id => h.nodeGroup(id).getAttribute('transform');
+  const kept = at(ids[1]);
+  await nextPoll(h, surfaces(ids[1], ids[2]));
+  assert.equal(at(ids[1]), kept);
+  assert.equal(at(ids[2]), 'translate(450 300)');
+});
+
+test('the traffic view does not move a new surface onto another of its device', async () => {
+  const [a, b, c] = ['b', 'c', 'd'].map(x => 'surface:' + x.repeat(64));
+  const cells = [{x: 450, y: 300}, {x: 240, y: 300}];
+  // As live.py sends it: each device places its own surfaces, and a later traffic
+  // assembly lists those of all devices, which share the cells.
+  const devices = owned => {
+    const topology = without('mac.io');
+    const all = Object.entries(owned).flatMap(([device, ids]) => ids.map((id, i) => {
+      topology.nodes.push({id, kind: 'surface', label: id.slice(0, 12), children: [], position: {...cells[i]}});
+      topology.nodes.find(n => n.id === device).children.push(id);
+      return id;
+    }));
+    topology.nodes.push({id: 'traffic', kind: 'assembly', label: 'Observed traffic', children: all, position: {x: 30, y: 320}});
+    topology.nodes.find(n => n.id === 'world').children.push('traffic');
+    return {topology};
+  };
+  const h = await live(devices({hub: [a]}));
+  await nextPoll(h, devices({hub: [a], mac: [b, c]}));
+  openInterior(h, 'mac');
+  assert.equal(h.nodeGroup(b).getAttribute('transform'), 'translate(450 300)');
+  assert.equal(h.nodeGroup(c).getAttribute('transform'), 'translate(240 300)');
 });
