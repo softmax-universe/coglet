@@ -102,7 +102,7 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertTrue(events(nodes[0]).isEmpty)
     }
 
-    func testEventsAreCappedAtTwentyNewestFirstWithAgeIndex() throws {
+    func testEventsAreCappedAtTwentyNewestFirstWithoutInventedAge() throws {
         let owned = (0..<25).map { action(owner: "w", id: "id\($0)", epoch: UInt64($0)) }
         let foreign = [action(owner: "other", id: "zz", epoch: 99)]
         let node = project([coglet("w")], actions: owned + foreign)[0]
