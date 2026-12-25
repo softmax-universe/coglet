@@ -795,22 +795,44 @@ export function createPanel(rootEl, callbacks, options = {}) {
     }
   }
 
+  /** Marks the result that Enter opens: the one at `index`, or the nearest there is. */
+  function mark(index) {
+    const items = [...searchResults.children];
+    marked = Math.max(0, Math.min(items.length - 1, index));
+    items.forEach((b, i) => b.setAttribute('aria-selected', String(i === marked)));
+    searchInput.setAttribute('aria-expanded', String(items.length > 0));
+    if (!items.length) { searchInput.removeAttribute('aria-activedescendant'); return; }
+    searchInput.setAttribute('aria-activedescendant', items[marked].getAttribute('id'));
+    items[marked].scrollIntoView?.({ block: 'nearest' });
+  }
+
   function renderSearchList() {
     searchResults.replaceChildren();
-    if (!state.lastModel) return;
-    const q = searchInput.value.trim().toLowerCase();
-    const matches = [...state.lastModel.nodes.values()].filter(n => !q
-      || `${n.address} ${n.label} ${n.role ?? ''} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
-    for (const n of matches) {
-      const btn = el('button', { type: 'button', class: 'obs-search-item' });
-      btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
-      btn.addEventListener('click', () => { searchDlg.close(); callbacks.onFocusAndSelect(n.id); });
-      searchResults.append(btn);
+    searchNote.textContent = '';
+    if (state.lastModel) {
+      const q = searchInput.value.trim().toLowerCase();
+      const matches = [...state.lastModel.nodes.values()].filter(n => !q
+        || `${n.address} ${n.label} ${n.role ?? ''} ${n.description}`.toLowerCase().includes(q));
+      for (const [i, n] of matches.slice(0, 20).entries()) {
+        const btn = el('button', { type: 'button', class: 'obs-search-item', role: 'option', id: `${rootEl.id}-search-${i}` });
+        btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
+        btn.addEventListener('click', () => { searchDlg.close(); callbacks.onFocusAndSelect(n.id); });
+        searchResults.append(btn);
+      }
+      if (!matches.length) searchNote.textContent = 'No matches';
+      else if (matches.length > 20) searchNote.textContent = `20 of ${matches.length} matches: type more to narrow`;
     }
+    mark(0);
   }
   searchInput.addEventListener('input', renderSearchList);
   searchInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { searchResults.querySelector('button')?.click(); }
+    // With a modifier the arrows still select text, and Enter may still be finishing an input method.
+    if (e.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) mark(marked + step);
+    else if (e.key === 'Enter') searchResults.children[marked]?.click();
+    else return;
+    e.preventDefault();
   });
 
   return {
