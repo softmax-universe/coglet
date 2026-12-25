@@ -1,6 +1,7 @@
 //! ADR-0059 option A: surface answer -> App -> Face, through surface-session
-//! admission. The App is a native reference engine and this test carries its
-//! reports to Face, so it qualifies no surface control, return route or Wasm App.
+//! admission. The App is a native reference engine and, with `native-engine`, the
+//! `coglets/grounding-app` Wasm guest. This test carries its reports to Face, so
+//! it qualifies no surface control or return route.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 use coglet_face::{
     grounding::{Answer, Grounding},
@@ -71,10 +72,10 @@ fn resolves(state: &Value, event: &Value) -> Option<Answer> {
     .then_some(answer)
 }
 
-struct App {
+struct NativeApp {
     initial: Value,
 }
-impl Engine for App {
+impl Engine for NativeApp {
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport, String> {
         let mut state = match host.files.files().get(STATE) {
             Some(raw) => serde_json::from_slice(&hex::decode(raw).unwrap()).unwrap(),
@@ -106,6 +107,88 @@ impl Engine for App {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Kind {
+    Native,
+    #[cfg(feature = "native-engine")]
+    Wasm,
+}
+const KINDS: &[Kind] = &[
+    Kind::Native,
+    #[cfg(feature = "native-engine")]
+    Kind::Wasm,
+];
+
+enum App {
+    Native(NativeApp),
+    #[cfg(feature = "native-engine")]
+    Wasm(Box<coglet_runtime::NativeEngine>),
+}
+impl Engine for App {
+    fn metadata(&self) -> Option<Value> {
+        match self {
+            Self::Native(app) => app.metadata(),
+            #[cfg(feature = "native-engine")]
+            Self::Wasm(app) => app.metadata(),
+        }
+    }
+    fn admit(&mut self, inputs: &Value, host: &StepHost) -> Result<(), String> {
+        match self {
+            Self::Native(app) => app.admit(inputs, host),
+            #[cfg(feature = "native-engine")]
+            Self::Wasm(app) => app.admit(inputs, host),
+        }
+    }
+    fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport, String> {
+        match self {
+            Self::Native(app) => app.execute(inputs, host),
+            #[cfg(feature = "native-engine")]
+            Self::Wasm(app) => app.execute(inputs, host),
+        }
+    }
+}
+
+/// The guest as built for installation, with R3 float canonicalization.
+#[cfg(feature = "native-engine")]
+fn wasm() -> &'static [u8] {
+    static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    WASM.get_or_init(|| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let target = root.join("target/grounding-app");
+        let status = std::process::Command::new(env!("CARGO"))
+            .args(["rustc", "--locked", "--release", "--lib"])
+            .args(["--target", "wasm32-wasip1", "--manifest-path"])
+            .arg(root.join("coglets/grounding-app/Cargo.toml"))
+            .args(["--", "-C", "link-arg=--max-memory=16777216"])
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "grounding App guest build failed");
+        let built = target.join("wasm32-wasip1/release/coglet_grounding_app.wasm");
+        let raw = std::fs::read(built).unwrap();
+        coglet_engine::nancanon::canonicalize(&raw).unwrap().0
+    })
+}
+
+/// Install the guest and its pending slot through the ordinary setup files.
+#[cfg(feature = "native-engine")]
+fn install(setup: &mut Value, initial: &Value) -> App {
+    let code = wasm();
+    let files = &mut setup["initial_files"];
+    files["/code/bin/step.wasm"] = json!(hex::encode(code));
+    files[STATE] = json!(hex::encode(serde_json::to_vec(initial).unwrap()));
+    let raw = hex::decode(files["/code/build/provenance.cbor"].as_str().unwrap()).unwrap();
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    provenance["rewritten_sha256"] = json!(digest(code));
+    files["/code/build/provenance.cbor"] = json!(hex::encode(cbor(&provenance).unwrap()));
+    let budgets = &setup["manifest"]["budgets"];
+    let engine = coglet_runtime::NativeEngine::new(code.to_vec(), budgets, 8_388_608, 65_536);
+    App::Wasm(Box::new(engine.unwrap()))
+}
+
 fn setup() -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
@@ -116,10 +199,9 @@ fn setup() -> Value {
         .find(|c| c["name"] == "no-effects")
         .unwrap()["steps"][0]["send"]
         .clone();
-    s["manifest"]["id"] = json!(APP);
-    s["manifest"]["subscriptions"] = json!(["grounding.answer"]);
-    s["manifest"]["required_capabilities"] = json!(["grounding.report"]);
-    s["manifest"]["exclusive_outputs"] = json!([]);
+    let manifest = include_str!("../../../coglets/grounding-app/manifest.json");
+    s["manifest"] = serde_json::from_str(manifest).unwrap();
+    s["inputs"]["budgets"] = s["manifest"]["budgets"].clone();
     s["inputs"]["coglet"] = json!(APP);
     s["inputs"]["grants"] = json!(["grounding.report"]);
     s["inputs"]["events"] = json!([]);
@@ -135,9 +217,15 @@ struct Rig {
     seq: u64,
 }
 impl Rig {
-    fn new(slot: &Value, pinned: &str, operations: &[&str], expires: u64) -> Self {
+    fn new(kind: Kind, slot: &Value, pinned: &str, operations: &[&str], expires: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let setup = setup();
+        let mut setup = setup();
+        let initial = json!({"surface":pinned,"request":REQUEST,"slot":slot});
+        let app = match kind {
+            Kind::Native => App::Native(NativeApp { initial }),
+            #[cfg(feature = "native-engine")]
+            Kind::Wasm => install(&mut setup, &initial),
+        };
         let service = Arc::new(Mutex::new(
             RuntimeService::open_with_catalog(&dir.path().join("app.wal"), &setup, 128, catalog())
                 .unwrap(),
@@ -184,14 +272,13 @@ impl Rig {
             setup,
             service,
             link,
-            app: App {
-                initial: json!({"surface":pinned,"request":REQUEST,"slot":slot}),
-            },
+            app,
             seq: 0,
         }
     }
-    fn open(slot: &Value) -> Self {
+    fn open(kind: Kind, slot: &Value) -> Self {
         Self::new(
+            kind,
             slot,
             SURFACE,
             &["grounding.answer", "grounding.report"],
@@ -209,11 +296,16 @@ impl Rig {
     fn step(&mut self) -> Vec<Value> {
         let mut context = self.setup["inputs"].clone();
         context["logical_time"] = json!(1200 + self.seq);
-        self.service
+        let record = self
+            .service
             .lock()
             .unwrap()
             .run_next(&context, &mut self.app)
             .unwrap();
+        // A trapped App must not pass as one that refused the answer.
+        if let Some(record) = record {
+            assert_eq!(record["journal"]["status"], "committed", "{record}");
+        }
         // Each pump queues at most one committed action on the link.
         for _ in 0..2 {
             self.link.pump_dispatch(1200 + self.seq).unwrap();
@@ -337,113 +429,123 @@ fn grounded_needs_no_clarification_turn() {
 
 #[test]
 fn missing_and_ambiguous_slots_ask_once_and_resume_on_the_surface_answer() {
-    for (slot, value) in [
-        (slot("integer", json!([])), json!(i64::MIN)),
-        (slot("boolean", json!([])), json!(false)),
-        (slot("text", json!(["North", "South"])), json!("South")),
-    ] {
-        let mut face = asked(&slot);
-        let mut app = Rig::open(&slot);
-        let reports = app.answer("destination", value.clone());
-        assert_eq!(reports.len(), 2);
-        assert_eq!(
-            face.report(&reports[0]),
-            ["Working on: Deliver the package."]
-        );
-        assert_eq!(face.deck()["grounding"]["answer"]["value"], value);
-        assert!(face.report(&reports[1]).is_empty());
-        assert!(face.deck()["grounding"].get("answer").is_none());
-        assert!(
-            app.answer("destination", value).is_empty(),
-            "duplicate answer"
-        );
+    for &kind in KINDS {
+        for (slot, value) in [
+            (slot("integer", json!([])), json!(i64::MIN)),
+            (slot("boolean", json!([])), json!(false)),
+            (slot("text", json!(["North", "South"])), json!("South")),
+        ] {
+            let mut face = asked(&slot);
+            let mut app = Rig::open(kind, &slot);
+            let reports = app.answer("destination", value.clone());
+            assert_eq!(reports.len(), 2);
+            assert_eq!(
+                face.report(&reports[0]),
+                ["Working on: Deliver the package."]
+            );
+            assert_eq!(face.deck()["grounding"]["answer"]["value"], value);
+            assert!(face.report(&reports[1]).is_empty());
+            assert!(face.deck()["grounding"].get("answer").is_none());
+            assert!(
+                app.answer("destination", value).is_empty(),
+                "duplicate answer"
+            );
+        }
     }
 }
 
 #[test]
 fn invalid_answers_leave_the_slot_open() {
-    let text = slot("text", json!([]));
-    let mut app = Rig::open(&text);
-    for value in [
-        json!("10:30"),
-        json!("notes.txt"),
-        json!("a_b"),
-        json!("North "),
-        json!(""),
-        json!(1),
-    ] {
-        assert!(
-            app.answer("destination", value.clone()).is_empty(),
-            "{value}"
-        );
-    }
-    assert!(app.answer("other", json!("North")).is_empty(), "wrong slot");
-    let stale = json!({"request":"2".repeat(32),"slot_name":"destination","value":"North"});
-    assert_eq!(app.send(SURFACE, stale), 0);
-    assert!(app.step().is_empty(), "wrong request");
-    assert_eq!(app.answer("destination", json!("North")).len(), 2);
+    for &kind in KINDS {
+        let text = slot("text", json!([]));
+        let mut app = Rig::open(kind, &text);
+        for value in [
+            json!("10:30"),
+            json!("notes.txt"),
+            json!("a_b"),
+            json!("North "),
+            json!(""),
+            json!(1),
+        ] {
+            assert!(
+                app.answer("destination", value.clone()).is_empty(),
+                "{value}"
+            );
+        }
+        assert!(app.answer("other", json!("North")).is_empty(), "wrong slot");
+        let stale = json!({"request":"2".repeat(32),"slot_name":"destination","value":"North"});
+        assert_eq!(app.send(SURFACE, stale), 0);
+        assert!(app.step().is_empty(), "wrong request");
+        assert_eq!(app.answer("destination", json!("North")).len(), 2);
 
-    let choice = slot("text", json!(["North", "South"]));
-    let mut app = Rig::open(&choice);
-    assert!(app.answer("destination", json!("East")).is_empty());
-    assert_eq!(app.answer("destination", json!("North")).len(), 2);
+        let choice = slot("text", json!(["North", "South"]));
+        let mut app = Rig::open(kind, &choice);
+        assert!(app.answer("destination", json!("East")).is_empty());
+        assert_eq!(app.answer("destination", json!("North")).len(), 2);
+    }
 }
 
 #[test]
 fn only_the_pinned_and_granted_surface_can_answer() {
-    let text = slot("text", json!([]));
-    let good = json!({"request":REQUEST,"slot_name":"destination","value":"North"});
-    let both = ["grounding.answer", "grounding.report"];
-    for (label, mut app, source) in [
-        ("claimed source", Rig::open(&text), OTHER),
-        (
-            "missing grant",
-            Rig::new(&text, SURFACE, &both[1..], 100_000_000),
-            SURFACE,
-        ),
-        (
-            "expired grant",
-            Rig::new(&text, SURFACE, &both, 1050),
-            SURFACE,
-        ),
-    ] {
-        assert_ne!(app.send(source, good.clone()), 0, "{label}");
-        assert!(app.step().is_empty(), "{label}");
+    for &kind in KINDS {
+        let text = slot("text", json!([]));
+        let good = json!({"request":REQUEST,"slot_name":"destination","value":"North"});
+        let both = ["grounding.answer", "grounding.report"];
+        for (label, mut app, source) in [
+            ("claimed source", Rig::open(kind, &text), OTHER),
+            (
+                "missing grant",
+                Rig::new(kind, &text, SURFACE, &both[1..], 100_000_000),
+                SURFACE,
+            ),
+            (
+                "expired grant",
+                Rig::new(kind, &text, SURFACE, &both, 1050),
+                SURFACE,
+            ),
+        ] {
+            assert_ne!(app.send(source, good.clone()), 0, "{label}");
+            assert!(app.step().is_empty(), "{label}");
+        }
+        let mut app = Rig::new(kind, &text, OTHER, &both, 100_000_000);
+        assert_eq!(app.send(SURFACE, good), 0);
+        assert!(app.step().is_empty(), "App pins another surface");
     }
-    let mut app = Rig::new(&text, OTHER, &both, 100_000_000);
-    assert_eq!(app.send(SURFACE, good), 0);
-    assert!(app.step().is_empty(), "App pins another surface");
 }
 
 #[test]
 fn after_a_focus_round_trip_the_report_without_the_answer_resolves() {
-    let text = slot("text", json!([]));
-    let mut face = asked(&text);
-    let reports = Rig::open(&text).answer("destination", json!("North"));
-    face.focus("elsewhere");
-    face.focus("delivery");
-    let before = face.files[SNAPSHOT].clone();
-    assert!(face.report(&reports[0]).is_empty());
-    assert_eq!(face.files[SNAPSHOT], before, "report with answer rejected");
-    assert_eq!(
-        face.report(&reports[1]),
-        ["Working on: Deliver the package."]
-    );
+    for &kind in KINDS {
+        let text = slot("text", json!([]));
+        let mut face = asked(&text);
+        let reports = Rig::open(kind, &text).answer("destination", json!("North"));
+        face.focus("elsewhere");
+        face.focus("delivery");
+        let before = face.files[SNAPSHOT].clone();
+        assert!(face.report(&reports[0]).is_empty());
+        assert_eq!(face.files[SNAPSHOT], before, "report with answer rejected");
+        assert_eq!(
+            face.report(&reports[1]),
+            ["Working on: Deliver the package."]
+        );
+    }
 }
 
 #[test]
 fn catalog_fixtures() {
-    // The pinned schema is the outer bound; the App applies the slot's rules.
-    let fixtures: Value = serde_json::from_str(include_str!(
-        "../../../coglets/face/catalogs/grounding.fixtures.json"
-    ))
-    .unwrap();
-    for case in fixtures["valid"].as_array().unwrap() {
-        let mut app = Rig::open(&slot("text", json!([])));
-        assert_eq!(app.send(SURFACE, case.clone()), 0, "{case}");
-    }
-    for case in fixtures["invalid"].as_array().unwrap() {
-        let mut app = Rig::open(&slot("text", json!([])));
-        assert_ne!(app.send(SURFACE, case.clone()), 0, "{case}");
+    for &kind in KINDS {
+        // The pinned schema is the outer bound; the App applies the slot's rules.
+        let fixtures: Value = serde_json::from_str(include_str!(
+            "../../../coglets/face/catalogs/grounding.fixtures.json"
+        ))
+        .unwrap();
+        for case in fixtures["valid"].as_array().unwrap() {
+            let mut app = Rig::open(kind, &slot("text", json!([])));
+            assert_eq!(app.send(SURFACE, case.clone()), 0, "{case}");
+        }
+        for case in fixtures["invalid"].as_array().unwrap() {
+            let mut app = Rig::open(kind, &slot("text", json!([])));
+            assert_ne!(app.send(SURFACE, case.clone()), 0, "{case}");
+        }
     }
 }
