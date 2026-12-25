@@ -28,9 +28,10 @@ const TRIES: u32 = 1400;
 /// A timer this late does not come any more: whoever watches this coglet had it go on
 /// without the event.
 const LOST_AFTER: u64 = 60 * SECOND;
-/// Most bytes and messages of a queue that go out in one step, far below what a step may send.
+/// Most bytes and messages of a queue that go out in one step, below what a step may send:
+/// Cogora takes 64 messages from one.
 const BATCH: usize = 512 * 1024;
-const BATCH_LEN: usize = 100;
+const BATCH_LEN: usize = 50;
 /// Bytes that are enough for one message.
 const ONE: usize = 1;
 /// Deepest message body taken in. The saved state wraps bodies in more levels,
@@ -502,7 +503,12 @@ impl<H: Host> Desk<'_, '_, H> {
                 // A late sign of life is worth nothing.
                 let sign = [PING, PONG].contains(&send.kind.as_str());
                 if !failure.retryable || sign || blocked.tries > TRIES {
-                    if was_probe && !blocked.waiting.is_empty() {
+                    if was_probe && !blocked.waiting.is_empty() && failure.retryable && !sign {
+                        // It is the path rather than this message, so the next one waits too.
+                        let at = self.ctx.logical_time + (SECOND << 6);
+                        blocked.due = at;
+                        self.alarm(Alarm::Resend(send.to.clone()), at)?;
+                    } else if was_probe && !blocked.waiting.is_empty() {
                         // The next one may fare better.
                         self.resend(&send.to, ONE)?;
                     } else if blocked.waiting.is_empty() && blocked.probe.is_none() {
@@ -585,8 +591,8 @@ impl<H: Host> Desk<'_, '_, H> {
             self.blocked.remove(to);
         } else {
             blocked.probe = now.last().map(|(n, _)| *n);
-            // Its outcome comes before that, or never.
-            blocked.due = self.ctx.logical_time.saturating_add(ACTION_DEADLINE);
+            // Its outcome may get lost too. One that is only late does no harm.
+            blocked.due = self.ctx.logical_time.saturating_add(LOST_AFTER);
         }
         for (n, send) in now {
             self.emit(n, send)?;
@@ -969,9 +975,33 @@ mod tests {
         assert_eq!(host.sent().1, ["2"]);
         // Its outcome gets lost.
         host.message("x.y", "3").unwrap();
-        host.now = ACTION_DEADLINE + LOST_AFTER + 1;
+        host.now = 2 * LOST_AFTER + 1;
         host.message("x.y", "4").unwrap();
         assert_eq!(host.sent().1, ["3"]);
+    }
+
+    #[test]
+    fn a_path_closed_for_a_day_is_tried_once_a_minute() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        host.message("x.y", "2").unwrap();
+        let (first, _) = host.sent();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        host.answer(&first[0], no.clone());
+        host.answer(&first[1], no.clone());
+        for _ in 0..TRIES + 1 {
+            let timer = host.timers.remove(0);
+            host.wake("runtime.timer", timer).unwrap();
+            let (probe, bodies) = host.sent();
+            assert_eq!(bodies, ["1"]);
+            host.answer(&probe[0], no.clone());
+        }
+        // The first one is given up, and the other one waits for the next timer.
+        assert!(host.sent().1.is_empty());
+        let timer = host.timers.remove(0);
+        host.wake("runtime.timer", timer).unwrap();
+        assert_eq!(host.sent().1, ["2"]);
     }
 
     #[test]
