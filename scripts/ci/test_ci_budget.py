@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Contract tests: every pull request and merge queue job finishes within a minute."""
+import contextlib
+import io
+import os
 from pathlib import Path
 import re
 import unittest
+from unittest import mock
 
 import check_ci_budget as budget
 
@@ -64,6 +68,34 @@ class CiBudgetTests(unittest.TestCase):
         self.assertEqual((ok, elapsed), (False, 56))
         self.assertIn("::error::", msg)
 
+    def run_main(self, now, **env):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"CI_JOB_START_EPOCH": "1000", **env}, clear=True), \
+                mock.patch.object(budget.time, "time", return_value=now), \
+                contextlib.redirect_stdout(out):
+            code = budget.main(["--job", "rust"])
+        return code, out.getvalue().splitlines()
+
+    def test_slow_checkout_with_quick_work_passes_with_a_warning(self):
+        code, lines = self.run_main(1122.0, CI_CHECKOUT_DONE_EPOCH="1117")
+        self.assertEqual(code, 0)
+        self.assertRegex(lines[0], r"^::warning::Checkout for `rust` took 117s")
+        self.assertEqual(lines[1], "CI budget ok for `rust`: 5s <= 55s")
+
+    def test_quick_checkout_with_slow_work_still_fails(self):
+        code, lines = self.run_main(1059.0, CI_CHECKOUT_DONE_EPOCH="1003")
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "Checkout for `rust` took 3s, not counted against the CI budget")
+        self.assertIn("::error::CI budget exceeded for `rust`: 56s > 55s", lines[1])
+
+    def test_without_a_checkout_time_the_whole_job_counts(self):
+        for env in ({}, {"CI_CHECKOUT_DONE_EPOCH": ""}):
+            with self.subTest(env=env):
+                self.assertEqual(self.run_main(1055.0, **env),
+                                 (0, ["CI budget ok for `rust`: 55s <= 55s"]))
+                code, lines = self.run_main(1056.0, **env)
+                self.assertEqual((code, len(lines)), (1, 1))
+
     def test_every_pull_request_and_queue_job_enforces_the_budget(self):
         jobs = budgeted_jobs()
         self.assertEqual({name for _, name, _ in jobs}, {
@@ -74,8 +106,17 @@ class CiBudgetTests(unittest.TestCase):
             with self.subTest(workflow=wf_name, job=job_name):
                 self.assertIn("runs-on: ubuntu-24.04", job)
                 self.assertIn("CI_JOB_START_EPOCH", job)
+                # Only the checkout runs between the two stamps, so nothing else is left out.
+                steps = re.split(r"^      - ", job, flags=re.M)
+                at = [i for i, step in enumerate(steps) if "actions/checkout@" in step]
+                self.assertEqual(len(at), 1)
+                self.assertTrue(steps[at[0]].startswith("uses: actions/checkout@"))
+                self.assertIn('echo "CI_JOB_START_EPOCH=$(date +%s)"', steps[at[0] - 1])
+                self.assertIn('echo "CI_CHECKOUT_DONE_EPOCH=$(date +%s)"', steps[at[0] + 1])
+                self.assertEqual(job.count("CI_JOB_START_EPOCH="), 1)
+                self.assertEqual(job.count("CI_CHECKOUT_DONE_EPOCH="), 1)
                 # The check is the last step and runs whenever the job succeeds.
-                last = re.split(r"^      - ", job, flags=re.M)[-1]
+                last = steps[-1]
                 self.assertRegex(last, rf"check_ci_budget\.py --job {job_name} --budget 55\n")
                 self.assertNotRegex(last, r"(?m)^\s*if:")
                 self.assertNotIn("continue-on-error", job)
