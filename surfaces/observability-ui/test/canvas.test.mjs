@@ -517,7 +517,6 @@ for (const flushed of [true, false]) {
     const { canvas, viewport, nodeGroup, env } = ctx;
     canvas.setModel(freshModel(), true);
     const z = canvas.getCamera().z;
-    const orig = freshModel().nodes.get('alpha.exec');
 
     press(ctx, nodeGroup('alpha.exec'), 100, 100);
     moveTo(ctx, 160, 130);
