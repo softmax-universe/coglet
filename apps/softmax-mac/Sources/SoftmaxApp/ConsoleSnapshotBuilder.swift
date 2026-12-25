@@ -165,6 +165,7 @@ enum ConsoleSnapshotBuilder {
 
     static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
                                      state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        let reason = oneLine(errorMessage)
         if coglets.isEmpty {
             return [[
                 "id": "coglet.host",
