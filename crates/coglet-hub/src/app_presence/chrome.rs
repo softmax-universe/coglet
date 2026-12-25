@@ -538,6 +538,11 @@ mod graph {
             assert_eq!(may("/operator"), ["model.chat", "browser.open"]);
             assert_eq!(may("/reader"), ["browser.open"]);
             assert!(may("/front").is_empty());
+            let ready = members.iter().filter(|m| m.ready).map(|m| m.path.as_str());
+            assert_eq!(
+                ready.collect::<Vec<_>>(),
+                ["/front", "/library", "/operator"]
+            );
         }
     }
 }
