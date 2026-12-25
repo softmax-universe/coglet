@@ -6,14 +6,18 @@ use serde_json::json;
 
 fn group() -> Group<Simple> {
     let config = json!({"members": [{"name": "a", "revision": "r"}, {"name": "b", "revision": "r"}],
-        "policy": {}});
+        "reports_to": "/above", "policy": {}});
     Group {
         contract: &WORKER,
         config: serde_json::from_value(config).unwrap(),
     }
 }
 fn feed(state: &mut State, input: Input) -> Vec<Effect> {
-    let mut cx = Cx::at(SECOND);
+    feed_at(state, input, 0)
+}
+/// So many seconds later.
+fn feed_at(state: &mut State, input: Input, later: u64) -> Vec<Effect> {
+    let mut cx = Cx::at((1 + later) * SECOND);
     group().handle(state, input, &mut cx).unwrap();
     cx.effects
 }
@@ -148,7 +152,11 @@ fn code_that_fails_all_the_time_is_taken_back() {
     // At another event each time.
     for n in 0..=8 {
         assert_eq!(state.members["a"].want, "r");
-        feed(&mut state, Input::Fault(failed(&format!("e{n}"), n)));
+        feed_at(
+            &mut state,
+            Input::Fault(failed(&format!("e{n}"), n)),
+            n as u64,
+        );
     }
     assert_eq!(state.members["a"].want, "old");
     // The old code answers for its own failures only, so it keeps its state.
@@ -157,6 +165,30 @@ fn code_that_fails_all_the_time_is_taken_back() {
     fault.revision = "old".into();
     feed(&mut state, Input::Fault(fault));
     assert_eq!(state.members["a"].coglet, coglet);
+}
+
+#[test]
+fn whoever_chose_code_hears_once_that_it_is_not_kept() {
+    let mut state = up();
+    let mut news = Vec::new();
+    for name in ["a", "b"] {
+        state.members.get_mut(name).unwrap().good = Some("old".into());
+        for n in 0..3 {
+            let mut fault = failed("e", n);
+            fault.coglet = name.into();
+            news.extend(sent(feed(&mut state, Input::Fault(fault))));
+            if state.members[name].want == "old" {
+                break;
+            }
+        }
+        assert_eq!(state.members[name].want, "old");
+    }
+    news.retain(|m| m.1 == NOT_KEPT);
+    assert_eq!(news.len(), 1);
+    assert_eq!(
+        (news[0].0.as_str(), &news[0].2["code"]),
+        ("/above", &json!("r"))
+    );
 }
 
 #[test]

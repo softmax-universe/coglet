@@ -137,6 +137,8 @@ fn new_code_from_the_owner_lets_a_trial_finish_its_requests() {
     let beside = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
     let trial = format!("/{beside}");
     sim.ask("1");
+    let id = sim.sent.iter().find(|m| m.0 == trial).unwrap().2["id"].clone();
+    sim.message(&trial, "worker.progress", json!({"id": id, "update": {}}));
     sim.optimizer.config.child = "w4".into();
     sim.feed(Input::Timer("nothing".into()));
     assert_eq!(sim.verdicts(), [("w2", false)]);
@@ -147,11 +149,78 @@ fn new_code_from_the_owner_lets_a_trial_finish_its_requests() {
     sim.ask("2");
     assert_eq!((sim.count(&trial), sim.count("/live")), (given, live + 1));
     sim.answer(&trial);
-    let me = |m: &&(String, String, Value)| m.0 == "/me" && m.2["id"] == "1";
+    let me = |m: &&(String, String, Value)| m.1 == "worker.done" && m.2["id"] == "1";
     assert_eq!(sim.sent.iter().filter(me).count(), 1);
     assert!(!sim.state.group.members.contains_key(&beside));
     let next = sim.state.trial.as_ref().unwrap();
     assert_eq!(next.proposed.revision, "w3");
+}
+
+#[test]
+fn a_rejected_trial_gives_back_what_it_has_not_begun() {
+    for (contract, given_back) in [(&WORKER, true), (&JUDGE, false)] {
+        let policy = json!({"share": 1000, "samples": 1, "timeout_us": 100 * SECOND,
+            "recovery": {"capacity": 9}});
+        let mut sim = Sim::new(contract, "w1", policy);
+        sim.propose("w2");
+        sim.propose("w3");
+        let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+        for id in ["1", "2", "3"] {
+            sim.ask(id);
+        }
+        assert_eq!(sim.count("/live"), 0);
+        sim.now += 101 * SECOND;
+        sim.feed(Input::Timer("nothing".into()));
+        assert_eq!(sim.verdicts(), [("w2", false)]);
+        assert_eq!(sim.count("/live"), if given_back { 3 } else { 0 });
+        // The next trial need not wait for them.
+        sim.feed(Input::Timer("nothing".into()));
+        let next = sim.state.trial.as_ref().unwrap();
+        assert_eq!(next.beside.as_ref() != Some(&trial), given_back);
+        let to_trial = |m: &&(String, String, Value)| m.0 == format!("/{trial}");
+        let left = sim.sent.iter().filter(to_trial);
+        let left = left.filter(|m| m.1 == "worker.cancel" && m.2["moved"] == true);
+        assert_eq!(left.count(), if given_back { 3 } else { 0 });
+    }
+}
+
+#[test]
+fn code_that_the_child_does_not_keep_is_taken_back() {
+    let not_kept = json!({"member": "w0", "code": "r2", "reason": "trap"});
+    let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
+    // There is nothing before the first code, and strangers have no say.
+    sim.message("/live", NOT_KEPT, not_kept.clone());
+    assert_eq!(sim.state.live, "w1");
+    sim.optimizer.config.child = "w2".into();
+    sim.message("/other", NOT_KEPT, not_kept.clone());
+    assert_eq!(sim.state.live, "w2");
+    sim.message("/live", NOT_KEPT, not_kept.clone());
+    assert_eq!(sim.state.live, "w1");
+    assert_eq!(sim.state.group.members[LIVE].have, "w1");
+    // Not back to the code that failed.
+    sim.message("/live", NOT_KEPT, not_kept.clone());
+    assert_eq!(sim.state.live, "w1");
+    // On trial it is a failure like any other.
+    sim.propose("w3");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    sim.message(&format!("/{trial}"), NOT_KEPT, not_kept);
+    assert_eq!(sim.verdicts(), [("w3", false)]);
+    assert_eq!(sim.state.live, "w1");
+}
+
+#[test]
+fn without_other_code_even_a_failed_trial_is_live() {
+    let policy = json!({"samples": 1, "recovery": {"attempts": 1}});
+    let mut sim = Sim::new(&STORE, "missing", policy);
+    sim.propose("s2");
+    sim.ask("1");
+    sim.feed(Input::Timer("look:live".into()));
+    sim.fault("live", "s2", "e");
+    sim.fault("live", "s2", "e");
+    assert_eq!(sim.verdicts(), [("s2", false)]);
+    // The next trial is compared with what really runs.
+    assert_eq!(sim.state.live, "s2");
+    assert_eq!(sim.state.group.members[LIVE].have, "s2");
 }
 
 #[test]

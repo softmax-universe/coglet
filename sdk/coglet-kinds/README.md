@@ -98,6 +98,9 @@ supervisor, the coglet that manages it, keeps the job open and goes on when
 - A Group also raises a member that it gave up and a guarded coglet that it cannot
   bring back. `retry` has it try again, `give_up` leaves that coglet alone until it gets
   other code or somebody starts it.
+- A Group whose members go back to older code is well and raises nothing. It tells
+  `reports_to`, whoever chose that code, with `group.not_kept`. An optimizer above it takes
+  that as a failure of the code it gave the group.
 - A job whose member waits for an answer takes no place of that member and does not run
   out of time. If another member takes the job over and asks the very same, it gets the
   answer to the first question, and to nothing else.

@@ -167,6 +167,33 @@ fn promoted_code_that_fails_later_is_taken_back() {
 }
 
 #[test]
+fn code_that_a_group_takes_back_from_its_members_is_not_live() {
+    let group = |member: &str| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, _) = lane([
+        ("o1", optimizer("g1", None)),
+        ("g1", group("w1")),
+        ("g2", group("w2")),
+        ("w1", worker("one", "never")),
+        ("w2", worker("two", "late")),
+    ]);
+    jobs(&mut host, "a", 4, "job");
+    assert_eq!(judged(&mut host, "g2")["promoted"], true);
+    host.until(|h| h.state("/lane/live")["members"]["a"]["have"] == "w2");
+    // The group stays well, and only its member goes back.
+    assert_eq!(jobs(&mut host, "b", 1, "late")[0]["ok"]["by"], "one");
+    host.until(|h| live(h) == "g1");
+    host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == "g1");
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w1");
+    }
+    assert!(host.faults.iter().all(|(_, revision)| revision == "w2"));
+}
+
+#[test]
 fn a_proposal_can_heal_code_that_was_given_up() {
     let mut o1 = optimizer("w1", None);
     o1.files["optimizer.json"]["policy"]["recovery"] =

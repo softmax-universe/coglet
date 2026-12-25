@@ -37,6 +37,8 @@ pub const CONFIG_PATH: &str = "/code/group.json";
 const MAX_BACKOFF: u64 = 64 * SECOND;
 /// More failures in an hour than these are not counted.
 const MAX_FAULTS: usize = 100;
+/// To whoever `reports_to` names, once per code: `{member, code, reason}`.
+pub const NOT_KEPT: &str = "group.not_kept";
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
 
@@ -53,6 +55,11 @@ pub struct Config<P> {
     /// nobody to ask. It should be none of these: nobody would hear that it is down.
     #[serde(default)]
     pub raise_to: Option<String>,
+    /// Who hears that code of this configuration is not kept, because a member failed on
+    /// it or the host refused it: whoever chose that code, such as an optimizer this group
+    /// is the child of. Nothing else tells it, as the group itself is well.
+    #[serde(default)]
+    pub reports_to: Option<String>,
     /// How often members are asked whether they still take steps.
     #[serde(default = "a_minute")]
     pub heartbeat_us: u64,
@@ -632,7 +639,9 @@ impl<P: Policy> Group<P> {
             }
             Recovery::RollBack => {
                 if let Some(good) = member.good.clone() {
-                    state.rejected.insert(fault.revision);
+                    if state.rejected.insert(fault.revision.clone()) && !guarded {
+                        self.not_kept(&name, &fault.revision, &member.reason, cx);
+                    }
                     member.want = good;
                     member.back = cx.now;
                 }
@@ -776,7 +785,9 @@ impl<P: Policy> Group<P> {
             ("keep", Ok(_)) => settle(member, about),
             ("code", Err(f)) if refused(&f) => {
                 cx.log(format!("{name} refused {about}: {}", f.message));
-                state.rejected.insert(about.to_owned());
+                if state.rejected.insert(about.to_owned()) && !guarded {
+                    self.not_kept(name, about, &f.message, cx);
+                }
                 if member.good.as_deref() == Some(about) {
                     member.good = None;
                 }
@@ -801,8 +812,8 @@ impl<P: Policy> Group<P> {
             }
             ("create" | "start" | "code" | "read" | "keep", Err(f)) => {
                 cx.log(format!("{step} {name}: {}", f.message));
-                if step == "create" && refused(&f) {
-                    state.rejected.insert(member.want.clone());
+                if step == "create" && refused(&f) && state.rejected.insert(member.want.clone()) {
+                    self.not_kept(name, &member.want, &f.message, cx);
                 }
                 if step == "keep" && refused(&f) {
                     settle(member, about); // The host no longer holds the event.
@@ -812,6 +823,16 @@ impl<P: Policy> Group<P> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn not_kept(&self, member: &str, code: &str, reason: &str, cx: &mut Cx) {
+        // Code that is no longer wanted is nobody's choice any more.
+        let wanted = |w: &Wanted| w.name == member && w.revision == code;
+        let above = self.config.reports_to.as_ref();
+        if let Some(to) = above.filter(|_| self.config.members.iter().any(wanted)) {
+            let body = serde_json::json!({"member": member, "code": code, "reason": reason});
+            cx.send(to, NOT_KEPT, body);
         }
     }
 
