@@ -946,6 +946,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     },
     setTimeRange(r) { state.timeRange = r; syncToolbar(); rerender(); },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },
+    searchOpen: () => searchDlg.open,
     resetState() { state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
     destroy() { state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
   };
