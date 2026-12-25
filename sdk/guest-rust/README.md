@@ -112,7 +112,9 @@ surface acceptance/provider completion. `llm` accepts `llm.complete` and `llm.ch
 ([ADR-0055](../../docs/adr/0055-llm-chat-gateway.md)).
 The `chat` module provides typed `llm.chat` builders and a persisted multi-wake
 `AgentLoop` state machine over `/data/`, `llm.reply`, `Action`, `action.outcome`,
-and `runtime.timer`.
+and `runtime.timer`. With the `trim` feature, setting `ChatConfig::trim` (default
+`None`) sends repeated and superseded tool results as one-line stubs while the
+saved history keeps them; see `ToolResultTrim` for the warm-prefix cut.
 `next_id` hashes recorded seed, trace-local step and local call index to 128 bits;
 the runtime still enforces lifetime uniqueness. Trace resets must preserve an
 appropriate seed/identity/ID policy; this function is not an exactly-once claim.

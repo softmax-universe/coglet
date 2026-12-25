@@ -745,6 +745,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-guest-macros",
+ "coglet-memory",
  "coglet-mock",
  "coglet-types",
  "hex",

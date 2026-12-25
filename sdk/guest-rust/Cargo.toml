@@ -8,9 +8,12 @@ publish.workspace = true
 default = []
 database = []
 async-read = []
+# Opt-in deterministic tool-result trimming in `chat::AgentLoop` requests.
+trim = ["dep:coglet-memory"]
 
 [dependencies]
 coglet-decision-core = { path = "../decision-core" }
+coglet-memory = { path = "../memory", optional = true }
 coglet-types = { path = "../../crates/coglet-types", default-features = false }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

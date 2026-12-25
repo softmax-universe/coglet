@@ -178,7 +178,16 @@ impl AgentLoop {
             None
         };
         let request_id = ctx.next_id()?;
-        let req = build_request(&request_id, &correlation_id, config, &next_history)?;
+        // Trimming changes only what is sent; `self.history` keeps every output.
+        #[cfg(feature = "trim")]
+        let view = config
+            .trim
+            .map(|setting| super::trim::request_view(setting, &next_history));
+        #[cfg(feature = "trim")]
+        let messages = view.as_deref().unwrap_or(&next_history);
+        #[cfg(not(feature = "trim"))]
+        let messages = &next_history;
+        let req = build_request(&request_id, &correlation_id, config, messages)?;
         let timer_id = if timer_at.is_some() {
             Some(ctx.next_id()?)
         } else {
