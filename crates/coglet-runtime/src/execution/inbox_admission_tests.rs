@@ -328,28 +328,9 @@ fn oversized_step_output_aborts_deterministically_at_capacity() {
 
 /// Stage hub rows until not even a tiny one is admitted.
 pub(super) fn fill(state: &mut ServiceState, now: u64) {
-    let mut n = 0;
+    let mut next = 0;
     for size in [60 * 1024, 1] {
-        loop {
-            let mut row = event(n);
-            row["payload"]["text"] = json!("x".repeat(size));
-            n += 1;
-            assert!(n < 400, "inbox never filled");
-            match RuntimeService::stage_inbox(
-                state,
-                row,
-                now,
-                "hub.inbox",
-                &format!("hub:{}", "1".repeat(64)),
-                &json!(format!("{n:032x}")),
-            ) {
-                Ok(()) => {}
-                Err(error) => {
-                    assert!(error.contains("resource_exhausted"), "{error}");
-                    break;
-                }
-            }
-        }
+        stage_until_refused(state, &mut next, now, size);
     }
 }
 
@@ -508,4 +489,90 @@ fn action_outcome_at_capacity_waits_for_a_step() {
 #[test]
 fn socket_retry_at_capacity_runs_the_step_that_makes_room() {
     receipt_waits_for_drain(false, true);
+}
+
+/// Stage rows of `size` payload bytes until one is refused.
+fn stage_until_refused(state: &mut ServiceState, next: &mut u64, now: u64, size: usize) -> usize {
+    let first = *next;
+    loop {
+        assert!(*next - first < 400, "inbox never filled");
+        let mut row = event(*next);
+        row["payload"]["text"] = json!("x".repeat(size));
+        let id = json!(format!("{:032x}", *next));
+        let actor = format!("hub:{}", "1".repeat(64));
+        match RuntimeService::stage_inbox(state, row, now, "hub.inbox", &actor, &id) {
+            Ok(()) => *next += 1,
+            Err(error) => {
+                assert!(error.contains("resource_exhausted"), "{error}");
+                return usize::try_from(*next - first).unwrap();
+            }
+        }
+    }
+}
+
+/// Persist the staged rows and consume all of them in one committed step.
+fn commit_staged(service: &mut RuntimeService, setup: &Value, rows: usize) {
+    service
+        .store
+        .commit(&serde_json::to_value(&service.state).unwrap(), None)
+        .unwrap();
+    let mut context = setup["inputs"].clone();
+    context["budgets"]["max_events"] = json!(512);
+    let mut engine = MockEngine::new(setup["guest_script"].clone());
+    let result = service.run_next(&context, &mut engine).unwrap().unwrap();
+    assert_eq!(result["journal"]["status"], "committed");
+    assert_eq!(result["journal"]["events"].as_array().unwrap().len(), rows);
+    assert!(service.state.runtime.unresolved_attempt.is_none());
+    assert!(service.state.staged_boundary.is_none());
+}
+
+fn committed_inbox_bytes(service: &RuntimeService) -> usize {
+    let files = service.state.runtime.files.files();
+    files
+        .get("/data/inbox.jsonl")
+        .map_or(0, |hex| hex.len() / 2)
+}
+
+/// Issue 1254: every accepted row is consumable and a drained inbox admits more.
+/// Run with `--nocapture` for the capacity at the refusal point.
+fn measure_capacity(committed_target: usize) {
+    const ROW: usize = 60 * 1024;
+    let mut setup = setup();
+    setup["manifest"]["budgets"]["max_events"] = json!(512);
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = RuntimeService::open(&dir.path().join("state.wal"), &setup, 512).unwrap();
+    let mut next = 0;
+    while committed_inbox_bytes(&service) < committed_target {
+        stage(&mut service.state, next).unwrap();
+        next += 1;
+        commit_staged(&mut service, &setup, 1);
+    }
+    let committed = committed_inbox_bytes(&service);
+    let materialized =
+        |state: &ServiceState| crate::cbor_size(&serde_json::to_value(state).unwrap()).unwrap();
+
+    let large = stage_until_refused(&mut service.state, &mut next, 10, ROW);
+    let large_bytes = materialized(&service.state);
+    // Small rows take up what is left, so the step runs at the admission edge.
+    let small = stage_until_refused(&mut service.state, &mut next, 10, 1);
+    println!(
+        "committed_inbox_bytes={committed} rows_60k={large} materialized_bytes={large_bytes} \
+         more_1b_rows={small} final_materialized_bytes={}",
+        materialized(&service.state)
+    );
+    assert!(large > 0);
+    commit_staged(&mut service, &setup, large + small);
+
+    stage(&mut service.state, next).unwrap();
+    commit_staged(&mut service, &setup, 1);
+}
+
+#[test]
+fn staged_inbox_rows_from_empty_inbox_are_all_consumable() {
+    measure_capacity(0);
+}
+
+#[test]
+fn staged_inbox_rows_over_1_mb_committed_are_all_consumable() {
+    measure_capacity(1_000_000);
 }
