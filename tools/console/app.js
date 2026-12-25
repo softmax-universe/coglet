@@ -299,6 +299,7 @@ function followLive(){
         if(!cancelComponentDrag)regions.forEach(draw);
         $('#source').textContent=provenance;
       }
+      refocus();
       if(selected && index.has(selected) && !$('#inspector').hidden)inspect(index.get(selected));
       status(`${d.nodes.length} live objects · ${snapshot.events.length} retained event observations · no runtime controls`);
     }catch(error){if(generation!==epoch || !liveMode)return;clear();$('#source').textContent='LIVE UNAVAILABLE · observations cleared';status(error.message,true);}
