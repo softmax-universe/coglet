@@ -83,7 +83,7 @@ final class ConsoleCohortReader {
     }
 
     private func readCloud() async {
-        let outcome = await Self.fetchCloud(token: token)
+        let outcome = await Self.fetchCloud(token: token, tool: tool(), signInIsMissing: signInIsMissing)
         guard !Task.isCancelled else { return }
         token = outcome.token
         // A sign-in that began meanwhile stays on show; the list is read again when it ends.
