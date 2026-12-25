@@ -62,6 +62,8 @@ struct ConsoleCohort: Equatable, Sendable {
     var cloud: Cloud = .loading
     /// The last list that Cogora gave. After a failed read it stays, with every status unknown.
     var cloudCoglets: [CloudCoglet] = []
+    /// Cogora had more coglets than the list holds.
+    var cloudHasMore = false
     /// When that list was read, in milliseconds since 1970.
     var cloudReadAt: Double?
 
