@@ -2,7 +2,12 @@
 //! operator explicitly selects targets; event payloads, code and prompts never
 //! leave the router. Manage bytes still use ADR-0047's disclosure gate.
 use super::*;
-use std::{collections::BTreeSet, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
 // Nested in a `#[cfg(unix)]` module, so the tests inherit the unix gate.
 #[cfg(test)]
 #[path = "console_publish_tests.rs"]
