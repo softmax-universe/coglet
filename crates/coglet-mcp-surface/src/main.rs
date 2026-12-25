@@ -9,7 +9,7 @@ mod run {
 
     const USAGE: &str = "coglet-mcp-surface --config FILE --socket PATH --runtime-uid UID \
         --surface ID --coglet ID --state DIR [--kill-file PATH] [--grant-seconds N] \
-        [--approve-writes-at-terminal] [--allow-unsandboxed-stdio] [--reset-kill]";
+        [--approve-writes-at-terminal] [--reset-kill]";
 
     static STOP: AtomicBool = AtomicBool::new(false);
     extern "C" fn stop(_: libc::c_int) {
@@ -18,13 +18,12 @@ mod run {
 
     pub fn main() -> Result<(), String> {
         let mut values = std::collections::BTreeMap::new();
-        let (mut terminal, mut reset, mut unsandboxed) = (false, false, false);
+        let (mut terminal, mut reset) = (false, false);
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--approve-writes-at-terminal" => terminal = true,
                 "--reset-kill" => reset = true,
-                "--allow-unsandboxed-stdio" => unsandboxed = true,
                 "--config" | "--socket" | "--runtime-uid" | "--surface" | "--coglet"
                 | "--state" | "--kill-file" | "--grant-seconds" => {
                     values.insert(arg, args.next().ok_or(USAGE)?);
@@ -41,13 +40,13 @@ mod run {
         let expires = seconds.checked_mul(1_000_000).ok_or(USAGE)?;
         let config = surface_config(value("--surface")?, value("--coglet")?, expires)?;
         let servers = Config::load(&PathBuf::from(value("--config")?))?;
-        servers.require_stdio_opt_in(unsandboxed)?;
+        let kill_file = values.get("--kill-file").map(PathBuf::from);
         let backend = if terminal {
-            McpBackend::with_terminal_approval(servers)?
+            McpBackend::with_terminal_approval(servers, kill_file.clone())?
         } else {
-            McpBackend::new(servers)?
+            McpBackend::new(servers, kill_file.clone())?
         };
-        // Every exit path below closes the backend, which reaps the servers.
+        // Every exit path below closes the backend, which ends the workers.
         let serve = || -> Result<(), String> {
             let mut surface =
                 Surface::open(config, &PathBuf::from(value("--state")?), backend.clone())?;
@@ -55,7 +54,6 @@ mod run {
                 surface.reset_kill()?;
             }
             let kill = surface.kill_switch();
-            let kill_file = values.get("--kill-file").map(PathBuf::from);
             let handler = stop as extern "C" fn(libc::c_int) as libc::sighandler_t;
             // SAFETY: the handler only stores an atomic.
             unsafe {
@@ -65,7 +63,10 @@ mod run {
             let socket = PathBuf::from(value("--socket")?);
             SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
                 link.serve(|| {
-                    if kill_file.as_ref().is_some_and(|p| p.exists()) {
+                    if kill_file
+                        .as_ref()
+                        .is_some_and(|p| p.try_exists().unwrap_or(true))
+                    {
                         kill.trigger("operator kill file");
                     }
                     STOP.load(Ordering::SeqCst)

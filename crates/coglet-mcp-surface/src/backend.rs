@@ -1,13 +1,14 @@
 //! The surface `Backend`: synchronous checks and reads answer from the last
 //! discovery; effects go to the connection's worker.
 use crate::approval::{Approver, Denied, Tty};
-use crate::config::{self, Config, Effect, Server, Transport};
+use crate::config::{self, Config, Effect, Server};
 use crate::schema;
 use crate::worker::{Conn, Job, MAX_JSON, Shared, View, Worker, lock, pinned};
 use coglet_surface_rust::ApiError;
 use coglet_surface_rust::backend::{ActionRequest, Backend, ReadSnapshot, Sink};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -29,18 +30,23 @@ struct Call {
 }
 
 impl McpBackend {
-    /// No approval channel: every `mcp.write_call` is refused.
-    pub fn new(config: Config) -> Result<Arc<Self>, String> {
-        Self::with_approver(config, Box::new(Denied))
+    /// No approval channel: every `mcp.write_call` is refused. No server is
+    /// contacted while `kill_file` exists.
+    pub fn new(config: Config, kill_file: Option<PathBuf>) -> Result<Arc<Self>, String> {
+        Self::with_approver(config, kill_file, Box::new(Denied))
     }
 
     /// Writes are approved one at a time at this process's terminal.
-    pub fn with_terminal_approval(config: Config) -> Result<Arc<Self>, String> {
-        Self::with_approver(config, Box::new(Tty::default()))
+    pub fn with_terminal_approval(
+        config: Config,
+        kill_file: Option<PathBuf>,
+    ) -> Result<Arc<Self>, String> {
+        Self::with_approver(config, kill_file, Box::new(Tty::default()))
     }
 
     pub(crate) fn with_approver(
         config: Config,
+        kill_file: Option<PathBuf>,
         approver: Box<dyn Approver>,
     ) -> Result<Arc<Self>, String> {
         config.validate()?;
@@ -59,6 +65,8 @@ impl McpBackend {
             sink: Mutex::new(None),
             scrub: Default::default(),
             approver,
+            kill_file,
+            closing: AtomicBool::new(false),
         });
         let (mut workers, mut threads) = (BTreeMap::new(), Vec::new());
         for s in &config.servers {
@@ -82,8 +90,9 @@ impl McpBackend {
         }))
     }
 
-    /// Cancel everything and wait for every child to see stdin EOF and exit.
+    /// Cancel everything and wait for every worker to end.
     pub fn close(&self) {
+        self.shared.closing.store(true, Ordering::SeqCst);
         self.stop_all();
         lock(&self.workers).clear();
         for thread in lock(&self.threads).drain(..) {
@@ -172,22 +181,18 @@ impl McpBackend {
                 } else {
                     "unconfigured"
                 };
-                let kind = match s.transport {
-                    Transport::LocalStdio { .. } => "local_stdio",
-                    Transport::RemoteHttp { .. } => "remote_http",
-                };
                 let accounts: Vec<Value> = s
                     .accounts
                     .iter()
                     .map(|a| json!({"id": a.id, "label": a.label}))
                     .collect();
-                json!({"server": s.server, "kind": kind, "status": status, "accounts": accounts})
+                json!({"server": s.server, "kind": "remote_http", "status": status, "accounts": accounts})
             })
             .collect();
         json!({ "servers": servers })
     }
 
-    /// Pinned tools whose schema some account currently serves.
+    /// Callable pinned tools: some account serves the pinned, supported schema.
     fn catalog_read(&self, view: &View, args: &Value) -> Result<Value, ApiError> {
         let filter = args.get("server").and_then(Value::as_str);
         let scope = filter.unwrap_or("*");
@@ -210,7 +215,9 @@ impl McpBackend {
                 let live = view.conns.iter().any(|(k, c)| {
                     &k.0 == server
                         && c.tools.as_ref().is_some_and(|t| {
-                            t.get(name).is_some_and(|t| t.digest == pin.schema_sha256)
+                            t.get(name).is_some_and(|t| {
+                                t.digest == pin.schema_sha256 && schema::check(&t.schema, 0).is_ok()
+                            })
                         })
                 });
                 if !live {

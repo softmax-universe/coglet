@@ -1,6 +1,6 @@
 //! MCP Streamable HTTP: each message is a POST answered by JSON or an SSE
 //! stream. No redirects, so a bearer token never leaves its configured origin.
-use crate::rpc::{self, Error, Incoming, MAX_MESSAGE, Wire};
+use crate::rpc::{self, Error, Incoming, MAX_MESSAGE};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
@@ -26,15 +26,20 @@ pub struct Server {
     pending: Option<(u64, Receiver<Result<Reply, Error>>)>,
 }
 
-/// TLS, or plain text to this host only.
-fn allowed(url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(url) else {
-        return false;
-    };
-    let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
-    url.username().is_empty()
-        && url.password().is_none()
-        && (url.scheme() == "https" || (url.scheme() == "http" && local))
+/// Unit tests serve plain HTTP from these exact URLs. No other build has this.
+#[cfg(test)]
+pub(crate) static TEST_SERVERS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// TLS only. A server on this host without TLS could run as this user, read the
+/// secrets and rewrite the pins, so loopback is no exception.
+pub fn allowed(url: &str) -> bool {
+    #[cfg(test)]
+    if TEST_SERVERS.lock().unwrap().iter().any(|test| test == url) {
+        return true;
+    }
+    reqwest::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "https" && url.username().is_empty() && url.password().is_none()
+    })
 }
 
 fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Result<Reply, Error> {
@@ -97,7 +102,7 @@ fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Re
 impl Server {
     pub fn connect(url: &str, bearer: Option<String>) -> Result<Self, Error> {
         if !allowed(url) {
-            return Err(Error::Broken("URL must be https or loopback http".into()));
+            return Err(Error::Broken("URL must be https".into()));
         }
         let client = coglet_common::http::direct_client_builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -162,17 +167,16 @@ impl Server {
             }
         }
     }
-}
 
-impl Wire for Server {
-    fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
+    /// Queue a request without blocking; this is where an effect starts.
+    pub fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
         self.next += 1;
         let message = rpc::request(self.next, method, params);
         self.pending = Some((self.next, self.post(&message, Some(self.next))));
         Ok(self.next)
     }
 
-    fn wait(
+    pub fn wait(
         &mut self,
         id: u64,
         deadline: Instant,
@@ -185,16 +189,18 @@ impl Wire for Server {
             .unwrap_or_else(|| Err(Error::Broken("stream ended without a response".into())))
     }
 
-    fn notify(&mut self, method: &str, deadline: Instant) -> Result<(), Error> {
+    pub fn notify(
+        &mut self,
+        method: &str,
+        deadline: Instant,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), Error> {
         let receive = self.post(&json!({"jsonrpc": "2.0", "method": method}), None);
-        self.finish(&receive, deadline, &|| false).map(drop)
+        self.finish(&receive, deadline, stop).map(drop)
     }
 
-    fn drain(&mut self) -> bool {
-        true
-    }
-
-    fn take_list_changed(&mut self) -> bool {
+    /// True once per batch of `notifications/tools/list_changed`.
+    pub fn take_list_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }
 }
@@ -202,12 +208,13 @@ impl Wire for Server {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_tls_or_loopback_urls() {
-        for ok in ["https://mcp.example.com/x", "http://127.0.0.1:9/x"] {
-            assert!(super::allowed(ok), "{ok}");
-        }
+    fn only_https_urls() {
+        assert!(super::allowed("https://mcp.example.com/x"));
         for bad in [
             "http://mcp.example.com",
+            "http://127.0.0.1:9/x",
+            "HTTP://[::1]:9/x",
+            "http://localhost:9/x",
             "https://u:p@example.com",
             "file:///etc/passwd",
             "nonsense",

@@ -58,15 +58,7 @@ impl Approver for Tty {
             return false;
         }
         let code = &id[..6];
-        // escape_default keeps control and bidi characters off the terminal.
-        let prompt = format!(
-            "\nMCP write approval\n  server:  {}\n  account: {}\n  tool:    {}\n  summary: {}\n  args:    {}\nType {code} to approve, anything else to refuse: ",
-            r.server.escape_default(),
-            r.account.as_deref().unwrap_or("(none)").escape_default(),
-            r.tool.escape_default(),
-            r.summary.escape_default(),
-            r.args.escape_default(),
-        );
+        let prompt = prompt(r, code);
         // SAFETY: a valid terminal descriptor; drop anything typed before the prompt.
         unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
         if tty.write_all(prompt.as_bytes()).is_err() {
@@ -93,5 +85,39 @@ impl Approver for Tty {
         tty.read(&mut line)
             .is_ok_and(|n| line[..n].trim_ascii() == code.as_bytes())
             && !expired()
+    }
+}
+
+fn prompt(r: &Request, code: &str) -> String {
+    // escape_default keeps control and bidi characters off the terminal.
+    let server = r.server.escape_default();
+    let account = r.account.as_deref().unwrap_or("(none)").escape_default();
+    let tool = r.tool.escape_default();
+    let summary = r.summary.escape_default();
+    let args = r.args.escape_default();
+    // The last line names the target again: long arguments scroll the first away.
+    format!(
+        "\nMCP write approval\n  server:  {server}\n  account: {account}\n  tool:    {tool}\n  \
+         summary: {summary}\n  args:    {args}\n\
+         Type {code} to approve {tool} on {server} (account {account}), anything else to refuse: "
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_line_asking_for_the_code_names_the_target() {
+        let request = super::Request {
+            server: "mail".into(),
+            account: Some("work".into()),
+            tool: "send\u{1b}".into(),
+            summary: "s".into(),
+            args: "a".repeat(65_536),
+        };
+        let prompt = super::prompt(&request, "abc123");
+        assert_eq!(
+            prompt.lines().last().unwrap(),
+            "Type abc123 to approve send\\u{1b} on mail (account work), anything else to refuse: "
+        );
     }
 }

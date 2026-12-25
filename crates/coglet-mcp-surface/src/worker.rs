@@ -2,13 +2,14 @@
 //! waits on a server.
 use crate::approval::{Approver, Request};
 use crate::config::{self, Account, Effect, Pin, Server, Transport};
-use crate::rpc::{Error, Wire};
+use crate::rpc::Error;
 use crate::scrub::Scrubber;
-use crate::{http, schema, stdio};
+use crate::{http, schema};
 use coglet_surface_rust::backend::{KillFence, Native, Sink};
 use coglet_surface_rust::{ApiError, Code};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -19,7 +20,6 @@ const SETUP_LIMIT: Duration = Duration::from_secs(10);
 /// Also catches changes a server does not announce.
 const REFRESH: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_secs(5);
-pub(crate) const IDLE_REAP: Duration = Duration::from_secs(300);
 
 pub struct Tool {
     pub digest: String,
@@ -48,6 +48,22 @@ pub struct Shared {
     pub sink: Mutex<Option<Sink>>,
     pub scrub: Scrubber,
     pub approver: Box<dyn Approver>,
+    /// The operator's off-switch file.
+    pub kill_file: Option<PathBuf>,
+    /// Set by `close`, to end a discovery in progress.
+    pub closing: AtomicBool,
+}
+
+impl Shared {
+    /// No server is contacted until a surface has bound a clear kill fence, nor
+    /// while the kill file exists or cannot be checked.
+    pub fn killed(&self) -> bool {
+        let file = self.kill_file.as_ref();
+        file.is_some_and(|path| path.try_exists().unwrap_or(true))
+            || lock(&self.sink)
+                .as_ref()
+                .is_none_or(|sink| sink.kill_fence().is_stopped())
+    }
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -102,9 +118,8 @@ pub struct Worker {
     pub shared: Arc<Shared>,
     pub server: Server,
     pub account: Option<Account>,
-    pub(crate) wire: Option<Box<dyn Wire>>,
-    refreshed: Instant,
-    pub(crate) used: Instant,
+    pub(crate) wire: Option<http::Server>,
+    pub(crate) refreshed: Instant,
     /// When to reconnect while there is no connection.
     pub(crate) retry_at: Instant,
 }
@@ -118,7 +133,6 @@ impl Worker {
             account,
             wire: None,
             refreshed: now,
-            used: now,
             retry_at: now,
         }
     }
@@ -139,40 +153,25 @@ impl Worker {
         self.retry_at = Instant::now() + RETRY;
     }
 
-    fn open(&self) -> Result<Box<dyn Wire>, Error> {
-        let account = self.account.clone().unwrap_or_default();
-        let secret = |path| {
-            let value = config::read_secret(path).map_err(Error::Broken)?;
-            self.shared.scrub.lease(&value).map_err(Error::Broken)?;
-            Ok::<_, Error>(value)
-        };
-        Ok(match &self.server.transport {
-            Transport::LocalStdio {
-                command,
-                sha256,
-                args,
-                env,
-            } => {
-                config::check_executable(command, sha256).map_err(Error::Broken)?;
-                let mut env = env.clone();
-                for (name, path) in &account.secret_env {
-                    env.insert(name.clone(), secret(path)?);
-                }
-                Box::new(stdio::Server::spawn(command, args, &env)?)
-            }
-            Transport::RemoteHttp { url } => {
-                let bearer = account.bearer_file.as_deref().map(secret).transpose()?;
-                Box::new(http::Server::connect(url, bearer)?)
-            }
-        })
+    fn open(&self) -> Result<http::Server, Error> {
+        let Transport::RemoteHttp { url } = &self.server.transport;
+        let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
+        let bearer = file
+            .map(|path| {
+                let value = config::read_secret(path).map_err(Error::Broken)?;
+                self.shared.scrub.lease(&value).map_err(Error::Broken)?;
+                Ok::<_, Error>(value)
+            })
+            .transpose()?;
+        http::Server::connect(url, bearer)
     }
 
     fn connect(&mut self, deadline: Instant, stop: &dyn Fn() -> bool) -> Result<(), Error> {
-        if self.wire.as_mut().is_some_and(|w| w.drain()) {
-            return Ok(());
-        }
         if stop() {
             return Err(Error::Stopped);
+        }
+        if self.wire.is_some() {
+            return Ok(());
         }
         let mut wire = self.open()?;
         let id = wire.start(
@@ -181,7 +180,7 @@ impl Worker {
                 "clientInfo": {"name": "coglet-mcp-surface", "version": "0.1"}}),
         )?;
         wire.wait(id, deadline, stop)?;
-        wire.notify("notifications/initialized", deadline)?;
+        wire.notify("notifications/initialized", deadline, stop)?;
         self.wire = Some(wire);
         Ok(())
     }
@@ -236,6 +235,18 @@ impl Worker {
                 return;
             };
             conn.status = Some(true);
+            // Say why a pinned tool is left out of the catalog.
+            for (name, tool) in &tools {
+                let pin = pins.and_then(|p| p.get(name));
+                let old = conn.tools.as_ref().and_then(|t| t.get(name));
+                if pin.is_some_and(|p| p.schema_sha256 == tool.digest)
+                    && old.is_none_or(|t| t.digest != tool.digest)
+                    && let Err(why) = schema::check(&tool.schema, 0)
+                {
+                    let server = &self.server.server;
+                    eprintln!("coglet-mcp-surface: {server}: refusing tool {name:?}: {why}");
+                }
+            }
             let digest = |t: &Tools, n: &str| t.get(n).map(|t| t.digest.clone());
             let changed = match &conn.tools {
                 None => None,
@@ -260,8 +271,9 @@ impl Worker {
             conn.tools = Some(tools);
             changed.map(|(reads, writes)| (*revision, reads, writes))
         };
+        let sink = lock(&self.shared.sink).clone();
         if let Some((revision, reads, writes)) = changed
-            && let Some(sink) = lock(&self.shared.sink).clone()
+            && let Some(sink) = sink
         {
             sink.native(Native::Extension {
                 kind: "mcp.catalog_changed".into(),
@@ -273,7 +285,7 @@ impl Worker {
 
     pub(crate) fn call(&mut self, job: &Job) -> Result<Value, ApiError> {
         // A job that ended while queued must not touch a healthy connection.
-        if job.stopped() {
+        if job.stopped() || self.shared.killed() {
             return Err(ApiError::new(Code::Cancelled, "cancelled before dispatch"));
         }
         if job.over() {
@@ -294,7 +306,9 @@ impl Worker {
             }
         }
         // Verified after any approval wait, immediately before dispatch.
-        self.refresh(job.deadline, &|| job.stopped())
+        let shared = self.shared.clone();
+        let stop = || job.stopped() || shared.killed();
+        self.refresh(job.deadline, &stop)
             .map_err(|e| self.broken(e))?;
         {
             let view = lock(&self.shared.view);
@@ -314,9 +328,10 @@ impl Worker {
             schema::validate(&job.arguments, &tool.schema).map_err(ApiError::invalid)?;
         }
         let wire = self.wire.as_mut().ok_or_else(|| failure(Error::Stopped))?;
+        let killed = shared.killed();
         let id = {
             let _gate = lock(&self.shared.jobs);
-            if job.over() {
+            if killed || job.over() {
                 return Err(ApiError::new(Code::Cancelled, "cancelled before dispatch"));
             }
             wire.start(
@@ -324,7 +339,7 @@ impl Worker {
                 json!({"name": job.tool, "arguments": job.arguments}),
             )
         };
-        match id.and_then(|id| wire.wait(id, job.deadline, &|| job.stopped())) {
+        match id.and_then(|id| wire.wait(id, job.deadline, &stop)) {
             Ok(result) => {
                 let is_error = result["isError"] == true;
                 self.outcome(job.effect, is_error, &result)
@@ -386,36 +401,20 @@ impl Worker {
     }
 
     pub(crate) fn idle(&mut self) {
-        // No server runs until a surface has bound a clear kill fence.
         let shared = self.shared.clone();
-        let killed = move || {
-            lock(&shared.sink)
-                .as_ref()
-                .is_none_or(|s| s.kill_fence().is_stopped())
-        };
-        if killed() {
+        if shared.killed() {
             self.wire = None;
             return;
         }
         let now = Instant::now();
+        // A session is kept while unused: re-listing on it keeps tools and
+        // status current, and there is no child process to reap.
         let due = match self.wire.as_mut() {
-            Some(wire) => {
-                if !wire.drain() {
-                    self.status(false);
-                    self.drop_wire();
-                    return;
-                }
-                if now.duration_since(self.used) >= IDLE_REAP {
-                    // Reconnect later, so status and tools stay current.
-                    self.wire = None;
-                    self.retry_at = now + REFRESH;
-                    return;
-                }
-                wire.take_list_changed() || self.refreshed.elapsed() >= REFRESH
-            }
+            Some(wire) => wire.take_list_changed() || self.refreshed.elapsed() >= REFRESH,
             None => now >= self.retry_at,
         };
-        if due && let Err(error) = self.refresh(now + SETUP_LIMIT, &killed) {
+        let stop = move || shared.closing.load(Ordering::SeqCst) || shared.killed();
+        if due && let Err(error) = self.refresh(now + SETUP_LIMIT, &stop) {
             // A server that hangs here is as unreachable as one that fails.
             if !matches!(error, Error::Stopped) {
                 self.status(false);
@@ -429,10 +428,10 @@ impl Worker {
         loop {
             match jobs.recv_timeout(Duration::from_millis(50)) {
                 Ok(job) => {
-                    self.used = Instant::now();
                     let result = self.call(&job);
                     lock(&self.shared.jobs).remove(&job.token);
-                    if let Some(sink) = lock(&self.shared.sink).clone() {
+                    let sink = lock(&self.shared.sink).clone();
+                    if let Some(sink) = sink {
                         sink.complete_value(&job.token, result);
                     }
                 }

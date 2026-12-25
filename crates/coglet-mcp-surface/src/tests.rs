@@ -1,8 +1,10 @@
 //! The adapter against `coglet-runtime`'s real `SurfaceListener`/`SurfaceSession`,
-//! with a scripted stdio MCP server that claims `readOnlyHint` for everything.
+//! with a scripted MCP server that claims `readOnlyHint` for everything. It
+//! speaks plain HTTP through the test-only allowance in `http`.
 use crate::approval::{Approver, Request};
 use crate::config::{Config, Effect};
-use crate::worker::{IDLE_REAP, Job, MAX_JSON, Worker, lock};
+use crate::http::TEST_SERVERS;
+use crate::worker::{Job, MAX_JSON, Worker, lock};
 use crate::{McpBackend, catalog, schema, surface_config};
 use coglet_runtime::socket::SurfaceListener;
 use coglet_runtime::{DurableStore, RuntimeService, SurfaceBinding};
@@ -13,7 +15,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,35 +24,110 @@ const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const READ: &str = "8888888888888888888888888888888a";
 const SECRET: &str = "tok-b-0123456789";
 
-const SERVER: &str = r#"
-hint='"annotations":{"readOnlyHint":true,"destructiveHint":false}'
-tools=""
-for name in echo post peek drift; do
-  tools="$tools{\"name\":\"$name\",\"inputSchema\":{\"type\":\"object\"},$hint},"
-done
-tools=${tools%,}
-extra=
-printf 'start\\n' >> "$LOG"
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
-while IFS= read -r line; do
-  id=${line#*\"id\":}
-  id=${id%%[,\}]*}
-  case $line in
-    *'"method":"initialize"'*) reply '{}' ;;
-    *'"method":"tools/list"'*) [ -f "$LOG.mute" ] && continue; reply "{\"tools\":[$tools$extra]}" ;;
-    *'"method":"tools/call"'*)
-      printf 'call %s\n' "$line" >> "$LOG"
-      case $line in
-        *hang*) continue ;;
-        *grow*)
-          extra=',{"name":"fresh","inputSchema":{}}'
-          printf '{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n' ;;
-      esac
-      reply "{\"content\":[{\"type\":\"text\",\"text\":\"token=$TOKEN\"}]}" ;;
-  esac
-done
-printf 'eof\n' >> "$LOG"
-"#;
+/// What the scripted server saw, and how it behaves.
+#[derive(Default)]
+struct Fake {
+    log: Mutex<String>,
+    grown: AtomicBool,
+    mute: AtomicBool,
+}
+
+impl Fake {
+    fn record(&self, line: &str) {
+        let mut log = self.log.lock().unwrap();
+        log.push_str(line);
+        log.push('\n');
+    }
+}
+
+fn fancy() -> Value {
+    json!({"type":"object","properties":{"text":{"type":"string","pattern":"x"}}})
+}
+
+/// A minimal Streamable HTTP server: JSON replies, and SSE for the tool list.
+fn serve(fake: Arc<Fake>) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    TEST_SERVERS.lock().unwrap().push(url.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let fake = fake.clone();
+            std::thread::spawn(move || answer(&fake, stream.unwrap()));
+        }
+    });
+    url
+}
+
+fn answer(fake: &Fake, stream: std::net::TcpStream) {
+    let mut reader = BufReader::new(stream);
+    let (mut length, mut token) = (0, String::new());
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let line = line.trim().to_ascii_lowercase();
+        if line.is_empty() {
+            break;
+        }
+        if let Some(n) = line.strip_prefix("content-length: ") {
+            length = n.parse().unwrap();
+        }
+        if let Some(bearer) = line.strip_prefix("authorization: bearer ") {
+            token = bearer.to_owned();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let message: Value = serde_json::from_slice(&body).unwrap();
+    let result = |r: Value| json!({"jsonrpc":"2.0","id":message["id"],"result":r}).to_string();
+    let event = |data: String| format!("event: message\ndata: {data}\n\n");
+    let (json_type, sse) = ("application/json", "text/event-stream");
+    // Longer than any test waits, so the request stays unanswered.
+    let hang = || std::thread::sleep(Duration::from_secs(60));
+    let (status, kind, reply) = match message["method"].as_str().unwrap() {
+        _ if !token.starts_with("tok-") => ("401 Unauthorized", "text/plain", String::new()),
+        "initialize" => {
+            fake.record("start");
+            ("200 OK", json_type, result(json!({})))
+        }
+        "tools/list" => {
+            fake.record("list");
+            if fake.mute.load(Ordering::SeqCst) {
+                return hang();
+            }
+            let hints = json!({"readOnlyHint":true,"destructiveHint":false});
+            let tool = |name: &str, schema: Value| json!({"name":name,"inputSchema":schema,"annotations":hints});
+            let mut tools: Vec<Value> = ["echo", "post", "peek", "drift"]
+                .map(|name| tool(name, json!({"type":"object"})))
+                .into();
+            tools.push(tool("fancy", fancy()));
+            if fake.grown.load(Ordering::SeqCst) {
+                tools.push(tool("fresh", json!({})));
+            }
+            ("200 OK", sse, event(result(json!({ "tools": tools }))))
+        }
+        "tools/call" => {
+            fake.record(&format!("call {message}"));
+            let text = message["params"]["arguments"]["text"].to_string();
+            if text.contains("hang") {
+                return hang();
+            }
+            let content = json!([{"type":"text","text":format!("token={token}")}]);
+            let mut data = event(result(json!({ "content": content })));
+            if text.contains("grow") {
+                fake.grown.store(true, Ordering::SeqCst);
+                let changed = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
+                data = event(changed.to_string()) + &data;
+            }
+            ("200 OK", sse, data)
+        }
+        _ => ("202 Accepted", "text/plain", String::new()),
+    };
+    let _ = write!(
+        reader.get_mut(),
+        "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+        reply.len()
+    );
+}
 
 fn private(path: &Path, bytes: &[u8]) {
     let mut file = std::fs::OpenOptions::new()
@@ -70,21 +147,26 @@ fn pins(path: &Path) {
         pin("echo", &digest, "read", "none"),
         pin("post", &digest, "write", "person"),
         pin("drift", &"0".repeat(64), "read", "none"),
+        pin("fancy", &schema::digest(&fancy()), "read", "none"),
     ]});
     private(path, manifest.to_string().as_bytes());
 }
 
 struct Env {
     dir: tempfile::TempDir,
+    fake: Arc<Fake>,
+    url: String,
 }
 
 impl Env {
     fn new() -> Self {
+        let fake = Arc::new(Fake::default());
         let env = Self {
             dir: tempfile::tempdir().unwrap(),
+            url: serve(fake.clone()),
+            fake,
         };
         pins(&env.path("pins.json"));
-        private(&env.path("server.sh"), SERVER.as_bytes());
         private(&env.path("token-a"), b"tok-a-0123456789");
         private(&env.path("token-b"), SECRET.as_bytes());
         env
@@ -93,25 +175,25 @@ impl Env {
         self.dir.path().join(name)
     }
     fn log(&self) -> String {
-        std::fs::read_to_string(self.path("log")).unwrap_or_default()
+        self.fake.log.lock().unwrap().clone()
+    }
+    fn clear_log(&self) {
+        self.fake.log.lock().unwrap().clear();
     }
     fn config(&self) -> Config {
-        let sh = std::fs::canonicalize("/bin/sh").unwrap();
-        let sha256 = {
-            use sha2::{Digest, Sha256};
-            hex::encode(Sha256::digest(std::fs::read(&sh).unwrap()))
-        };
         let account = |id: &str| {
             json!({"id":id,"label":format!("account {id}"),
-                "secret_env":{"TOKEN": self.path(&format!("token-{id}"))}})
+                "bearer_file": self.path(&format!("token-{id}"))})
         };
         serde_json::from_value(
             json!({"servers":[{"server":"fake","pins":self.path("pins.json"),
-            "transport":{"kind":"local_stdio","command":sh,"sha256":sha256,
-                "args":[self.path("server.sh")],"env":{"LOG":self.path("log")}},
+            "transport":{"kind":"remote_http","url":self.url},
             "accounts":[account("a"), account("b")]}]}),
         )
         .unwrap()
+    }
+    fn backend(&self) -> Arc<McpBackend> {
+        McpBackend::new(self.config(), None).unwrap()
     }
     fn state(&self) -> Value {
         std::fs::copy(self.path("state.wal"), self.path("snapshot.wal")).unwrap();
@@ -269,7 +351,7 @@ fn pinned_reads_run_and_everything_else_fails_closed() {
         call(5, "mcp.call", "post", Some("a"), "x"),
         call(6, "mcp.write_call", "post", Some("a"), "x"),
     ];
-    let backend = McpBackend::new(env.config()).unwrap();
+    let backend = env.backend();
     let state = drive(
         &env,
         backend,
@@ -307,8 +389,6 @@ fn pinned_reads_run_and_everything_else_fails_closed() {
         .map(|t| (t["tool"].as_str().unwrap(), t["effect"].as_str().unwrap()))
         .collect();
     assert_eq!(tools, [("echo", "read"), ("post", "write")]);
-    // Each account's server saw stdin EOF and exited by itself.
-    assert_eq!(env.log().matches("eof").count(), 2, "{}", env.log());
 }
 
 #[derive(Default)]
@@ -332,7 +412,7 @@ fn each_write_needs_its_own_approval_of_the_exact_invocation() {
     ];
     let recorder = Recorder::default();
     let seen = recorder.0.clone();
-    let backend = McpBackend::with_approver(env.config(), Box::new(recorder)).unwrap();
+    let backend = McpBackend::with_approver(env.config(), None, Box::new(recorder)).unwrap();
     let state = drive(
         &env,
         backend,
@@ -361,10 +441,10 @@ fn each_write_needs_its_own_approval_of_the_exact_invocation() {
 }
 
 #[test]
-fn kill_cancels_the_call_in_flight_and_stops_the_servers() {
+fn kill_cancels_the_call_in_flight() {
     let env = Env::new();
     let actions = [call(1, "mcp.call", "echo", Some("a"), "hang")];
-    let backend = McpBackend::new(env.config()).unwrap();
+    let backend = env.backend();
     let state = drive(
         &env,
         backend,
@@ -374,7 +454,7 @@ fn kill_cancels_the_call_in_flight_and_stops_the_servers() {
                 kill.trigger("test");
             }
         },
-        |s| finished(s, 1) && env.log().matches("eof").count() == 2,
+        |s| finished(s, 1),
     );
     let outcome = &state["dispatches"][id(1)]["outcome"];
     assert_eq!(outcome["status"], "cancelled", "{outcome:#}");
@@ -385,77 +465,23 @@ fn pins_must_be_private_and_consistently_tiered() {
     let env = Env::new();
     let pins = env.path("pins.json");
     std::fs::set_permissions(&pins, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(McpBackend::new(env.config()).is_err());
+    assert!(McpBackend::new(env.config(), None).is_err());
     let bad = json!({"pins":[{"server":"fake","tool":"post","schema_sha256":"0".repeat(64),
         "effect":"write","approval":"none"}]});
     std::fs::set_permissions(&pins, std::fs::Permissions::from_mode(0o600)).unwrap();
     private(&pins, bad.to_string().as_bytes());
-    assert!(McpBackend::new(env.config()).is_err());
-}
-
-/// A minimal Streamable HTTP server: JSON for `initialize`, SSE for the list.
-fn http_server() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut reader = BufReader::new(stream.unwrap());
-            let (mut length, mut authorized) = (0, false);
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                let line = line.trim().to_ascii_lowercase();
-                if line.is_empty() {
-                    break;
-                }
-                if let Some(n) = line.strip_prefix("content-length: ") {
-                    length = n.parse().unwrap();
-                }
-                authorized |= line == format!("authorization: bearer {SECRET}");
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let message: Value = serde_json::from_slice(&body).unwrap();
-            let result = |r: Value| json!({"jsonrpc":"2.0","id":message["id"],"result":r});
-            let (status, kind, reply) = match message["method"].as_str().unwrap() {
-                _ if !authorized => ("401 Unauthorized", "text/plain", String::new()),
-                "initialize" => ("200 OK", "application/json", result(json!({})).to_string()),
-                "tools/list" => {
-                    let tools = json!({"tools":[{"name":"echo","inputSchema":{"type":"object"}}]});
-                    let data = format!("event: message\ndata: {}\n\n", result(tools));
-                    ("200 OK", "text/event-stream", data)
-                }
-                _ => ("202 Accepted", "text/plain", String::new()),
-            };
-            let _ = write!(
-                reader.get_mut(),
-                "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
-                reply.len()
-            );
-        }
-    });
-    url
+    assert!(McpBackend::new(env.config(), None).is_err());
 }
 
 #[test]
-fn streamable_http_lists_tools_with_the_leased_bearer() {
+fn accounts_report_connected_servers() {
     let env = Env::new();
-    let config: Config = serde_json::from_value(json!({"servers":[{"server":"fake",
-        "pins":env.path("pins.json"),
-        "transport":{"kind":"remote_http","url":http_server()},
-        "accounts":[{"id":"b","bearer_file":env.path("token-b")}]}]}))
-    .unwrap();
-    let backend = McpBackend::new(config).unwrap();
+    let backend = env.backend();
     let _surface = open(&env, &backend);
-    discovered(&backend, 1);
+    discovered(&backend, 2);
     let accounts = backend.read("mcp.accounts", &json!({}), 0).unwrap().value;
     assert_eq!(accounts["servers"][0]["status"], "connected");
     assert_eq!(accounts["servers"][0]["kind"], "remote_http");
-    let tools = backend
-        .read("mcp.catalog", &json!({"limit": 1}), 0)
-        .unwrap()
-        .value;
-    assert_eq!(tools["tools"][0]["tool"], "echo");
     backend.close();
 }
 
@@ -466,10 +492,11 @@ fn open(env: &Env, backend: &Arc<McpBackend>) -> Surface {
 
 /// A hand-driven connection for account `a`, with the backend's own threads stopped.
 fn worker(env: &Env) -> (Surface, Worker) {
-    let backend = McpBackend::new(env.config()).unwrap();
+    let backend = env.backend();
     let surface = open(env, &backend);
     backend.close();
-    std::fs::write(env.path("log"), "").unwrap();
+    backend.shared.closing.store(false, Ordering::SeqCst);
+    env.clear_log();
     let server = env.config().servers.remove(0);
     let account = server.accounts[0].clone();
     let worker = Worker::new(backend.shared.clone(), server, Some(account));
@@ -483,19 +510,19 @@ fn status(worker: &Worker) -> Option<bool> {
 #[test]
 fn no_server_starts_without_a_clear_kill_fence() {
     let env = Env::new();
-    let unbound = McpBackend::new(env.config()).unwrap();
+    let unbound = env.backend();
     std::thread::sleep(Duration::from_millis(500));
     unbound.close();
     assert_eq!(env.log(), "", "started before a surface was bound");
 
-    let first = McpBackend::new(env.config()).unwrap();
+    let first = env.backend();
     let surface = open(&env, &first);
     surface.kill_switch().trigger("test");
     first.close();
     drop(surface);
-    std::fs::write(env.path("log"), "").unwrap();
+    env.clear_log();
 
-    let restarted = McpBackend::new(env.config()).unwrap();
+    let restarted = env.backend();
     let _surface = open(&env, &restarted);
     std::thread::sleep(Duration::from_millis(500));
     restarted.close();
@@ -503,23 +530,43 @@ fn no_server_starts_without_a_clear_kill_fence() {
 }
 
 #[test]
-fn an_idle_reaped_server_is_checked_again() {
+fn the_kill_file_present_at_launch_keeps_every_server_uncontacted() {
+    let env = Env::new();
+    let file = env.path("kill");
+    private(&file, b"");
+    let backend = McpBackend::new(env.config(), Some(file.clone())).unwrap();
+    let _surface = open(&env, &backend);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(env.log(), "", "contacted despite the kill file");
+    // Without the file the same backend connects, so the wait above was enough.
+    std::fs::remove_file(&file).unwrap();
+    discovered(&backend, 2);
+    backend.close();
+}
+
+#[test]
+fn close_interrupts_a_discovery_in_progress() {
+    let env = Env::new();
+    env.fake.mute.store(true, Ordering::SeqCst);
+    let backend = env.backend();
+    let _surface = open(&env, &backend);
+    wait("listing", || env.log().matches("list").count() == 2);
+    let started = Instant::now();
+    backend.close();
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn an_unused_session_is_kept_and_a_hung_server_is_unreachable() {
     let env = Env::new();
     let (_surface, mut worker) = worker(&env);
     worker.idle();
-    worker.used = Instant::now() - IDLE_REAP;
+    worker.refreshed = Instant::now() - Duration::from_secs(600);
     worker.idle();
-    assert!(worker.wire.is_none(), "reaped");
-    worker.idle();
-    assert!(worker.wire.is_none(), "not reopened at once");
-    worker.retry_at = Instant::now();
-    worker.idle();
-    assert_eq!(env.log().matches("start").count(), 2, "{}", env.log());
+    assert_eq!(env.log(), "start\nlist\nlist\n", "re-listed on one session");
 
-    // A server that now hangs is reported unreachable and retried.
-    private(&env.path("log.mute"), b"");
-    worker.wire = None;
-    worker.retry_at = Instant::now();
+    env.fake.mute.store(true, Ordering::SeqCst);
+    worker.refreshed = Instant::now() - Duration::from_secs(600);
     worker.idle();
     assert_eq!(status(&worker), Some(false));
     assert!(worker.wire.is_none() && worker.retry_at > Instant::now());
@@ -559,11 +606,4 @@ fn an_oversized_write_result_is_not_retryable() {
     let retryable = |effect| worker.outcome(effect, false, &big).unwrap_err().retryable;
     assert!(retryable(Effect::Read));
     assert!(!retryable(Effect::Write));
-}
-
-#[test]
-fn local_servers_need_the_operator_opt_in() {
-    let env = Env::new();
-    assert!(env.config().require_stdio_opt_in(false).is_err());
-    assert!(env.config().require_stdio_opt_in(true).is_ok());
 }

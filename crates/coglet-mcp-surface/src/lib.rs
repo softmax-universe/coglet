@@ -1,4 +1,4 @@
-//! MCP servers as a Coglet Surface 0.2 peer, on any Unix host.
+//! MCP servers reached over https as a Coglet Surface 0.2 peer, on any Unix host.
 //!
 //! Trust rules are ADR-0049 (`spec/capabilities/browser-mcp-macos.md` section 2):
 //! only the supervisor's pin manifest classifies a tool, unpinned or changed
@@ -13,7 +13,6 @@ mod http;
 mod rpc;
 pub mod schema;
 pub mod scrub;
-mod stdio;
 #[cfg(test)]
 mod tests;
 mod worker;

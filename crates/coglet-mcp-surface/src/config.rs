@@ -1,7 +1,7 @@
 //! Supervisor-owned configuration and tool pins. Both must be `0600` files of
 //! this user: whoever can write them decides what runs.
+use crate::http;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -29,20 +29,7 @@ pub struct Server {
 #[derive(Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Transport {
-    LocalStdio {
-        /// Canonical absolute path of the allowlisted executable.
-        command: PathBuf,
-        /// SHA-256 of the executable's bytes.
-        sha256: String,
-        #[serde(default)]
-        args: Vec<String>,
-        /// The whole non-secret environment; nothing is inherited.
-        #[serde(default)]
-        env: BTreeMap<String, String>,
-    },
-    RemoteHttp {
-        url: String,
-    },
+    RemoteHttp { url: String },
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -51,10 +38,7 @@ pub struct Account {
     pub id: String,
     #[serde(default)]
     pub label: String,
-    /// Environment variable to `0600` secret file (stdio only).
-    #[serde(default)]
-    pub secret_env: BTreeMap<String, PathBuf>,
-    /// `0600` bearer token file (HTTP only).
+    /// `0600` bearer token file.
     #[serde(default)]
     pub bearer_file: Option<PathBuf>,
 }
@@ -122,37 +106,6 @@ pub fn read_secret(path: &Path) -> Result<String, String> {
     Ok(text)
 }
 
-/// The allowlist entry still names the reviewed bytes at a path only its owner can change.
-pub fn check_executable(path: &Path, sha256: &str) -> Result<(), String> {
-    let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    // SAFETY: geteuid has no preconditions.
-    let uid = unsafe { libc::geteuid() };
-    if !path.is_absolute()
-        || path.canonicalize().map_err(|e| e.to_string())? != path
-        || !meta.is_file()
-        || (meta.uid() != uid && meta.uid() != 0)
-        || meta.mode() & 0o022 != 0
-        || meta.mode() & 0o111 == 0
-    {
-        return Err("command is not a canonical, trusted executable".into());
-    }
-    // Nobody else may swap the file between this check and exec.
-    for dir in path.ancestors().skip(1) {
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
-        let sticky = meta.mode() & 0o1000 != 0;
-        if (meta.uid() != uid && meta.uid() != 0) || (meta.mode() & 0o022 != 0 && !sticky) {
-            return Err("command has a directory that others can change".into());
-        }
-    }
-    let mut hash = Sha256::new();
-    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
-    if hex::encode(hash.finalize()) != sha256 {
-        return Err("command bytes differ from the allowlisted sha256".into());
-    }
-    Ok(())
-}
-
 fn name(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
@@ -163,19 +116,6 @@ impl Config {
             serde_json::from_slice(&read_private(path)?).map_err(|e| format!("config: {e}"))?;
         config.validate()?;
         Ok(config)
-    }
-
-    /// Local servers run unsandboxed as this user, so the operator opts in.
-    pub fn require_stdio_opt_in(&self, allowed: bool) -> Result<(), String> {
-        let local = |s: &Server| matches!(s.transport, Transport::LocalStdio { .. });
-        if !allowed && self.servers.iter().any(local) {
-            return Err(
-                "config: local_stdio needs --allow-unsandboxed-stdio: such a \
-                server can rewrite the pins and read every secret"
-                    .into(),
-            );
-        }
-        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -195,12 +135,9 @@ impl Config {
             {
                 return Err("config: invalid accounts".into());
             }
-            let stdio = matches!(s.transport, Transport::LocalStdio { .. });
-            if s.accounts
-                .iter()
-                .any(|a| (stdio && a.bearer_file.is_some()) || (!stdio && !a.secret_env.is_empty()))
-            {
-                return Err("config: account secret does not fit the transport".into());
+            let Transport::RemoteHttp { url } = &s.transport;
+            if !http::allowed(url) {
+                return Err(format!("config: server {:?}: url must be https", s.server));
             }
         }
         Ok(())
