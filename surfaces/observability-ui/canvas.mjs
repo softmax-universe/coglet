@@ -176,6 +176,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     offsets.clear();
     for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
     buildScene(model);
+    sceneKey = drawnKey(model); // on a hidden map this draws an update ahead of time
     resetBtn.hidden = true;
     applyCamera(); syncSelection();
   }

@@ -747,6 +747,14 @@ test('after clear() or a new scope the same picture is drawn anew; a hidden map 
   canvas.clear();
   canvas.setModel(freshModel(), false);
   assert.ok(nodeGroup('alpha'));
+
+  // Reset Layout draws what a hidden map holds; the next update is compared with that.
+  canvas.setShown(false);
+  canvas.setModel(UPDATES[0][1](), false);
+  canvas.resetLayout();
+  canvas.setModel(freshModel(), false);
+  canvas.setShown(true);
+  assert.match(nodeGroup('beta').getAttribute('aria-label'), /status healthy$/);
 }));
 
 // ---------------------------------------------------------------------------
