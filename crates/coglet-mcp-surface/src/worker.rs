@@ -329,7 +329,9 @@ impl Worker {
                 let is_error = result["isError"] == true;
                 self.outcome(job.effect, is_error, &result)
             }
-            Err(Error::Server(message)) => self.outcome(job.effect, true, &json!({ "error": message })),
+            Err(Error::Server(message)) => {
+                self.outcome(job.effect, true, &json!({ "error": message }))
+            }
             Err(error) => {
                 // The server may still be acting on it: abandon the connection.
                 self.drop_wire();

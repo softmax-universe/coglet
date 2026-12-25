@@ -530,7 +530,11 @@ fn an_ended_job_leaves_the_connection_alone() {
     let env = Env::new();
     let (_surface, mut worker) = worker(&env);
     worker.idle();
-    let fence = lock(&worker.shared.sink).as_ref().unwrap().kill_fence().clone();
+    let fence = lock(&worker.shared.sink)
+        .as_ref()
+        .unwrap()
+        .kill_fence()
+        .clone();
     let job = |cancelled: bool| Job {
         token: "t".into(),
         effect: Effect::Read,

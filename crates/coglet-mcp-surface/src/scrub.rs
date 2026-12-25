@@ -65,11 +65,9 @@ fn redact(value: &Value, text: &dyn Fn(&str) -> String) -> Value {
     match value {
         Value::String(s) => Value::String(text(s)),
         Value::Array(a) => a.iter().map(|v| redact(v, text)).collect(),
-        Value::Object(m) => Value::Object(
-            m.iter()
-                .map(|(k, v)| (text(k), redact(v, text)))
-                .collect(),
-        ),
+        Value::Object(m) => {
+            Value::Object(m.iter().map(|(k, v)| (text(k), redact(v, text))).collect())
+        }
         // A numeric secret must not survive as a JSON number.
         Value::Number(n) if text(&n.to_string()) != n.to_string() => MARK.into(),
         other => other.clone(),

@@ -169,9 +169,11 @@ impl Config {
     pub fn require_stdio_opt_in(&self, allowed: bool) -> Result<(), String> {
         let local = |s: &Server| matches!(s.transport, Transport::LocalStdio { .. });
         if !allowed && self.servers.iter().any(local) {
-            return Err("config: local_stdio needs --allow-unsandboxed-stdio: such a \
+            return Err(
+                "config: local_stdio needs --allow-unsandboxed-stdio: such a \
                 server can rewrite the pins and read every secret"
-                .into());
+                    .into(),
+            );
         }
         Ok(())
     }

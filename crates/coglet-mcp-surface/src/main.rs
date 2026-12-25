@@ -49,28 +49,28 @@ mod run {
         };
         // Every exit path below closes the backend, which reaps the servers.
         let serve = || -> Result<(), String> {
-        let mut surface =
-            Surface::open(config, &PathBuf::from(value("--state")?), backend.clone())?;
-        if reset {
-            surface.reset_kill()?;
-        }
-        let kill = surface.kill_switch();
-        let kill_file = values.get("--kill-file").map(PathBuf::from);
-        let handler = stop as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        // SAFETY: the handler only stores an atomic.
-        unsafe {
-            libc::signal(libc::SIGINT, handler);
-            libc::signal(libc::SIGTERM, handler);
-        }
-        let socket = PathBuf::from(value("--socket")?);
-        SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
-            link.serve(|| {
-                if kill_file.as_ref().is_some_and(|p| p.exists()) {
-                    kill.trigger("operator kill file");
-                }
-                STOP.load(Ordering::SeqCst)
+            let mut surface =
+                Surface::open(config, &PathBuf::from(value("--state")?), backend.clone())?;
+            if reset {
+                surface.reset_kill()?;
+            }
+            let kill = surface.kill_switch();
+            let kill_file = values.get("--kill-file").map(PathBuf::from);
+            let handler = stop as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            // SAFETY: the handler only stores an atomic.
+            unsafe {
+                libc::signal(libc::SIGINT, handler);
+                libc::signal(libc::SIGTERM, handler);
+            }
+            let socket = PathBuf::from(value("--socket")?);
+            SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
+                link.serve(|| {
+                    if kill_file.as_ref().is_some_and(|p| p.exists()) {
+                        kill.trigger("operator kill file");
+                    }
+                    STOP.load(Ordering::SeqCst)
+                })
             })
-        })
         };
         let result = serve();
         backend.close();
