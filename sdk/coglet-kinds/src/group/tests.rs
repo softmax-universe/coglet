@@ -111,15 +111,58 @@ fn a_member_without_good_code_goes_back_to_that_of_another() {
     for (proved, want) in [("old", "old"), ("r", "r")] {
         let mut state = up();
         state.members.get_mut("b").unwrap().good = Some(proved.into());
-        let fault = Fault {
-            coglet: "a".into(),
-            revision: "r".into(),
-            reason: "?".into(),
-            event_id: "e".into(),
-            fault_id: "f".into(),
-        };
-        feed(&mut state, Input::Fault(fault));
+        // The first failure may be chance.
+        for (n, want) in ["r", want].into_iter().enumerate() {
+            feed(&mut state, Input::Fault(failed("e", n)));
+            assert_eq!(state.members["a"].want, want);
+        }
+    }
+}
+
+fn failed(event: &str, n: usize) -> Fault {
+    Fault {
+        coglet: "a".into(),
+        revision: "r".into(),
+        reason: "?".into(),
+        event_id: event.into(),
+        fault_id: format!("f{n}"),
+    }
+}
+
+#[test]
+fn code_that_fails_at_one_event_after_the_other_is_taken_back() {
+    let mut state = up();
+    state.members.get_mut("a").unwrap().good = Some("old".into());
+    for (n, want) in ["r", "r", "old"].into_iter().enumerate() {
+        feed(&mut state, Input::Fault(failed(&format!("e{n}"), n)));
         assert_eq!(state.members["a"].want, want);
+    }
+}
+
+#[test]
+fn code_that_the_host_refuses_is_lent_once() {
+    let mut state = up();
+    state.members.get_mut("b").unwrap().good = Some("old".into());
+    for n in 0..4 {
+        feed(&mut state, Input::Fault(failed("e", n)));
+        let want = if n == 1 { "old" } else { "r" };
+        assert_eq!(state.members["a"].want, want, "{n}");
+        let failure = Failure {
+            code: "invalid_argument".into(),
+            message: String::new(),
+            retryable: false,
+        };
+        let tag = tag("code", "a", "old");
+        if n == 1 {
+            feed(
+                &mut state,
+                Input::Outcome {
+                    tag,
+                    result: Err(failure),
+                },
+            );
+            assert_eq!(state.members["a"].want, "r");
+        }
     }
 }
 
@@ -706,18 +749,21 @@ fn every_guarded_coglet_is_repaired_by_itself() {
     for id in ["x", "y"] {
         feed(pong_of(id));
     }
-    let fault = |id: &str, revision: &str| {
+    let mut faults = 0;
+    let mut fault = |id: &str, revision: &str| {
+        faults += 1;
         Input::Fault(Fault {
             coglet: id.into(),
             revision: revision.into(),
             reason: "trap".into(),
             event_id: "e".into(),
-            fault_id: format!("f-{id}"),
+            fault_id: format!("f-{faults}"),
         })
     };
     let read = |id| vec![("coglet.read".to_owned(), json!({"coglet": id}))];
     assert_eq!(asked(&feed(fault("x", "r2"))), read("x"));
     assert_eq!(asked(&feed(fault("y", "r1"))), read("y"));
+    feed(fault("x", "r2"));
     let calls = |effects: &[Effect]| -> Vec<_> {
         let calls = asked(effects).into_iter();
         calls.map(|(c, a)| (c, a["coglet"].clone())).collect()
@@ -726,7 +772,7 @@ fn every_guarded_coglet_is_repaired_by_itself() {
         let names = names.iter();
         names.map(|n| (format!("coglet.{n}"), json!(id))).collect()
     };
-    // New code that failed gives way to the code that had proved itself.
+    // New code that failed twice gives way to the code that had proved itself.
     assert_eq!(
         calls(&feed(looked("x", "r2", "faulted"))),
         steps("x", &["set_code", "redeliver", "start"])

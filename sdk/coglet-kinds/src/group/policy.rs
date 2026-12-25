@@ -48,6 +48,8 @@ pub struct Trouble<'a> {
     pub good: Option<&'a str>,
     /// Failures of this very event so far, this one included.
     pub event_failures: usize,
+    /// Failures of this code since the member got it or last proved it, this one included.
+    pub code_failures: usize,
     /// Failures and replacements of this member, this one included, by time.
     pub failures: &'a [u64],
     pub replacements: &'a [u64],
@@ -121,7 +123,8 @@ impl Policy for Simple {
                 .filter(|at| t.now - **at < self.window_us)
                 .count()
         };
-        if t.good.is_some() {
+        // One failure can be chance, and to go back for it would cost code that is good.
+        if t.good.is_some() && (t.event_failures > 1 || t.code_failures > 2) {
             Recovery::RollBack
         } else if recent(t.failures) > self.failures {
             if recent(t.replacements) < self.replacements {

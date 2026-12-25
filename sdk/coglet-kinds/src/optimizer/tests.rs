@@ -186,9 +186,33 @@ fn a_rollback_to_the_code_on_trial_ends_the_trial() {
     sim.propose("w1");
     sim.ask("2");
     sim.fault("live", "w2", "e");
+    sim.fault("live", "w2", "e");
     assert_eq!(sim.state.live, "w1");
     assert_eq!(sim.verdicts(), [("w1", true)]);
     assert!(sim.state.trial.is_none());
+}
+
+#[test]
+fn code_that_did_well_on_trial_outlives_a_chance_failure() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"samples": 1, "margin": -2000}));
+    sim.ask("1");
+    sim.answer("/live");
+    sim.propose("w2");
+    for n in 2..200 {
+        sim.ask(&n.to_string());
+        let member = sim.sent.last().unwrap().0.clone();
+        sim.answer(&member);
+        if !sim.verdicts().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.verdicts(), [("w2", true)]);
+    assert_eq!(sim.state.group.members[LIVE].good.as_deref(), Some("w1"));
+    sim.fault("live", "w2", "e");
+    assert_eq!(sim.state.live, "w2");
+    // The same event again is no chance.
+    sim.fault("live", "w2", "e");
+    assert_eq!(sim.state.live, "w1");
 }
 
 #[test]
@@ -319,8 +343,12 @@ fn a_request_that_gets_stuck_counts_once_as_a_failure() {
     sim.ask("1");
     stuck(&mut sim, &trial, "a", "question");
     assert_eq!((count(&sim), sim.count("/live")), ([(0, 0); 2], 0));
-    // The live code gets it, and nobody is asked.
+    // It has the same tries as the live code.
     stuck(&mut sim, &trial, "b", "stuck");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0); 2], 0));
+    sim.feed(Input::Timer("nothing".into()));
+    // The live code gets it, and nobody is asked.
+    stuck(&mut sim, &trial, "f", "stuck");
     assert_eq!((count(&sim), sim.count("/live")), ([(0, 0), (1, 0)], 1));
     let last = sim.sent.iter().rev().find(|m| m.0 == trial);
     assert_eq!(last.unwrap().1, "worker.cancel");

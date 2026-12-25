@@ -102,6 +102,7 @@ impl State {
                 r.had.clone_from(&had);
                 r.again = false;
                 r.heard = false;
+                r.helped = false;
                 r.repeats = 0;
                 r.attempts = r.attempts.saturating_sub(1);
             }

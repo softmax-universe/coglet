@@ -220,12 +220,6 @@ impl<P: Policy> Group<P> {
             }
             self.withdraw(state, &key, cx);
         }
-        if let (Some(name), Some(key), Trouble::Stuck) = (&member, job, read.kind)
-            && self.is_open_to_others(state, name)
-        {
-            // Nobody there can do it. Another member may, so no need to ask anybody.
-            return self.take_back(state, |k, _| k == key, cx);
-        }
         let source = Source::Below {
             path: m.from.clone(),
             coglet: m.from_id.clone(),
@@ -275,6 +269,17 @@ impl<P: Policy> Group<P> {
             let result = json!(Outcome::Ok(handling));
             Some(Ours { since, at, result })
         });
+        if let (Some(name), Some(key), Trouble::Stuck) = (&member, job, read.kind)
+            && ours.is_none()
+            && self.is_open_to_others(state, name)
+        {
+            // It can't do it, also not with new tries. Another member may, with tries of its
+            // own, so no need to ask anybody.
+            if let Some(request) = state.requests.get_mut(&key) {
+                request.handled.remove(&Trouble::Stuck);
+            }
+            return self.take_back(state, |k, _| k == key, cx);
+        }
         if ours.is_none() && self.config.raise_to.is_none() {
             return refuse(cx, &m.from, id, "unavailable", "nobody to ask");
         }

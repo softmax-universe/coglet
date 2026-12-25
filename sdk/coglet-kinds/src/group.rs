@@ -114,11 +114,17 @@ pub struct Member {
     pub want: String,
     pub have: String,
     pub good: Option<String>,
+    /// It was lent the code of another member and has proved none since.
+    #[serde(default)]
+    lent: bool,
     proved: u32,
     tries: u32,
     unanswered: u32,
     /// Last fault: its id, its event and how often that event failed.
     fault: Option<(String, String, usize)>,
+    /// Failures of the code it has since it last proved it.
+    #[serde(default)]
+    code_failures: usize,
     /// What to do with the event of that fault, until the member runs again.
     owed: Option<Owed>,
     /// The code that failed last, and when. A replacement keeps it.
@@ -476,6 +482,7 @@ impl<P: Policy> Group<P> {
                     member.proved += 1;
                     if member.proved >= self.config.policy.proof() {
                         member.good = Some(member.have.clone());
+                        member.lent = false;
                     }
                 }
             }
@@ -561,12 +568,13 @@ impl<P: Policy> Group<P> {
         let others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
         let known = match others.contains(&fault.revision) {
             true => None,
-            // Not what the host has refused, or this would never end.
             false => others.into_iter().find(|g| !state.rejected.contains(g)),
         };
         let member = find(&name, &mut state.members, &mut state.guarded);
         let member = member.expect("found or added above");
-        if !guarded && member.good.is_none() {
+        // Once only, or code that the host refuses would be lent again and again.
+        if !guarded && member.good.is_none() && !member.lent {
+            member.lent = known.is_some();
             member.good = known;
         }
         let event_failures = match &member.fault {
@@ -579,6 +587,11 @@ impl<P: Policy> Group<P> {
             fault.event_id.clone(),
             event_failures,
         ));
+        let before = member.failed.as_ref().map(|(code, _)| code);
+        if before != Some(&fault.revision) || member.proved > 0 {
+            member.code_failures = 0;
+        }
+        member.code_failures += 1;
         member.failures.push(cx.now);
         // Before it was read, nobody knows whether it is one to guard.
         if !guarded || !member.path.is_empty() {
@@ -604,6 +617,7 @@ impl<P: Policy> Group<P> {
             fault: &fault,
             good: member.good.as_deref().filter(|g| *g != fault.revision),
             event_failures,
+            code_failures: member.code_failures,
             failures: &member.failures,
             replacements: &member.replacements,
             now: cx.now,

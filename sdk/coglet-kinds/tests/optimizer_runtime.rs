@@ -256,7 +256,8 @@ fn code_with_a_history_is_tried_in_place() {
     assert_eq!(ask(&mut host, "c"), json!({"items": 2, "content": 9}));
     assert_eq!(verdict(&host, "a3").unwrap()["promoted"], false);
     assert_eq!(live(&host), "a2");
-    assert_eq!(host.faults, [("/lane/live".to_owned(), "a3".to_owned())]);
+    let fault = ("/lane/live".to_owned(), "a3".to_owned());
+    assert_eq!(host.faults, [fault.clone(), fault]);
 }
 
 #[test]
@@ -293,7 +294,7 @@ fn optimizer_and_group_bring_each_other_back() {
         host.set_code(&group, "g3");
         assert_eq!(jobs(&mut host, "c", 1, "job")[0]["ok"]["by"], "one");
         let failed: Vec<_> = host.faults.iter().map(|(_, r)| r.as_str()).collect();
-        assert_eq!(failed, ["o2", "g3"]);
+        assert_eq!(failed, ["o2", "o2", "g3"]);
 
         if restarts {
             continue; // As above.
