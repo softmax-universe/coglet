@@ -100,9 +100,9 @@ weaken security, required tests, independent review, or merge-queue gates.
 - **Required invariant — every pull request and merge queue job finishes within
   60 seconds, with no exceptions.** `check_ci_budget.py` fails a slower job, with
   a cold cache too, and `test_ci_budget.py` rejects a job without that check.
+  Move slow work to main, a label or a dispatch instead of raising the limit.
   The check leaves out only the time `actions/checkout` took, which GitHub
   controls, and warns when that is long. `timeout-minutes` still bounds the job.
-  Move slow work to main, a label or a dispatch instead of raising the limit.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
   so run the affected Swift tests locally or add `mac-ci` before merging a Mac
   change. The `release`, `Apple runtime release` and `Home production runtime`
