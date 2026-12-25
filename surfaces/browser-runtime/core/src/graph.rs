@@ -56,6 +56,7 @@ fn open(request: &Value) -> Result<Value> {
             files: files.clone().into_iter().collect(),
             may: names(&member["may"])?,
             knows: names(&member["knows"])?,
+            ready: false,
         })
     });
     let members = members.collect::<Result<_>>()?;

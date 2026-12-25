@@ -34,6 +34,8 @@ pub type Result<T> = std::result::Result<T, String>;
 /// The path that messages from and to the embedding program use.
 pub const OUTSIDE: &str = "/";
 const SEND: &str = "router.send";
+/// The timer that gives a ready member its first step.
+const START: &str = "00000000000000000000000000000001";
 const MESSAGE: &str = "router.message";
 /// Also holds a wake for each malformed call of one step, up to about 150.
 const QUEUE: usize = 1024;
@@ -71,6 +73,10 @@ pub struct Member {
     pub may: Vec<String>,
     /// Paths it may send messages to.
     pub knows: Vec<String>,
+    /// Takes its first step while the graph opens. A member learns its own address from
+    /// that step, and without it holds its first message or call back for one more. For
+    /// members that send in every task, when the graph opens before it is needed.
+    pub ready: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -360,7 +366,7 @@ impl<E: Engine> Graph<E> {
             })
             .collect::<Result<_>>()?;
         let now = wall_clock();
-        Ok(Self {
+        let mut graph = Self {
             slots,
             answers: channel(),
             out: VecDeque::new(),
@@ -371,7 +377,26 @@ impl<E: Engine> Graph<E> {
             stopped: false,
             #[cfg(feature = "native-engine")]
             _dir: None,
-        })
+        };
+        graph.start()?;
+        Ok(graph)
+    }
+
+    /// Gives each ready member its first step.
+    fn start(&mut self) -> Result<()> {
+        /// A first step only takes the timer, so there is nothing to call.
+        struct Nobody;
+        impl Host for Nobody {
+            fn call(&mut self, _: &str, _: &str, _: Value, _: Reply) {}
+        }
+        for n in 0..self.slots.len() {
+            let slot = &mut self.slots[n];
+            if slot.timer.take().is_some() {
+                slot.service.queue_due_timers(self.now)?;
+                self.step(n, &mut Nobody)?;
+            }
+        }
+        Ok(())
     }
 
     /// Queues a message from the embedding program.
@@ -687,9 +712,13 @@ fn open_member<E: Engine>(
             json!(hex::encode(value.to_string())),
         );
     }
+    let (ids, timers) = match member.ready {
+        true => (json!([START]), json!([{"id": START, "at": 0}])),
+        false => (json!([]), json!([])),
+    };
     let setup = json!({"manifest": manifest, "initial_files": files,
-        "initial_effect_ids": {"actions": [], "timers": [], "llm_requests": []},
-        "initial_inbox_wakes": [], "initial_timers": [], "initial_llm_requests": []});
+        "initial_effect_ids": {"actions": [], "timers": ids, "llm_requests": []},
+        "initial_inbox_wakes": [], "initial_timers": timers, "initial_llm_requests": []});
     let catalog = catalog(&capabilities)?;
     let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog.clone())?;
     let engine = engine(member.wasm, &budgets)?;
@@ -704,7 +733,7 @@ fn open_member<E: Engine>(
         queue: VecDeque::new(),
         open: BTreeMap::new(),
         steps: 0,
-        timer: None,
+        timer: member.ready.then_some(0),
         catalog,
         journal: Journal {
             file: wal.into(),

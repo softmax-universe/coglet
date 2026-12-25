@@ -192,8 +192,12 @@ mod graph {
             }
             let mut may = names("may").map_err(wrong)?;
             may.retain(|name| name == "model.chat" || offered.contains(name));
+            let path = spec["path"].as_str().unwrap_or("");
             Ok(Member {
-                path: spec["path"].as_str().unwrap_or("").to_owned(),
+                // These send in every task. Their first step, which for the library takes
+                // a while, then runs on the warm thread and not before the first page.
+                ready: matches!(path, "/front" | "/library" | "/operator"),
+                path: path.to_owned(),
                 wasm: WASM.to_vec(),
                 files,
                 may,
@@ -534,6 +538,11 @@ mod graph {
             assert_eq!(may("/operator"), ["model.chat", "browser.open"]);
             assert_eq!(may("/reader"), ["browser.open"]);
             assert!(may("/front").is_empty());
+            let ready = members.iter().filter(|m| m.ready).map(|m| m.path.as_str());
+            assert_eq!(
+                ready.collect::<Vec<_>>(),
+                ["/front", "/library", "/operator"]
+            );
         }
     }
 }
