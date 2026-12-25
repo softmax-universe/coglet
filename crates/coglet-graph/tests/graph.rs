@@ -37,6 +37,7 @@ fn member(path: &str, relay_to: Value, may: &[&str], knows: &[&str]) -> Member {
         files: BTreeMap::from([("relay.json".into(), relay_to)]),
         may: list(may),
         knows: list(knows),
+        ready: false,
     }
 }
 fn pair(may: &[&str], knows: &[&str]) -> Graph<coglet_runtime::NativeEngine> {
@@ -225,6 +226,41 @@ fn a_timer_fires_while_others_are_busy() {
     let began = Instant::now();
     let active = || began.elapsed() < Duration::from_secs(20);
     assert_eq!(graph.next(&mut Lengths, &active).unwrap().body, "time");
+}
+
+/// A member that is ready learned its own address as the graph opened.
+#[test]
+fn a_ready_member_sends_without_a_step_to_start() {
+    struct Notes<'a>(&'a std::cell::Cell<u32>, u32);
+    impl Host for Notes<'_> {
+        fn call(&mut self, _: &str, _: &str, _: Value, reply: Reply) {
+            self.1 = self.0.get();
+            reply.send(Ok(json!(1)));
+        }
+    }
+    // How often the graph looks before the first call, which is once for each step.
+    let looks = |ready: bool| {
+        let members = [
+            member("/a", json!({"to": "/b"}), &[], &["/b", OUTSIDE]),
+            member("/b", json!({"ask": "sum.add"}), &["sum.add"], &["/a"]),
+        ];
+        let members = members.map(|member| Member { ready, ..member });
+        let mut graph = Graph::open(members.into()).unwrap();
+        let turns = std::cell::Cell::new(0);
+        let active = || {
+            turns.set(turns.get() + 1);
+            true
+        };
+        let mut host = Notes(&turns, 0);
+        graph.send("/a", "ask", json!({})).unwrap();
+        assert_eq!(
+            graph.next(&mut host, &active).unwrap().body,
+            json!({"ok": 1})
+        );
+        host.1
+    };
+    // Without it, `/a` and `/b` each take one more step before the call goes out.
+    assert_eq!(looks(false) - looks(true), 2);
 }
 
 /// Members take turns, but one that only hears that its message arrived goes after the others.

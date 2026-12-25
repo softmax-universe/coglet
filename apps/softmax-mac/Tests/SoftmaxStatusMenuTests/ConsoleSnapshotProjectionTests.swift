@@ -50,6 +50,33 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertEqual(project([], state: .running)[0]["status"] as? String, "running")
     }
 
+    func testFailedCogletSaysWhyOnOneBoundedLine() throws {
+        let fixed = "Installed coglet a (version 1.0)."
+        let failed = project([coglet("a", status: .error)], state: .error, error: "helper\n  exited")[0]
+        XCTAssertEqual(failed["note"] as? String, "helper exited")
+        XCTAssertEqual(failed["description"] as? String, "helper exited · " + fixed)
+        XCTAssertEqual(failed["subtitle"] as? String, "v1.0 · error")
+
+        let limit = ConsoleSnapshotBuilder.attentionTextLimit
+        let long = "first\n" + String(repeating: "x", count: limit * 2)
+        let clipped = try XCTUnwrap(project([coglet("a", status: .error)], state: .error, error: long)[0]["note"] as? String)
+        XCTAssertEqual(clipped.count, limit)
+        XCTAssertTrue(clipped.hasPrefix("first x"))
+        XCTAssertTrue(clipped.hasSuffix("…"))
+        XCTAssertEqual(project([], state: .error, error: long)[0]["subtitle"] as? String, clipped)
+
+        let quiet = [
+            project([coglet("a")], error: "helper exited")[0],
+            project([coglet("a", status: .stopped)], state: .stopped, error: "helper exited")[0],
+            project([coglet("a", status: .error)], state: .error)[0],
+            project([coglet("a", status: .error)], state: .error, error: " \n ")[0],
+        ]
+        for node in quiet {
+            XCTAssertNil(node["note"])
+            XCTAssertEqual(node["description"] as? String, fixed)
+        }
+    }
+
     func testDuplicateIdsGetStableNumericSuffixes() {
         let nodes = project([coglet("X"), coglet("X"), coglet("X"), coglet("Y")])
         XCTAssertEqual(nodes.map { $0["id"] as? String }, ["coglet.X", "coglet.X-2", "coglet.X-3", "coglet.Y"])

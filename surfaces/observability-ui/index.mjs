@@ -6,16 +6,15 @@
 
 import { createCanvas } from './canvas.mjs';
 import { normalizeSnapshot } from './model.mjs';
-import { createPanel, renderDescriptors, viewDescriptors } from './panel.mjs';
+import { createPanel, renderDescriptors, setPressed, viewDescriptors } from './panel.mjs';
 import { createTable } from './table.mjs';
 
 let instanceSeq = 0;
 
-// The class draws the state, aria-pressed tells it to screen readers.
-function setPressed(button, on) {
-  button.classList.toggle('active', on);
-  button.setAttribute('aria-pressed', String(on));
-}
+// Where the browser keeps what the person last chose in the top bar. Paused is never kept.
+const CHOSEN_VIEW = 'coglet-console-view', CHOSEN_STREAMS = 'coglet-console-streams', CHOSEN_LENS = 'coglet-console-lens';
+function kept(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function keep(key, text) { try { localStorage.setItem(key, text); } catch { /* the page may keep nothing */ } }
 
 export function createObservabilityUI(container, options = {}) {
   if (!container) throw new Error('Container element is required');
@@ -101,7 +100,7 @@ export function createObservabilityUI(container, options = {}) {
   const statusbar = document.createElement('footer');
   statusbar.className = 'obs-statusbar';
   const statusLeft = document.createElement('span');
-  const MAP_HELP = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
+  const MAP_HELP = 'Scroll / pinch / + -: zoom · Drag card: move · Drag background / arrows: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
   const TABLE_HELP = '↑ ↓: move · Enter: details · /: filter · ← →: fold, open · *: open all below · t: tree or list · i: active only · w: time window · c: columns · < >: sort by the next column · r: reverse';
   const statusRight = document.createElement('span');
   statusbar.append(statusLeft, statusRight);
@@ -168,8 +167,10 @@ export function createObservabilityUI(container, options = {}) {
     table.show(show);
   };
   function showInTable(id) { canvas.selectOnly(id); table.reveal(id); }
-  showTable(options.overview === true);
-  viewBtn.addEventListener('click', () => showTable(!showsTable));
+  // Only the button keeps the view: the page also changes it itself, as for 'Zoom Inside'.
+  const chosenView = kept(CHOSEN_VIEW);
+  showTable(chosenView === 'table' || (chosenView !== 'map' && options.overview === true));
+  viewBtn.addEventListener('click', () => { showTable(!showsTable); keep(CHOSEN_VIEW, showsTable ? 'table' : 'map'); });
   rootEl.append(statusbar);
   // The bar wraps when one row is too narrow for it. The stylesheet starts what is below where the bar ends.
   // A frame later: moving the map while sizes are being reported would make the browser report a resize loop.
@@ -179,11 +180,21 @@ export function createObservabilityUI(container, options = {}) {
   barObserver?.observe(topbar);
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
-  for (const [key, b] of streamBtns) {
-    b.addEventListener('click', () => setPressed(b, canvas.toggleStream(key)));
+  let chosenStreams = null;
+  try { chosenStreams = JSON.parse(kept(CHOSEN_STREAMS)); } catch { /* damaged: the first choices stay */ }
+  for (const [key, , , on] of streamDefs) {
+    const b = streamBtns.get(key), chosen = chosenStreams?.[key];
+    if (typeof chosen === 'boolean' && chosen !== on) setPressed(b, canvas.toggleStream(key));
+    b.addEventListener('click', () => {
+      setPressed(b, canvas.toggleStream(key));
+      const active = canvas.getActiveStreams();
+      keep(CHOSEN_STREAMS, JSON.stringify(Object.fromEntries(streamDefs.map(([k]) => [k, active.has(k)]))));
+    });
   }
-  loadBtn.addEventListener('click', () => { setPressed(loadBtn, true); setPressed(pureBtn, false); canvas.setLoadLens(true); });
-  pureBtn.addEventListener('click', () => { setPressed(pureBtn, true); setPressed(loadBtn, false); canvas.setLoadLens(false); });
+  const setLens = (load) => { setPressed(loadBtn, load); setPressed(pureBtn, !load); canvas.setLoadLens(load); };
+  if (kept(CHOSEN_LENS) === 'pure') setLens(false);
+  loadBtn.addEventListener('click', () => { setLens(true); keep(CHOSEN_LENS, 'load'); });
+  pureBtn.addEventListener('click', () => { setLens(false); keep(CHOSEN_LENS, 'pure'); });
   const find = () => {
     if (!currentModel) return;
     if (showsTable) table.focusFilter(); else panel.openSearch(currentModel);
@@ -200,16 +211,39 @@ export function createObservabilityUI(container, options = {}) {
     table.setPaused(paused);
   });
 
+  // An arrow moves the view its way, so the picture goes the other way.
+  const PAN = 80, ZOOM = 1.25;
+  const cameraKeys = new Map([
+    ['+', () => canvas.zoomBy(ZOOM)],
+    ['-', () => canvas.zoomBy(1 / ZOOM)],
+    ['ArrowLeft', () => canvas.panBy(PAN, 0)],
+    ['ArrowRight', () => canvas.panBy(-PAN, 0)],
+    ['ArrowUp', () => canvas.panBy(0, PAN)],
+    ['ArrowDown', () => canvas.panBy(0, -PAN)],
+  ]);
+
   const onKeyDown = (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target?.tagName === 'SELECT') {
       if (e.key === 'Escape') panel.closeSearch();
       return;
     }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (plain && (e.key === 'f' || e.key === 'F') && !showsTable) { e.preventDefault(); canvas.fitWholePicture(true); }
-    else if ((plain && e.key === '/') || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+    const key = e.key.toLowerCase();
+    // ⌘F and Ctrl+F find as ⌘K does. With Shift, Alt, or ⌘ and Ctrl together (full screen) F stays the browser's.
+    const findChord = ((e.metaKey || e.ctrlKey) && key === 'k')
+      || (key === 'f' && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey);
+    // The Find dialog is modal: its keys are not for the map behind it.
+    const finding = panel.searchOpen();
+    // Many layouts need Shift for +. Resize edges and the details keep their own keys.
+    const move = plain && (!e.shiftKey || e.key === '+') && !showsTable && !finding
+      && !e.target?.closest?.('.obs-edge') && !e.target?.closest?.('.obs-panel') && cameraKeys.get(e.key);
+    if (move) { if (move()) e.preventDefault(); }
+    else if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
+    else if ((plain && e.key === '/') || findChord) {
       e.preventDefault(); find();
-    } else if (e.key === 'Escape') { panel.closeSearch(); canvas.clearSelection(); }
+    } else if (e.key === 'Escape') {
+      if (finding) panel.closeSearch(); else canvas.clearSelection();
+    }
   };
   window.addEventListener('keydown', onKeyDown);
 
@@ -264,6 +298,13 @@ export function createObservabilityUI(container, options = {}) {
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
     clearSelection: () => canvas.clearSelection(),
+    /** Takes the patch histories and memory answers off the page, also a paused one and a query under way. The selection stays. */
+    dropAnswers() {
+      for (const model of [currentModel, held]) for (const node of model?.nodes.values() ?? []) {
+        node.telemetry = { ...node.telemetry, patches: undefined, memories: node.telemetry.memories && [] };
+      }
+      panel.dropAnswers();
+    },
     /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;

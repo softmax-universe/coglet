@@ -23,9 +23,10 @@ grows until the person moves the camera. `options.toolbar` is an element of the 
 
 ## Find
 
-On the map, **Find** (`/`) lists up to 20 coglets and groups that match, and says how many match when there are more,
-or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one (the first until you move it), and typing
-marks the first again.
+On the map, **Find** (`/`, `⌘K` or `⌘F`, with `Ctrl` for `⌘` elsewhere) lists up to 20 coglets and groups that match,
+and says how many match when there are more, or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one
+(the first until you move it), and typing marks the first again. `Esc` closes it and keeps the selection. In the table
+the same keys go to the filter.
 
 ## Live and Paused
 
@@ -36,13 +37,18 @@ and the table counts its rates from every one, so a table drawn anew while pause
 newer rates. A snapshot with a new scope, or an invalid one, applies at once, so
 nothing of an old scope stays. A row of the paused table whose node the newest snapshot no longer has opens nothing.
 
+`ui.dropAnswers()` takes the patch histories and memory answers off the page, also off a paused one, and ignores a
+query under way. The selection stays. A host calls it when what it answered before no longer holds, with the same scope.
+Softmax.app keeps its `scope` across runtime generations, so that a runtime start, stop or fault keeps the selection,
+camera and folds, and calls this when its `queryBinding` changes.
+
 ## The table
 
 One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
 tree, folded so far that it fits on a page. The row of a folder, or of a folded coglet, adds up everything in it and
 turns to FAULT if anything in it fails. **List** shows all coglets in one order instead; the choice is kept in
-`localStorage`. The Softmax app's page storage is empty at every start; the app saves these choices itself and puts
-them back.
+`localStorage`, and so are the column that sorts the rows and its direction. The Softmax app's page storage is empty at
+every start; the app saves these choices itself and puts them back.
 
 The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
 arrow keys, `Home` and `End`; `Enter` or a double click takes the first size back. Sizes are kept like that choice.
@@ -83,7 +89,9 @@ A number that no host reported stays blank and is never shown as 0.
 
 The panel of one selected node shows its `subtitle`, what it says it is doing now, on a line of its own, unless the
 description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the
-log filter. **Connected Peers** lists every node that a wire joins to the selection. A peer's address selects only
+log filter. **Connected Peers** lists every node that a wire joins to the selection. Below a peer's address is a line for each
+stream and label of those wires: `To peer` if the selection sends on it, `From peer` if the peer does, or
+`To and from peer`, then the stream and the label, if there is one. A peer's address selects only
 that peer and brings it into view (the map moves to it, the table reveals its row); `+` adds it to the selection.
 
 The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
@@ -116,10 +124,10 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 - **Click-to-toggle & multi-select flow isolation**: Single-click opens the floating side panel and shows only IN/OUT wires for that node/subtree; clicking the same card again closes the panel. `Shift`/`⌘`/`Ctrl`-click, `Shift`-drag marquee, or `+` peer buttons multi-select `2+` nodes and show only direct wires between them.
 - **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
 - **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data. A control that can change nothing is left out: `Sparklines`/`Graph` without metrics, the time range without metrics or an event more than 5 minutes and at most 24 hours old, and the filters of events or logs when none were reported.
-- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move. Same-scope updates preserve manual offsets; a scope change clears them. A same-scope update that changes nothing drawn on the map (only stats or telemetry, say) keeps its elements and the breadcrumb buttons, so wire animation, hover and keyboard focus go on.
+- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. On the map the keyboard does both: `+` and `-` zoom around its middle within the wheel's limits, the arrow keys pan by 80 px, and `F` fits the whole picture. These keys work without `Ctrl`, `⌘` or `Alt` (`+` with or without `Shift`), and not while Find is open or the focus is in a field, a resize edge or the details. Like a drag, they stop an overview from refitting. The sub-HUD offers `Reset Layout` after a move. Same-scope updates preserve manual offsets; a scope change clears them. A same-scope update that changes nothing drawn on the map (only stats or telemetry, say) keeps its elements and the breadcrumb buttons, so wire animation, hover and keyboard focus go on.
 - **Card text**: A title, subtitle or address too long for its card is cut with `…` when the canvas is drawn (a cut address keeps its end). Pointing at the card shows the full text.
 - **Failed inside**: A card with a node below it that reports `error`, `faulted` or `degraded` has the error border, and its accessible label and tooltip say how many failed inside. Its status dot and the status in its label stay its own.
-- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `treegrid`, or a `grid` as a list, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
+- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. A card that gets keyboard focus outside the view or under the details panel is panned into view at the same zoom (one too large for the view shows its top left); a mouse press does not move the map. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `treegrid`, or a `grid` as a list, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
 - **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
 
 ## Live router export adapter
@@ -150,14 +158,21 @@ uv run --with playwright python surfaces/observability-ui/test/test_browser.py
 ## Optional tabs, views, and host interactions
 
 The inspector starts on **Overview**, retaining stacked I/O, Metrics, Events,
-and Logs. **Patches** shows optional `telemetry.patches` entries with
+and Logs. The other two tabs are offered only when they have something to say.
+**Patches** is offered when the selection has `telemetry.patches`, an empty list
+included. It shows the entries with
 `{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
-`pre` blocks. An absent list displays “Patch history not provided by host”; an
-empty list displays “No patches”. A multi-selection lists the patches it was
-given; with none to list, one absent history makes it absent. **Memories** shows
-optional `telemetry.memories` entries shaped `{ id, ts, summary, content }`. An
-absent list displays “Memory access not enabled by host”; an empty list displays
-“No memories”. Selection changes reset Overview.
+`pre` blocks. An empty list displays “No patches”. A multi-selection lists the
+patches it was given; with none to list, one absent history makes it absent.
+**Memories** is offered when the selection has `telemetry.memories` (a
+multi-selection: every node has it), or when one node is selected and the host
+gave `onQueryMemories`. It shows entries shaped `{ id, ts, summary, content }`.
+An absent list displays “Memory access not enabled by host”; an empty list
+displays “No memories”. With only Overview left the tab bar is hidden. Arrow
+keys, `Home` and `End` move among the offered tabs. An update that takes away
+the chosen tab goes back to Overview; focus that was on something now gone moves
+to the Overview tab, or to the panel's title without a tab bar. Selection changes
+reset Overview.
 
 All network, authorization and transport work remains the host's responsibility.
 No option below adds fetches, sockets or credentials to this package:
@@ -206,8 +221,8 @@ is `onQueryMemories`, posted to the native `softmaxInspect`
 `WKScriptMessageHandlerWithReply` (`ConsoleInspectionBridge.swift`); it exists
 only when that handler is present. The host accepts a message only from the
 visible Console's main frame on `softmax-console://app`, requires the exact keys
-`{kind:"queryMemories",address,query,scope}` where `scope` is the live snapshot
-scope (it embeds the runtime generation; stale, imported or missing scopes fail
+`{kind:"queryMemories",address,query,scope}` where `scope` is the live snapshot's
+`queryBinding` (it embeds the runtime generation; stale, imported or missing values fail
 `unavailable`, and the page never sends queries while showing imported JSON; there
 are no actor/owner/path selectors and no write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
 only serves addresses it published in `ConsoleInspectionAuthority`. Patch

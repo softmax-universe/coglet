@@ -92,6 +92,7 @@ class StubElement extends StubNode {
     if (k === 'class') this.className = s;
     else if (k === 'id') this.id = s;
     else if (k === 'hidden') this.hidden = true;
+    else if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = s;
   }
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
@@ -267,6 +268,58 @@ test('a scope change resets panel state; the same scope preserves it', () => {
   }
 });
 
+test('dropAnswers takes old patches and memory answers off the page, also a paused one, and keeps the selection', async () => {
+  let resolve;
+  const env = mount({ onQueryMemories: () => new Promise(r => { resolve = r; }) });
+  const snapshot = () => ({ scope: 's', root: { id: 'r', label: 'r', children: [{ id: 'a', label: 'a', telemetry: {
+    patches: [{ id: 'patch-1', diff: 'old diff' }], memories: [],
+  } }] } });
+  try {
+    const { ui, rootEl } = env;
+    const panel = () => rootEl.querySelector('.obs-panel');
+    const tabButton = name => panel().querySelectorAll('button').find(b => b.getAttribute('data-tab') === name);
+    const tab = name => tabButton(name).click();
+    const answer = async (id) => { resolve([{ id }]); await new Promise(r => setImmediate(r)); };
+    ui.update(snapshot());
+    ui.select('a');
+    tab('memories');
+    const submit = () => panel().querySelector('.memories-panel').querySelector('form').dispatchEvent(new StubEvent('submit'));
+    submit();
+    await answer('memory-1');
+    assert.match(panel().textContent, /memory-1/);
+
+    rootEl.querySelectorAll('button').find(b => b.textContent === '◉ Live').click();
+    ui.dropAnswers();
+    assert.equal(panel().hidden, false, 'still selected');
+    assert.doesNotMatch(panel().textContent, /memory-1/);
+    assert.match(panel().textContent, /No memories/);
+    assert.equal(tabButton('patches').hidden, true, 'no patch history, no Patches tab');
+    assert.doesNotMatch(panel().textContent, /patch-1/, 'the paused page holds no old patch');
+
+    // A query under way when the answers are dropped is not shown.
+    tab('memories');
+    submit();
+    ui.dropAnswers();
+    await answer('memory-2');
+    assert.doesNotMatch(panel().textContent, /memory-2/);
+
+    // The same patches, sent again, are drawn again.
+    rootEl.querySelectorAll('button').find(b => b.textContent === '⏸ Paused').click();
+    ui.update(snapshot());
+    tab('patches');
+    ui.dropAnswers();
+    assert.equal(tabButton('patches').hidden, true);
+    assert.equal(tabButton('overview').getAttribute('aria-selected'), 'true', 'the chosen tab went: back to Overview');
+    ui.update(snapshot());
+    assert.equal(tabButton('patches').hidden, false);
+    tab('patches');
+    assert.match(panel().textContent, /patch-1/);
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('the host learns of each selection change once and can select a node itself', () => {
   const seen = [];
   const env = mount({ onSelectionChange: ids => seen.push(ids) });
@@ -363,6 +416,64 @@ test('with `overview` the console opens as a table, and a new scope drops the ch
   } finally {
     env.ui.destroy();
     env.restore();
+  }
+});
+
+test('the table keeps the sort column and direction for the next start', () => {
+  const storage = new Map();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) },
+    configurable: true,
+  });
+  const coglet = (id, busySeconds) => ({ id, label: id, kind: 'coglet', status: 'running', stats: { at: 1000, steps: 1, busySeconds } });
+  const snapshot = { scope: 's', root: { id: 'root', label: 'root', kind: 'group', status: 'idle', children: [coglet('a', 2), coglet('b', 1)] } };
+  /** A new start with what is in storage; `act` gets the table. */
+  const start = (act) => {
+    const env = mount({ overview: true });
+    try {
+      env.ui.update(snapshot);
+      const table = env.rootEl.querySelector('.obs-table');
+      const head = table.querySelector('.tp-head'), grid = table.querySelector('.tp-grid');
+      act({
+        sorted: () => head.children.filter(c => c.getAttribute('aria-sort') !== 'none')
+          .map(c => `${c.children[0].dataset.sort} ${c.getAttribute('aria-sort')}`),
+        click: key => head.dispatchEvent(new StubEvent('click', { target: head.querySelector(`[data-sort="${key}"]`) })),
+        press: key => grid.dispatchEvent(new StubEvent('keydown', { key })),
+        names: () => table.querySelectorAll('.tp-name').map(n => n.textContent),
+      });
+    } finally {
+      env.ui.destroy();
+      env.restore();
+    }
+  };
+  const saved = () => storage.get('coglet-console-sort');
+  try {
+    start(({ sorted, click, press }) => {
+      assert.deepEqual(sorted(), ['busy descending']);
+      assert.equal(saved(), undefined, 'the default is not a choice');
+      click('word');
+      assert.equal(saved(), 'word up');
+      press('r');
+      assert.equal(saved(), 'word down');
+      press('>');
+      assert.equal(saved(), 'name up');
+      press('<');
+      assert.equal(saved(), 'word up');
+      click('name');
+      click('name');
+      assert.equal(saved(), 'name down');
+    });
+    start(({ sorted, names }) => {
+      assert.deepEqual(sorted(), ['name descending']);
+      assert.deepEqual(names().slice(-2), ['b', 'a']);
+    });
+    for (const damaged of ['', 'name', 'gone up', 'name sideways', 'name up more', '{"sort":"name"}']) {
+      storage.set('coglet-console-sort', damaged);
+      start(({ sorted }) => assert.deepEqual(sorted(), ['busy descending'], `kept: ${damaged}`));
+    }
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage;
   }
 });
 

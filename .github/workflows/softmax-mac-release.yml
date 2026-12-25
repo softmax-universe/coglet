@@ -50,6 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ inputs.commit || github.sha }}
+          ACTOR: ${{ github.triggering_actor }}
         run: bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   proof:
     needs: select
@@ -94,12 +95,18 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - name: Tag the proven commit and start its signed release
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.select.outputs.commit }}
+          ACTOR: ${{ github.triggering_actor }}
         run: |
           set -euo pipefail
+          # Again, because a re-run of this job alone keeps the old answer of `select`.
+          bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA"
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/softmax-mac-v" --jq '.[].ref')
           tag=$(python3 apps/softmax-mac/scripts/release_policy.py next-rc <<<"$refs")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT"

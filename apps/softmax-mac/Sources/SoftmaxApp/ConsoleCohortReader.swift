@@ -15,9 +15,20 @@ final class ConsoleCohortReader {
     var changed: (() -> Void)?
     private var local: Task<Void, Never>?
     private var cloud: Task<Void, Never>?
-    private var login: Task<Void, Never>?
+    /// The running `cloudflared access login`, if a sign-in is under way.
+    private var login: Process?
+    /// Counts the sign-ins, to tell the end of an old one from the end of the running one.
+    private var attempt = 0
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
+    private let toolPath: String?
+    private let signInIsMissing: @Sendable () async -> Bool
+
+    /// Tests pass a stand-in for `cloudflared` and answer for Cogora.
+    init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil) {
+        self.toolPath = toolPath
+        self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
+    }
 
     func start(hubRoot: @escaping @MainActor () -> URL?, isWatched: @escaping @MainActor () -> Bool) {
         guard local == nil else { return }
@@ -50,10 +61,11 @@ final class ConsoleCohortReader {
         watchCloud()
     }
 
-    /// Closing the Console ends the reading and forgets what was read.
+    /// Closing the Console ends the reading and a sign-in that is under way, and forgets what was read.
     func stop() {
         local?.cancel(); local = nil
         cloud?.cancel(); cloud = nil
+        login?.terminate(); login = nil
         token = nil
         changed = nil
         cohort = ConsoleCohort()
@@ -73,37 +85,42 @@ final class ConsoleCohortReader {
     }
 
     private func readCloud() async {
-        let outcome = await Self.fetchCloud(token: token)
+        let outcome = await Self.fetchCloud(token: token, tool: cloudflaredPath(), signInIsMissing: signInIsMissing)
         guard !Task.isCancelled else { return }
         token = outcome.token
         // A sign-in that began meanwhile stays on show; the list is read again when it ends.
         guard login == nil || outcome.state == .loaded else { return }
         var next = cohort
-        next.cloud = outcome.state
-        switch outcome.state {
-        case .loaded:
-            next.cloudCoglets = outcome.coglets
-            next.cloudHasMore = outcome.hasMore
-            next.cloudReadAt = Date().timeIntervalSince1970 * 1000
-        case .failed: break
-        default:
-            next.cloudCoglets = []
-            next.cloudHasMore = false
-        }
-        cohort = next
+        next.readCloud(outcome.state, coglets: outcome.coglets, hasMore: outcome.hasMore,
+                       at: Date().timeIntervalSince1970 * 1000)
+        // An older list gets its date at midnight, though nothing that was read changed.
+        if next == cohort { changed?() } else { cohort = next }
     }
 
     /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
     func signIn() {
-        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = Self.cloudflared() else { return }
-        cohort.cloud = .signingIn
-        login = Task { [weak self] in
-            // It prints the token: nothing reads or keeps that output.
-            _ = await Self.offMain { Self.run(tool, ["access", "login", Self.cogora], seconds: 180, keepOutput: false) }
-            guard let self else { return }
-            self.login = nil
-            if self.cloud != nil { self.watchCloud() }
+        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = cloudflaredPath() else { return }
+        // It prints the token: nothing reads or keeps that output.
+        let process = Self.command(tool, ["access", "login", Self.cogora])
+        attempt += 1
+        let number = attempt
+        process.terminationHandler = { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in self?.loginEnded(number) }
         }
+        do { try process.run() } catch { return }
+        login = process
+        cohort.cloud = .signingIn
+        Task {
+            try? await Task.sleep(for: .seconds(180))
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    private func loginEnded(_ number: Int) {
+        // One that `stop()` ended says nothing about a sign-in that began since.
+        guard number == attempt, login != nil else { return }
+        login = nil
+        if cloud != nil { watchCloud() }
     }
 
     // MARK: This Mac
@@ -171,7 +188,7 @@ final class ConsoleCohortReader {
         var hasMore = false
         var token: String?
     }
-    private enum CloudError: Error { case signedOut, failed }
+    enum CloudError: Error { case signedOut, refused, failed }
 
     /// Answers a redirect with itself: Cloudflare sends one to its sign-in page, and the token must not follow it.
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -181,7 +198,8 @@ final class ConsoleCohortReader {
         }
     }
 
-    private nonisolated static func fetchCloud(token known: String?) async -> Outcome {
+    private nonisolated static func fetchCloud(token known: String?, tool: String?,
+                                               signInIsMissing: @Sendable () async -> Bool) async -> Outcome {
         func loaded(_ token: String) async throws -> Outcome {
             let list = try await coglets(token)
             return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
@@ -189,17 +207,20 @@ final class ConsoleCohortReader {
         if let known {
             do { return try await loaded(known) }
             catch CloudError.signedOut { /* It ran out. cloudflared may hold a newer one. */ }
+            // The token is dropped, so that the next read sees a sign-in with another account.
+            catch CloudError.refused { return Outcome(state: .refused) }
             catch { return Outcome(state: .failed, token: known) }
         }
-        guard let tool = cloudflared() else { return Outcome(state: .noTool) }
+        guard let tool else { return Outcome(state: .noTool) }
         // Prints the token of an earlier sign-in, or fails. It never opens a browser.
-        let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10, keepOutput: true) }
+        let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10) }
         guard let token = printed.flatMap(token(printed:)) else {
             // It also fails without a network. Only an answer that asks for a sign-in means that one is missing.
-            return Outcome(state: await asksForSignIn() ? .signedOut : .failed)
+            return Outcome(state: await signInIsMissing() ? .signedOut : .failed)
         }
         do { return try await loaded(token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
+        catch CloudError.refused { return Outcome(state: .refused) }
         catch { return Outcome(state: .failed, token: token) }
     }
 
@@ -219,11 +240,17 @@ final class ConsoleCohortReader {
             request.setValue(token, forHTTPHeaderField: "cf-access-token")
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            // Not 403: signing in again gives nobody a right they don't have.
-            if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
-            guard status == 200, let answer = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
-            return answer
+            return try answer(status: status, data: data)
         }
+    }
+
+    /// The page in one answer of Cogora, or what the answer says instead.
+    nonisolated static func answer(status: Int, data: Data) throws -> (coglets: [ConsoleCohort.CloudCoglet], next: String?) {
+        // Not 403: signing in again gives nobody a right they don't have.
+        if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
+        if status == 403 { throw CloudError.refused }
+        guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
+        return page
     }
 
     /// Reads page after page, up to `ConsoleCohort.mostCloudCoglets`, and says whether that cut the list.
@@ -258,27 +285,36 @@ final class ConsoleCohortReader {
         return text
     }
 
+    private func cloudflaredPath() -> String? { toolPath ?? Self.cloudflared() }
+
     private nonisolated static func cloudflared() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cloudflared").path
         return ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared", home]
             .first(where: FileManager.default.isExecutableFile(atPath:))
     }
 
-    /// Runs a tool to its end, at most `seconds` long. Nil if it failed. Blocks, so never on the main actor.
-    private nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Int, keepOutput: Bool) -> Data? {
+    /// A tool to run, which reads nothing and whose output goes nowhere.
+    private nonisolated static func command(_ tool: String, _ arguments: [String]) -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
-        let pipe = Pipe()
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = keepOutput ? pipe : FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        return process
+    }
+
+    /// Runs a tool to its end, at most `seconds` long, for what it prints. Nil if it failed. Blocks, so never on the main actor.
+    private nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Int) -> Data? {
+        let process = command(tool, arguments)
+        let pipe = Pipe()
+        process.standardOutput = pipe
         do { try process.run() } catch { return nil }
         let deadline = DispatchSource.makeTimerSource(queue: .global())
         deadline.schedule(deadline: .now() + .seconds(seconds))
         deadline.setEventHandler { if process.isRunning { process.terminate() } }
         deadline.resume()
-        let data = keepOutput ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         deadline.cancel()
         return process.terminationStatus == 0 ? data : nil

@@ -96,8 +96,8 @@ enum ConsoleInspectionBridge {
     // MARK: Parsing
 
     /// Parses the body of one script message. `body` is untrusted `WKScriptMessage.body`.
-    /// `currentScope` is the host's live snapshot scope (embeds the runtime generation). A request
-    /// must echo it; a stale or imported-snapshot scope is `unavailable`, never forwarded.
+    /// `currentScope` is the live snapshot's `queryBinding` (embeds the runtime generation). A request
+    /// must echo it as `scope`; a stale or imported value is `unavailable`, never forwarded.
     static func parse(_ body: Any, authority: ConsoleInspectionAuthority, currentScope: String?)
         -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
         guard let dict = body as? [String: Any],

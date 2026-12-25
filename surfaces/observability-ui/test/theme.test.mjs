@@ -11,6 +11,7 @@ const RUNTIME_FILES = [
   'canvas.mjs',
   'cardtext.mjs',
   'panel.mjs',
+  'resize.mjs',
   'routing.mjs',
   'rows.mjs',
   'table.mjs',

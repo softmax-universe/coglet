@@ -7,8 +7,8 @@
  */
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
-import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken } from './model.mjs';
-import { resizeEdge } from './panel.mjs';
+import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken, needsAttention, statusDotPaint, drawnKey, marqueeHits } from './model.mjs';
+import { resizeEdge } from './resize.mjs';
 import { fitCardTexts } from './cardtext.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -23,15 +23,6 @@ const sEl = (tag, attrs = {}, text) => {
   if (text !== undefined) n.textContent = text;
   return n;
 };
-const statusDotColor = (s) => ({
-  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', paused: 'var(--amber)',
-  error: 'var(--exc-red)', degraded: 'var(--exc-red)', faulted: 'var(--exc-red)', idle: 'var(--cyan)',
-}[s] || 'var(--muted)');
-const needsAttention = (s) => s === 'attention' || s === 'paused';
-// Stopped is a hollow ring so it differs from unknown by shape, not only colour.
-const statusDotPaint = (s) => (s === 'stopped'
-  ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
-  : { fill: statusDotColor(s) });
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -92,6 +83,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let cam = { x: 0, y: 0, z: 0.35 };
   let shown = true, undrawn = null; // while hidden, nothing is drawn: `undrawn` says what to catch up on
   let showsWhole = true; // until the person moves the camera
+  let revealOwed = false; // the map was just shown: its selected card is still to be brought into view
   let vp = { left: 0, top: 0, width: 1200, height: 800 };
   let activeStreams = new Set(['data', 'policy', 'patches']);
   let showLoadBars = true;
@@ -106,6 +98,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let nodeRaf = 0, pendingMove = null, drag = null;
   let mapPointer = null; // the pointer that holds the small map
   let pinchZ = null; // the zoom at the start of a running pinch gesture
+  let restoring = false, parked = null; // a rebuild puts the focus back; `parked`: the card that kept it while the window had none
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -177,7 +170,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     offsets.clear();
     for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
     buildScene(model);
-    sceneKey = drawnKey(model); // on a hidden map this draws an update ahead of time
+    sceneKey = drawnKey(model, callbacks.cardBadges); // on a hidden map this draws an update ahead of time
     resetBtn.hidden = true;
     applyCamera(); syncSelection();
   }
@@ -387,9 +380,53 @@ export function createCanvas(rootEl, instId, callbacks) {
     syncSelection();
   }
 
+  const panelWidth = () => Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320));
+
+  /** Pans, at the same zoom, only as far as it takes to show a card that is outside the view or under the details. */
+  function revealNode(id) {
+    const n = model.nodes.get(id);
+    // How far along one axis. A card too long for the view shows its start; `lead` keeps it clear of the breadcrumbs.
+    const shift = (start, size, room, lead) => (size > room ? lead - start
+      : start < 0 ? Math.min(lead, room - size) - start
+        : start + size > room ? Math.max(0, room - size - 12) - start : 0);
+    const dx = shift(cam.x + n.x * cam.z, n.w * cam.z, selectedIds.size ? Math.max(200, vp.width - panelWidth()) : vp.width, 12);
+    const dy = shift(cam.y + n.y * cam.z, n.h * cam.z, vp.height, 48);
+    if (!dx && !dy) return;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    markInteracting();
+    cam.x += dx; cam.y += dy;
+    applyCamera();
+  }
+
+  /** Brings the one selected card into view when the map is shown; other selections leave the camera alone. */
+  function revealSelected() {
+    const [id] = selectedIds;
+    const n = model.nodes.get(id); // a paused table can select a card the map does not have yet
+    if (selectedIds.size !== 1 || !n) return;
+    // Cards in a compact container are drawn from 225% on; cards deeper in a top container once its insides show,
+    // as for the marquee.
+    const compact = !!model.nodes.get(n.parentId)?._lod2Container;
+    let top = n;
+    while (top.depth > 1 && model.nodes.has(top.parentId)) top = model.nodes.get(top.parentId);
+    const folded = compact ? cam.z < 2.25
+      : top !== n && top.kind !== 'external' && top.kind !== 'substrate' && insides(cam.z) <= 0.05;
+    if (folded) {
+      showsWhole = false;
+      // The zoom that select() goes to, but never one that leaves the card undrawn.
+      fitBox(n.x, n.y, n.w, n.h, 48, false, true, compact ? 2.25 : 1.5);
+      const z = compact ? 2.25 : 0.62;
+      if (cam.z < z) { cam = { x: 12 - n.x * z, y: 48 - n.y * z, z }; applyCamera(); }
+      return;
+    }
+    // A card that fills all the room beside the details is in view as it is.
+    const x = cam.x + n.x * cam.z, y = cam.y + n.y * cam.z;
+    if (x <= 12 && y <= 48 && x + n.w * cam.z >= vp.width - panelWidth() && y + n.h * cam.z >= vp.height) return;
+    revealNode(id);
+  }
+
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320)) : 0;
+    const side = reservePanel ? panelWidth() : 0;
     const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
     const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
@@ -417,21 +454,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) { showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
-  }
-
-  /**
-   * Everything the map is drawn from, as one string: cards with their places before any drag, wires and card
-   * badges. Stats and telemetry are not on the map. Null if it cannot be told, so that the map is drawn.
-   */
-  function drawnKey(m) {
-    try {
-      return JSON.stringify([m.rootId, m.externals, m.substrates, m.worldW, m.worldH,
-        [...m.nodes.values()].map(n => [n.id, n.parentId, n.kind, n.depth, n.label, n.segment, n.address, n.status,
-          n.subtitle, n.load, n.x, n.y, n.w, n.h, !!n._lod2Container, callbacks.cardBadges?.(n)]),
-        m.edges.map(e => [e.id, e.source, e.target, e.stream, e.label, e.active, e.tier])],
-      (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? `${v}` : v)); // not the same as null on a badge
-    } catch { return null; }
+    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
   }
 
   /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */
@@ -451,7 +474,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     portPlan = createPortPlan(model);
     routingContext = createRoutingContext(model);
+    const held = parked;
     worldRoot.replaceChildren();
+    parked = held; // a browser may blur the card it removes; that says nothing about the window
     refs.nodeGroups.clear();
     refs.wireItems = [];
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
@@ -471,6 +496,14 @@ export function createCanvas(rootEl, instId, callbacks) {
       g.setAttribute('role', 'button');
       g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}${failed.has(n.id) ? `, ${failedText(n.id)}` : ''}`);
       refs.nodeGroups.set(n.id, g);
+      // Only the keyboard brings a card into view: not a press, a rebuild, or the window getting the focus back.
+      g.addEventListener('blur', () => { parked = svg.getRootNode?.().activeElement === g ? n.id : null; });
+      g.addEventListener('focus', e => {
+        if (restoring) return;
+        const back = parked === n.id || e.relatedTarget?.closest?.('dialog'); // a closing Find hands the focus back
+        parked = null;
+        if (!back && g.matches?.(':focus-visible')) revealNode(n.id);
+      });
       g.addEventListener('keydown', e => {
         if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
@@ -684,6 +717,15 @@ export function createCanvas(rootEl, instId, callbacks) {
     cam.z = nextZ;
     scheduleCameraFrame();
   }
+  // Camera moves of the keyboard. Each returns false if there is no map to move.
+  function keyMove(move) {
+    if (!model) return false;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    move();
+    return true;
+  }
+  const zoomBy = factor => keyMove(() => zoomAtPointer({ clientX: vp.left + vp.width / 2, clientY: vp.top + vp.height / 2 }, cam.z * factor));
+  const panBy = (dx, dy) => keyMove(() => { markInteracting(); cam.x += dx; cam.y += dy; scheduleCameraFrame(); });
   const onWheel = (e) => {
     if (!model) return;
     e.preventDefault();
@@ -776,14 +818,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const x1 = (Math.max(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
       const y1 = (Math.max(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
       const t1 = insides(cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
-      const hits = [];
-      for (const n of model.nodes.values()) {
-        if (n.depth === 0) continue;
-        if (n.depth >= 4 && t2 <= 0.05) continue;
-        if (n.depth >= 2 && n.kind !== 'external' && n.kind !== 'substrate' && t1 <= 0.05) continue;
-        if (n.x <= x1 && n.x + n.w >= x0 && n.y <= y1 && n.y + n.h >= y0) hits.push(n.id);
-      }
-      const picked = new Set(hits.filter(id => !hits.some(other => other !== id && belongsTo(model, other, id))));
+      const picked = marqueeHits(model, { x0, y0, x1, y1 }, t1, t2);
       if (picked.size) { selectedIds = picked; syncSelection(); }
     } else if (!prev.moved && prev.redrawn && prev.nodeId) {
       // An update replaced the pressed card, so the browser's click reaches no card: select it here.
@@ -858,7 +893,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function drawModel(nextModel, refit, before = model) {
-    const key = drawnKey(nextModel); // before the drag offsets move its nodes
+    const key = drawnKey(nextModel, callbacks.cardBadges); // before the drag offsets move its nodes
     const unchanged = !refit && key !== null && key === sceneKey;
     const keepFocusId = refit || unchanged ? undefined : focusedNodeId();
     // A gesture goes on over an update of the same scope, unless the card it moves is gone.
@@ -885,7 +920,10 @@ export function createCanvas(rootEl, instId, callbacks) {
     // A press that has not moved yet pans from where the camera is now.
     if (drag && !drag.moved) { drag.cx = cam.x; drag.cy = cam.y; }
     // After the camera pass, so LOD and culling visibility are already settled.
-    if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    if (!keepFocusId) return;
+    restoring = true;
+    refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    restoring = false;
   }
 
   return {
@@ -908,6 +946,12 @@ export function createCanvas(rootEl, instId, callbacks) {
       if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
       undrawn = null;
       syncSelection();
+      // Not at once: a zoom asked for right after showing the map (Zoom Inside) takes its place.
+      revealOwed = true;
+      queueMicrotask(() => {
+        if (revealOwed && shown && model) revealSelected();
+        revealOwed = false;
+      });
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
@@ -918,6 +962,8 @@ export function createCanvas(rootEl, instId, callbacks) {
     getActiveStreams: () => new Set(activeStreams),
     setLoadLens,
     fitWholePicture,
+    zoomBy,
+    panBy,
     zoomToNode,
     selectSingle,
     selectOnly(id) { selectedIds = new Set([id]); syncSelection(); },

@@ -58,10 +58,9 @@ def main():
             expect(page.get_by_role('button', name='Join Session', exact=False)).to_have_count(0)
 
             page.evaluate("mount(false, false, true); select('alpha.mgr')")
-            page.get_by_role('tab', name='Patches', exact=True).click()
-            expect(page.locator('.patches-panel')).to_contain_text('Patch history not provided by host')
-            page.get_by_role('tab', name='Memories', exact=True).click()
-            expect(page.locator('.memories-panel')).to_contain_text('Memory access not enabled by host')
+            # No patches, no memories and no query hook: nothing to offer beside Overview.
+            expect(page.locator('.inspector-tabs')).to_be_hidden()
+            expect(page.get_by_role('tab')).to_have_count(0)
 
             page.evaluate("mount(true, false, true); select('alpha.run')")
             page.locator('.send-event summary').click()
@@ -122,7 +121,8 @@ def main():
             page.locator('.send-event summary').click()
             page.get_by_label('Event type').fill('custom')
             page.get_by_role('button', name='Send', exact=True).click()
-            page.get_by_role('tab', name='Patches', exact=True).click()
+            expect(page.get_by_role('tab', name='Patches', exact=True)).to_have_count(0)
+            page.get_by_role('tab', name='Memories', exact=True).click()
             # The drawer of the same node stays open, with its draft.
             expect(page.locator('.send-event')).to_have_attribute('open', '')
             expect(page.get_by_label('Event type')).to_have_value('custom')

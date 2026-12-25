@@ -579,8 +579,9 @@ def main():
                     window.__obsUI.update(snapshot);
                     const card = () => document.querySelector('g.node-box[data-node-id="ext.cli"]');
                     const camera = () => document.querySelector('svg.obs-canvas > g').getAttribute('transform');
-                    const before = card(), cameraBefore = camera();
-                    before.focus();
+                    const before = card();
+                    before.focus();  // may bring the card into view; only the updates must not move
+                    const cameraBefore = camera();
                     window.__obsUI.update(snapshot);
                     const same = card() === before && document.activeElement === before;
                     snapshot.root.status = 'attention';  // drawn on the map, so this one draws it again

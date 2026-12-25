@@ -60,7 +60,7 @@ final class ConsoleOfferedActionsTests: XCTestCase {
         // Paused, then a file with the scope of the live snapshot: it is shown all the same.
         try await run(webView, "document.querySelector('.obs-topbar > button[aria-pressed]').click()")
         try await importFile(webView, """
-            {"scope":"softmax-mac/0","root":{"id":"softmax","label":"Softmax","kind":"cogent","children":[
+            {"scope":"softmax-mac","root":{"id":"softmax","label":"Softmax","kind":"cogent","children":[
              {"id":"coglet.host","label":"From a file","segment":"Host","kind":"coglet",
               "ioContract":{"requests":[{"name":"file.ping"}]},"sessions":[{"id":"f-1"}]}]}}
             """)
@@ -87,6 +87,43 @@ final class ConsoleOfferedActionsTests: XCTestCase {
         controller.operatorDispatcher = nil
         controller.inspectionProvider = nil
         try await expectControls(webView, offered: false, "owners gone")
+    }
+
+    /// A runtime stop and start change the generation, not what a person is looking at.
+    func testNewRuntimeGenerationKeepsTheSelectionAndDropsOldAnswers() async throws {
+        let model = ShellModel(testing: true)
+        let controller = ConsoleWindowController(model: model, onVisibilityChanged: {})
+        let provider = InspectionSpy()
+        defer { withExtendedLifetime(provider) {} }
+        controller.show()
+        defer { controller.window?.close() }
+        let webView = try XCTUnwrap(controller.window?.contentView as? WKWebView)
+        try await waitUntil("first snapshot") { controller.isPageReady && controller.lastPushed != nil }
+        controller.inspectionAuthority = inspection
+        controller.inspectionProvider = provider
+        // The Memories tab of the runtime host, with an answered query.
+        try await waitUntilPage(webView, "query form", """
+            (() => {
+              const view = document.querySelector('.obs-view-toggle');
+              if (view.textContent === 'Map') view.click();
+              if (!document.querySelector('.obs-panel:not([hidden])')) document.querySelector('g.node-box[data-node-id="coglet.host"]')
+                ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+              document.querySelector('.obs-panel:not([hidden]) [data-tab="memories"]')?.click();
+              return !!document.querySelector('.obs-panel .memories-panel form');
+            })()
+            """)
+        try await run(webView, "document.querySelector('.obs-panel .memories-panel button').click()")
+        let answers = "document.querySelectorAll('.obs-panel .memories-panel article').length"
+        try await waitUntilPage(webView, "an answer", "\(answers) === 1")
+
+        let generation = model.runtime.generation
+        await model.runtime.stop()
+        XCTAssertNotEqual(model.runtime.generation, generation)
+        try await waitUntilPage(webView, "old answer gone", "\(answers) === 0")
+        try await waitUntilPage(webView, "still selected", """
+            document.querySelector('.obs-panel:not([hidden]) .sp-address')?.textContent.endsWith('Host') === true
+              && document.querySelector('.obs-panel [data-tab="memories"]').getAttribute('aria-selected') === 'true'
+            """)
     }
 
     /// Opens the details of the runtime host on the map, then looks for the three controls.

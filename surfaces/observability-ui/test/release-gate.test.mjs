@@ -483,7 +483,7 @@ test('a runtime `location` container is retained by the model and dragging it ca
 
 // ---- 6. Patches / Memories (host-supplied; absent stays explicit) -------------------------------
 
-test('Patches/Memories: absent patch history is "not provided"; memories absent is "not enabled" until the host grants and queries', async () => {
+test('Patches/Memories: absent patch history has no tab; memories absent is "not enabled" until the host grants and queries', async () => {
   const queries = [];
   const env = mount({ onQueryMemories: async (address, query) => { queries.push([address, query]); return [{ id: 'm1', ts: 't', summary: 's', content: '<img src=x onerror=1>' }]; } });
   try {
@@ -491,8 +491,8 @@ test('Patches/Memories: absent patch history is "not provided"; memories absent 
     env.node(C_RUN).click();
     const tab = (name) => env.panel().querySelectorAll('button').find(b => b.dataset.tab === name);
 
-    tab('patches').click();
-    assert.equal(env.panel().querySelector('.patches-panel .obs-empty').textContent, 'Patch history not provided by host');
+    assert.equal(tab('patches').hidden, true);
+    assert.equal(tab('memories').hidden, false);
 
     tab('memories').click();
     // The live adapter never prefills memories: absent => host has not granted access.

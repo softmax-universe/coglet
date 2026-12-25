@@ -7,8 +7,11 @@ import SoftmaxRuntime
 /// Never fabricates metrics or triggers lazy subsystem initialization.
 @MainActor
 enum ConsoleSnapshotBuilder {
-    /// Live snapshot scope; embeds the runtime generation so queries can be bound to it.
-    static func scope(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
+    /// Live snapshot scope. It stays the same across runtime generations: the page drops the selection,
+    /// camera, folds and rates on a new one, and a runtime start, stop or fault must not do that.
+    static let scope = "softmax-mac"
+    /// What a memory query has to echo: it changes with the runtime generation.
+    static func queryBinding(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
 
     static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
                       inspection: ConsoleInspectionAuthority = .none,
@@ -16,7 +19,6 @@ enum ConsoleSnapshotBuilder {
                       cohort: ConsoleCohort? = nil) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
-        let scope = Self.scope(model: model)
 
         let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
                                                    state: runtime.state, errorMessage: runtime.errorMessage)
@@ -41,7 +43,7 @@ enum ConsoleSnapshotBuilder {
                     "label": "Runtime",
                     "kind": "group",
                     "status": runtimeStatus,
-                    "subtitle": runtime.errorMessage ?? "cogletd · \(runtime.state.rawValue)",
+                    "subtitle": oneLine(runtime.errorMessage) ?? "cogletd · \(runtime.state.rawValue)",
                     "children": runtimeChildren,
                 ] as [String: Any],
                 [
@@ -108,7 +110,8 @@ enum ConsoleSnapshotBuilder {
         }
 
         return [
-            "scope": scope,
+            "scope": Self.scope,
+            "queryBinding": Self.queryBinding(model: model),
             "brand": "Softmax",
             "live": isRunning,
             "cloudSignIn": cohort?.cloud == .signedOut,
@@ -165,6 +168,7 @@ enum ConsoleSnapshotBuilder {
 
     static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
                                      state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        let reason = oneLine(errorMessage)
         if coglets.isEmpty {
             return [[
                 "id": "coglet.host",
@@ -172,7 +176,7 @@ enum ConsoleSnapshotBuilder {
                 "label": "Runtime Host",
                 "kind": "coglet",
                 "status": mapRuntimeState(state),
-                "subtitle": errorMessage ?? "state: \(state.rawValue)",
+                "subtitle": reason ?? "state: \(state.rawValue)",
                 "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
             ]]
         }
@@ -218,6 +222,12 @@ enum ConsoleSnapshotBuilder {
                     "logs": [] as [[String: Any]],
                 ] as [String: Any],
             ]
+
+            // The fault is the runtime's, so each failed coglet carries the runtime's reason.
+            if coglet.status == .error, let reason {
+                node["note"] = reason
+                node["description"] = describe("Installed coglet \(baseId) (version \(coglet.version)).", reason: reason)
+            }
 
             let observedCaps = Array(Set(ownedActions.map(\.capability))).sorted()
             if !observedCaps.isEmpty {
@@ -282,6 +292,17 @@ enum ConsoleSnapshotBuilder {
         let screen = screenNode(captureEnabled: model.screenCaptureEnabled,
                                 permission: model.settingsConsent.screenRecording)
         let mcpReason = oneLine(model.mcpSettings.status)
+        let mcpFailure = oneLine(model.mcpSettings.failure)
+        var mcp: [String: Any] = [
+            "id": "surface.mcp",
+            "segment": "MCP",
+            "label": "MCP Host",
+            "kind": "coglet",
+            "status": mcpFailure != nil ? "error" : model.mcpSettings.enabled ? "healthy" : "idle",
+            "subtitle": mcpReason ?? (model.mcpSettings.enabled ? "enabled" : "disabled"),
+            "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
+        ]
+        if let mcpFailure { mcp["note"] = mcpFailure }
         return [
             [
                 "id": "surface.face",
@@ -319,15 +340,7 @@ enum ConsoleSnapshotBuilder {
                 "subtitle": model.overlayVisible ? "visible" : "hidden",
                 "description": "Isolated sketch/figure overlay surface.",
             ],
-            [
-                "id": "surface.mcp",
-                "segment": "MCP",
-                "label": "MCP Host",
-                "kind": "coglet",
-                "status": model.mcpSettings.enabled ? "healthy" : "idle",
-                "subtitle": mcpReason ?? (model.mcpSettings.enabled ? "enabled" : "disabled"),
-                "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
-            ],
+            mcp,
         ]
     }
 
