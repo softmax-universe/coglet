@@ -38,6 +38,7 @@ function links() {
   $('#empty').hidden=regions.length>0 || !data;
 }
 function inspect(node) {
+  const tailFocused=selected===node.id && document.activeElement?.id==='read-tail';
   selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
   $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
