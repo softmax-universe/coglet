@@ -733,7 +733,7 @@ fn open_member<E: Engine>(
         queue: VecDeque::new(),
         open: BTreeMap::new(),
         steps: 0,
-        timer: None,
+        timer: member.ready.then_some(0),
         catalog,
         journal: Journal {
             file: wal.into(),
