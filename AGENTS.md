@@ -97,10 +97,12 @@ weaken security, required tests, independent review, or merge-queue gates.
   contracts, Python and Go SDKs and Swift code generation.
   Run browser tests locally in headless mode. The Chrome extension and its tests
   are in [chromelet](https://github.com/softmax-universe/chromelet).
-- **Required invariant — every pull request and merge queue job finishes within
-  60 seconds, with no exceptions.** `check_ci_budget.py` fails a slower job, with
-  a cold cache too, and `test_ci_budget.py` rejects a job without that check.
-  Move slow work to main, a label or a dispatch instead of raising the limit.
+- **Required invariant — every pull request and merge queue job's own work
+  finishes within 60 seconds, with no exceptions.** `check_ci_budget.py` fails a
+  slower job, with a cold cache too, and `test_ci_budget.py` rejects a job without
+  that check. Move slow work to main, a label or a dispatch instead of raising the
+  limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
+  check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
   so run the affected Swift tests locally or add `mac-ci` before merging a Mac
   change. The `release`, `Apple runtime release` and `Home production runtime`

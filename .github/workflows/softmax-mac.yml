@@ -61,6 +61,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      - name: Record checkout end time (left out of the CI budget)
+        run: echo "CI_CHECKOUT_DONE_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - name: Verify Mac gate result
         env:
           EVENT_NAME: ${{ github.event_name }}
