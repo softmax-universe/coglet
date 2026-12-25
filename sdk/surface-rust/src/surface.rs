@@ -602,21 +602,6 @@ impl Surface {
         Ok(())
     }
 
-    /// Commit a backend result; one that violates the output schema fails the action.
-    fn succeed(&mut self, now: u64, id: &str, value: Json, out: &mut Vec<Json>) -> Result<(), String> {
-        let Some(op) = self.pending.get(id).map(|p| p.op.clone()) else {
-            return Ok(());
-        };
-        if self.link().validate_output(&op, &value).is_err() {
-            let e = ApiError::internal("backend result violates schema");
-            return self.finish(now, id, "failed", Some(e), out);
-        }
-        if let Some(p) = self.pending.get_mut(id) {
-            p.result = value;
-        }
-        self.finish(now, id, "succeeded", None, out)
-    }
-
     fn fail_status(e: &ApiError) -> &'static str {
         match e.code {
             Code::Cancelled => "cancelled",
