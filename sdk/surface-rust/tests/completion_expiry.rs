@@ -61,6 +61,26 @@ fn completion_at(at: u64, grant_expires: u64, expected: &str) {
 }
 
 #[test]
+fn a_result_that_violates_the_output_schema_fails_the_action() {
+    let mut r = Rig::new();
+    r.connect();
+    let args = json!({"stream": hid(50), "chunk": 0, "text": "hello", "final": true});
+    let request = r.act_body(B, 7, "speech.speak_chunk", args, 100, r.epoch);
+    assert_eq!(accepted(&r.send(&request)[0]), Some(true));
+    let token = r.backend.executed()[0].id.clone();
+    let sink = r.backend.sink();
+    sink.complete_value(&token, Ok(json!({"unexpected": 1})));
+    let out = r.tick();
+    let terminal = outcomes(&out);
+    assert_eq!(terminal.len(), 1, "{out:?}");
+    assert_eq!(status(terminal[0]), "failed");
+    let payload = &terminal[0]["body"]["payload"];
+    assert_eq!(payload["error"]["code"], "internal");
+    let retry = r.send(&request);
+    assert_eq!(&outcomes(&retry)[0]["body"]["payload"], payload);
+}
+
+#[test]
 fn queued_completion_before_deadline_succeeds() {
     completion_at(99, 1000, "succeeded");
 }
