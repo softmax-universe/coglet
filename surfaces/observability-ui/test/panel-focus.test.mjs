@@ -194,6 +194,18 @@ test('focus: a changing update of the same selection keeps the focus on each con
   }
 });
 
+test('focus: with several nodes selected, the remove and peer buttons keep it', () => {
+  const h = setup();
+  h.selected = ['one', 'top'];
+  h.show();
+  for (const key of ['remove:one', 'remove:top', 'open:peer', 'add:peer']) {
+    const before = h.find(key);
+    before.focus();
+    h.change();
+    assertMoved(h, before, key);
+  }
+});
+
 test('focus: the logs edge and a patch keep it too', () => {
   const h = setup();
   const edge = h.root.querySelector('.obs-edge-y');
