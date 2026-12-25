@@ -623,6 +623,7 @@ pre.io-struct {
 
 /* Metrics, Events, Logs, Peers, Search, Statusbar */
 .obs-root .sp-stats dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 7px 0 0; font: 11px var(--mono); }
+.obs-root .sp-stats h4 { margin: 9px 0 0; font: 11px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .obs-root .sp-stats dt { color: var(--muted); }
 .obs-root .sp-stats dd { margin: 0; min-width: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
