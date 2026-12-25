@@ -8,6 +8,7 @@
 
 import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
+import { resizeEdge } from './resize.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => {
@@ -245,76 +246,6 @@ function writeNumbers(dl, lines) {
   } else dl.replaceChildren(...lines.flatMap(([label, v]) => [el('dt', {}, label), el('dd', {}, v)]));
 }
 
-/**
- * An edge that is dragged to resize something: also with the arrow keys, and a double click takes the first
- * size back. The size is the CSS variable `name` on the root, in px, so that it outlasts a panel drawn again.
- * @param {object} o `name`, `label`, `initial`, `min`, `max` (a function), `axis` ('x' or 'y') and
- *   `grows` (1 if it gets larger to the right or down, -1 if to the left or up); `size` tells the size on
- *   the page where that can be less, as with a list of few lines
- */
-export function resizeEdge(rootEl, { name, label, initial, min, max, axis, grows, size = null }) {
-  const key = `coglet-console${name}`;
-  const edge = el('div', { class: `obs-edge obs-edge-${axis}`, role: 'separator', tabindex: '0', 'aria-label': label,
-    'aria-orientation': axis === 'x' ? 'vertical' : 'horizontal', title: `${label}: drag, or double-click for the first size` });
-  const most = () => Math.max(min, Math.round(max()));
-  const wanted = () => parseFloat(rootEl.style.getPropertyValue?.(name)) || initial;
-  const now = () => Math.min(most(), wanted());
-  const shown = () => size?.() || now();
-  const tell = (px = shown()) => { edge.setAttribute('aria-valuemin', String(min)); edge.setAttribute('aria-valuemax', String(most())); edge.setAttribute('aria-valuenow', String(px)); };
-  const set = (px) => { rootEl.style.setProperty?.(name, `${Math.round(Math.max(min, Math.min(most(), px)))}px`); tell(); };
-  const keep = () => { try { localStorage.setItem(key, String(wanted())); } catch { /* the page may keep nothing */ } };
-  const reset = () => {
-    rootEl.style.removeProperty?.(name); tell();
-    try { localStorage.removeItem(key); } catch { /* nothing was kept */ }
-  };
-  if (!rootEl.style.getPropertyValue?.(name)) {
-    let kept = NaN;
-    try { kept = parseFloat(localStorage.getItem(key)); } catch { /* the page may keep nothing */ }
-    // A small window shows less of it; the size itself is for the next large one.
-    if (kept >= min) rootEl.style.setProperty?.(name, `${kept}px`);
-  }
-  edge.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation();
-    edge.focus({ preventScroll: true });
-    const at = ev => (axis === 'x' ? ev.clientX : ev.clientY), from = at(e), start = shown();
-    let moved = false;
-    // On the window, because an update may draw the panel again meanwhile.
-    const move = (ev) => {
-      if (ev.pointerId !== e.pointerId) return;
-      if (ev.buttons === 0 || !rootEl.isConnected) { end(ev); return; }
-      if (!moved && Math.abs(at(ev) - from) < 3) return;
-      moved = true;
-      set(start + (at(ev) - from) * grows);
-    };
-    const end = (ev) => {
-      if (ev.pointerId !== e.pointerId) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      rootEl.classList.remove('resizing-x', 'resizing-y');
-      if (moved && rootEl.isConnected) keep();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    rootEl.classList.add(`resizing-${axis}`);
-  });
-  edge.addEventListener('dblclick', (e) => { e.stopPropagation(); reset(); });
-  edge.addEventListener('focus', () => tell());
-  edge.addEventListener('keydown', (e) => {
-    const step = { x: { ArrowLeft: -20, ArrowRight: 20 }, y: { ArrowUp: -20, ArrowDown: 20 } }[axis][e.key];
-    if (step) set(shown() + step * grows);
-    else if (e.key === 'Home') set(min);
-    else if (e.key === 'End') set(most());
-    else if (e.key === 'Enter') { reset(); e.preventDefault(); return; }
-    else return;
-    e.preventDefault(); e.stopPropagation(); keep();
-  });
-  tell(now()); // it is on no page yet
-  return edge;
-}
-
 export function createPanel(rootEl, callbacks, options = {}) {
   const state = {
     tab: 'overview',
@@ -345,7 +276,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
   const addrEl = el('span', { class: 'sp-address' });
   const closeBtn = buttonEl({ class: 'sp-close', 'aria-label': 'Close details panel' }, '×', () => callbacks.onClearSelection());
   eyebrow.append(addrEl, closeBtn);
-  const titleEl = el('h2');
+  // Takes the focus when the tab it was in goes away and no tabs are left.
+  const titleEl = el('h2', { tabindex: -1 });
   const roleEl = el('p', { class: 'sp-role' });
   const descEl = el('p', { class: 'sp-sub' });
   // What the node says it is doing now: its `subtitle`.
@@ -374,10 +306,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
       if (!keys.includes(e.key)) return;
       e.preventDefault();
-      const index = tabs.indexOf(button);
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
-        : (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      tabs[next].click(); tabs[next].focus();
+      const offered = tabs.filter(t => !t.hidden), index = offered.indexOf(button);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? offered.length - 1
+        : (index + (e.key === 'ArrowRight' ? 1 : -1) + offered.length) % offered.length;
+      offered[next].click(); offered[next].focus();
     });
     tabbar.append(button);
     return button;
@@ -600,8 +532,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function renderPatches(telemetry) {
     const sec = el('section', { class: 'sp-section patches-panel' });
     sec.append(el('h3', {}, 'Patches'));
-    if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, telemetry.patches ? 'No patches' : 'Patch history not provided by host'));
-    for (const p of telemetry.patches || []) {
+    if (!telemetry.patches.length) sec.append(el('div', { class: 'obs-empty' }, 'No patches'));
+    for (const p of telemetry.patches) {
       const details = el('details', { 'data-key': JSON.stringify([p.id, p.ts, p.summary]) });
       details.append(el('summary', { 'data-focus': `patch:${details.dataset.key}` }, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
         el('pre', { class: 'patch-diff' }, p.diff));
@@ -752,6 +684,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
       nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
+      typeof options.onQueryMemories === 'function', // offers the Memories tab and its query
     ], (key, value) => (key.startsWith('_') ? undefined : value)); } catch { return null; }
   }
 
@@ -782,10 +715,16 @@ export function createPanel(rootEl, callbacks, options = {}) {
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
+    const inside = within(active, aside);
     draw(model, selectedIds, key);
-    if (!same || tab !== state.tab || aside.hidden) return;
+    if (!same || aside.hidden) return;
+    // The update took away the chosen tab, or the tab that has the focus.
+    const gone = tab !== state.tab || (tabs.includes(active) && !shown(active));
     for (const d of body.querySelectorAll('details[data-key]')) d.open = opened.has(d.dataset.key);
-    if (focusKey) [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey)?.focus({ preventScroll: true });
+    const again = focusKey ? [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey) : null;
+    again?.focus({ preventScroll: true });
+    // What had the focus may have gone with the tab: it must not fall to the page.
+    if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs[0]).focus({ preventScroll: true });
     if (held) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
@@ -796,6 +735,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
       next?.focus({ preventScroll: true });
       next?.setSelectionRange(...caret);
     }
+  }
+
+  /** In the panel, with nothing around it hidden. */
+  function shown(node) {
+    while (node && node !== aside && !node.hidden) node = node.parentNode;
+    return node === aside;
   }
 
   function draw(model, selectedIds, key) {
@@ -816,6 +761,14 @@ export function createPanel(rootEl, callbacks, options = {}) {
     modeGroup.hidden = !measured;
     rangeGroup.hidden = !measured && !telemetry.events.some(e =>
       e.ageMin > RANGE_MINUTES[TIME_RANGES[0]] && e.ageMin <= RANGE_MINUTES[TIME_RANGES.at(-1)]);
+    const offered = {
+      overview: true,
+      patches: telemetry.patches !== undefined,
+      memories: telemetry.memories !== undefined || (selNodes.length === 1 && typeof options.onQueryMemories === 'function'),
+    };
+    if (!offered[state.tab]) state.tab = 'overview';
+    tabs.forEach(b => { b.hidden = !offered[b.dataset.tab]; });
+    tabbar.hidden = !offered.patches && !offered.memories;
     toolbar.hidden = state.tab !== 'overview' || rangeGroup.hidden;
     tabs.forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)); b.tabIndex = b.dataset.tab === state.tab ? 0 : -1; b.classList.toggle('active', b.dataset.tab === state.tab); });
     actionsEl.replaceChildren();

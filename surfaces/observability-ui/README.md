@@ -158,14 +158,21 @@ uv run --with playwright python surfaces/observability-ui/test/test_browser.py
 ## Optional tabs, views, and host interactions
 
 The inspector starts on **Overview**, retaining stacked I/O, Metrics, Events,
-and Logs. **Patches** shows optional `telemetry.patches` entries with
+and Logs. The other two tabs are offered only when they have something to say.
+**Patches** is offered when the selection has `telemetry.patches`, an empty list
+included. It shows the entries with
 `{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
-`pre` blocks. An absent list displays “Patch history not provided by host”; an
-empty list displays “No patches”. A multi-selection lists the patches it was
-given; with none to list, one absent history makes it absent. **Memories** shows
-optional `telemetry.memories` entries shaped `{ id, ts, summary, content }`. An
-absent list displays “Memory access not enabled by host”; an empty list displays
-“No memories”. Selection changes reset Overview.
+`pre` blocks. An empty list displays “No patches”. A multi-selection lists the
+patches it was given; with none to list, one absent history makes it absent.
+**Memories** is offered when the selection has `telemetry.memories` (a
+multi-selection: every node has it), or when one node is selected and the host
+gave `onQueryMemories`. It shows entries shaped `{ id, ts, summary, content }`.
+An absent list displays “Memory access not enabled by host”; an empty list
+displays “No memories”. With only Overview left the tab bar is hidden. Arrow
+keys, `Home` and `End` move among the offered tabs. An update that takes away
+the chosen tab goes back to Overview; focus that was on something now gone moves
+to the Overview tab, or to the panel's title without a tab bar. Selection changes
+reset Overview.
 
 All network, authorization and transport work remains the host's responsibility.
 No option below adds fetches, sockets or credentials to this package:

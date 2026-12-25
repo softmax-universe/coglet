@@ -92,6 +92,7 @@ class StubElement extends StubNode {
     if (k === 'class') this.className = s;
     else if (k === 'id') this.id = s;
     else if (k === 'hidden') this.hidden = true;
+    else if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = s;
   }
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
@@ -276,7 +277,8 @@ test('dropAnswers takes old patches and memory answers off the page, also a paus
   try {
     const { ui, rootEl } = env;
     const panel = () => rootEl.querySelector('.obs-panel');
-    const tab = name => panel().querySelectorAll('button').find(b => b.getAttribute('data-tab') === name).click();
+    const tabButton = name => panel().querySelectorAll('button').find(b => b.getAttribute('data-tab') === name);
+    const tab = name => tabButton(name).click();
     const answer = async (id) => { resolve([{ id }]); await new Promise(r => setImmediate(r)); };
     ui.update(snapshot());
     ui.select('a');
@@ -291,7 +293,7 @@ test('dropAnswers takes old patches and memory answers off the page, also a paus
     assert.equal(panel().hidden, false, 'still selected');
     assert.doesNotMatch(panel().textContent, /memory-1/);
     assert.match(panel().textContent, /No memories/);
-    tab('patches');
+    assert.equal(tabButton('patches').hidden, true, 'no patch history, no Patches tab');
     assert.doesNotMatch(panel().textContent, /patch-1/, 'the paused page holds no old patch');
 
     // A query under way when the answers are dropped is not shown.
@@ -303,10 +305,14 @@ test('dropAnswers takes old patches and memory answers off the page, also a paus
 
     // The same patches, sent again, are drawn again.
     rootEl.querySelectorAll('button').find(b => b.textContent === '⏸ Paused').click();
+    ui.update(snapshot());
     tab('patches');
-    ui.update(snapshot());
     ui.dropAnswers();
+    assert.equal(tabButton('patches').hidden, true);
+    assert.equal(tabButton('overview').getAttribute('aria-selected'), 'true', 'the chosen tab went: back to Overview');
     ui.update(snapshot());
+    assert.equal(tabButton('patches').hidden, false);
+    tab('patches');
     assert.match(panel().textContent, /patch-1/);
   } finally {
     env.ui.destroy();

@@ -553,9 +553,9 @@ test('interactive graph: hover reports the point, null gap hides crosshair, leav
 const { normalizeSnapshot } = await import('../model.mjs');
 
 /** A panel over a real model: the root holds `children`, and the root is what is selected. */
-function failedPanel(children) {
+function failedPanel(children, telemetry) {
   const h = makePanel([]);
-  const model = normalizeSnapshot({ scope: 'test', root: { id: 'top', label: 'Top', status: 'healthy', children } });
+  const model = normalizeSnapshot({ scope: 'test', root: { id: 'top', label: 'Top', status: 'healthy', children, telemetry } });
   const select = (...ids) => h.panel.render(model, new Set(ids.length ? ids : ['top']));
   const section = () => h.root.querySelector('.failed-inside');
   const entries = () => section().querySelectorAll('button')
@@ -585,7 +585,8 @@ test('Failed inside lists every failed descendant with its address and reported 
 });
 
 test('Failed inside is absent with nothing failed below, on a multi-selection and on other tabs', () => {
-  const h = failedPanel([child('a', 'error'), child('b', 'healthy')]);
+  // The empty patch history offers the other tab.
+  const h = failedPanel([child('a', 'error'), child('b', 'healthy')], { patches: [] });
   h.select('a'); // its own failure is not inside it
   assert.equal(h.section(), null);
   h.select('b');

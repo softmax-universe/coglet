@@ -8,7 +8,7 @@
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken, needsAttention, statusDotPaint, drawnKey, marqueeHits } from './model.mjs';
-import { resizeEdge } from './panel.mjs';
+import { resizeEdge } from './resize.mjs';
 import { fitCardTexts } from './cardtext.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
