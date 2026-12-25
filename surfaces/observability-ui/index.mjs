@@ -169,11 +169,14 @@ export function createObservabilityUI(container, options = {}) {
   };
   findBtn.addEventListener('click', find);
   liveBtn.addEventListener('click', () => {
-    const on = liveBtn.getAttribute('aria-pressed') !== 'true';
-    liveBtn.setAttribute('aria-pressed', String(on));
-    liveBtn.textContent = on ? '◉ Live' : '⏸ Paused';
-    rootEl.classList.toggle('paused', !on);
-    table.setPaused(!on);
+    paused = !paused;
+    liveBtn.setAttribute('aria-pressed', String(!paused));
+    liveBtn.textContent = paused ? '⏸ Paused' : '◉ Live';
+    rootEl.classList.toggle('paused', paused);
+    if (!paused && held) {
+      try { drawMap(held, false); } catch (err) { reject(err); }
+    }
+    table.setPaused(paused);
   });
 
   const onKeyDown = (e) => {
