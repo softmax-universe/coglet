@@ -567,9 +567,8 @@ fn measure_capacity(committed_target: usize) {
         commit_staged(&mut service, &setup, 1);
     }
     let committed = committed_inbox_bytes(&service);
-    let materialized = |state: &ServiceState| {
-        crate::cbor_size(&serde_json::to_value(state).unwrap()).unwrap()
-    };
+    let materialized =
+        |state: &ServiceState| crate::cbor_size(&serde_json::to_value(state).unwrap()).unwrap();
 
     let large = stage_until_refused(&mut service.state, &mut next, ROW);
     let large_bytes = materialized(&service.state);
