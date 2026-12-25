@@ -140,9 +140,9 @@ fn a_request_that_no_member_has_heard_of_can_be_cancelled_at_once() {
     let first = given(sent(feed(&mut state, done("start:a", json!({})))));
     assert_eq!(first, [("/a".to_owned(), json!("1"))]);
     // That member may have begun, so whoever has the request next says when it is over.
-    for r in state.requests.values_mut() {
-        r.member = None;
-    }
+    state.repeat("a", |_| true);
+    let r = &state.requests[&1];
+    assert_eq!((&r.member, r.attempts), (&None, 0));
     let again = sent(feed(&mut state, cancel("y")));
     assert!(again.iter().all(|(to, _, _)| to != "/me"));
     assert_eq!(state.requests.len(), 1);
