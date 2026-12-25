@@ -754,7 +754,7 @@ test('after clear() or a new scope the same picture is drawn anew; a hidden map 
   canvas.resetLayout();
   canvas.setModel(freshModel(), false);
   canvas.setShown(true);
-  assert.match(nodeGroup('beta').getAttribute('aria-label'), /status healthy$/);
+  assert.match(nodeGroup('beta').getAttribute('aria-label'), /status attention$/);
 }));
 
 // ---------------------------------------------------------------------------
