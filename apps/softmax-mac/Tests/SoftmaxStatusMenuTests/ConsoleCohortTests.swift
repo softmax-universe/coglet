@@ -162,6 +162,56 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertNil(nodes(ConsoleSnapshotBuilder.build(model: ShellModel(testing: true)))["cloud"])
     }
 
+    func testAHubNotYetAskedIsNotSaidToBeSilent() {
+        var cohort = ConsoleCohort()
+        var read = nodes(snapshot(cohort))
+        XCTAssertEqual(read["local"]?["subtitle"] as? String, "Reading this Mac…")
+        XCTAssertEqual(read["local"]?["status"] as? String, "unknown")
+        XCTAssertEqual(read["softmax"]?["subtitle"] as? String, "Reading this Mac… · cloud not read", "no count of 0")
+        cohort.macRead = true
+        read = nodes(snapshot(cohort))
+        XCTAssertEqual(read["local"]?["subtitle"] as? String, "Softmax's hub isn't answering")
+        XCTAssertEqual(read["local"]?["status"] as? String, "unknown")
+        XCTAssertEqual(read["softmax"]?["subtitle"] as? String, "0 on this Mac · cloud not read")
+    }
+
+    func testACutCloudListSaysSo() {
+        var cohort = ConsoleCohort()
+        cohort.macRead = true
+        cohort.cloud = .loaded
+        cohort.cloudCoglets = [cloud("/user/me/lanes/a"), cloud("/user/me/lanes/b", status: "paused"), cloud("/user/me/c")]
+        var read = nodes(snapshot(cohort))
+        XCTAssertEqual(read["cloud"]?["subtitle"] as? String, "2 of 3 running · /user/me")
+        XCTAssertEqual(read["cloud:/user/me/lanes"]?["subtitle"] as? String, "2 coglets")
+        XCTAssertEqual(read["softmax"]?["subtitle"] as? String, "0 on this Mac · 3 in the cloud")
+        cohort.cloudHasMore = true
+        read = nodes(snapshot(cohort))
+        XCTAssertEqual(read["cloud"]?["subtitle"] as? String, "Only the first 3 are shown · 2 of them running · /user/me")
+        XCTAssertEqual(read["cloud:/user/me/lanes"]?["subtitle"] as? String, "2 coglets shown")
+        XCTAssertEqual(read["softmax"]?["subtitle"] as? String, "0 on this Mac · only the first 3 in the cloud shown")
+        cohort.cloud = .failed
+        XCTAssertEqual(nodes(snapshot(cohort))["cloud"]?["subtitle"] as? String,
+                       "Can't read Cogora now. This is what was there last. Only the first 3 are shown")
+    }
+
+    func testTheCloudListIsCutOnlyWhereThereIsMore() async throws {
+        let most = ConsoleCohort.mostCloudCoglets
+        /// Reads `total` coglets in pages of 200.
+        func read(_ total: Int) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
+            try await ConsoleCohortReader.list { cursor in
+                let from = cursor.flatMap { Int($0) } ?? 0, to = min(total, from + 200)
+                let coglets = (from..<to).map { ConsoleCohort.CloudCoglet(id: "\($0)", path: "/user/me/\($0)", status: "running") }
+                return (coglets, to < total ? "\(to)" : nil)
+            }
+        }
+        for (total, shown, hasMore) in [(0, 0, false), (201, 201, false), (most, most, false),
+                                        (most + 1, most, true), (most + 400, most, true)] {
+            let list = try await read(total)
+            XCTAssertEqual(list.coglets.count, shown, "\(total)")
+            XCTAssertEqual(list.hasMore, hasMore, "\(total)")
+        }
+    }
+
     func testTheHubIsAskedOverItsSocket() async throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cc-" + UUID().uuidString.prefix(8))
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
