@@ -1,4 +1,5 @@
 //! Built against the library as shipped, without its unit tests' HTTP allowance.
+#![cfg(unix)]
 use coglet_mcp_surface::{McpBackend, config::Config};
 use serde_json::{Value, json};
 
