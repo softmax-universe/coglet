@@ -224,12 +224,91 @@ test('Enter activates the first hit: closes dialog and calls onFocusAndSelect', 
 test('Enter picks the first of multiple hits; other keys do nothing', () => {
   const h = makePanel([makeNode(1), makeNode(2), makeNode(3)]);
   h.panel.openSearch(h.model);
-  h.input.dispatch('keydown', { key: 'ArrowDown' });
+  h.input.dispatch('keydown', { key: 'ArrowLeft' });
   h.input.dispatch('keydown', { key: 'a' });
   assert.deepEqual(h.calls.focus, []);
   assert.equal(h.dlg.open, true);
   h.input.dispatch('keydown', { key: 'Enter' });
   assert.deepEqual(h.calls.focus, ['n1']);
+});
+
+const many = n => Array.from({ length: n }, (_, i) => makeNode(i + 1));
+const noteOf = h => h.dlg.querySelector('.obs-search-note').textContent;
+const press = (h, key, more = {}) => h.input.dispatch('keydown', { key, ...more });
+/** Which rows say they are selected, after checking that the field points to the same one. */
+function markedRows(h) {
+  const rows = h.items().flatMap((b, i) => (b.getAttribute('aria-selected') === 'true' ? [i] : []));
+  assert.equal(h.input.getAttribute('aria-activedescendant'), rows.length ? h.items()[rows[0]].getAttribute('id') : null);
+  return rows;
+}
+
+test('25 matches show 20 rows and say how many there are', () => {
+  const h = makePanel(many(25));
+  h.panel.openSearch(h.model);
+  assert.equal(h.items().length, 20);
+  assert.equal(noteOf(h), '20 of 25 matches: type more to narrow');
+  h.type('coglet2'); // 2 and 20 to 25
+  assert.equal(h.items().length, 7);
+  assert.equal(noteOf(h), '');
+});
+
+test('exactly 20 matches need no count line', () => {
+  const h = makePanel(many(20));
+  h.panel.openSearch(h.model);
+  assert.equal(h.items().length, 20);
+  assert.equal(noteOf(h), '');
+});
+
+test('no match says so and leaves nothing marked', () => {
+  const h = makePanel(many(3));
+  h.panel.openSearch(h.model);
+  h.type('zzz');
+  assert.equal(h.items().length, 0);
+  assert.equal(noteOf(h), 'No matches');
+  assert.equal(h.input.getAttribute('aria-expanded'), 'false');
+  press(h, 'ArrowDown');
+  press(h, 'ArrowUp');
+  assert.deepEqual(markedRows(h), []);
+  h.type('');
+  assert.equal(noteOf(h), '');
+  assert.equal(h.input.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(markedRows(h), [0]);
+});
+
+test('two ArrowDown presses then Enter open the third result', () => {
+  const h = makePanel(many(5));
+  h.panel.openSearch(h.model);
+  press(h, 'ArrowDown');
+  press(h, 'ArrowDown');
+  assert.deepEqual(markedRows(h), [2]);
+  press(h, 'Enter');
+  assert.deepEqual(h.calls.focus, ['n3']);
+  assert.equal(h.dlg.open, false);
+});
+
+test('the mark stops at both ends and leaves modified arrows to the field', () => {
+  const h = makePanel(many(25));
+  h.panel.openSearch(h.model);
+  press(h, 'ArrowUp');
+  assert.deepEqual(markedRows(h), [0]);
+  for (let i = 0; i < 30; i++) press(h, 'ArrowDown');
+  assert.deepEqual(markedRows(h), [19]);
+  press(h, 'ArrowUp');
+  assert.deepEqual(markedRows(h), [18]);
+  press(h, 'ArrowUp', { shiftKey: true });
+  assert.deepEqual(markedRows(h), [18]);
+});
+
+test('typing and reopening mark the first result again', () => {
+  const h = makePanel(many(5));
+  h.panel.openSearch(h.model);
+  press(h, 'ArrowDown');
+  h.type('coglet');
+  assert.deepEqual(markedRows(h), [0]);
+  press(h, 'ArrowDown');
+  h.panel.closeSearch();
+  h.panel.openSearch(h.model);
+  assert.deepEqual(markedRows(h), [0]);
 });
 
 test('Enter with no results is a no-op', () => {
