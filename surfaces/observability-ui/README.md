@@ -89,7 +89,9 @@ A number that no host reported stays blank and is never shown as 0.
 
 The panel of one selected node shows its `subtitle`, what it says it is doing now, on a line of its own, unless the
 description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the
-log filter. **Connected Peers** lists every node that a wire joins to the selection. A peer's address selects only
+log filter. **Connected Peers** lists every node that a wire joins to the selection. Below a peer's address is a line for each
+stream and label of those wires: `To peer` if the selection sends on it, `From peer` if the peer does, or
+`To and from peer`, then the stream and the label, if there is one. A peer's address selects only
 that peer and brings it into view (the map moves to it, the table reveals its row); `+` adds it to the selection.
 
 The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
