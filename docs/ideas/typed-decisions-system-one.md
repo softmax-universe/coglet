@@ -187,7 +187,8 @@ produce for training, so game and cogent data share one format.
 ## Shipped so far
 
 - `crates/coglet-llm/src/decide.rs` (`DecideAsk` with choice/score/noul/box answers, schema validation, confidence escalation, replay with no adapter calls; `cargo test --locked -p coglet-llm --test decide`), plus SDK helpers (`noul_screen`, `composite_score`, `paired_choice_eval`, `recorded_choice`) and `early_exit.rs`.
-- Still open: the `decide.ask` capability spec (CDDL + JSON Schema) with golden fixtures under `spec/`, Face `speech.end` routing via one Choice with confidence-routed fallback, and hosted Jev p50/p99 latency and cost for 1, 5 and 20 questions.
+- Opt-in Face `speech.end` routing via one Choice, served through `llm.complete` with a `decide.choice` request kind (`cargo test --locked -p coglet-face --test app_routing`; scripted answers, no model).
+- Still open: the `decide.ask` capability spec (CDDL + JSON Schema) with golden fixtures under `spec/`, and hosted Jev p50/p99 latency and cost for 1, 5 and 20 questions.
 
 ## Acceptance Criteria
 
@@ -196,7 +197,7 @@ produce for training, so game and cogent data share one format.
 - [ ] A mock System One adapter passes the same conformance suite as the Jev
       adapter; replay of a recorded journal reaches the same state hash with no
       adapter calls.
-- [ ] Face routes `speech.end` to an app coglet via one Choice question, with
+- [x] Face routes `speech.end` to an app coglet via one Choice question, with
       confidence-routed fallback to asking the user (scripted timeline test).
 - [ ] Measured p50/p99 latency and cost for 1, 5 and 20 questions per call
       against the hosted Jev API, reported in the PR.

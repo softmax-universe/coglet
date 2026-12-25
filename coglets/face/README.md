@@ -213,6 +213,25 @@ through Face inbox, checks 3/10 HUD, chat/voice, inspectors, housekeeping, repla
 rollback and actual speech reducer admission; the original mission reaches 10/10
 after barge-in. This proves guest integration, not device acoustics/widget deployment.
 
+## App routing (opt-in)
+
+Install [apps-manifest.json](apps-manifest.json) and `/code/face/apps.json`:
+`{"apps":["browser","notes"],"model":"<route>","llm_sender":"hub:<64 hex>","min_confidence_millionths":800000}`
+(2-16 distinct app names, at most 2048 bytes; a malformed file fails closed).
+A final utterance then gets no echo. The Face sends one `llm.complete` request
+with `input` `{kind: "decide.choice", instructions, state, options}`. The gateway
+must answer that kind with `output` `{choice, confidence}`, with `confidence` an
+integer in millionths, as an `llm.reply` inbox row from `llm_sender`. An offered
+choice at or above the threshold emits the product-local granted action
+`face.route {app, source, utterance}`. The transcript is not persisted, so the
+consumer joins it by source and utterance. Any other answer, including a failed
+reply, asks the user which app and routes nowhere. The user's next utterance is
+a new question. A new utterance or barge-in drops the pending one. Room,
+projection and admitted provider sessions do not use app routing. Do not combine
+`apps.json` with `realtime.json`: an utterance that ends while the provider
+session is still opening is served by both.
+`tests/app_routing.rs` covers these paths and replay.
+
 ## Shared-room policy
 
 Install `/code/face/room.json`, for example

@@ -29,7 +29,7 @@ fn field(args: &[(Value, Value)], key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn app_name(app: &str) -> bool {
+pub(crate) fn app_name(app: &str) -> bool {
     !app.is_empty()
         && app.len() <= 64
         && app
