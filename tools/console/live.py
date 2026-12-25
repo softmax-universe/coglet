@@ -12,6 +12,20 @@ ID = re.compile(r'[0-9a-f]{64}')
 COGLET = re.compile(r'coglet:[0-9a-f]{64}')
 
 
+def surface_position(order):
+    """Where a device's surface goes, by its order among that device's surfaces.
+
+    Eight cells do not overlap. They fill from the bottom right; the top left cell
+    belongs to the runtime. Later surfaces reuse the cells, stepped right and up
+    so that part of each card stays visible, for up to 32 distinct positions;
+    after that positions repeat.
+    """
+    layer, cell = divmod(order, 8)
+    row, column = divmod(cell, 3)
+    step = layer % 4
+    return dict(x=450-210*column+20*step, y=300-120*row-10*step)
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
