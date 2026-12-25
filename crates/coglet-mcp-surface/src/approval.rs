@@ -89,12 +89,13 @@ impl Approver for Tty {
 }
 
 fn prompt(r: &Request, code: &str) -> String {
-    // escape_default keeps control and bidi characters off the terminal.
-    let server = r.server.escape_default();
-    let account = r.account.as_deref().unwrap_or("(none)").escape_default();
-    let tool = r.tool.escape_default();
-    let summary = r.summary.escape_default();
-    let args = r.args.escape_default();
+    // escape_debug keeps control, format and bidi characters off the terminal,
+    // and leaves text in any script readable.
+    let server = r.server.escape_debug();
+    let account = r.account.as_deref().unwrap_or("(none)").escape_debug();
+    let tool = r.tool.escape_debug();
+    let summary = r.summary.escape_debug();
+    let args = r.args.escape_debug();
     // The last line names the target again: long arguments scroll the first away.
     format!(
         "\nMCP write approval\n  server:  {server}\n  account: {account}\n  tool:    {tool}\n  \
