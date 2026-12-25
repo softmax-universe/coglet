@@ -9,6 +9,7 @@
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken } from './model.mjs';
 import { resizeEdge } from './panel.mjs';
+import { fitCardTexts } from './cardtext.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -31,77 +32,6 @@ const needsAttention = (s) => s === 'attention' || s === 'paused';
 const statusDotPaint = (s) => (s === 'stopped'
   ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
   : { fill: statusDotColor(s) });
-
-// SVG text has no width limit of its own, so card text is cut to its card here, once per scene build.
-const WIDE_CHAR = /[\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uff60]/u;
-const emOf = (ch, mono) => {
-  if (WIDE_CHAR.test(ch)) return 1;
-  if (mono) return 0.61;
-  if (/[iIjl.,:;'!|]/.test(ch)) return 0.3;
-  if (/[ frt()[\]-]/.test(ch)) return 0.42;
-  if (/[mwMW@%…—]/.test(ch)) return 0.92;
-  return /[A-Z]/.test(ch) ? 0.72 : 0.6;
-};
-
-/** How wide a text element draws, whole or only its first (`tail`: last) `count` characters. Estimated where the browser cannot measure. */
-function textRuler(el, chars) {
-  const size = Number(el.getAttribute('font-size')), mono = el.classList.contains('mono');
-  const measured = el.getComputedTextLength?.();
-  if (measured > 0) {
-    const units = chars.join('').length;
-    return {
-      full: measured, ellipsis: size * (mono ? 0.61 : 1),
-      part: (count, tail) => {
-        const length = chars.slice(tail ? chars.length - count : 0, tail ? chars.length : count).join('').length;
-        return el.getSubStringLength(tail ? units - length : 0, length);
-      },
-    };
-  }
-  const sum = [0];
-  for (const ch of chars) sum.push(sum[sum.length - 1] + emOf(ch, mono) * size);
-  const full = sum[chars.length];
-  return { full, ellipsis: emOf('…', mono) * size, part: (count, tail) => (tail ? full - sum[chars.length - count] : sum[count]) };
-}
-
-/** The longest cut of a text that fits `max`, or null if the whole text does. */
-function cutText({ chars, ruler, max, tail }) {
-  if (ruler.full <= max + 0.5) return null;
-  let lo = 0, hi = chars.length - 1;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (ruler.part(mid, tail) + ruler.ellipsis <= max) lo = mid;
-    else hi = mid - 1;
-  }
-  return tail ? `…${chars.slice(chars.length - lo).join('').trimStart()}` : `${chars.slice(0, lo).join('').trimEnd()}…`;
-}
-
-/**
- * Cut every card text that is too long and keep the whole of it in a tooltip on its card's frame
- * (the texts themselves take no pointer). A title and an address `beside` it share one line.
- */
-function fitCardTexts(items) {
-  for (const item of items) {
-    item.chars = Array.from(item.el.textContent);
-    item.ruler = textRuler(item.el, item.chars);
-  }
-  for (const item of items) {
-    if (!item.beside) continue;
-    const room = item.max - 12, address = item.beside;
-    const addressW = Math.min(address.ruler.full, Math.max(room * 0.4, room - item.ruler.full));
-    item.max = room - addressW;
-    address.max = room - Math.min(item.ruler.full, item.max);
-  }
-  // Measure everything before the first write, so that the browser lays out only once.
-  const cuts = items.map(cutText);
-  const hidden = new Map();
-  items.forEach((item, i) => {
-    if (cuts[i] === null) return;
-    item.el.textContent = cuts[i];
-    if (!hidden.has(item.frame)) hidden.set(item.frame, new Set());
-    hidden.get(item.frame).add(item.full);
-  });
-  for (const [frame, texts] of hidden) frame.append(sEl('title', {}, [...texts].join('\n')));
-}
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -175,6 +105,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   const offsets = new Map();
   let nodeRaf = 0, pendingMove = null, drag = null;
   let mapPointer = null; // the pointer that holds the small map
+  let pinchZ = null; // the zoom at the start of a running pinch gesture
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -735,31 +666,49 @@ export function createCanvas(rootEl, instId, callbacks) {
     for (const lb of refs.loadBars) lb.style.display = show ? '' : 'none';
   }
 
-  // Pointer pan, cursor-anchored wheel zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
+  // Pointer pan, cursor-anchored wheel and pinch zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
   // Pointer capture is deferred until a 4px drag so clicks/dblclicks/Shift-clicks reach node cards.
   let suppressClick = false;
-  const onWheel = (e) => {
-    if (!model) return;
-    e.preventDefault();
+  /** Zooms to `z`, within the limits, keeping the point under the pointer in place. */
+  function zoomAtPointer(e, z) {
     markInteracting();
     const mx = e.clientX - vp.left, my = e.clientY - vp.top;
-    const factor = Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022);
-    const nextZ = clamp(cam.z * factor, 0.14, 5.5);
+    const nextZ = clamp(z, 0.14, 5.5);
     const ratio = nextZ / cam.z;
     cam.x = mx - (mx - cam.x) * ratio;
     cam.y = my - (my - cam.y) * ratio;
     cam.z = nextZ;
     scheduleCameraFrame();
+  }
+  const onWheel = (e) => {
+    if (!model) return;
+    e.preventDefault();
+    if (pinchZ !== null) return; // the gesture already zooms
+    zoomAtPointer(e, cam.z * Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022));
+  };
+  // WebKit on macOS reports a trackpad pinch as gesture events, not as ctrl+wheel.
+  // `scale` counts from the start of the gesture.
+  const onGesture = (e) => {
+    if (!model) return;
+    e.preventDefault();
+    if (e.type === 'gesturestart') {
+      cancelDrag(); // a pan would undo the zoom
+      if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+      pinchZ = cam.z;
+    } else if (e.type === 'gestureend') pinchZ = null;
+    else if (pinchZ !== null && e.scale > 0) zoomAtPointer(e, pinchZ * e.scale);
   };
   function cancelDrag() {
     if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
     pendingMove = null;
+    pinchZ = null;
     if (drag?.captured && viewport.hasPointerCapture?.(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
     drag = null;
     viewport.classList.remove('panning', 'marqueeing');
     marqueeEl.style.display = 'none';
   }
   const onPointerDown = (e) => {
+    pinchZ = null; // should a gestureend ever be lost, a press gives the wheel back
     if (e.button !== 0 || !model || drag) return;
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
     const nodeId = e.target.closest?.('.node-box')?.dataset.nodeId;
@@ -883,6 +832,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   viewport.addEventListener('wheel', onWheel, { passive: false });
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) viewport.addEventListener(type, onGesture, { passive: false });
   viewport.addEventListener('pointerdown', onPointerDown);
   viewport.addEventListener('pointermove', onPointerMove);
   viewport.addEventListener('pointerup', onPointerUp);

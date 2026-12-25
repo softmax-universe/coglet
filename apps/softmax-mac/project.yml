@@ -125,13 +125,14 @@ targets:
           set -euo pipefail
           DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
           mkdir -p "$DST"
-          for f in index.mjs model.mjs canvas.mjs routing.mjs rows.mjs table.mjs panel.mjs styles.css; do
+          for f in index.mjs model.mjs canvas.mjs cardtext.mjs routing.mjs rows.mjs table.mjs panel.mjs styles.css; do
             cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
           done
         inputFiles:
           - $(SRCROOT)/../../surfaces/observability-ui/index.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/model.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/canvas.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/cardtext.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/panel.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/routing.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/rows.mjs
@@ -141,6 +142,7 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/index.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/model.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/canvas.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/cardtext.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/panel.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/routing.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/rows.mjs
