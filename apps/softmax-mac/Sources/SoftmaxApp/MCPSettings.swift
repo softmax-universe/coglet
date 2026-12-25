@@ -217,7 +217,8 @@ final class MCPSettingsOwner: ObservableObject {
                 if clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline || !child.isAlive ||
                    runtime.mcpControl() !== control ||
                    (try? control.poll(attempt)) != .pending {
-                    connectionEnded("Off — MCP connection ended", deadline: deadline)
+                    connectionEnded("Off — MCP connection ended", deadline: deadline,
+                                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
                     return
                 }
                 do {
