@@ -229,6 +229,55 @@ fn the_optimizer_goes_back_past_all_code_with_the_same_fault() {
 }
 
 #[test]
+fn a_job_that_no_code_can_do_does_not_undo_code_that_another_member_proved() {
+    let group = |member: &str| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, id) = lane([
+        ("o1", optimizer("g1", None)),
+        ("o2", optimizer("g2", None)),
+        ("g1", group("w1")),
+        ("g2", group("w2")),
+        ("w1", worker("one", "late")),
+        ("w2", worker("two", "late")),
+    ]);
+    // The first free member gets a job, so `b` gets one only while `a` is busy.
+    let at_once = |host: &mut Host, name: &str, specs: &[&str]| {
+        for (n, spec) in specs.iter().enumerate() {
+            let job = json!({"id": format!("{name}{n}"), "spec": spec});
+            host.send("/caller", LANE, "worker.job", job);
+        }
+        for n in 0..specs.len() {
+            let id = format!("{name}{n}");
+            host.until(|h| find(h, "/caller", "worker.done", &id).is_some());
+        }
+    };
+    let member = |h: &Host, name: &str| h.state("/lane/live")["members"][name].clone();
+    jobs(&mut host, "first", 1, "job");
+    for n in 0..30 {
+        if member(&host, "b")["good"] == "w1" {
+            break;
+        }
+        at_once(&mut host, &format!("p{n}-"), &["late", "job", "job", "job"]);
+    }
+    assert_eq!(member(&host, "b")["good"], "w1");
+    host.set_code(&id, "o2");
+    jobs(&mut host, "o2", 1, "job");
+    host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == "g2");
+    jobs(&mut host, "g2", 9, "job");
+    let (a, b) = (member(&host, "a"), member(&host, "b"));
+    assert_eq!((&a["good"], &b["good"]), (&json!("w2"), &json!("w1")));
+    assert_eq!(b["have"], "w2");
+    at_once(&mut host, "poison", &["job", "late"]);
+    jobs(&mut host, "after", 3, "job");
+    assert_eq!(member(&host, "b")["have"], "w1");
+    assert_eq!(member(&host, "a")["have"], "w2");
+    assert_eq!(live(&host), "g2");
+}
+
+#[test]
 fn a_proposal_can_heal_code_that_was_given_up() {
     let mut o1 = optimizer("w1", None);
     o1.files["optimizer.json"]["policy"]["recovery"] =

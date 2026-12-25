@@ -40,7 +40,9 @@ const MAX_BACKOFF: u64 = 64 * SECOND;
 const MAX_FAULTS: usize = 100;
 /// To whoever `reports_to` names, once for each code of a configuration:
 /// `{member, code, reason, since}`. `since` is when the group first ran with that
-/// configuration, so a late one is not taken for news about the next.
+/// configuration, so a late one is not taken for news about the next. A change outside of
+/// `group.json` doesn't count as another one. Code that another member has proved is good, and
+/// not reported because one failed on it.
 pub const NOT_KEPT: &str = "group.not_kept";
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
@@ -389,7 +391,13 @@ impl<P: Policy> Group<P> {
         if state.config.0 != self.config.digest {
             state.config = (self.config.digest.clone(), cx.now);
             // Somebody chose code again that failed under the configuration before.
-            for code in &state.rejected {
+            let proved = |code| {
+                state
+                    .members
+                    .values()
+                    .any(|m| m.good.as_ref() == Some(code))
+            };
+            for code in state.rejected.iter().filter(|code| !proved(code)) {
                 if let Some(w) = members.iter().find(|w| w.revision == *code) {
                     self.not_kept(&w.name, code, "it failed before", cx.now, cx);
                 }
@@ -600,7 +608,8 @@ impl<P: Policy> Group<P> {
         };
         let others = state.members.values().filter(same);
         let others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
-        let known = match others.contains(&fault.revision) {
+        let proved = others.contains(&fault.revision);
+        let known = match proved {
             true => None,
             false => others.into_iter().find(|g| !state.rejected.contains(g)),
         };
@@ -665,7 +674,7 @@ impl<P: Policy> Group<P> {
             }
             Recovery::RollBack => {
                 if let Some(good) = member.good.clone() {
-                    if state.rejected.insert(fault.revision.clone()) && !guarded {
+                    if state.rejected.insert(fault.revision.clone()) && !guarded && !proved {
                         let (code, since) = (&fault.revision, state.config.1);
                         self.not_kept(&name, code, &member.reason, since, cx);
                     }

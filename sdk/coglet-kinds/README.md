@@ -100,8 +100,10 @@ supervisor, the coglet that manages it, keeps the job open and goes on when
   other code or somebody starts it.
 - A Group whose members go back to older code is well and raises nothing. It tells
   `reports_to`, whoever chose that code, with `group.not_kept`, and says so again when it
-  gets another configuration with the same code. An optimizer above it takes that as a
-  failure of the code it gave the group.
+  gets another `group.json` with the same code. It says nothing if another member has
+  proved that code. An optimizer above it takes that as a failure of the code it gave the
+  group and goes back, step by step past all code with that fault, at most to the oldest of
+  the eight it remembers.
 - A job whose member waits for an answer takes no place of that member and does not run
   out of time. If another member takes the job over and asks the very same, it gets the
   answer to the first question, and to nothing else.
