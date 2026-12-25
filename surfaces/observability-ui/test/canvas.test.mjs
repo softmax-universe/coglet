@@ -822,6 +822,61 @@ test('after clear() or a new scope the same picture is drawn anew; a hidden map 
 }));
 
 // ---------------------------------------------------------------------------
+// Failures inside a card
+// ---------------------------------------------------------------------------
+
+const nested = (statuses, folderStatus = 'idle') => normalizeSnapshot({
+  scope: 'failed',
+  root: { id: 'r', label: 'Root', status: 'healthy', children: [
+    { id: 'cloud', kind: 'group', label: 'Cloud', status: folderStatus, children: [
+      { id: 'team', kind: 'group', label: 'Team', status: 'idle', children: statuses.map((status, i) => (
+        { id: `k${i}`, kind: 'coglet', label: `w${i}`, status })) },
+    ] },
+    { id: 'calm', kind: 'group', label: 'Calm', status: 'idle', children: [{ id: 'c', label: 'c', status: 'running' }] },
+  ] },
+});
+const markOf = (node) => {
+  const frame = node.children[0];
+  return {
+    label: node.getAttribute('aria-label'), stroke: frame.getAttribute('stroke'), dash: frame.getAttribute('stroke-dasharray'),
+    tooltips: frame.children.map(c => c.textContent),
+  };
+};
+
+test('a nested failure marks every card above it, and the mark clears with it', withCanvas(({ canvas, nodeGroup }) => {
+  const calm = (label) => ({ label, stroke: 'var(--card-stroke)', dash: null, tooltips: [] });
+  const marked = (label, count) => ({ label: `${label}, ${count} failed inside`, stroke: 'var(--card-stroke-err)', dash: null, tooltips: [`${count} failed inside`] });
+  const above = { r: 'Root, status healthy', cloud: 'Cloud, status idle', team: 'Team, status idle' };
+  const check = (count) => {
+    for (const [id, label] of Object.entries(above)) assert.deepEqual(markOf(nodeGroup(id)), count ? marked(label, count) : calm(label), id);
+    assert.deepEqual(markOf(nodeGroup('calm')), calm('Calm, status idle'));
+  };
+  canvas.setModel(nested(['running', 'running', 'running']), true);
+  check(0);
+  canvas.setModel(nested(['faulted', 'running', 'running']), false);
+  check(1);
+  assert.equal(markOf(nodeGroup('k0')).label, 'w0, status faulted', 'the failed card itself has nothing inside');
+  canvas.setModel(nested(['faulted', 'error', 'degraded']), false);
+  check(3);
+  canvas.setModel(nested(['running', 'stopped', 'attention']), false);
+  check(0);
+}));
+
+test('a failure inside takes the place of an amber border, and joins the tooltip of cut text', withCanvas(({ canvas, nodeGroup }) => {
+  canvas.setModel(nested(['running'], 'paused'), true);
+  assert.equal(markOf(nodeGroup('cloud')).stroke, 'var(--card-stroke-attn)');
+  assert.equal(markOf(nodeGroup('cloud')).dash, '6 4');
+  canvas.setModel(nested(['error'], 'paused'), false);
+  assert.deepEqual(markOf(nodeGroup('cloud')), { label: 'Cloud, status paused, 1 failed inside', stroke: 'var(--card-stroke-err)', dash: null, tooltips: ['1 failed inside'] });
+
+  const long = 'Cloud '.repeat(60).trim();
+  canvas.setModel(normalizeSnapshot({ scope: 'cut', root: { id: 'r', label: long, children: [{ id: 'k', label: 'k', status: 'error' }] } }), true);
+  const { tooltips } = markOf(nodeGroup('r'));
+  assert.equal(tooltips.length, 1);
+  assert.ok(tooltips[0].startsWith(long) && tooltips[0].endsWith('\n1 failed inside'), tooltips[0]);
+}));
+
+// ---------------------------------------------------------------------------
 // Drag threshold / click suppression
 // ---------------------------------------------------------------------------
 

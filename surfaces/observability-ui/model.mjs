@@ -313,6 +313,18 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
   return { worldW, worldH };
 }
 
+export const isBroken = (status) => status === 'error' || status === 'degraded' || status === 'faulted';
+
+/** By id, how many nodes below a node report that they failed. A node with none is not listed. */
+export function failedInside(model) {
+  const counts = new Map();
+  for (const n of model.nodes.values()) {
+    if (!isBroken(n.status)) continue;
+    for (let up = model.parentMap.get(n.id); up; up = model.parentMap.get(up)) counts.set(up, (counts.get(up) || 0) + 1);
+  }
+  return counts;
+}
+
 export function belongsTo(model, endpointId, ancestorId) {
   let cur = endpointId;
   while (cur) {
