@@ -163,7 +163,8 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
     let id = up[0].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
     let late = lane.feed(Input::Timer(BEAT.into()));
-    let late: Vec<_> = late.iter().map(|m| m.2["id"].as_str().unwrap()).collect();
+    let to_me = late.iter().filter(|m| m.0 == "/me");
+    let late: Vec<_> = to_me.map(|m| m.2["id"].as_str().unwrap()).collect();
     assert_eq!(late, ["2", "3"], "these two took too long");
     lane.gate(&id, &yes());
     lane.now += patience;
@@ -547,7 +548,8 @@ fn tries_are_those_of_the_job_and_not_of_the_member() {
         lane.trouble("a", "e1", "stuck", json!({})),
         again("/a", "e1")
     );
-    assert_eq!(kinds(&lane.lose("a", &job)), [("/b", "worker.job")]);
+    let moved = [("/a", "worker.cancel"), ("/b", "worker.job")];
+    assert_eq!(kinds(&lane.lose("a", &job)), moved);
     // The same trouble at the next member is the second try.
     assert_eq!(lane.trouble("b", "e1", "stuck", json!({})), []);
     assert_eq!(lane.beat(60 * SECOND), again("/b", "e1"));

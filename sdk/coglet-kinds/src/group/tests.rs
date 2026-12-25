@@ -101,7 +101,49 @@ fn steering_follows_a_request_to_its_next_member() {
         .map(|m| (m.0, m.1))
         .collect();
     let expect = |k: &str| ("/b".to_owned(), k.to_owned());
-    assert_eq!(kinds, [expect("worker.job"), expect("worker.steer")]);
+    // It is not certain that the first one never got it.
+    let end = ("/a".to_owned(), "worker.cancel".to_owned());
+    assert_eq!(kinds, [end, expect("worker.job"), expect("worker.steer")]);
+}
+
+#[test]
+fn a_request_stays_with_a_member_that_lost_an_event() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    feed(&mut state, message("/me", "worker.job", job));
+    let steer = json!({"id": "x", "message": "left"});
+    feed(&mut state, message("/me", "worker.steer", steer));
+    let mut n = 0;
+    let mut drop_one = |state: &mut State| {
+        let mut all = Vec::new();
+        for _ in 0..2 {
+            n += 1;
+            let fault = Fault {
+                coglet: "a".into(),
+                revision: "r".into(),
+                reason: "?".into(),
+                event_id: format!("e{}", (n - 1) / 2),
+                fault_id: format!("f{n}"),
+            };
+            all.extend(sent(feed(state, Input::Fault(fault))));
+            all.extend(sent(feed(state, done("start:a", json!({})))));
+        }
+        all.into_iter().map(|m| (m.0, m.1)).collect::<Vec<_>>()
+    };
+    let to = |path: &str, kind: &str| (path.to_owned(), kind.to_owned());
+    let news = json!({"id": "0", "update": 1});
+    for _ in 0..3 {
+        feed(&mut state, message("/a", "worker.progress", news.clone()));
+        // Nothing goes to b, which has nothing to do.
+        let again = [to("/a", "worker.job"), to("/a", "worker.steer")];
+        assert_eq!(drop_one(&mut state), again);
+        assert_eq!(state.requests[&0].attempts, 1);
+    }
+    // Nothing was heard of it since, so it may be what the member fails on.
+    let mut moved = vec![to("/a", "worker.cancel")];
+    moved.extend(["worker.job", "worker.steer"].map(|kind| to("/b", kind)));
+    assert_eq!(drop_one(&mut state), moved);
+    assert_eq!(state.requests[&0].attempts, 2);
 }
 
 #[test]

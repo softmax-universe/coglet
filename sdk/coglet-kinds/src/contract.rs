@@ -121,6 +121,15 @@ impl Contract {
     pub fn has_history(&self) -> bool {
         matches!(self.name, "store" | "aggregator" | "interface")
     }
+    /// The message that has a coglet end a request before it is done, for the contracts
+    /// that have one. `moved` says that another member has it now.
+    pub fn cancel(&self, id: &str, moved: bool) -> Option<(&'static str, Value)> {
+        let mut body = json!({"id": id});
+        if moved {
+            body["moved"] = true.into();
+        }
+        (self.name == "worker").then_some(("worker.cancel", body))
+    }
     /// The closing message for a request nobody could complete.
     pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
         let (kind, _) = self
@@ -189,7 +198,13 @@ pub enum Worker {
     #[serde(rename = "worker.steer")]
     Steer { id: String, message: Value },
     #[serde(rename = "worker.cancel")]
-    Cancel { id: String },
+    Cancel {
+        id: String,
+        /// Another member has it now. What both would use, such as a session that
+        /// belongs to the job, stays as it is, and nobody waits for an answer.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        moved: bool,
+    },
     #[serde(rename = "worker.progress")]
     Progress { id: String, update: Value },
     #[serde(rename = "worker.done")]

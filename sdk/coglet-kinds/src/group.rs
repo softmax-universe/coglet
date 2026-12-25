@@ -172,11 +172,30 @@ struct Request {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     handled: BTreeMap<contract::Trouble, usize>,
     given_at: u64,
+    /// Its member has to hear it once more: an event was dropped there that may have
+    /// been about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    again: bool,
+    /// Its member has said something about it since it was told, so it can work on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    heard: bool,
+    /// Path and id of the member it was taken from, if that one may still work on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    had: Option<(String, String)>,
 }
 
 impl Request {
     fn is_with(&self, name: &str) -> bool {
         self.member.as_ref().is_some_and(|(n, _)| n == name)
+    }
+    /// Sends it to a member, with all that was said about it since.
+    fn give(&self, key: u64, path: &str, cx: &mut Cx) {
+        let mut body = self.body.clone();
+        body["id"] = key.to_string().into();
+        cx.send(path, &self.kind, body);
+        for (kind, body) in &self.follows {
+            cx.send(path, kind, body.clone());
+        }
     }
     fn bytes(&self) -> usize {
         let follows = self.follows.iter().map(|(_, body)| bytes(body));
@@ -230,6 +249,7 @@ impl State {
         for r in self.requests.values_mut() {
             if r.is_with(name) && r.given_at >= since {
                 r.member = None;
+                r.again = false;
                 r.attempts = r.attempts.saturating_sub(1);
             }
         }
@@ -447,6 +467,9 @@ impl<P: Policy> Group<P> {
             body["id"] = request.id.as_str().into();
             let answer = (role == Some(Role::Close)).then(|| body.clone());
             cx.send(&request.from, &m.kind, body);
+            if let Some(request) = state.requests.get_mut(&key) {
+                request.heard = true;
+            }
             if role == Some(Role::Close) {
                 let request = state.requests.remove(&key).expect("found above");
                 let code = request.member.map(|(_, code)| code);
@@ -493,6 +516,9 @@ impl<P: Policy> Group<P> {
                     free: 0,
                     handled: BTreeMap::new(),
                     given_at: 0,
+                    again: false,
+                    heard: false,
+                    had: None,
                 };
                 state.requests.insert(state.next, request);
                 state.next += 1;
@@ -554,6 +580,16 @@ impl<P: Policy> Group<P> {
                 open_requests: load.get(name.as_str()).copied().unwrap_or(0),
             })
             .collect();
+        for (key, request) in state.requests.iter_mut().filter(|(_, r)| r.again) {
+            let with = request.member.as_ref();
+            let member = with.and_then(|(name, _)| state.members.get(name));
+            if let Some(member) = member.filter(|m| m.status == Status::Up) {
+                state.active = true;
+                request.again = false;
+                request.given_at = cx.now;
+                request.give(*key, &member.path, cx);
+            }
+        }
         for (key, request) in state
             .requests
             .iter_mut()
@@ -578,12 +614,45 @@ impl<P: Policy> Group<P> {
             request.member = Some((candidates[i].name.into(), member.have.clone()));
             request.attempts += 1;
             request.given_at = cx.now;
-            let mut body = request.body.clone();
-            body["id"] = key.to_string().into();
-            cx.send(&member.path, &request.kind, body);
-            for (kind, body) in &request.follows {
-                cx.send(&member.path, kind, body.clone());
+            // Two of them must not work on it.
+            let had = request.had.take().filter(|(_, id)| *id != member.coglet);
+            if let Some((path, _)) = had {
+                self.cancel(*key, &path, true, cx);
             }
+            request.give(*key, &member.path, cx);
+        }
+    }
+
+    /// Has a member end a request that is no longer its own.
+    fn cancel(&self, key: u64, path: &str, moved: bool, cx: &mut Cx) {
+        if let Some((kind, body)) = self.contract.cancel(&key.to_string(), moved) {
+            cx.send(path, kind, body);
+        }
+    }
+
+    /// Has a member that goes on without one of its events hear again what it works on
+    /// once it runs. The event may have been about any of it, and a member knows what it
+    /// still has. Another one would begin anew while this one goes on.
+    ///
+    /// What it has said nothing about since it was told may be what it fails on, so that
+    /// goes to others.
+    fn say_again(&self, state: &mut State, name: &str, cx: &mut Cx) {
+        self.take_back(state, |_, r| r.is_with(name) && !r.heard, cx);
+        let have = state.members.get(name).map(|m| m.have.clone());
+        for r in state.requests.values_mut() {
+            let Some((_, code)) = r.member.as_ref().filter(|(n, _)| n == name) else {
+                continue;
+            };
+            if have.as_ref() == Some(code) {
+                state.served.push(Served {
+                    code: code.clone(),
+                    given_at: r.given_at,
+                    request: r.body.clone(),
+                    answer: None,
+                });
+            }
+            r.again = true;
+            r.heard = false;
         }
     }
 
@@ -598,6 +667,11 @@ impl<P: Policy> Group<P> {
                 request.free += u32::from(!self.config.policy.counts(&name));
                 // As for answers. A replacement has no code yet.
                 let member = members.get(&name).filter(|m| !m.have.is_empty());
+                request.again = false;
+                request.heard = false;
+                request.had = member
+                    .filter(|m| matches!(m.status, Status::Up | Status::Starting))
+                    .map(|m| (m.path.clone(), m.coglet.clone()));
                 if member.is_none_or(|m| m.have == code) {
                     served.push(Served {
                         code,
@@ -617,6 +691,9 @@ impl<P: Policy> Group<P> {
             };
             let (kind, body) = self.contract.failed(&request.id, failure);
             cx.send(&request.from, kind, body);
+            if let Some((path, _)) = &request.had {
+                self.cancel(*key, path, false, cx);
+            }
             false
         });
     }
@@ -697,7 +774,7 @@ impl<P: Policy> Group<P> {
             Recovery::DropEvent => {
                 member.owed = Some(Owed::new(event_id, false));
                 bring_back(&name, member, cx);
-                self.take_back(state, |_, r| r.is_with(&name), cx);
+                self.say_again(state, &name, cx);
             }
             Recovery::Replace => {
                 stop(&mut state.stopping, coglet, cx);
