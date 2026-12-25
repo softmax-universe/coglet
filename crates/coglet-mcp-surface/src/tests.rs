@@ -474,6 +474,20 @@ fn pins_must_be_private_and_consistently_tiered() {
 }
 
 #[test]
+fn the_catalog_names_only_accounts_that_serve_the_tool() {
+    let env = Env::new();
+    // The server answers 401 to this account, so it never lists a tool.
+    private(&env.path("token-a"), b"bad-a-0123456789");
+    let backend = env.backend();
+    let _surface = open(&env, &backend);
+    discovered(&backend, 1);
+    let args = json!({"limit": 64});
+    let catalog = backend.read("mcp.catalog", &args, 0).unwrap().value;
+    assert_eq!(catalog["tools"][0]["accounts"], json!(["b"]));
+    backend.close();
+}
+
+#[test]
 fn accounts_report_connected_servers() {
     let env = Env::new();
     let backend = env.backend();

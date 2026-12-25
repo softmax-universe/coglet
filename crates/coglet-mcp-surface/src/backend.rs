@@ -212,22 +212,25 @@ impl McpBackend {
                 continue;
             }
             for (name, pin) in pins {
-                let live = view.conns.iter().any(|(k, c)| {
-                    &k.0 == server
-                        && c.tools.as_ref().is_some_and(|t| {
-                            t.get(name).is_some_and(|t| {
-                                t.digest == pin.schema_sha256 && schema::check(&t.schema, 0).is_ok()
+                // Only the accounts a call would be admitted for.
+                let serving: Vec<&Option<String>> = view
+                    .conns
+                    .iter()
+                    .filter(|(k, c)| {
+                        &k.0 == server
+                            && c.tools.as_ref().is_some_and(|t| {
+                                t.get(name).is_some_and(|t| {
+                                    t.digest == pin.schema_sha256
+                                        && schema::check(&t.schema, 0).is_ok()
+                                })
                             })
-                        })
-                });
-                if !live {
+                    })
+                    .map(|(k, _)| &k.1)
+                    .collect();
+                if serving.is_empty() {
                     continue;
                 }
-                let accounts: Vec<&str> = self.servers[server]
-                    .accounts
-                    .iter()
-                    .map(|a| a.id.as_str())
-                    .collect();
+                let accounts: Vec<&str> = serving.iter().filter_map(|a| a.as_deref()).collect();
                 let write = pin.effect == Effect::Write;
                 tools.push(json!({"server": server, "tool": name,
                     "effect": if write { "write" } else { "read" },
