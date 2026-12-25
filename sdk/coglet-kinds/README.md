@@ -50,6 +50,24 @@ It is asked after every wake, and the answer is committed with the state as
 who may read the coglet sees the panel, so keep secrets out of it. The builders are
 in [`src/panel.rs`](src/panel.rs).
 
+## Say what it expects, and learn from the surprise
+
+A coglet that guesses, such as what a job will cost or how somebody will answer,
+writes the guess down before it can know, as a `Forecast` with a chance for every
+outcome:
+
+```rust
+let expects = Forecast::new("answers@3", "ask 17", cx.now, weights)?;
+// later, once it is known:
+let bits = state.tally.settle(&expects, "yes");
+```
+
+`bits` is the surprise: near 0 for what was certain, 1 for a coin toss, and nothing if the
+forecast didn't have that outcome, which counts in `Tally::missed`. `Tally::skill` says
+whether the coglet knows more than somebody who only counts the outcomes, and
+`Tally::drift` whether it is surprised more than it should be. Use surprise to decide
+where to look. Don't pay anybody for it, see [`src/forecast.rs`](src/forecast.rs).
+
 ## Raise what a coglet cannot deal with
 
 A coglet that gets stuck does not ask a person. It sends `exception.raised` to its
