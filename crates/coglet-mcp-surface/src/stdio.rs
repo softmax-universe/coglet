@@ -26,17 +26,31 @@ impl Server {
         env: &BTreeMap<String, String>,
     ) -> Result<Self, Error> {
         let broken = |e: std::io::Error| Error::Broken(e.to_string());
-        let mut child = Command::new(command)
+        let mut spawn = Command::new(command);
+        spawn
             .args(args)
             .env_clear()
             .envs(env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // Server logs may carry secrets; they are not ours to store.
-            .stderr(Stdio::null())
-            .process_group(0)
+            .stderr(Stdio::null());
+        // A new session: no controlling terminal to spoof or inject into the
+        // operator approval prompt, and its own process group to reap.
+        // SAFETY: setsid is async-signal-safe.
+        unsafe {
+            spawn.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            })
+        };
+        let mut child = spawn
             .spawn()
             .map_err(broken)?;
+        //
+            .spawn()
         let (mut stdin, stdout) = (child.stdin.take(), child.stdout.take());
         let (input, lines) = channel::<Vec<u8>>();
         let (messages, output) = sync_channel(64);

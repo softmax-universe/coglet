@@ -6,7 +6,7 @@
 //! Server annotations such as `readOnlyHint` are never read.
 #![cfg(unix)]
 
-pub mod approval;
+mod approval;
 pub mod backend;
 pub mod config;
 mod http;
@@ -16,8 +16,8 @@ pub mod scrub;
 mod stdio;
 #[cfg(test)]
 mod tests;
+mod worker;
 
-pub use approval::{Approver, Denied, Request, Tty};
 pub use backend::McpBackend;
 
 /// The reviewed ADR-0022 artifact and its pin.
