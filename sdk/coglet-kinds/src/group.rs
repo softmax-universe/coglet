@@ -55,7 +55,8 @@ pub struct Config<P> {
     #[serde(default = "a_mebibyte")]
     pub max_bytes: usize,
     /// Paths of coglets to bring back when they fail, or the path of the only one.
-    /// The host must have made this group their owner.
+    /// The host must have made this group their owner. One that failed before it was
+    /// added here is not brought back: make the group its owner afterwards, or start it.
     #[serde(default, deserialize_with = "one_or_many")]
     pub guards: Vec<String>,
     pub policy: P,
@@ -371,8 +372,11 @@ impl<P: Policy> Group<P> {
             if m.kind == PONG {
                 member.unanswered = 0;
                 // It answers no requests of this group, so living has to prove its
-                // code. The first pong can still be from the code before.
-                member.proved += 1;
+                // code. The first pong can still be from the code before, and what
+                // code it has is not known before it was read.
+                if !member.have.is_empty() {
+                    member.proved += 1;
+                }
                 if member.proved > self.config.policy.proof() {
                     member.good = Some(member.have.clone());
                 }
@@ -779,9 +783,16 @@ impl<P: Policy> Group<P> {
                     read(name, member, cx);
                 }
             }
-            // Somebody else owns it. Every beat asks again.
             ("read", Err(f)) if guarded && refused(&f) => {
-                member.status = Status::GivenUp;
+                if member.path.is_empty() || f.code == "not_found" {
+                    // Gone, or never one to guard. If there is another one at the
+                    // path, the next beat finds it.
+                    let coglet = member.coglet.clone();
+                    state.guarded.remove(&coglet);
+                } else {
+                    // Somebody else owns it. Every beat asks again.
+                    member.status = Status::GivenUp;
+                }
             }
             ("create" | "start" | "code" | "read" | "keep", Err(f)) => {
                 cx.log(format!("{step} {name}: {}", f.message));

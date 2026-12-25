@@ -530,6 +530,57 @@ fn every_guarded_coglet_is_repaired_by_itself() {
 }
 
 #[test]
+fn a_coglet_that_cannot_be_read_is_forgotten_and_found_again_at_its_path() {
+    let group = guards(json!(["/x"]));
+    let mut state = State::default();
+    let mut now = SECOND;
+    let mut feed = |state: &mut State, input| {
+        now += SECOND;
+        let mut cx = Cx::at(now);
+        group.handle(state, input, &mut cx).unwrap();
+        cx.effects
+    };
+    let lost = |id: &str, code: &str| Input::Outcome {
+        tag: super::tag("read", &format!("{GUARDED}{id}"), ""),
+        result: Err(Failure {
+            code: code.into(),
+            message: String::new(),
+            retryable: false,
+        }),
+    };
+    // The late fault of a former member, which this group may no longer read.
+    for code in ["not_found", "permission_denied"] {
+        feed(
+            &mut state,
+            Input::Fault(Fault {
+                coglet: "old".into(),
+                revision: "r1".into(),
+                reason: "trap".into(),
+                event_id: "e".into(),
+                fault_id: code.into(),
+            }),
+        );
+        assert_eq!(state.guarded.len(), 1);
+        feed(&mut state, lost("old", code));
+        assert!(state.guarded.is_empty(), "{code}");
+    }
+
+    // What answers before it was read proves no code.
+    for _ in 0..3 {
+        feed(&mut state, pong_of("x"));
+    }
+    assert_eq!(state.guarded["x"].good, None);
+    feed(&mut state, looked("x", "r1", "running"));
+    // Somebody else may own it for a while.
+    feed(&mut state, lost("x", "permission_denied"));
+    assert_eq!(state.guarded["x"].status, Status::GivenUp);
+    // Another coglet takes its place.
+    feed(&mut state, lost("x", "not_found"));
+    assert!(state.guarded.is_empty());
+    assert_eq!(pinged(feed(&mut state, Input::Timer(BEAT.into()))), ["/x"]);
+}
+
+#[test]
 fn a_guarded_coglet_that_somebody_stopped_is_not_asked_anything() {
     let group = guards(json!(["/x"]));
     let mut state = State::default();
