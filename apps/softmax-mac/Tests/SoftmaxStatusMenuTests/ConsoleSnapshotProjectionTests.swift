@@ -40,7 +40,7 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         let stopped = project([], state: .stopped)
         XCTAssertEqual(stopped.count, 1)
         XCTAssertEqual(stopped[0]["id"] as? String, "coglet.host")
-        XCTAssertEqual(stopped[0]["status"] as? String, "idle")
+        XCTAssertEqual(stopped[0]["status"] as? String, "stopped")
         XCTAssertEqual(stopped[0]["subtitle"] as? String, "state: stopped")
         XCTAssertNil(stopped[0]["telemetry"])
         let failed = project([], actions: [action(owner: "x")], state: .error, error: "helper exited")
