@@ -14,7 +14,16 @@ fn runtime_binary(name: &str) -> std::path::PathBuf {
         std::sync::OnceLock::new();
     BINARIES.get_or_init(|| {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let output = std::process::Command::new(env!("CARGO"))
+        let mut cargo = std::process::Command::new(env!("CARGO"));
+        // `cargo test` describes the test's own package in these variables. ring's build
+        // script names them in rerun-if-env-changed, so a build that inherits them rebuilds
+        // ring and everything above it, and so does the next ordinary build in this target/.
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(|n| n.starts_with("CARGO_PKG_") || n.starts_with("CARGO_MANIFEST_")) {
+                cargo.env_remove(name);
+            }
+        }
+        let output = cargo
             .current_dir(root)
             .args(["build", "--locked", "-p", "coglet-runtime", "--features", "native-engine",
                    "--bin", "cogletd", "--bin", "coglet-runtime-git-validator", "--message-format=json"])
