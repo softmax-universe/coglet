@@ -300,6 +300,49 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual([n['id'] for n in r['topology']['nodes'] if n['kind'] == 'surface'], [s1, s2])
         self.assertEqual(self.node(r, device(0))['children'], ['runtime:' + device(0), s1, s2])
 
+    def surface_positions(self, count, dev=0):
+        events = [event(coglet(1), surface(i)) for i in range(count)]
+        r = self.project(export([target(1, device(dev), events)]))
+        parse(json.dumps(r['topology']).encode())
+        return [self.node(r, surface(i))['position'] for i in range(count)]
+
+    @staticmethod
+    def overlaps(a, b):
+        # A card is 170x88; its I/O ports reach one unit past each side.
+        return abs(a['x'] - b['x']) < 172 and abs(a['y'] - b['y']) < 88
+
+    def assertInDragBounds(self, positions):
+        for p in positions:
+            self.assertTrue(12 <= p['x'] <= 510 and 24 <= p['y'] <= 300, p)
+
+    def test_eight_surfaces_do_not_overlap_each_other_or_the_runtime(self):
+        positions = self.surface_positions(8)
+        self.assertInDragBounds(positions)
+        runtime = {'x': 35, 'y': 60}
+        for i, a in enumerate(positions):
+            self.assertFalse(self.overlaps(a, runtime), a)
+            for b in positions[i + 1:]:
+                self.assertFalse(self.overlaps(a, b), (a, b))
+
+    def test_surfaces_beyond_eight_step_and_repeat_after_32(self):
+        positions = self.surface_positions(33)
+        self.assertInDragBounds(positions)
+        self.assertEqual(len({(p['x'], p['y']) for p in positions[:32]}), 32)
+        for p in positions:
+            self.assertFalse(self.overlaps(p, {'x': 35, 'y': 60}), p)
+        self.assertEqual(positions[32], positions[0])
+
+    def test_each_device_starts_its_own_surface_grid(self):
+        ts = [target(1, device(0), [event(coglet(1), surface(1)), event(coglet(1), surface(2))]),
+              target(2, device(1), [event(coglet(2), surface(3)), event(coglet(2), surface(4))]),
+              target(3, device(0), [event(coglet(3), surface(5))])]
+        r = self.project(export(ts))
+        p1, p2, p3, p4, p5 = (self.node(r, surface(i))['position'] for i in range(1, 6))
+        self.assertEqual((p3, p4), (p1, p2))
+        # A second target on the first device continues that device's grid.
+        self.assertEqual([p1, p2, p5], self.surface_positions(3))
+        parse(json.dumps(r['topology']).encode())
+
     def test_non_surface_sources_create_no_node(self):
         c = coglet(1)
         srcs = ['coglet:' + 'd' * 64, 'hub:' + 'd' * 64]
