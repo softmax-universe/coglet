@@ -61,7 +61,7 @@ function latencyMetrics(turnLatency) {
     const v = num(r[p]);
     return v === null ? [] : [singleSample(
       `first_reply_latency_${p}_ms`, `Submit to first reply ${p} (${span}, any time range)`,
-      `Reply ${p} · turns`, 'ms', color, v)];
+      `Reply ${p} · last turns`, 'ms', color, v)];
   });
 }
 
