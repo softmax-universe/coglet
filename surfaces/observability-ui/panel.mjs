@@ -834,7 +834,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!isMulti) state.summary = summary;
     body.append(renderEvents(telemetry), renderLogs(telemetry));
 
-    // Connected peers (+ button adds peer into multi-select)
+    // Connected peers: the address selects only that peer, + adds it into the multi-select
     const peerIds = new Set();
     for (const e of model.edges) {
       if (selectedIds.has(e.source) && !selectedIds.has(e.target)) peerIds.add(e.target);
