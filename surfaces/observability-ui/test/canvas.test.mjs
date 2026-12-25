@@ -593,6 +593,16 @@ test('hiding the map and Reset Layout still cancel a gesture', withCanvas((ctx) 
   }
 }));
 
+test('a press whose release was never seen does not turn into a pan without a button', withCanvas(({ canvas, viewport }) => {
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 1, clientY: 1 }));
+  canvas.setModel(freshModel(), false);
+  viewport.dispatch('pointermove', ptr({ target: svg, buttons: 0, clientX: 90, clientY: 90 }));
+  assert.equal(viewport.captured.size, 0);
+  assert.ok(!viewport.classList.contains('panning'));
+}));
+
 test('a press and release on a card with an update in between selects it', withCanvas((ctx) => {
   const { canvas, viewport, nodeGroup, env, lastSel, log } = ctx;
   canvas.setModel(freshModel(), true);
