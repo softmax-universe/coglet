@@ -866,9 +866,11 @@ impl<P: Policy> Group<P> {
         for (name, member) in &mut state.members {
             ask(name.clone(), member, cx);
         }
-        // The answer of one that has said nothing yet tells which coglet it is.
+        // The answer of one that has said nothing yet tells which coglet it is. One that
+        // may not be read can be gone, with another one in its place.
         for path in &self.config.guards {
-            if !state.guarded.values().any(|m| m.path == *path) {
+            let here = |m: &Member| m.path == *path && m.status != Status::GivenUp;
+            if !state.guarded.values().any(here) {
                 ping(path, cx);
             }
         }

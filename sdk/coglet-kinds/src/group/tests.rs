@@ -574,10 +574,12 @@ fn a_coglet_that_cannot_be_read_is_forgotten_and_found_again_at_its_path() {
     // Somebody else may own it for a while.
     feed(&mut state, lost("x", "permission_denied"));
     assert_eq!(state.guarded["x"].status, Status::GivenUp);
-    // Another coglet takes its place.
+    // A host may say the same of one that is gone, so another one is looked for.
+    let beat = || Input::Timer(BEAT.into());
+    assert_eq!(pinged(feed(&mut state, beat())), ["/x"]);
     feed(&mut state, lost("x", "not_found"));
     assert!(state.guarded.is_empty());
-    assert_eq!(pinged(feed(&mut state, Input::Timer(BEAT.into()))), ["/x"]);
+    assert_eq!(pinged(feed(&mut state, beat())), ["/x"]);
 }
 
 #[test]
