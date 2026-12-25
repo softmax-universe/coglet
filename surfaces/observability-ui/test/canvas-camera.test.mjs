@@ -728,10 +728,11 @@ test('pointerdown on the minimap centers the camera on the clicked world point a
  *  `xMidYMid meet`, in the card. */
 function onMap(ctx, node) {
   const [, , w, h] = ctx.minimapSvg.getAttribute('viewBox').split(' ').map(Number);
-  const r = ctx.minimapCard.rect, s = Math.min(r.width / w, r.height / h);
+  const card = ctx.minimapCard, r = card.rect, edge = card.clientLeft || 0; // the border is not drawn on
+  const width = r.width - 2 * edge, height = r.height - 2 * edge, s = Math.min(width / w, height / h);
   return {
-    clientX: r.left + (r.width - w * s) / 2 + (node.x + node.w / 2) * s,
-    clientY: r.top + (r.height - h * s) / 2 + (node.y + node.h / 2) * s,
+    clientX: r.left + edge + (width - w * s) / 2 + (node.x + node.w / 2) * s,
+    clientY: r.top + edge + (height - h * s) / 2 + (node.y + node.h / 2) * s,
   };
 }
 
@@ -747,6 +748,7 @@ for (const [shape, size] of [['wider', { width: 600, height: 60 }], ['taller', {
     const model = freshModel();
     canvas.setModel(model, true);
     minimapCard.rect = { left: 40, top: 500, ...size };
+    Object.assign(minimapCard, { clientLeft: 1, clientTop: 1, clientWidth: size.width - 2, clientHeight: size.height - 2 });
     const ratio = size.width / size.height / (model.worldW / model.worldH);
     assert.ok(shape === 'wider' ? ratio > 1.2 : ratio < 0.8, 'the shapes differ');
     const [a, b, c] = ['alpha', 'beta', 'alpha.ctrl'].map(id => model.nodes.get(id));
@@ -782,7 +784,9 @@ test('minimap drag ends on pointercancel; other buttons and the resize edge leav
   const start = canvas.getCamera();
 
   minimapCard.dispatch('pointerdown', ptr({ button: 2, ...onMap(ctx, a) }));
-  minimapCard.children[1].dispatch('pointerdown', ptr(onMap(ctx, a))); // the resize edge
+  const edge = minimapCard.children[1]; // the resize edge
+  edge.focus = () => {};
+  edge.dispatch('pointerdown', ptr(onMap(ctx, a)));
   minimapCard.dispatch('pointermove', ptr(onMap(ctx, b)));
   env.flushRaf();
   assert.deepEqual(canvas.getCamera(), start);
