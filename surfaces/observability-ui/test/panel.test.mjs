@@ -40,6 +40,7 @@ class StubNode {
     if (k === 'class') this.className = s;
   }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
   set textContent(t) { this.children = []; this._text = String(t); }
   get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
   append(...items) {
