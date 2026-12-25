@@ -436,10 +436,29 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
         self.webView = wv
         self.window = win
-        if let entry = URL(string: "\(ConsoleSchemeHandler.scheme)://\(ConsoleSchemeHandler.host)/index.html") {
-            wv.load(URLRequest(url: entry))
-        }
+        loadPage(in: wv)
         return win
+    }
+
+    private func loadPage(in webView: WKWebView) {
+        if let entry = URL(string: "\(ConsoleSchemeHandler.scheme)://\(ConsoleSchemeHandler.host)/index.html") {
+            webView.load(URLRequest(url: entry))
+        }
+    }
+
+    /// The window and its web view outlive a close, so nothing else would ever load the page again.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isPageReady = false
+        lastPushed = nil
+        isPageDead = true
+        reloadDeadPage()
+    }
+
+    private func reloadDeadPage() {
+        guard isPageDead, mayReload, let webView else { return }
+        isPageDead = false
+        mayReload = false
+        loadPage(in: webView)
     }
 
     private func startObserving() {
