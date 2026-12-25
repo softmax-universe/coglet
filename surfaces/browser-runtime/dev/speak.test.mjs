@@ -40,8 +40,9 @@ const mouth = createServer(async (request, response) => {
   for await (const part of request) body += part;
   const about = { ...JSON.parse(body), key: request.headers.authorization, at: performance.now(), ended: false };
   spoken.push(about);
-  const { status, slow, breaks } = voice;
+  const { status, slow, breaks, silent } = voice;
   response.on("close", () => { about.ended = true; });
+  if (silent) return;
   if (status !== 200) return response.writeHead(status).end();
   response.writeHead(200, { "content-type": `audio/pcm;rate=${voice.rate ?? RATE}` });
   for (let n = 0; n < 10; n++) {
@@ -245,6 +246,31 @@ await check("somebody who only ever held Option hears the answer, at whatever ra
     await page.close();
   }
 });
+await check("nobody waits long for a voice that takes the text and says nothing", async () => {
+  const page = await open();
+  voice.silent = true;
+  await page.ask("Count");
+  await until(() => spoken.length, "it is asked");
+  const began = performance.now();
+  await until(async () => (await page.get("system")).length, "the browser speaks");
+  const ms = performance.now() - began;
+  assert.ok(ms < 4500, `it took ${ms} ms`);
+  assert.deepEqual(await page.get("system"), ["Done."]);
+  await page.close();
+});
+await check("an answer that comes while somebody holds Option and says nothing stays", async () => {
+  const page = await open();
+  let on;
+  const more = new Promise((resolve) => { on = resolve; });
+  answers = async (say) => { say("One. "); await more; say("Two."); };
+  await page.ask("Count"); await page.says("One.");
+  await page.keyboard.down("Alt"); await page.looks("listening");
+  on();
+  await wait(1500);
+  await page.keyboard.up("Alt");
+  await page.says("One. Two.");
+  await page.close();
+});
 await check("the browser's voice takes over where Cogora's fails", async () => {
   for (const [how, wanted] of [[{ status: 500 }, "One. Two."], [{ status: 401 }, "One. Two."], [{ breaks: true }, "One. Two."]]) {
     const page = await open();
@@ -259,6 +285,13 @@ await check("the browser's voice takes over where Cogora's fails", async () => {
       const before = spoken.length;
       await page.ask("Again"); await until(async () => (await page.get("system")).length === 2, "it speaks again");
       assert.equal(spoken.length, before);
+      // Two minutes later the first answer already has Cogora's voice again.
+      if (how.status === 500) {
+        Object.assign(voice, { status: 200 });
+        await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
+        await page.ask("And now"); await until(async () => (await page.get("heard")).length, "Cogora speaks again");
+        assert.equal((await page.get("system")).length, 2);
+      }
     }
     await page.close();
   }

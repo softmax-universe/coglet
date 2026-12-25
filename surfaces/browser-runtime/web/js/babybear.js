@@ -91,6 +91,7 @@ class Babybear extends HTMLElement {
   #busy = false;
   #bubble; #form; #field; #mic; #sound;
   #listening; // {finish, cancel}
+  #before; // what the bubble showed when somebody began to talk
   #lost; // what to say once there is a connection again
   #waiting; // {text, voice, since, timer} of the last #ask, while no coglet runs
   #asked; // the same of the question whose answer may still come
@@ -272,7 +273,7 @@ class Babybear extends HTMLElement {
    *  means to talk. */
   #listen(held, slip = 0) {
     if (!slip) this.#quiet();
-    const before = this.#bubble.textContent;
+    this.#before = this.#bubble.textContent;
     const hears = (text) => {
       this.#bubble.textContent = text;
       if (!text) this.#show("listening");
@@ -280,7 +281,7 @@ class Babybear extends HTMLElement {
     };
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
-      if (!text) this.#bubble.textContent = trouble ?? before;
+      if (!text) this.#bubble.textContent = trouble ?? this.#before;
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
@@ -437,6 +438,7 @@ class Babybear extends HTMLElement {
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
     this.#bubble.textContent = text;
+    this.#before = text;
     if (this.#listening) return; // The person has the word.
     if (told.say !== undefined && speech?.write(text, true)) return; // It goes on, unless somebody stopped it.
     hush();

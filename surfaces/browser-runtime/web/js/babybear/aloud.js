@@ -10,8 +10,9 @@ const ASK_AGAIN = 600_000, REST = 120_000;
 const MOST = 400, MOST_FIRST = 120;
 /** Pieces of one text that are asked for at once, with the one that is heard. */
 const AHEAD = 2;
-/** Milliseconds that the sound may take to begin, and to go on. */
-const PATIENCE = 8000;
+/** Milliseconds that the sound may take to begin, and to go on. It begins within half a
+ *  second as a rule, and whoever waits hears nothing until the browser's voice takes over. */
+const BEGINS = 3000, PATIENCE = 5000;
 /** Seconds of sound that are put into one buffer at least, and what the first one waits. */
 const LEAST = 0.1, LEAD = 0.05;
 /** How a cogent hands a task over (guests/cogent.rs). It is not for the person. */
@@ -19,7 +20,7 @@ const HANDS_OVER = "CHROME_TASK:";
 
 const NOT_ALLOWED = "the browser does not allow sound yet";
 
-let offered = false, due = Infinity;
+let offered = false, resting = false, due = Infinity;
 let context, refused, users = 0; // `refused` is a rate at which none may start now.
 
 /** Asks Cogora whether it speaks for this person. Until then it does not. */
@@ -30,11 +31,16 @@ export async function offer() {
   else offered = answer.status === 204 && "AudioContext" in globalThis;
 }
 export function speaks() {
-  if (performance.now() >= due) offer();
+  if (performance.now() >= due) {
+    // After a rest the next answer finds out. If it fails too, the browser's voice says it.
+    if (resting) { resting = false; offered = true; }
+    offer();
+  }
   return offered;
 }
 function giveUp() {
   offered = false;
+  resting = true;
   due = performance.now() + REST;
 }
 
@@ -130,7 +136,8 @@ export function warm() {
 const usual = () => Number(localStorage.getItem("babybear-rate")) || 24_000;
 
 /** Says a text that may still grow. `heard` is told when it is heard, and when no longer.
- *  `fails` gets where in the text it had to stop. */
+ *  `fails` gets where in the text it had to stop, and the error, with the `status` that
+ *  Cogora answered if that was it. */
 export function utter({ heard, fails }) {
   const gone = new AbortController(), parts = [], nodes = new Set();
   let text = "", taken = 0, whole = false, asked = false, began = false, over = false, news;
@@ -146,8 +153,8 @@ export function utter({ heard, fails }) {
   /** When all of it was heard. A sound that the browser holds never ends. */
   const end = () => last && Promise.race([last.ended, wait(1000 * Math.max(0, next - context.currentTime) + 3000)]);
   async function ask(words) {
-    const response = await Promise.race([post(SPEAK, { text: words }, gone.signal), late(PATIENCE)]);
-    if (!response.ok) throw new Error(`Cogora answered ${response.status}`);
+    const response = await Promise.race([post(SPEAK, { text: words }, gone.signal), late(BEGINS)]);
+    if (!response.ok) throw Object.assign(new Error(`Cogora answered ${response.status}`), { status: response.status });
     return response;
   }
   function take() {
@@ -212,6 +219,7 @@ export function utter({ heard, fails }) {
       }
       await end();
       if (over) return;
+      for (const node of nodes) node.stop();
       leave();
       heard(false);
     } catch (error) {
@@ -220,8 +228,9 @@ export function utter({ heard, fails }) {
       if (error.message !== NOT_ALLOWED) giveUp(); // Then Cogora is fine.
       await end();
       if (over) return;
+      for (const node of nodes) node.stop(); // The browser may still hold one.
       leave();
-      fails(parts[0].from);
+      fails(parts[0].from, error);
     }
   })();
   return {
