@@ -179,7 +179,7 @@ function installDom() {
     document: doc,
     HTMLInputElement: StubInputElement,
     HTMLTextAreaElement: StubTextAreaElement,
-    requestAnimationFrame: () => { raf.calls++; return 1; },
+    requestAnimationFrame: (cb) => { raf.calls++; raf.queue.push(cb); return 1; },
     cancelAnimationFrame: () => {},
   };
   for (const [k, v] of Object.entries(globals)) {
