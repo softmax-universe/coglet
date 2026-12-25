@@ -95,7 +95,7 @@ export function createObservabilityUI(container, options = {}) {
   const statusbar = document.createElement('footer');
   statusbar.className = 'obs-statusbar';
   const statusLeft = document.createElement('span');
-  const MAP_HELP = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
+  const MAP_HELP = 'Scroll / pinch / + -: zoom · Drag card: move · Drag background / arrows: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
   const TABLE_HELP = '↑ ↓: move · Enter: details · /: filter · ← →: fold, open · *: open all below · t: tree or list · i: active only · w: time window · c: columns · < >: sort by the next column · r: reverse';
   const statusRight = document.createElement('span');
   statusbar.append(statusLeft, statusRight);
@@ -194,6 +194,17 @@ export function createObservabilityUI(container, options = {}) {
     table.setPaused(paused);
   });
 
+  // An arrow moves the view its way, so the picture goes the other way.
+  const PAN = 80, ZOOM = 1.25;
+  const cameraKeys = new Map([
+    ['+', () => canvas.zoomBy(ZOOM)],
+    ['-', () => canvas.zoomBy(1 / ZOOM)],
+    ['ArrowLeft', () => canvas.panBy(PAN, 0)],
+    ['ArrowRight', () => canvas.panBy(-PAN, 0)],
+    ['ArrowUp', () => canvas.panBy(0, PAN)],
+    ['ArrowDown', () => canvas.panBy(0, -PAN)],
+  ]);
+
   const onKeyDown = (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target?.tagName === 'SELECT') {
       if (e.key === 'Escape') panel.closeSearch();
@@ -206,7 +217,11 @@ export function createObservabilityUI(container, options = {}) {
       || (key === 'f' && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey);
     // The Find dialog is modal: its keys are not for the map behind it.
     const finding = panel.searchOpen();
-    if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
+    // Many layouts need Shift for +. Resize edges and the details keep their own keys.
+    const move = plain && (!e.shiftKey || e.key === '+') && !showsTable && !finding
+      && !e.target?.closest?.('.obs-edge') && !e.target?.closest?.('.obs-panel') && cameraKeys.get(e.key);
+    if (move) { if (move()) e.preventDefault(); }
+    else if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
     else if ((plain && e.key === '/') || findChord) {
       e.preventDefault(); find();
     } else if (e.key === 'Escape') {
