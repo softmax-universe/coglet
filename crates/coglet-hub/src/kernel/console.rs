@@ -137,21 +137,14 @@ pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::
                 .as_secs()
         );
         let raw = serde_json::to_vec(&value)?;
-        if raw.len() > 2 * 1024 * 1024 {
-            return Err(std::io::Error::other("console export bound"));
+        match publish(&root, &raw) {
+            Ok(()) => failing = false,
+            // Once per run of failures, and only the kind: no paths or content.
+            Err(error) if !failing => {
+                failing = true;
+                eprintln!("console export failed, retrying: {:?}", error.kind());
+            }
+            Err(_) => {}
         }
-        // The root is service-owned 0700; create_new refuses stale/symlink staging.
-        let staging = root.join(format!(
-            ".console-{}.pending",
-            iroh::SecretKey::generate().public()
-        ));
-        let mut file = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&staging)?;
-        file.write_all(&raw)?;
-        file.sync_all()?;
-        std::fs::rename(&staging, root.join("console.json"))?;
     }
 }
