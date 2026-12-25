@@ -92,6 +92,35 @@ final class ConsoleCohortTests: XCTestCase {
         }
     }
 
+    func testProgramsOfOneNameAreToldApartByPid() {
+        var cohort = ConsoleCohort()
+        func row(_ pid: Int32) -> [String?] {
+            let node = nodes(snapshot(cohort))["local.program.\(pid)"]
+            return [node?["label"] as? String, node?["segment"] as? String]
+        }
+        cohort.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd")]
+        XCTAssertEqual(row(7), ["reachy", nil], "a name of its own stays")
+        cohort.programs.append(.init(pid: 9, path: "/x/reachy/bin/cogletd"))
+        XCTAssertEqual(row(7), ["reachy · pid 7", "reachy·pid7"])
+        XCTAssertEqual(row(9), ["reachy · pid 9", "reachy·pid9"])
+    }
+
+    func testAProgramNamedLikeAnotherRowIsToldApartByPid() {
+        var cohort = ConsoleCohort()
+        cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
+                           domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 8)])
+        cohort.programs = [.init(pid: 7, path: "/x/Minecraft/bin/cogletd"), .init(pid: 8, path: "/x/Minecraft/bin/cogletd"),
+                           .init(pid: 9, path: "/x/Attention/bin/cogletd"), .init(pid: 10, path: "/x/Baby bear/bin/cogletd"),
+                           .init(pid: 11, path: "/x/reachy/bin/cogletd")]
+        let nodes = nodes(snapshot(cohort))
+        func labels(_ ids: [String]) -> [String?] { ids.map { nodes[$0]?["label"] as? String } }
+        XCTAssertEqual(labels(["local.program.7", "local.program.9", "local.program.10", "local.program.11"]),
+                       ["Minecraft · pid 7", "Attention · pid 9", "Baby bear · pid 10", "reachy"],
+                       "spaces do not tell addresses apart")
+        XCTAssertEqual(labels(["local.app.minecraft", "local.attention", "local.face"]), ["Minecraft", "Attention", "Babybear"])
+        XCTAssertEqual(nodes["local.program.10"]?["segment"] as? String, "Babybear·pid10")
+    }
+
     func testSnapshotHoldsTheWholeCohort() throws {
         var cohort = ConsoleCohort()
         cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",

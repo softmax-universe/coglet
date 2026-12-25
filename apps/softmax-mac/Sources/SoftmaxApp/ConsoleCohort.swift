@@ -268,9 +268,10 @@ extension ConsoleCohort {
         // One program may have connected several domains. Its use is on one row, so that sums stay right.
         var counted = Set<Int32>()
         func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
-                 pid: Int32? = nil, onHub: Bool = true) {
+                 pid: Int32? = nil, onHub: Bool = true, segment: String? = nil) {
             var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
                                        "subtitle": subtitle, "role": role, "description": about]
+            if let segment { node["segment"] = segment }
             if let pid {
                 let use = counted.insert(pid).inserted ? programs.first { $0.pid == pid }?.use : nil
                 node["stats"] = Self.stats(of: pid, use)
@@ -291,11 +292,20 @@ extension ConsoleCohort {
         }
         // A program that connected a coglet to the hub is there already, as that coglet.
         let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
-        for program in programs where !connected.contains(program.pid) {
-            add("local.program.\(program.pid)", Self.programLabel(program.path), "running",
+        let apart = programs.filter { !connected.contains($0.pid) }
+        // Programs of one project have one name. The page makes a row's address of its name
+        // without spaces, so that is what has to differ from every other row's here.
+        func unspaced(_ label: String) -> String { label.filter { !$0.isWhitespace } }
+        let names = children.compactMap { $0["label"] as? String } + apart.map { Self.programLabel($0.path) }
+        let uses = Dictionary(names.map { (unspaced($0), 1) }, uniquingKeysWith: +)
+        for program in apart {
+            var label = Self.programLabel(program.path)
+            let shared = uses[unspaced(label), default: 0] > 1
+            if shared { label += " · pid \(program.pid)" }
+            add("local.program.\(program.pid)", label, "running",
                 "\((program.path as NSString).lastPathComponent) · pid \(program.pid)",
                 role: "Runs its own coglets, apart from this app's hub", (program.path as NSString).abbreviatingWithTildeInPath,
-                pid: program.pid, onHub: false)
+                pid: program.pid, onHub: false, segment: shared ? unspaced(label) : nil)
         }
         // A hub that answers is shown, even where none should have been started.
         let (status, subtitle) = hub != nil ? ("healthy", "connected to the hub, and other coglet programs")
