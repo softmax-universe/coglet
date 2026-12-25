@@ -21,7 +21,14 @@ struct ConsoleCohort: Equatable, Sendable {
     struct Program: Equatable, Sendable {
         var pid: Int32
         var path: String
+        /// Its own, with that of its workers that have no row.
         var use: Use?
+    }
+    /// A process of this user.
+    struct Running: Equatable, Sendable {
+        var pid: Int32
+        var parent: Int32
+        var path: String
     }
     /// What a program has used of this Mac.
     struct Use: Equatable, Sendable {
@@ -122,6 +129,42 @@ extension ConsoleCohort {
         return name == "cogletd" || name.hasPrefix("cogletd-") || name == "coglet-hub" || name.hasSuffix("-coglet-companion")
     }
 
+    /// The coglet programs to list, and the program behind every app domain (`connected`) whatever
+    /// its name or place. A coglet program that another one started is a worker: it is not listed,
+    /// and what it used counts for the nearest program above it that is listed or connected.
+    /// So no process counts twice. A program whose own use can't be read has none.
+    static func programs(of running: [Running], excluding own: String, connected: Set<Int32>,
+                         use: (Int32) -> Use?) -> [Program] {
+        let coglets = Dictionary(running.filter { isCogletProgram($0.path) }.map { ($0.pid, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        /// The coglet program whose worker this one is. One of this app's takes in no outside one.
+        func starter(of process: Running) -> Running? {
+            guard coglets[process.pid] != nil, let above = coglets[process.parent],
+                  !above.path.hasPrefix(own) || process.path.hasPrefix(own) else { return nil }
+            return above
+        }
+        var workers: [Int32: [Int32]] = [:]
+        for coglet in coglets.values {
+            var top = coglet, passed: Set<Int32> = [coglet.pid]
+            // The list is not read at one instant, so a reused pid could close a circle.
+            while !connected.contains(top.pid), let above = starter(of: top), passed.insert(above.pid).inserted { top = above }
+            if top.pid != coglet.pid { workers[top.pid, default: []].append(coglet.pid) }
+        }
+        return running.filter { connected.contains($0.pid)
+                || (coglets[$0.pid] != nil && !$0.path.hasPrefix(own) && starter(of: $0) == nil) }
+            .map { process -> Program in
+                var sum = use(process.pid)
+                if sum != nil {
+                    for more in (workers[process.pid] ?? []).compactMap({ use($0) }) {
+                        sum?.cpuSeconds += more.cpuSeconds
+                        sum?.residentBytes += more.residentBytes
+                    }
+                }
+                return Program(pid: process.pid, path: process.path, use: sum)
+            }
+            .sorted { $0.pid < $1.pid }
+    }
+
     /// `…/reachy-control/packages/bin/cogletd-darwin-arm64` is "reachy-control": the folder of
     /// the project says more than a file name that every project uses.
     static func programLabel(_ path: String) -> String {
@@ -157,11 +200,16 @@ extension ConsoleCohort {
 
     private func localGroup(remoteHub: Bool) -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
+        // One program may have connected several domains. Its use is on one row, so that sums stay right.
+        var counted = Set<Int32>()
         func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
                  pid: Int32? = nil, onHub: Bool = true) {
             var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
                                        "subtitle": subtitle, "role": role, "description": about]
-            if let pid { node["stats"] = Self.stats(of: pid, programs.first { $0.pid == pid }?.use) }
+            if let pid {
+                let use = counted.insert(pid).inserted ? programs.first { $0.pid == pid }?.use : nil
+                node["stats"] = Self.stats(of: pid, use)
+            }
             children.append(node)
             if onHub { edges.append(Self.wire("sub.hub", id, "data")) }
         }

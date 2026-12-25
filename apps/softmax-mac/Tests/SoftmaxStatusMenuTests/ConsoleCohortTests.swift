@@ -168,6 +168,67 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertNil(ConsoleCohortReader.use(of: -1))
     }
 
+    /// What `programs(of:)` makes of a process list in which every process used as much as its pid says,
+    /// by pid: processor seconds, and nil where the use can't be read.
+    private func used(_ running: [(Int32, Int32, String)], connected: Set<Int32> = [], unreadable: Set<Int32> = []) -> [Int32: Double?] {
+        let programs = ConsoleCohort.programs(
+            of: running.map { .init(pid: $0.0, parent: $0.1, path: $0.2) }, excluding: "/own/", connected: connected,
+            use: { unreadable.contains($0) ? nil : ConsoleCohort.Use(at: 1_000, cpuSeconds: Double($0), residentBytes: Double($0) * 10) })
+        for program in programs { XCTAssertEqual(program.use?.residentBytes, program.use.map { $0.cpuSeconds * 10 }) }
+        return Dictionary(uniqueKeysWithValues: programs.map { ($0.pid, $0.use?.cpuSeconds) })
+    }
+
+    func testAProgramCountsItsWorkersOnce() {
+        let tree: [(Int32, Int32, String)] = [(10, 1, "/x/cogletd"), (20, 10, "/x/cogletd-work"), (40, 20, "/x/cogletd-work"),
+                                              (80, 10, "/x/python3"), (160, 1, "/x/python3")]
+        XCTAssertEqual(used(tree), [10: 70], "workers of workers too, and no other program")
+        XCTAssertEqual(used(tree, connected: [20]), [10: 10, 20: 60], "a worker with an app coglet keeps its own")
+        XCTAssertEqual(used(tree, connected: [10, 40]), [10: 30, 40: 40])
+        XCTAssertEqual(used(tree, unreadable: [20]), [10: 50])
+        XCTAssertEqual(used(tree, unreadable: [10]), [10: nil], "its workers alone are not its use")
+    }
+
+    func testAConnectedProgramIsMeasuredWhateverItsNameOrPlace() {
+        let tree: [(Int32, Int32, String)] = [(10, 1, "/x/python3"), (20, 1, "/own/cogletd"), (30, 1, ""), (40, 1, "/own/cogletd")]
+        XCTAssertEqual(used(tree), [:])
+        XCTAssertEqual(used(tree, connected: [10, 20, 30, 99]), [10: 10, 20: 20, 30: 30], "99 is not this user's")
+        XCTAssertEqual(used(tree, connected: [10], unreadable: [10]), [10: nil])
+    }
+
+    func testWorkersInThisAppsBundleCountOnlyForItsOwnAppCoglets() {
+        let tree: [(Int32, Int32, String)] = [(10, 1, "/own/cogletd"), (20, 10, "/own/cogletd-work"), (40, 10, "/x/cogletd")]
+        XCTAssertEqual(used(tree), [40: 40], "a program from elsewhere keeps its row")
+        XCTAssertEqual(used(tree, connected: [10]), [10: 30, 40: 40])
+    }
+
+    func testDomainsOfOneProgramCountItOnce() {
+        var cohort = ConsoleCohort()
+        cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
+                           domains: [.init(name: "a", label: "A", coglet: "coglet:a", inFront: false, pid: 8),
+                                     .init(name: "b", label: "B", coglet: "coglet:b", inFront: true, pid: 8)])
+        cohort.programs = [.init(pid: 8, path: "/x/python3", use: .init(at: 1_000, cpuSeconds: 2.5, residentBytes: 4096))]
+        let nodes = nodes(snapshot(cohort))
+        func stats(_ id: String) -> [String: Any]? { nodes[id]?["stats"] as? [String: Any] }
+        XCTAssertEqual(stats("local.app.a")?["rssBytes"] as? Double, 4096)
+        XCTAssertEqual(stats("local.app.a")?["busySeconds"] as? Double, 2.5)
+        XCTAssertEqual(stats("local.app.b")?["pid"] as? Int, 8)
+        XCTAssertEqual(stats("local.app.b")?.count, 1, "no second count, and no 0")
+        XCTAssertNil(nodes["local.program.8"])
+    }
+
+    func testAConnectedProgramOfThisMacIsRead() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["60"]
+        try child.run()
+        defer { child.terminate(); child.waitUntilExit() }
+        let pid = child.processIdentifier
+        let read = ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: [pid, 1])
+        XCTAssertGreaterThan(try XCTUnwrap(read.first { $0.pid == pid }?.use).residentBytes, 0)
+        XCTAssertFalse(read.contains { $0.pid == 1 }, "another user's process is not measured")
+        XCTAssertFalse(ConsoleCohortReader.readPrograms(excluding: "/nowhere/", connected: []).contains { $0.pid == pid })
+    }
+
     func testStatesWithoutACloudListSayWhy() {
         var cohort = ConsoleCohort()
         cohort.cloud = .signedOut

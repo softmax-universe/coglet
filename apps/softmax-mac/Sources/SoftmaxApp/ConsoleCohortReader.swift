@@ -27,7 +27,11 @@ final class ConsoleCohortReader {
                 if isWatched() {
                     let root = hubRoot()
                     let own = Bundle.main.bundlePath + "/"
-                    let (hub, programs) = await Self.offMain { (root.flatMap(Self.readHub), Self.readPrograms(excluding: own)) }
+                    let (hub, programs) = await Self.offMain { () -> (ConsoleCohort.Hub?, [ConsoleCohort.Program]) in
+                        let hub = root.flatMap(Self.readHub)
+                        let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
+                        return (hub, Self.readPrograms(excluding: own, connected: connected))
+                    }
                     guard !Task.isCancelled, let self else { return }
                     var next = self.cohort
                     next.hub = hub
@@ -115,25 +119,23 @@ final class ConsoleCohortReader {
         } catch { return nil }
     }
 
-    /// This user's coglet programs, without the ones this app started and without workers of another one listed.
-    nonisolated static func readPrograms(excluding own: String) -> [ConsoleCohort.Program] {
+    /// This user's coglet programs, without the ones this app started, and the programs behind the
+    /// app domains (`connected`). See `ConsoleCohort.programs`.
+    nonisolated static func readPrograms(excluding own: String, connected: Set<Int32>) -> [ConsoleCohort.Program] {
         var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        var found: [pid_t: (parent: pid_t, path: String)] = [:]
+        var running: [ConsoleCohort.Running] = []
         for pid in pids.prefix(Int(max(0, count))) where pid > 0 {
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_uid == geteuid() else { continue }
             var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
             let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-            guard length > 0 else { continue }
-            let path = String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
-            guard ConsoleCohort.isCogletProgram(path), !path.hasPrefix(own) else { continue }
-            found[pid] = (pid_t(info.pbi_ppid), path)
+            // Empty where it can't be read. A connected program is measured all the same.
+            let path = String(decoding: buffer.prefix(Int(max(0, length))), as: UTF8.self)
+            running.append(.init(pid: pid, parent: pid_t(info.pbi_ppid), path: path))
         }
-        return found.filter { found[$0.value.parent] == nil }
-            .map { ConsoleCohort.Program(pid: $0.key, path: $0.value.path, use: use(of: $0.key)) }
-            .sorted { $0.pid < $1.pid }
+        return ConsoleCohort.programs(of: running, excluding: own, connected: connected, use: use(of:))
     }
 
     /// Processor time comes in ticks of the Mac's clock, which are not nanoseconds on Apple silicon.
