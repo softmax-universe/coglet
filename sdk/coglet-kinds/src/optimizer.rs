@@ -511,7 +511,7 @@ impl<P: Promotion> Optimizer<P> {
                         .is_some_and(|(code, at)| code == revision && *at >= t.since));
             if t.stage == Stage::Draining {
                 let name = t.beside.as_deref().unwrap_or_default();
-                if failed || !state.group.is_busy(name) {
+                if failed || !self.group(state).is_busy(&state.group, name, cx.now) {
                     state.trial = None;
                 }
             } else if failed {

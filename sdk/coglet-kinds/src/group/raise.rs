@@ -1,7 +1,7 @@
 //! What the coglets of a group cannot deal with, and what the group itself cannot:
 //! handled by the policy, or raised further, and the answer brought back.
 use super::{Group, Member, Policy, State, Status, find, guard::GUARDED, read};
-use crate::contract::{Do, EXCEPTION, Failure, Handling, Outcome};
+use crate::contract::{self, About, Do, EXCEPTION, Failure, Handling, Outcome};
 use crate::step::{Cx, Message, SECOND};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,12 +13,14 @@ const REPEAT: u64 = 600 * SECOND;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Raised {
-    /// As it goes up, with an id of this group and what its own caller calls the job.
+    /// As it goes up, with an id of this group, and with the job as its own caller
+    /// calls it.
     body: Value,
     source: Source,
     /// Kept while the job is open, for a member that asks once more.
     answer: Option<Value>,
-    sent_at: Option<u64>,
+    /// To whom it went last, and when.
+    sent: Option<(String, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,18 +41,36 @@ impl Raised {
     pub(super) fn bytes(&self) -> usize {
         super::bytes(&self.body) + self.answer.as_ref().map_or(0, super::bytes)
     }
-    fn job(&self) -> Option<u64> {
-        match self.source {
-            Source::Below { job, .. } => job,
-            Source::Own { .. } => None,
-        }
+    fn is_open(&self) -> bool {
+        self.answer.is_none()
+    }
+    /// Whether it asks the same. The rest may differ from one time to the next.
+    fn asks(&self, body: &Value) -> bool {
+        ["about", "caller", "kind", "message", "needs", "options"]
+            .iter()
+            .all(|key| self.body[*key] == body[*key])
     }
 }
 
-/// The requests that wait for a decision.
-pub(super) fn waiting(raised: &BTreeMap<String, Raised>) -> BTreeSet<u64> {
-    let open = raised.values().filter(|r| r.answer.is_none());
-    open.filter_map(Raised::job).collect()
+/// Whether the coglet is the member that has the request.
+fn has(state: &State, coglet: &str, job: u64) -> bool {
+    let with = state.requests.get(&job).and_then(|r| r.member.as_ref());
+    let member = with.and_then(|(name, _)| state.members.get(name));
+    member.is_some_and(|m| m.coglet == coglet)
+}
+
+/// The requests whose member waits for a decision.
+pub(super) fn waiting(state: &State) -> BTreeSet<u64> {
+    let open = state.raised.values().filter(|r| r.is_open());
+    let jobs = open.filter_map(|r| match &r.source {
+        Source::Below {
+            coglet,
+            job: Some(job),
+            ..
+        } => has(state, coglet, *job).then_some(*job),
+        _ => None,
+    });
+    jobs.collect()
 }
 
 fn refuse(cx: &mut Cx, to: &str, id: &str, code: &str, why: &str) {
@@ -84,43 +104,59 @@ impl<P: Policy> Group<P> {
             return cx.log(format!("{} from {} has no id", m.kind, m.from));
         };
         if m.kind == "exception.handled" {
-            if self.config.raise_to.as_ref() == Some(&m.from) {
-                self.handled(state, id, &m.body["result"], cx);
-            }
-            return;
+            return self.handled(state, &m.from, id, &m.body["result"], cx);
         }
         let member = state.members.iter().find(|(_, x)| x.path == m.from);
         let member = member.map(|(name, _)| name.clone());
         if member.is_none() && !self.config.guards.contains(&m.from) {
             return cx.log(format!("ignored {} from {}", m.kind, m.from));
         }
-        let same = |r: &Raised| {
+        let known = state.raised.iter().find(|(_, r)| {
             matches!(&r.source, Source::Below { coglet, id: theirs, .. }
                 if *coglet == m.from_id && theirs == id)
-        };
-        let known = state.raised.iter().find(|(_, r)| same(r));
-        let known = known.map(|(key, r)| (key.clone(), r.answer.clone()));
+        });
+        let known = known.map(|(key, r)| (key.clone(), r.clone()));
         if m.kind == "exception.withdrawn" {
             if let Some((key, _)) = known {
                 self.withdraw(state, &key, cx);
             }
             return;
         }
-        match known {
-            Some((_, Some(result))) => return answer(cx, &m.from, id, &result),
-            Some((_, None)) => return,
-            None => {}
-        }
+        let read = serde_json::from_value::<contract::Raised>(m.body.clone());
+        let read = match read {
+            Ok(read) => read,
+            Err(e) => return refuse(cx, &m.from, id, "invalid_argument", &e.to_string()),
+        };
         let mut body = m.body.clone();
         let mut job = None;
-        if let (Some(name), Some(theirs)) = (&member, m.body["about"]["job"].as_str()) {
-            let key = theirs.parse::<u64>().ok();
-            let request = key.and_then(|key| state.requests.get(&key));
-            let Some(request) = request.filter(|r| r.is_with(name)) else {
-                return refuse(cx, &m.from, id, "not_found", "not a job of this coglet");
-            };
-            body["about"]["job"] = request.id.as_str().into();
-            job = key;
+        if let (About::Job(theirs), None) = (&read.about, &read.caller) {
+            if let Some(name) = &member {
+                let key = theirs.parse::<u64>().ok();
+                let request = key.and_then(|key| state.requests.get(&key));
+                let Some(request) = request.filter(|r| r.is_with(name)) else {
+                    return refuse(cx, &m.from, id, "not_found", "not a job of this coglet");
+                };
+                body["about"]["job"] = request.id.as_str().into();
+                body["caller"] = request.from.as_str().into();
+                job = key;
+            } else {
+                // The jobs of a guarded coglet are none of this group.
+                body["caller"] = m.from.as_str().into();
+            }
+        }
+        if let Some((key, known)) = known {
+            if matches!(known.source, Source::Below { job: of, .. } if of != job) {
+                // It could not tell which of the two an answer is for.
+                let why = "the id of an exception about something else";
+                return refuse(cx, &m.from, id, "invalid_argument", why);
+            }
+            if known.asks(&body) {
+                if let Some(result) = &known.answer {
+                    answer(cx, &m.from, id, result);
+                }
+                return;
+            }
+            self.withdraw(state, &key, cx);
         }
         let source = Source::Below {
             path: m.from.clone(),
@@ -128,22 +164,25 @@ impl<P: Policy> Group<P> {
             id: id.to_owned(),
             job,
         };
-        if job.is_some() {
-            let earlier = state.raised.iter_mut().find(|(_, r)| r.job() == job);
-            if let Some((key, earlier)) = earlier {
-                let another = matches!(&earlier.source, Source::Below { coglet, .. }
-                    if *coglet != m.from_id);
-                // The member that has the job now got stuck where the last one did.
-                if another && earlier.body["kind"] == body["kind"] {
-                    earlier.source = source;
-                    if let Some(result) = &earlier.answer {
-                        answer(cx, &m.from, id, result);
-                    }
-                    return;
-                }
-                let key = key.clone();
-                self.withdraw(state, &key, cx);
+        // Those of members that had the job before.
+        let earlier = state.raised.iter().filter(|(_, r)| {
+            matches!(&r.source, Source::Below { coglet, job: Some(of), .. }
+                if job == Some(*of) && *coglet != m.from_id)
+        });
+        let earlier: Vec<_> = earlier
+            .map(|(key, r)| (key.clone(), r.asks(&body), r.is_open()))
+            .collect();
+        let same = earlier.iter().find(|(_, same, _)| *same);
+        if let Some(raised) = same.and_then(|(key, ..)| state.raised.get_mut(key)) {
+            // It got stuck where the last one did.
+            raised.source = source;
+            if let Some(result) = &raised.answer {
+                answer(cx, &m.from, id, result);
             }
+            return;
+        }
+        for (key, ..) in earlier.iter().filter(|(.., open)| *open) {
+            self.withdraw(state, key, cx);
         }
         if let Some(handling) = self.config.policy.handle(&body) {
             let result = json!(Outcome::Ok(handling));
@@ -158,25 +197,29 @@ impl<P: Policy> Group<P> {
         raise(state, body, source);
     }
 
-    /// The answer from above to an exception of this group.
-    fn handled(&self, state: &mut State, id: &str, result: &Value, cx: &mut Cx) {
-        let Some(raised) = state.raised.get_mut(id).filter(|r| r.answer.is_none()) else {
+    /// The answer to an exception of this group from whoever it was sent to.
+    fn handled(&self, state: &mut State, from: &str, id: &str, result: &Value, cx: &mut Cx) {
+        let raised = state.raised.get(id).filter(|r| r.is_open());
+        let raised = raised.filter(|r| r.sent.as_ref().is_some_and(|(to, _)| to == from));
+        let Some(source) = raised.map(|r| r.source.clone()) else {
             return;
         };
-        if result["error"]["retryable"] == true {
-            return raised.sent_at = Some(cx.now);
-        }
-        match raised.source.clone() {
-            Source::Own { name } => {
+        let decided = match serde_json::from_value::<Outcome<Handling>>(result.clone()) {
+            Ok(Outcome::Ok(handling)) => Some(handling.what),
+            Ok(Outcome::Error(f)) if !f.retryable => None,
+            // Asked again after a while.
+            _ => return cx.log(format!("no answer to {id}: {result}")),
+        };
+        match (source, decided) {
+            // There may be somebody to ask later.
+            (Source::Own { name }, None) => cx.log(format!("{name}: {result}")),
+            (Source::Own { name }, Some(what)) => {
                 state.raised.remove(id);
-                let handling = serde_json::from_value::<Outcome<Handling>>(result.clone());
-                let again = matches!(&handling,
-                    Ok(Outcome::Ok(d)) if matches!(d.what, Do::Continue | Do::Retry));
                 cx.log(format!("{name}: {result}"));
                 let Some(member) = find(&name, &mut state.members, &mut state.guarded) else {
                     return;
                 };
-                if !again {
+                if what == Do::GiveUp {
                     return member.left = true;
                 }
                 member.failures.clear();
@@ -186,34 +229,40 @@ impl<P: Policy> Group<P> {
                 member.status = Status::Starting;
                 read(&name, member, cx);
             }
-            Source::Below {
-                path,
-                coglet,
-                id: theirs,
-                job,
-            } => {
-                raised.answer = Some(result.clone());
-                if job.is_none() {
-                    state.raised.remove(id);
+            (
+                Source::Below {
+                    path,
+                    coglet,
+                    id: theirs,
+                    job,
+                },
+                decided,
+            ) => {
+                // One that lost the job has no use for it, and another one that takes
+                // over asks again.
+                let has = job.is_none_or(|job| has(state, &coglet, job));
+                match state.raised.get_mut(id) {
+                    Some(raised) if job.is_some() && decided.is_some() => {
+                        raised.answer = Some(result.clone());
+                    }
+                    _ => drop(state.raised.remove(id)),
+                }
+                if !has {
+                    return;
                 }
                 // Its time to do the job goes on from here.
                 if let Some(request) = job.and_then(|job| state.requests.get_mut(&job)) {
                     request.given_at = cx.now;
                 }
-                // Another one that takes over asks again and gets it then.
-                let mut ours = state.members.values().chain(state.guarded.values());
-                if ours.any(|m| m.coglet == coglet) {
-                    answer(cx, &path, &theirs, result);
-                }
+                answer(cx, &path, &theirs, result);
             }
         }
     }
 
     fn withdraw(&self, state: &mut State, id: &str, cx: &mut Cx) {
-        let raised = state.raised.remove(id);
-        let open = raised.is_some_and(|r| r.answer.is_none() && r.sent_at.is_some());
-        if let (true, Some(to)) = (open, &self.config.raise_to) {
-            cx.send(to, "exception.withdrawn", json!({"id": id}));
+        let open = state.raised.remove(id).filter(Raised::is_open);
+        if let Some((to, _)) = open.and_then(|r| r.sent) {
+            cx.send(&to, "exception.withdrawn", json!({"id": id}));
         }
     }
 
@@ -234,13 +283,14 @@ impl<P: Policy> Group<P> {
         let mut lost: BTreeMap<_, _> = lost
             .map(|(name, m)| (name, (m.path.clone(), m.reason.clone())))
             .collect();
-        let ours = |path: &String| {
-            self.config.guards.contains(path) || state.members.values().any(|m| m.path == *path)
+        let ours = |path: &String, coglet: &String| {
+            let mut members = state.members.values();
+            self.config.guards.contains(path) || members.any(|m| m.coglet == *coglet)
         };
         let over = |r: &Raised| match &r.source {
             Source::Own { name } => !lost.contains_key(name),
             Source::Below { job: Some(job), .. } => !state.requests.contains_key(job),
-            Source::Below { path, .. } => !ours(path),
+            Source::Below { path, coglet, .. } => !ours(path, coglet),
         };
         let over = state.raised.iter().filter(|(_, r)| over(r));
         for id in over.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
@@ -260,27 +310,34 @@ impl<P: Policy> Group<P> {
             raise(state, body, Source::Own { name });
         }
         for (id, raised) in &mut state.raised {
-            let due = raised.sent_at.is_none_or(|at| cx.now >= at + REPEAT);
-            if due && raised.answer.is_none() {
-                raised.sent_at = Some(cx.now);
-                let mut body = raised.body.clone();
-                body["id"] = id.as_str().into();
-                cx.send(to, "exception.raised", body);
+            let last = raised.sent.as_ref();
+            let elsewhere = last.filter(|(at, _)| at != to);
+            let due = last.is_none_or(|(_, at)| cx.now >= at + REPEAT) || elsewhere.is_some();
+            if !due || !raised.is_open() {
+                continue;
             }
+            if let Some((old, _)) = elsewhere {
+                cx.send(old, "exception.withdrawn", json!({"id": id}));
+            }
+            raised.sent = Some((to.clone(), cx.now));
+            let mut body = raised.body.clone();
+            body["id"] = id.as_str().into();
+            if body["caller"] == to.as_str() {
+                body.as_object_mut().expect("read above").remove("caller");
+            }
+            cx.send(to, "exception.raised", body);
         }
     }
 
     /// The configuration no longer says whom to ask.
     fn nobody(&self, state: &mut State, cx: &mut Cx) {
-        state.raised.retain(|_, r| {
-            if r.answer.is_some() {
-                return true;
-            }
-            if let Source::Below { path, id, .. } = &r.source {
+        let open = state.raised.iter().filter(|(_, r)| r.is_open());
+        for id in open.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            if let Source::Below { path, id, .. } = &state.raised[&id].source {
                 refuse(cx, path, id, "unavailable", "nobody to ask");
             }
-            false
-        });
+            self.withdraw(state, &id, cx);
+        }
     }
 }
 
@@ -291,7 +348,7 @@ fn raise(state: &mut State, body: Value, source: Source) {
         body,
         source,
         answer: None,
-        sent_at: None,
+        sent: None,
     };
     state.raised.insert(id, raised);
 }

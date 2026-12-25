@@ -44,7 +44,7 @@ pub struct Config<P> {
     /// Who gets exceptions that the policy does not handle, and those of the group
     /// itself: a member it gave up, or a guarded coglet it cannot bring back. Members
     /// and guarded coglets raise theirs to the group. Without it they hear that there is
-    /// nobody to ask.
+    /// nobody to ask. It should be none of these: nobody would hear that it is down.
     #[serde(default)]
     pub raise_to: Option<String>,
     /// How often members are asked whether they still take steps.
@@ -216,9 +216,6 @@ pub(crate) struct Served {
 }
 
 impl State {
-    pub(crate) fn is_busy(&self, name: &str) -> bool {
-        self.requests.values().any(|r| r.is_with(name))
-    }
     /// Has the requests this member got since then handed out once more. A member
     /// that still works on one ignores the repetition.
     pub(crate) fn repeat(&mut self, name: &str, since: u64) {
@@ -261,6 +258,15 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
 }
 
 impl<P: Policy> Group<P> {
+    /// Whether a member still works on something. One that waits for a decision does,
+    /// but not for longer than it may work.
+    pub(crate) fn is_busy(&self, state: &State, name: &str, now: u64) -> bool {
+        let waiting = raise::waiting(state);
+        let late = |at: u64| now.saturating_sub(at) > self.config.policy.patience();
+        let mut its = state.requests.iter().filter(|(_, r)| r.is_with(name));
+        its.any(|(key, r)| !waiting.contains(key) || !late(r.given_at))
+    }
+
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
         let asked = |state: &State| {
             let mut members = state.members.values().chain(state.guarded.values());
@@ -522,7 +528,7 @@ impl<P: Policy> Group<P> {
             }
         }
         let streams = self.contract.messages.iter().any(|(_, r)| *r == Role::Feed);
-        let waiting = raise::waiting(&state.raised);
+        let waiting = raise::waiting(state);
         let mut load: BTreeMap<&str, usize> = BTreeMap::new();
         // One that waits for a decision keeps nobody busy.
         for (_, r) in state.requests.iter().filter(|(k, _)| !waiting.contains(k)) {
@@ -634,6 +640,8 @@ impl<P: Policy> Group<P> {
         ));
         member.failures.push(cx.now);
         member.failed = Some((fault.revision.clone(), cx.now));
+        // Whoever said to leave it did not know this code.
+        member.left &= member.have == fault.revision;
         member.reason = fault.reason.chars().take(500).collect();
         let excess = member.failures.len().saturating_sub(32);
         member.failures.drain(..excess);
@@ -759,6 +767,13 @@ impl<P: Policy> Group<P> {
                         member.owed = None;
                     }
                     let changed = member.have != info.revision;
+                    if member.left && member.status == Status::Starting && !changed {
+                        return;
+                    }
+                    if member.left {
+                        // Somebody took care of it.
+                        (member.left, member.helpless) = (false, false);
+                    }
                     if changed {
                         member.proved = 0;
                     }
@@ -861,7 +876,9 @@ impl<P: Policy> Group<P> {
         };
         // Beats have to prove a guarded coglet's code and find out when it is free.
         let guarded_well = |m: &Member| {
-            m.stopped || (m.status == Status::Up && well(m) && m.good.as_ref() == Some(&m.have))
+            m.stopped
+                || m.left
+                || (m.status == Status::Up && well(m) && m.good.as_ref() == Some(&m.have))
         };
         let quiet = !state.active
             && state.items.is_empty()
@@ -872,7 +889,7 @@ impl<P: Policy> Group<P> {
             return busy;
         }
         // A request that takes too long is taken back on a beat.
-        let waiting = raise::waiting(&state.raised);
+        let waiting = raise::waiting(state);
         let given = state.requests.iter().filter(|(k, _)| !waiting.contains(k));
         let given = given.map(|(_, r)| r).filter(|r| r.member.is_some());
         let patience = self.config.policy.patience().saturating_add(1);
@@ -887,7 +904,7 @@ impl<P: Policy> Group<P> {
         }
         let patience = self.config.policy.patience();
         let now = cx.now;
-        let waiting = raise::waiting(&state.raised);
+        let waiting = raise::waiting(state);
         let late = |key, r: &Request| {
             r.member.is_some() && now - r.given_at > patience && !waiting.contains(&key)
         };
@@ -917,7 +934,7 @@ impl<P: Policy> Group<P> {
         for (coglet, member) in &mut state.guarded {
             let name = format!("{GUARDED}{coglet}");
             read(&name, member, cx);
-            if !member.stopped {
+            if !member.stopped && !member.left {
                 ask(name, member, cx);
             }
         }

@@ -263,11 +263,15 @@ pub enum Exception {
     },
 }
 
-/// Something a coglet cannot deal with. A job it is about stays open meanwhile.
+/// Something a coglet cannot deal with. A job it is about stays open meanwhile. The id
+/// names one question of this coglet; whoever asks another one takes another id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Raised {
     pub id: String,
     pub about: About,
+    /// Who calls the job so, if not the receiver of this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller: Option<String>,
     pub kind: Trouble,
     /// What happened, for people.
     pub message: String,
@@ -289,7 +293,7 @@ pub struct Raised {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum About {
-    /// The id of a request, as the receiver knows it.
+    /// The id of a request, as the receiver knows it, or else `caller`.
     Job(String),
     /// The path of a coglet.
     Coglet(String),
@@ -332,7 +336,8 @@ pub enum Do {
     Continue,
     /// Try the same once more.
     Retry,
-    /// End it as failed. A coglet stays down until it gets other code.
+    /// End it as failed. A coglet stays down until it gets other code or somebody
+    /// starts it.
     GiveUp,
 }
 

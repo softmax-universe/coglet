@@ -64,9 +64,31 @@ impl Lane {
     fn job(&mut self, id: &str) -> Sent {
         self.say("me", "/me", "worker.job", json!({"id": id, "spec": 1}))
     }
+    /// The name members know the last job by.
+    fn last(&self) -> String {
+        self.state.requests.keys().last().unwrap().to_string()
+    }
     fn raise(&mut self, by: &str, id: &str, about: Value) -> Sent {
         let body = json!({"id": id, "about": about, "kind": "permission", "message": "may I?"});
         self.say(by, &format!("/{by}"), "exception.raised", body)
+    }
+    fn ask(&mut self, by: &str, id: &str, job: &str, message: &str) -> Sent {
+        let body =
+            json!({"id": id, "about": {"job": job}, "kind": "permission", "message": message});
+        self.say(by, &format!("/{by}"), "exception.raised", body)
+    }
+    /// The job of a member that hangs on it goes to the other one.
+    fn lose(&mut self, by: &str, job: &str) -> Sent {
+        self.feed(Input::Undelivered {
+            to: format!("/{by}"),
+            kind: "worker.steer".into(),
+            body: json!({"id": job}),
+            failure: Failure {
+                code: "internal".into(),
+                message: String::new(),
+                retryable: false,
+            },
+        })
     }
     fn gate(&mut self, id: &str, result: &Value) -> Sent {
         let body = json!({"id": id, "result": result});
@@ -100,6 +122,7 @@ fn an_exception_goes_up_under_the_callers_name_of_the_job_and_the_answer_comes_b
     assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
     let raised: crate::contract::Raised = serde_json::from_value(up[0].2.clone()).unwrap();
     assert_eq!(raised.about, crate::contract::About::Job("fix-1".into()));
+    assert_eq!(raised.caller.as_deref(), Some("/me"));
     assert_eq!(raised.message, "may I?");
     // Repeating it from below changes nothing. The group repeats it by itself.
     assert_eq!(lane.raise("a", "e1", json!({"job": "0"})), []);
@@ -157,16 +180,7 @@ fn the_answer_reaches_the_member_that_took_the_job_over() {
     let up = lane.raise("a", "e1", json!({"job": "0"}));
     let id = up[0].2["id"].as_str().unwrap().to_owned();
     // The member is lost with the job.
-    lane.feed(Input::Undelivered {
-        to: "/a".into(),
-        kind: "worker.steer".into(),
-        body: json!({"id": "0"}),
-        failure: Failure {
-            code: "internal".into(),
-            message: String::new(),
-            retryable: false,
-        },
-    });
+    lane.lose("a", "0");
     let holder = &lane.state.requests[&0].member;
     assert_eq!(holder.as_ref().unwrap().0, "b");
     // It gets stuck in the same place, and nobody is asked a second time.
@@ -190,7 +204,8 @@ fn an_exception_ends_with_its_cause() {
     assert_eq!(kinds(&over), expected);
     // The guarded coglet may raise some, too, and take them back.
     let up = lane.raise("desk", "e1", json!({"job": "mine"}));
-    assert_eq!(up[0].2["about"]["job"], "mine");
+    let about = (&up[0].2["about"]["job"], &up[0].2["caller"]);
+    assert_eq!(about, (&json!("mine"), &json!("/desk")));
     let back = lane.say("desk", "/desk", "exception.withdrawn", json!({"id": "e1"}));
     assert_eq!(back[0].2["id"], up[0].2["id"]);
     // Others may not.
@@ -248,4 +263,152 @@ fn without_anybody_above_the_asker_hears_so() {
     assert_eq!(kinds(&back), [("/a", "exception.handled")]);
     assert_eq!(back[0].2["result"]["error"]["code"], "unavailable");
     assert!(lane.state.raised.is_empty());
+}
+
+#[test]
+fn an_answer_is_only_for_what_was_asked() {
+    let mut lane = Lane::new(json!({"policy": {"capacity": 2}}));
+    lane.job("1");
+    let push = lane.ask("a", "e1", "0", "push?");
+    let push = push[0].2["id"].as_str().unwrap().to_owned();
+    // Two questions about one job stay open side by side, however often they come.
+    let merge = lane.ask("a", "e2", "0", "merge?");
+    assert_eq!(kinds(&merge), [("/gate", "exception.raised")]);
+    assert_eq!(lane.ask("a", "e1", "0", "push?"), []);
+    assert_eq!(lane.ask("a", "e2", "0", "merge?"), []);
+    assert_eq!(lane.gate(&push, &yes())[0].2["id"], "e1");
+    // The same name for another question is another question.
+    let delete = lane.ask("a", "e1", "0", "delete?");
+    assert_eq!(kinds(&delete), [("/gate", "exception.raised")]);
+    // For another job nobody could tell the answers apart.
+    lane.job("2");
+    let job = lane.last();
+    if !lane.state.requests[&job.parse().unwrap()].is_with("a") {
+        lane.lose("b", &job);
+    }
+    let mixed = lane.ask("a", "e1", &job, "delete?");
+    let code = &mixed[0].2["result"]["error"]["code"];
+    assert_eq!((mixed.len(), code), (1, &json!("invalid_argument")));
+    // Nobody above has to read what is no exception.
+    let odd = json!({"id": "e7", "about": {"job": "0"}, "kind": "permission"});
+    let odd = lane.say("a", "/a", "exception.raised", odd);
+    assert_eq!(odd[0].2["result"]["error"]["code"], "invalid_argument");
+
+    // Another member that asks something else gets no answer to the first question.
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    let push = lane.ask("a", "e1", "0", "push?");
+    lane.lose("a", "0");
+    let delete = lane.ask("b", "e1", "0", "delete?");
+    let expected = [
+        ("/gate", "exception.withdrawn"),
+        ("/gate", "exception.raised"),
+    ];
+    assert_eq!(kinds(&delete), expected);
+    assert_eq!(delete[0].2["id"], push[0].2["id"]);
+    // Nor does it hear of what is answered to the one that had the job before.
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    let push = lane.ask("a", "e1", "0", "push?");
+    lane.lose("a", "0");
+    let id = push[0].2["id"].as_str().unwrap();
+    assert_eq!(lane.gate(id, &yes()), []);
+    let same = lane.ask("b", "e5", "0", "push?");
+    assert_eq!(kinds(&same), [("/b", "exception.handled")]);
+}
+
+#[test]
+fn a_member_that_took_a_job_over_has_to_get_on_with_it() {
+    let patience = 100 * SECOND;
+    let mut lane = Lane::new(json!({"policy": {"patience_us": patience, "attempts": 2}}));
+    lane.job("1");
+    lane.raise("a", "e1", json!({"job": "0"}));
+    lane.lose("a", "0");
+    lane.job("2");
+    assert_eq!(lane.job("3"), [], "both are busy");
+    lane.now += patience + 1;
+    let late = lane.feed(Input::Timer(BEAT.into()));
+    assert!(
+        late.iter().any(|m| m.0 == "/me" && m.2["id"] == "1"),
+        "{late:?}"
+    );
+}
+
+#[test]
+fn an_error_from_above_decides_nothing() {
+    let nobody = json!({"error": {"code": "unavailable", "message": "", "retryable": false}});
+    let strict = json!({"policy": {"failures": 0, "replacements": 0}});
+    let mut lane = Lane::new(strict);
+    let up = lane.fail("a", 1);
+    let id = up[0].2["id"].as_str().unwrap().to_owned();
+    for result in [nobody.clone(), json!({"ok": {"do": "give_up"}}), json!(1)] {
+        assert_eq!(lane.gate(&id, &result), []);
+        lane.now += REPEAT;
+        assert_eq!(lane.feed(Input::Timer(BEAT.into())), up, "{result}");
+    }
+    // About a job the member hears it and may ask again.
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    let id = up[0].2["id"].as_str().unwrap();
+    assert_eq!(
+        kinds(&lane.gate(id, &nobody)),
+        [("/a", "exception.handled")]
+    );
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
+}
+
+#[test]
+fn an_exception_moves_when_somebody_else_is_to_get_it() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    let id = up[0].2["id"].as_str().unwrap().to_owned();
+    lane.group.config.raise_to = Some("/me".into());
+    let moved = lane.feed(Input::Timer(BEAT.into()));
+    let expected = [
+        ("/gate", "exception.withdrawn"),
+        ("/me", "exception.raised"),
+    ];
+    assert_eq!(kinds(&moved), expected);
+    // Whoever gave the job needs no word on whose it is.
+    assert_eq!(moved[1].2.get("caller"), None);
+    assert_eq!(lane.gate(&id, &yes()), []);
+    lane.group.config.raise_to = None;
+    let ended = lane.feed(Input::Timer(BEAT.into()));
+    let expected = [("/a", "exception.handled"), ("/me", "exception.withdrawn")];
+    assert_eq!(kinds(&ended), expected);
+}
+
+#[test]
+fn a_guarded_coglet_is_left_alone_until_something_changes() {
+    let mut lane = Lane::new(json!({"policy": {"failures": 0}}));
+    let up = lane.fail("desk", 1);
+    let leave = json!({"ok": {"do": "give_up", "by": "a person"}});
+    lane.gate(up[0].2["id"].as_str().unwrap(), &leave);
+    let starts = |lane: &mut Lane, revision: &str, now: &str| {
+        let mut cx = Cx::at(lane.now);
+        let info = json!({"coglet": "desk", "path": "/desk", "revision": revision, "state": now});
+        let input = Input::Outcome {
+            tag: super::super::host::tag("read", "(guarded)desk", ""),
+            result: Ok(info),
+        };
+        lane.group.handle(&mut lane.state, input, &mut cx).unwrap();
+        let calls = cx.effects.iter();
+        calls
+            .filter(|e| !matches!(e, Effect::Send(_) | Effect::Log(_)))
+            .count()
+    };
+    assert_eq!(starts(&mut lane, "r", "faulted"), 0);
+    assert_ne!(starts(&mut lane, "r2", "faulted"), 0, "other code");
+    // It fails, too, and that is a new question.
+    let again = lane.feed(Input::Fault(Fault {
+        coglet: "desk".into(),
+        revision: "r2".into(),
+        reason: "worse".into(),
+        event_id: "e2".into(),
+        fault_id: "f2".into(),
+    }));
+    assert_eq!(kinds(&again), [("/gate", "exception.raised")]);
 }
