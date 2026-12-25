@@ -106,6 +106,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let nodeRaf = 0, pendingMove = null, drag = null;
   let mapPointer = null; // the pointer that holds the small map
   let pinchZ = null; // the zoom at the start of a running pinch gesture
+  let restoring = false, parked = null; // a rebuild puts the focus back; `parked`: the card that kept it while the window had none
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -387,9 +388,27 @@ export function createCanvas(rootEl, instId, callbacks) {
     syncSelection();
   }
 
+  const panelWidth = () => Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320));
+
+  /** Pans, at the same zoom, only as far as it takes to show a card that is outside the view or under the details. */
+  function revealNode(id) {
+    const n = model.nodes.get(id);
+    // How far along one axis. A card too long for the view shows its start; `lead` keeps it clear of the breadcrumbs.
+    const shift = (start, size, room, lead) => (size > room ? lead - start
+      : start < 0 ? Math.min(lead, room - size) - start
+        : start + size > room ? Math.max(0, room - size - 12) - start : 0);
+    const dx = shift(cam.x + n.x * cam.z, n.w * cam.z, selectedIds.size ? Math.max(200, vp.width - panelWidth()) : vp.width, 12);
+    const dy = shift(cam.y + n.y * cam.z, n.h * cam.z, vp.height, 48);
+    if (!dx && !dy) return;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    markInteracting();
+    cam.x += dx; cam.y += dy;
+    applyCamera();
+  }
+
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320)) : 0;
+    const side = reservePanel ? panelWidth() : 0;
     const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
     const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
@@ -451,7 +470,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     portPlan = createPortPlan(model);
     routingContext = createRoutingContext(model);
+    const held = parked;
     worldRoot.replaceChildren();
+    parked = held; // a browser may blur the card it removes; that says nothing about the window
     refs.nodeGroups.clear();
     refs.wireItems = [];
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
@@ -471,6 +492,14 @@ export function createCanvas(rootEl, instId, callbacks) {
       g.setAttribute('role', 'button');
       g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}${failed.has(n.id) ? `, ${failedText(n.id)}` : ''}`);
       refs.nodeGroups.set(n.id, g);
+      // Only the keyboard brings a card into view: not a press, a rebuild, or the window getting the focus back.
+      g.addEventListener('blur', () => { parked = svg.getRootNode?.().activeElement === g ? n.id : null; });
+      g.addEventListener('focus', e => {
+        if (restoring) return;
+        const back = parked === n.id || e.relatedTarget?.closest?.('dialog'); // a closing Find hands the focus back
+        parked = null;
+        if (!back && g.matches?.(':focus-visible')) revealNode(n.id);
+      });
       g.addEventListener('keydown', e => {
         if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
@@ -885,7 +914,10 @@ export function createCanvas(rootEl, instId, callbacks) {
     // A press that has not moved yet pans from where the camera is now.
     if (drag && !drag.moved) { drag.cx = cam.x; drag.cy = cam.y; }
     // After the camera pass, so LOD and culling visibility are already settled.
-    if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    if (!keepFocusId) return;
+    restoring = true;
+    refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    restoring = false;
   }
 
   return {
