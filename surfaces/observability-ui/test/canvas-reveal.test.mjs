@@ -172,6 +172,7 @@ test('Zoom Inside, which shows the map and zooms at once, glides from where the 
   canvas.setShown(true);
   frames = [];
   canvas.zoomToNode(ID);
+  await null;
   frames[0](0); // the first frame of the glide is its start
   assert.deepEqual(canvas.getCamera(), before);
 });
