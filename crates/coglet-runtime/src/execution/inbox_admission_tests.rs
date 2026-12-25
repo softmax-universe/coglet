@@ -547,7 +547,9 @@ fn commit_staged(service: &mut RuntimeService, setup: &Value, rows: usize) {
 
 fn committed_inbox_bytes(service: &RuntimeService) -> usize {
     let files = service.state.runtime.files.files();
-    files.get("/data/inbox.jsonl").map_or(0, |hex| hex.len() / 2)
+    files
+        .get("/data/inbox.jsonl")
+        .map_or(0, |hex| hex.len() / 2)
 }
 
 /// Issue 1254: every accepted row is consumable and a drained inbox admits more.
