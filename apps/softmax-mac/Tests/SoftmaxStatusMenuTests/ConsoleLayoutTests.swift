@@ -21,7 +21,7 @@ final class ConsoleLayoutTests: XCTestCase {
         XCTAssertNil(save("coglet-console-table", long), "long value")
         XCTAssertNil(save("coglet-console--side", 420), "not a string")
         XCTAssertNil(store.handle(["kind": "save", "key": "coglet-console-table"]))
-        XCTAssertNil(store.handle(["kind": "load", "extra": 1]))
+        XCTAssertNil(store.handle(["kind": "load", "extra": 1] as [String: Any]))
         XCTAssertNil(store.handle("load"))
         XCTAssertEqual(store.values, ["coglet-console-table": "list"])
         XCTAssertEqual(store.handle(["kind": "load"]) as? [String: String], store.values)
