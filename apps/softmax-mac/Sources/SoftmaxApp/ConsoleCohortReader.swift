@@ -193,7 +193,8 @@ final class ConsoleCohortReader {
         }
     }
 
-    private nonisolated static func fetchCloud(token known: String?) async -> Outcome {
+    private nonisolated static func fetchCloud(token known: String?, tool: String?,
+                                               signInIsMissing: @Sendable () async -> Bool) async -> Outcome {
         func loaded(_ token: String) async throws -> Outcome {
             let list = try await coglets(token)
             return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
