@@ -500,7 +500,7 @@ fn stage_until_refused(state: &mut ServiceState, next: &mut u64, now: u64, size:
         row["payload"]["text"] = json!("x".repeat(size));
         let id = json!(format!("{:032x}", *next));
         let actor = format!("hub:{}", "1".repeat(64));
-        match RuntimeService::stage_inbox(state, row, 10, "hub.inbox", &actor, &id) {
+        match RuntimeService::stage_inbox(state, row, now, "hub.inbox", &actor, &id) {
             Ok(()) => *next += 1,
             Err(error) => {
                 assert!(error.contains("resource_exhausted"), "{error}");
