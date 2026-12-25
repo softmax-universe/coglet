@@ -944,6 +944,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
       if (!searchDlg.open) searchDlg.showModal();
       searchInput.focus();
     },
+    dropAnswers() {
+      state.generation++; // an answer still under way is not shown
+      if (state.kept.memories) { state.kept.memories.asked = false; state.kept.memories.result.replaceChildren(); }
+      state.content = null; // so that the next update draws again, even one that brings the same patches back
+      rerender();
+    },
     setTimeRange(r) { state.timeRange = r; syncToolbar(); rerender(); },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },
     searchOpen: () => searchDlg.open,

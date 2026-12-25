@@ -37,6 +37,9 @@ and the table counts its rates from every one, so a table drawn anew while pause
 newer rates. A snapshot with a new scope, or an invalid one, applies at once, so
 nothing of an old scope stays. A row of the paused table whose node the newest snapshot no longer has opens nothing.
 
+`ui.dropAnswers()` takes the patch histories and memory answers off the page, also off a paused one, and ignores a
+query under way. The selection stays. A host calls it when what it answered before no longer holds, with the same scope.
+
 ## The table
 
 One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
@@ -207,10 +210,12 @@ is `onQueryMemories`, posted to the native `softmaxInspect`
 `WKScriptMessageHandlerWithReply` (`ConsoleInspectionBridge.swift`); it exists
 only when that handler is present. The host accepts a message only from the
 visible Console's main frame on `softmax-console://app`, requires the exact keys
-`{kind:"queryMemories",address,query,scope}` where `scope` is the live snapshot
-scope (it embeds the runtime generation; stale, imported or missing scopes fail
+`{kind:"queryMemories",address,query,binding}` where `binding` is the live snapshot's
+`queryBinding` (it embeds the runtime generation; stale, made-up or missing bindings fail
 `unavailable`, and the page never sends queries while showing imported JSON; there
-are no actor/owner/path selectors and no write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
+are no actor/owner/path selectors and no write kind). The live `scope` does not change with the
+generation, so a runtime start, stop or fault keeps the selection, camera and folds; the page calls
+`ui.dropAnswers()` then, so that no patch history or memory answer of the old generation stays. It, bounds request (8 KiB) and reply (50 records, clipped fields), and
 only serves addresses it published in `ConsoleInspectionAuthority`. Patch
 history is read-only: the host fetches it from its `ConsoleInspectionProvider`
 when the Console is shown or authority changes (never on the snapshot poll) and

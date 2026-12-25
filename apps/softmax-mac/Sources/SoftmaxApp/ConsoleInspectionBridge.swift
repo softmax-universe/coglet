@@ -12,7 +12,7 @@ import Foundation
 //
 // The page may only:
 //   * read `telemetry.patches` / `telemetry.memories` the host put in the snapshot,
-//   * post `{kind:"queryMemories", address, query}` through
+//   * post `{kind:"queryMemories", address, query, binding}` through
 //     `window.webkit.messageHandlers.softmaxInspect`.
 // Every message is size/shape bounded, the address must be one the host published
 // in `ConsoleInspectionAuthority`, and with no provider every request fails closed
@@ -40,7 +40,7 @@ enum ConsoleInspectionFailure: String, Error, Equatable, Sendable {
 
 /// A validated inspection request. Built only via `ConsoleInspectionBridge.parse`.
 enum ConsoleInspectionCommand: Equatable, Sendable {
-    case queryMemories(address: String, query: String, scope: String)
+    case queryMemories(address: String, query: String, binding: String)
 }
 
 /// One patch-history entry as the UI renders it (`{ id, ts, summary, author, status, diff }`).
@@ -96,19 +96,19 @@ enum ConsoleInspectionBridge {
     // MARK: Parsing
 
     /// Parses the body of one script message. `body` is untrusted `WKScriptMessage.body`.
-    /// `currentScope` is the host's live snapshot scope (embeds the runtime generation). A request
-    /// must echo it; a stale or imported-snapshot scope is `unavailable`, never forwarded.
-    static func parse(_ body: Any, authority: ConsoleInspectionAuthority, currentScope: String?)
+    /// `currentBinding` is the live snapshot's `queryBinding` (embeds the runtime generation). A request
+    /// must echo it; a stale or made-up binding is `unavailable`, never forwarded.
+    static func parse(_ body: Any, authority: ConsoleInspectionAuthority, currentBinding: String?)
         -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
         guard let dict = body as? [String: Any],
               dict["kind"] as? String == "queryMemories",
-              Set(dict.keys) == ["kind", "address", "query", "scope"],
+              Set(dict.keys) == ["kind", "address", "query", "binding"],
               let address = dict["address"] as? String, validToken(address, max: ConsoleInspectionLimits.maxAddressLength),
-              let scope = dict["scope"] as? String, validToken(scope, max: ConsoleInspectionLimits.maxAddressLength),
+              let binding = dict["binding"] as? String, validToken(binding, max: ConsoleInspectionLimits.maxAddressLength),
               let query = dict["query"] as? String, validQuery(query) else { return .failure(.malformed) }
         guard authority.nodes[address]?.memoryQuery == true else { return .failure(.unauthorized) }
-        guard let currentScope, scope == currentScope else { return .failure(.unavailable) }
-        return .success(.queryMemories(address: address, query: query, scope: scope))
+        guard let currentBinding, binding == currentBinding else { return .failure(.unavailable) }
+        return .success(.queryMemories(address: address, query: query, binding: binding))
     }
 
     private static func validToken(_ value: String, max: Int) -> Bool {
@@ -131,13 +131,13 @@ enum ConsoleInspectionBridge {
         body: Any,
         authority: ConsoleInspectionAuthority,
         provider: (any ConsoleInspectionProvider)?,
-        currentScope: String?
+        currentBinding: String?
     ) async -> Result<[[String: String]], ConsoleInspectionFailure> {
         guard JSONSerialization.isValidJSONObject(body),
               let data = try? JSONSerialization.data(withJSONObject: body),
               data.count <= ConsoleInspectionLimits.maxMessageBytes else { return .failure(.malformed) }
         let command: ConsoleInspectionCommand
-        switch parse(body, authority: authority, currentScope: currentScope) {
+        switch parse(body, authority: authority, currentBinding: currentBinding) {
         case .failure(let failure): return .failure(failure)
         case .success(let parsed): command = parsed
         }

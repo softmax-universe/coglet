@@ -7,8 +7,11 @@ import SoftmaxRuntime
 /// Never fabricates metrics or triggers lazy subsystem initialization.
 @MainActor
 enum ConsoleSnapshotBuilder {
-    /// Live snapshot scope; embeds the runtime generation so queries can be bound to it.
-    static func scope(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
+    /// Live snapshot scope. It stays the same across runtime generations: the page drops the selection,
+    /// camera, folds and rates on a new one, and a runtime start, stop or fault must not do that.
+    static let scope = "softmax-mac"
+    /// What a memory query has to echo: it changes with the runtime generation.
+    static func queryBinding(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
 
     static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
                       inspection: ConsoleInspectionAuthority = .none,
@@ -16,7 +19,6 @@ enum ConsoleSnapshotBuilder {
                       cohort: ConsoleCohort? = nil) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
-        let scope = Self.scope(model: model)
 
         let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
                                                    state: runtime.state, errorMessage: runtime.errorMessage)
@@ -108,7 +110,8 @@ enum ConsoleSnapshotBuilder {
         }
 
         return [
-            "scope": scope,
+            "scope": Self.scope,
+            "queryBinding": Self.queryBinding(model: model),
             "brand": "Softmax",
             "live": isRunning,
             "cloudSignIn": cohort?.cloud == .signedOut,
