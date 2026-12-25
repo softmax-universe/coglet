@@ -189,6 +189,21 @@ fn whoever_chose_code_hears_once_that_it_is_not_kept() {
         (news[0].0.as_str(), &news[0].2["code"]),
         ("/above", &json!("r"))
     );
+    // Somebody else may have chosen the next configuration, and hears it for that.
+    let mut group = group();
+    group.config.digest = "other".into();
+    let mut later = |n: u64| {
+        let mut cx = Cx::at(n * SECOND);
+        let nothing = Input::Timer("nothing".into());
+        group.handle(&mut state, nothing, &mut cx).unwrap();
+        let mut news = sent(cx.effects);
+        news.retain(|m| m.1 == NOT_KEPT);
+        news
+    };
+    let news = later(50);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].2["since"], 50 * SECOND);
+    assert!(later(51).is_empty());
 }
 
 #[test]

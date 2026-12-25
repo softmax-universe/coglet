@@ -194,6 +194,41 @@ fn code_that_a_group_takes_back_from_its_members_is_not_live() {
 }
 
 #[test]
+fn the_optimizer_goes_back_past_all_code_with_the_same_fault() {
+    let group = |member: &str, proof: u32| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {"proof": proof}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, id) = lane([
+        ("o1", optimizer("g1", None)),
+        ("o2", optimizer("g2", None)),
+        ("o3", optimizer("g3", None)),
+        ("g1", group("w1", 1)),
+        ("g2", group("w2", 50)),
+        ("g3", group("w2", 51)),
+        ("w1", worker("one", "never")),
+        ("w2", worker("two", "late")),
+    ]);
+    jobs(&mut host, "a", 6, "job");
+    for (owner, given) in [("o2", "g2"), ("o3", "g3")] {
+        host.set_code(&id, owner);
+        jobs(&mut host, owner, 1, "job");
+        host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == given);
+        jobs(&mut host, given, 2, "job");
+    }
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w2");
+    }
+    // The owner's last change is only another setting, and the fault was there before.
+    assert_eq!(jobs(&mut host, "b", 1, "late")[0]["ok"]["by"], "one");
+    host.until(|h| live(h) == "g1");
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w1");
+    }
+}
+
+#[test]
 fn a_proposal_can_heal_code_that_was_given_up() {
     let mut o1 = optimizer("w1", None);
     o1.files["optimizer.json"]["policy"]["recovery"] =

@@ -18,6 +18,7 @@ use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod guard;
@@ -37,7 +38,9 @@ pub const CONFIG_PATH: &str = "/code/group.json";
 const MAX_BACKOFF: u64 = 64 * SECOND;
 /// More failures in an hour than these are not counted.
 const MAX_FAULTS: usize = 100;
-/// To whoever `reports_to` names, once per code: `{member, code, reason}`.
+/// To whoever `reports_to` names, once for each code of a configuration:
+/// `{member, code, reason, since}`. `since` is when the group first ran with that
+/// configuration, so a late one is not taken for news about the next.
 pub const NOT_KEPT: &str = "group.not_kept";
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
@@ -83,6 +86,9 @@ pub struct Config<P> {
     #[serde(default, deserialize_with = "one_or_many")]
     pub guards: Vec<String>,
     pub policy: P,
+    /// Tells this configuration from others.
+    #[serde(skip)]
+    pub(crate) digest: String,
 }
 pub(crate) fn a_mebibyte() -> usize {
     1024 * 1024
@@ -121,6 +127,10 @@ pub struct Member {
     pub want: String,
     pub have: String,
     pub good: Option<String>,
+    /// When the configuration last asked for other code. 0 if it kept or got back the
+    /// code before.
+    #[serde(default)]
+    pub(crate) chosen: u64,
     /// It was lent the code of another member and has proved none since.
     #[serde(default)]
     lent: bool,
@@ -190,6 +200,9 @@ pub struct State {
     raised: BTreeMap<String, Raised>,
     /// Revisions that failed or were refused; not installed again.
     pub rejected: BTreeSet<String>,
+    /// The digest of the configuration, and since when it has been that.
+    #[serde(default)]
+    config: (String, u64),
     /// Coglets that are no longer members, until the host has stopped them.
     stopping: BTreeSet<String>,
     next_beat: u64,
@@ -236,9 +249,12 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
 
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
         let declared: Declared = code_json(read, CONTRACT_PATH)?;
+        let mut config: Config<P> = code_json(read, CONFIG_PATH)?;
+        let digest = Sha256::digest(read(CONFIG_PATH)?.unwrap_or_default());
+        config.digest = format!("{digest:x}");
         Ok(Self {
             contract: Contract::of(&declared).ok_or(HostError::InvalidArgument)?,
-            config: code_json(read, CONFIG_PATH)?,
+            config,
         })
     }
 
@@ -370,6 +386,15 @@ impl<P: Policy> Group<P> {
         state
             .rejected
             .retain(|r| members.iter().any(|w| w.revision == *r));
+        if state.config.0 != self.config.digest {
+            state.config = (self.config.digest.clone(), cx.now);
+            // Somebody chose code again that failed under the configuration before.
+            for code in &state.rejected {
+                if let Some(w) = members.iter().find(|w| w.revision == *code) {
+                    self.not_kept(&w.name, code, "it failed before", cx.now, cx);
+                }
+            }
+        }
         for w in members {
             let Some(member) = state.members.get_mut(&w.name) else {
                 let member = Member {
@@ -383,6 +408,7 @@ impl<P: Policy> Group<P> {
             };
             if member.want != w.revision && !state.rejected.contains(&w.revision) {
                 member.want.clone_from(&w.revision);
+                member.chosen = cx.now;
                 member.lent = false;
                 if member.status == Status::GivenUp {
                     member.status = Status::Starting;
@@ -640,9 +666,11 @@ impl<P: Policy> Group<P> {
             Recovery::RollBack => {
                 if let Some(good) = member.good.clone() {
                     if state.rejected.insert(fault.revision.clone()) && !guarded {
-                        self.not_kept(&name, &fault.revision, &member.reason, cx);
+                        let (code, since) = (&fault.revision, state.config.1);
+                        self.not_kept(&name, code, &member.reason, since, cx);
                     }
                     member.want = good;
+                    member.chosen = 0;
                     member.back = cx.now;
                 }
                 member.owed = Some(Owed::new(event_id, true));
@@ -786,13 +814,14 @@ impl<P: Policy> Group<P> {
             ("code", Err(f)) if refused(&f) => {
                 cx.log(format!("{name} refused {about}: {}", f.message));
                 if state.rejected.insert(about.to_owned()) && !guarded {
-                    self.not_kept(name, about, &f.message, cx);
+                    self.not_kept(name, about, &f.message, state.config.1, cx);
                 }
                 if member.good.as_deref() == Some(about) {
                     member.good = None;
                 }
                 if member.want == about {
                     member.want.clone_from(&member.have);
+                    member.chosen = 0;
                 }
                 if member.status != Status::GivenUp {
                     member.status = Status::Starting;
@@ -813,7 +842,7 @@ impl<P: Policy> Group<P> {
             ("create" | "start" | "code" | "read" | "keep", Err(f)) => {
                 cx.log(format!("{step} {name}: {}", f.message));
                 if step == "create" && refused(&f) && state.rejected.insert(member.want.clone()) {
-                    self.not_kept(name, &member.want, &f.message, cx);
+                    self.not_kept(name, &member.want, &f.message, state.config.1, cx);
                 }
                 if step == "keep" && refused(&f) {
                     settle(member, about); // The host no longer holds the event.
@@ -826,12 +855,13 @@ impl<P: Policy> Group<P> {
         }
     }
 
-    fn not_kept(&self, member: &str, code: &str, reason: &str, cx: &mut Cx) {
+    fn not_kept(&self, member: &str, code: &str, reason: &str, since: u64, cx: &mut Cx) {
         // Code that is no longer wanted is nobody's choice any more.
         let wanted = |w: &Wanted| w.name == member && w.revision == code;
         let above = self.config.reports_to.as_ref();
         if let Some(to) = above.filter(|_| self.config.members.iter().any(wanted)) {
-            let body = serde_json::json!({"member": member, "code": code, "reason": reason});
+            let body = serde_json::json!({"member": member, "code": code, "reason": reason,
+                "since": since});
             cx.send(to, NOT_KEPT, body);
         }
     }

@@ -184,28 +184,76 @@ fn a_rejected_trial_gives_back_what_it_has_not_begun() {
     }
 }
 
+fn not_kept(since: u64) -> Value {
+    json!({"member": "w0", "code": "r2", "reason": "trap", "since": since})
+}
+
 #[test]
 fn code_that_the_child_does_not_keep_is_taken_back() {
-    let not_kept = json!({"member": "w0", "code": "r2", "reason": "trap"});
     let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
     // There is nothing before the first code, and strangers have no say.
-    sim.message("/live", NOT_KEPT, not_kept.clone());
+    sim.message("/live", NOT_KEPT, not_kept(sim.now));
     assert_eq!(sim.state.live, "w1");
-    sim.optimizer.config.child = "w2".into();
-    sim.message("/other", NOT_KEPT, not_kept.clone());
-    assert_eq!(sim.state.live, "w2");
-    sim.message("/live", NOT_KEPT, not_kept.clone());
-    assert_eq!(sim.state.live, "w1");
-    assert_eq!(sim.state.group.members[LIVE].have, "w1");
-    // Not back to the code that failed.
-    sim.message("/live", NOT_KEPT, not_kept.clone());
-    assert_eq!(sim.state.live, "w1");
+    let first = sim.now;
+    for child in ["w2", "w3"] {
+        sim.optimizer.config.child = child.into();
+        sim.message("/other", NOT_KEPT, not_kept(sim.now + 9));
+        assert_eq!(sim.state.live, child);
+    }
+    // It comes late and is about older code.
+    sim.message("/live", NOT_KEPT, not_kept(first));
+    assert_eq!(sim.state.live, "w3");
+    // The code before may have the same fault, and says so itself.
+    for back in ["w2", "w1", "w1"] {
+        sim.message("/live", NOT_KEPT, not_kept(sim.now + 9));
+        assert_eq!(sim.state.live, back);
+        assert_eq!(sim.state.group.members[LIVE].have, back);
+    }
     // On trial it is a failure like any other.
-    sim.propose("w3");
+    sim.propose("w4");
     let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
-    sim.message(&format!("/{trial}"), NOT_KEPT, not_kept);
-    assert_eq!(sim.verdicts(), [("w3", false)]);
+    sim.message(&format!("/{trial}"), NOT_KEPT, not_kept(sim.now));
+    assert_eq!(sim.verdicts(), [("w4", false)]);
     assert_eq!(sim.state.live, "w1");
+}
+
+#[test]
+fn nothing_goes_back_to_code_that_failed() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"recovery": {"attempts": 1}}));
+    sim.ask("1");
+    sim.answer("/live");
+    sim.optimizer.config.child = "w2".into();
+    sim.feed(Input::Timer("nothing".into()));
+    for n in 0..9 {
+        if sim.state.live == "w2" {
+            sim.fault("live", "w2", &format!("e{n}"));
+        }
+    }
+    assert_eq!(sim.state.live, "w1");
+    sim.message("/live", NOT_KEPT, not_kept(sim.now + 9));
+    assert_eq!(sim.state.live, "w1");
+}
+
+#[test]
+fn a_rejected_trial_keeps_its_jobs_while_nobody_else_runs() {
+    let policy = json!({"samples": 9, "timeout_us": 100 * SECOND,
+        "recovery": {"attempts": 9, "failures": 0, "replacements": 0}});
+    let mut sim = Sim::new(&WORKER, "w1", policy);
+    sim.fault("live", "w1", "e");
+    assert_eq!(sim.state.group.members[LIVE].status, Status::GivenUp);
+    sim.propose("w2");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{trial}");
+    sim.ask("1");
+    assert_eq!(sim.count(&trial), 1);
+    sim.now += 101 * SECOND;
+    sim.feed(Input::Timer("nothing".into()));
+    assert_eq!(sim.verdicts(), [("w2", false)]);
+    let to_trial = |m: &&(String, String, Value)| m.0 == trial && m.1 == "worker.cancel";
+    assert_eq!(sim.sent.iter().filter(to_trial).count(), 0);
+    sim.answer(&trial);
+    let me = |m: &&(String, String, Value)| m.0 == "/me" && m.1 == "worker.done";
+    assert_eq!(sim.sent.iter().filter(me).count(), 1);
 }
 
 #[test]
