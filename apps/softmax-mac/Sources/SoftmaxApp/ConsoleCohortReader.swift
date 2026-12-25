@@ -101,7 +101,7 @@ final class ConsoleCohortReader {
         // It prints the token: nothing reads or keeps that output.
         let process = Self.command(tool, ["access", "login", Self.cogora])
         process.terminationHandler = { [weak self] ended in
-            Task { @MainActor in self?.loginEnded(ended) }
+            Task { @MainActor [weak self] in self?.loginEnded(ended) }
         }
         do { try process.run() } catch { return }
         login = process
