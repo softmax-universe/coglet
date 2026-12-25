@@ -210,8 +210,8 @@ final class ConsoleCohortReader {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             // Not 403: signing in again gives nobody a right they don't have.
             if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
-            guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
-            return page
+            guard status == 200, let answer = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
+            return answer
         }
     }
 
