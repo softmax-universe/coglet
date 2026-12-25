@@ -454,6 +454,20 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         replyHandler("ok", nil)
     }
 
+    /// Answered also while hidden: the page asks for its choices as it loads.
+    private func handleLayoutMessage(_ message: WKScriptMessage, origin: WKSecurityOrigin,
+                                     replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        guard let reply = layoutStore.handle(message.body) else {
+            replyHandler(nil, ConsoleOperatorFailure.malformed.rawValue)
+            return
+        }
+        replyHandler(reply, nil)
+    }
+
     func show() {
         let win = ensureWindow()
         SoftmaxWindowExclusionRegistry.shared.register(win)
