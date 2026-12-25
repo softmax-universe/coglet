@@ -203,8 +203,7 @@ final class ConsoleCohortReader {
         configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        var all: [ConsoleCohort.CloudCoglet] = [], cursor: String?
-        repeat {
+        return try await list { cursor in
             var request = URLRequest(url: page(after: cursor))
             request.setValue(token, forHTTPHeaderField: "cf-access-token")
             let (data, response) = try await session.data(for: request)
