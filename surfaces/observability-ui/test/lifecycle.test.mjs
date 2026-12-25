@@ -328,13 +328,16 @@ test('the Table button swaps map and table; a hidden map draws nothing and catch
     assert.equal(rootEl.classList.contains('table-view'), true);
     assert.ok(table.querySelectorAll('.tp-name').length > 0);
     const before = cards()[0];
-    ui.update(createDemoSnapshot());
+    const changed = createDemoSnapshot();
+    changed.root.status = 'error';
+    ui.update(changed);
     assert.equal(cards()[0], before, 'the map is not drawn again behind the table');
     assert.equal(ui.select('alpha.rcv'), true);
 
     btn.click();
     assert.equal(btn.textContent, 'Table');
     assert.notEqual(cards()[0], before);
+    assert.match(cards()[0].getAttribute('aria-label'), /status error$/, 'the map caught up');
     assert.equal(cards().find(c => c.dataset.nodeId === 'alpha.rcv').classList.contains('is-selected'), true,
       'what was chosen in the table is chosen on the map');
   } finally {
