@@ -217,7 +217,11 @@ export function createObservabilityUI(container, options = {}) {
       || (key === 'f' && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey);
     // The Find dialog is modal: its keys are not for the map behind it.
     const finding = panel.searchOpen();
-    if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
+    // Many layouts need Shift for +. Resize edges and the details keep their own keys.
+    const move = plain && (!e.shiftKey || e.key === '+') && !showsTable && !finding
+      && !e.target?.closest?.('.obs-edge') && !e.target?.closest?.('.obs-panel') && cameraKeys.get(e.key);
+    if (move) { if (move()) e.preventDefault(); }
+    else if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
     else if ((plain && e.key === '/') || findChord) {
       e.preventDefault(); find();
     } else if (e.key === 'Escape') {
