@@ -34,7 +34,7 @@ fn ordinary_state_packing_borrows_and_roundtrips_without_copying_payloads() {
     ));
     let mut after = before.clone();
     after["runtime"]["step"] = json!(1);
-    let (key, encoded) = encode(Some(&before), &after, MIN_DELTA).unwrap();
+    let (key, encoded) = encode(Some(&before), &after, MIN_DELTA, false).unwrap();
     assert_eq!(key, STAGED_KEY);
     assert!(coglet_types::encode_profile(&encoded).unwrap().len() < 1024);
     let dir = tempfile::tempdir().unwrap();
@@ -105,6 +105,7 @@ fn a_batch_of_admissions_takes_what_it_admits_once_per_change() {
     let path = dir.path().join("batch.wal");
     let mut store = super::super::DurableStore::open(&path).unwrap();
     store.min_delta = 1024;
+    store.chain = true;
     let mut sizes = Vec::new();
     for state in &states {
         store.commit(state, None).unwrap();
@@ -119,7 +120,7 @@ fn a_batch_of_admissions_takes_what_it_admits_once_per_change() {
 
     let files = &states[0]["runtime"]["files"];
     let record = json!({"input_files":files,"output_files":files,"boundary":changes});
-    let (key, delta) = super::super::snapshot::record_delta(&states[0], &record).unwrap();
+    let (key, delta) = super::super::snapshot::record_delta(&states[0], &record, true).unwrap();
     assert_eq!(key, super::super::snapshot::CHAINED_KEY);
     assert!(coglet_types::encode_profile(&delta).unwrap().len() < 100 * 2 * 1024);
 }
@@ -160,12 +161,24 @@ fn boundary_changes_come_back_from_either_basis() {
 #[test]
 fn a_single_change_is_written_as_before() {
     let (states, changes) = a_batch(1);
-    let (key, _) = encode(Some(&states[0]), &states[1], 1024).unwrap();
+    let (key, _) = encode(Some(&states[0]), &states[1], 1024, true).unwrap();
     assert_eq!(key, STAGED_KEY);
     let files = &states[0]["runtime"]["files"];
     let record = json!({"input_files":files,"output_files":files,"boundary":changes});
-    let (key, _) = super::super::snapshot::record_delta(&states[0], &record).unwrap();
+    let (key, _) = super::super::snapshot::record_delta(&states[0], &record, true).unwrap();
     assert_eq!(key, super::super::snapshot::KEY);
+
+    // So are several, unless the host says that all who read them can.
+    let (states, changes) = a_batch(3);
+    let record = json!({"input_files":files,"output_files":files,"boundary":changes});
+    for (chain, keys) in [
+        (false, (STAGED_KEY, super::super::snapshot::KEY)),
+        (true, (CHAINED_KEY, super::super::snapshot::CHAINED_KEY)),
+    ] {
+        let (state, _) = encode(Some(&states[2]), &states[3], 1024, chain).unwrap();
+        let (step, _) = super::super::snapshot::record_delta(&states[0], &record, chain).unwrap();
+        assert_eq!((state, step), keys);
+    }
 }
 
 #[test]
@@ -192,7 +205,7 @@ fn a_record_is_factored_exactly_as_the_difference_to_its_basis() {
         let basis = super::super::snapshot::record_basis(&state);
         let expected = compact_difference(&basis, &packed);
         assert_eq!(
-            super::super::snapshot::record_delta(&state, &record).unwrap(),
+            super::super::snapshot::record_delta(&state, &record, true).unwrap(),
             (
                 super::super::snapshot::KEY,
                 crate::profile_value(&expected, 1).unwrap()

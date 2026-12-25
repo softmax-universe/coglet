@@ -73,6 +73,8 @@ pub struct DurableStore {
     poisoned: bool,
     /// Frames store states and records of at least this size as deltas.
     pub(crate) min_delta: usize,
+    /// Whether such deltas may be v3, which older runtimes cannot read.
+    pub(crate) chain: bool,
     logs: Arc<crate::log_stream::LogStream>,
     /// Derived from the SAME WAL frame as each append. `(end, record index)`;
     /// never reconstructed from current files or sorted journal snapshots.
@@ -136,6 +138,7 @@ impl DurableStore {
             previous: self.previous.clone(),
             poisoned: false,
             min_delta: self.min_delta,
+            chain: self.chain,
             logs: self.logs.clone(),
             #[cfg(feature = "private-ownership-foundation")]
             private_log_records: self.private_log_records.clone(),
@@ -558,6 +561,7 @@ impl DurableStore {
             previous,
             poisoned: false,
             min_delta: state_delta::MIN_DELTA,
+            chain: false,
             logs: Arc::new(logs),
             #[cfg(feature = "private-ownership-foundation")]
             private_log_records: Arc::new(private_log_records),
@@ -624,7 +628,7 @@ impl DurableStore {
             // Every frame carries the activation marker; a non-empty delta
             // rides in the same atomic frame, all covered by the checksum.
             let (state_key, encoded_state) =
-                state_delta::encode(self.state.as_deref(), state, self.min_delta)?;
+                state_delta::encode(self.state.as_deref(), state, self.min_delta, self.chain)?;
             let mut map = vec![
                 (V::Text(state_key.into()), encoded_state),
                 (V::Text("journal".into()), V::Null),
@@ -637,8 +641,8 @@ impl DurableStore {
                 // Keep the historical layout for small records (including
                 // lightweight native trap diagnostics); factor large snapshots.
                 let size = crate::cbor_size(record)?;
-                let factored =
-                    (size >= self.min_delta).then(|| snapshot::record_delta(state, record));
+                let factored = (size >= self.min_delta)
+                    .then(|| snapshot::record_delta(state, record, self.chain));
                 match factored {
                     Some(Ok((key, delta))) => map.push((V::Text(key.into()), delta)),
                     // The delta's wrappers can exceed the profile depth where
@@ -717,7 +721,7 @@ impl DurableStore {
         }
         self.prepare_logs(state, delta)?;
         let (state_key, encoded_state) =
-            state_delta::encode(self.state.as_deref(), state, self.min_delta)?;
+            state_delta::encode(self.state.as_deref(), state, self.min_delta, self.chain)?;
         let mut map = vec![
             (V::Text(state_key.into()), encoded_state),
             (V::Text("journal".into()), V::Null),

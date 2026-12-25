@@ -16,7 +16,11 @@ pub(super) const KEY: &str = "journal_delta_v2";
 pub(super) const CHAINED_KEY: &str = "journal_delta_v3";
 
 /// The key of the frame it goes under, and the delta.
-pub(super) fn record_delta(state: &Value, record: &Value) -> Result<(&'static str, V)> {
+pub(super) fn record_delta(
+    state: &Value,
+    record: &Value,
+    chain: bool,
+) -> Result<(&'static str, V)> {
     // Recovery materializes the ABI record before validation. Reject over-budget
     // records before append, even when snapshot factoring makes the frame tiny.
     if crate::cbor_size(record)? > MAX_TRANSACTION {
@@ -25,7 +29,7 @@ pub(super) fn record_delta(state: &Value, record: &Value) -> Result<(&'static st
     let Some(fields) = record.as_object() else {
         return Ok((KEY, profile_value(&json!([record]), 1)?));
     };
-    let (key, against) = match state_delta::repeats(fields.get("boundary")) {
+    let (key, against) = match chain && state_delta::repeats(fields.get("boundary")) {
         true => (CHAINED_KEY, Basis::Chain),
         false => (KEY, Basis::Files),
     };

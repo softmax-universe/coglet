@@ -106,7 +106,8 @@ pub(super) const STAGED_KEY: &str = "state_delta_v2";
 
 // v3 also factors each boundary change against the change before it to the same
 // file. A batch of n admissions is n changes to the inbox, and in v2 each of them
-// repeats what all earlier ones appended. Written only where it says less.
+// repeats what all earlier ones appended. Written only where
+// it says less, and only if the host allows it.
 pub(super) const CHAINED_KEY: &str = "state_delta_v3";
 
 /// What the before/after of a boundary change is a difference to.
@@ -231,6 +232,7 @@ pub(super) fn encode(
     before: Option<&Value>,
     after: &Value,
     min_delta: usize,
+    chain: bool,
 ) -> Result<(&'static str, coglet_types::Value)> {
     // Retain the full materialized-state budget and profile/depth validation,
     // even when the physical frame is small. Deltas are not a budget escape.
@@ -243,9 +245,11 @@ pub(super) fn encode(
     {
         let staged = before.get("staged_boundary").is_some_and(Value::is_object)
             || after.get("staged_boundary").is_some_and(Value::is_object);
-        let chained = [before, after]
-            .iter()
-            .any(|state| CHANGES.iter().any(|at| repeats(state.pointer(at))));
+        let states = [before, after];
+        let chained = chain
+            && states
+                .iter()
+                .any(|state| CHANGES.iter().any(|at| repeats(state.pointer(at))));
         let (key, against) = match chained {
             true => (CHAINED_KEY, Basis::Chain),
             false => (STAGED_KEY, Basis::Files),

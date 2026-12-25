@@ -258,6 +258,7 @@ fn steps_of_a_small_guest_do_not_store_its_code_again() {
     let path = dir.path().join("state.wal");
     let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
     service.store_deltas_from(16 * 1024);
+    service.chain_boundary_changes();
     let start = std::fs::metadata(&path).unwrap().len();
     for step in 0..16u64 {
         let mut event = setup["inputs"]["events"][0].clone();
@@ -274,7 +275,10 @@ fn steps_of_a_small_guest_do_not_store_its_code_again() {
     let records = service.records().to_vec();
     // A detached step commits through this writer and then keeps it.
     #[cfg(feature = "native-engine")]
-    assert_eq!(service.store.detach_writer().unwrap().min_delta, 16 * 1024);
+    {
+        let writer = service.store.detach_writer().unwrap();
+        assert_eq!((writer.min_delta, writer.chain), (16 * 1024, true));
+    }
     drop(service);
     let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
     assert_eq!(serde_json::to_value(&reopened.state).unwrap(), state);
