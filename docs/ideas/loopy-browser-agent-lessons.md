@@ -154,4 +154,11 @@ relax them for setup convenience.
 - Item 5: `browser::episode` stores `FrameRef {frame_id, sha256, mime, size}` and
   refuses any inline pixel payload (closed schema plus a size bound). Pixel
   retention stays a separate owner policy; this adds no retention.
+- Companion health criterion (unchecked): `browser_health_revoked_credential_degraded_before_task`
+  (`cargo test --locked -p coglet-hub --test browser_health`) shows the library
+  reporting a revoked credential as degraded, with a fixture probe and dependency
+  statuses supplied by the test. Nothing in `coglet-hub/src` calls
+  `browser_health` outside its own module, and no real authenticated probe
+  implements `AuthenticatedRouteProbe` there, so the companion does not report
+  this yet.
 - Item 4 (hosted placement) remains open, so the status stays `in-progress`.
