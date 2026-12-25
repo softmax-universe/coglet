@@ -38,7 +38,8 @@ physical-effect exactly-once proof in an ambiguous dispatch window.
 Part 1 ships the standalone ordered, fail-closed intercept module and reference
 budget/allowlist interceptors, qualified by `cargo test --locked -p coglet-runtime --test intercept_pipeline`.
 The opt-in `gateway.intercept` hub setting (`budget`, `observe`) attaches the budget
-interceptor to the gateway worker's `llm.complete`/`llm.chat` dispatch, keeping the
+interceptor to the gateway worker's `llm.complete` dispatch (and `llm.chat`, which the
+test does not cover), keeping the
 decision records in `llm-gateway.db`; absent leaves dispatch unchanged. Qualified on
 Linux by `cargo test --locked -p coglet-hub --lib intercept_`. `adapter.act` and
 `manage.patch` are still not attached.
