@@ -37,7 +37,12 @@ physical-effect exactly-once proof in an ambiguous dispatch window.
 
 Part 1 ships the standalone ordered, fail-closed intercept module and reference
 budget/allowlist interceptors, qualified by `cargo test --locked -p coglet-runtime --test intercept_pipeline`.
-It does not yet attach the module to production dispatch.
+The opt-in `gateway.intercept` hub setting (`budget`, `observe`) attaches the budget
+interceptor to the gateway worker's `llm.complete` dispatch (and `llm.chat`, which the
+test does not cover), keeping the
+decision records in `llm-gateway.db`; absent leaves dispatch unchanged. Qualified on
+Linux by `cargo test --locked -p coglet-hub --lib intercept_`. `adapter.act` and
+`manage.patch` are still not attached.
 
 Part 3 is **partially** shipped: `crates/coglet-worker-control/src/egress.rs` is the
 host-side policy and audit contract, qualified by
@@ -87,6 +92,6 @@ before start. Acceptance 3 therefore stays open until that executor hook lands
 
 ## Acceptance Criteria
 
-- [x] **Router intercept test** (shipped module: `crates/coglet-runtime/src/intercept.rs`, `cargo test --locked -p coglet-runtime --test intercept_pipeline`): The standalone Router/Adapter-boundary pipeline denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace. Production dispatch integration remains outside this slice.
+- [x] **Router intercept test** (shipped module: `crates/coglet-runtime/src/intercept.rs`, `cargo test --locked -p coglet-runtime --test intercept_pipeline`): The standalone Router/Adapter-boundary pipeline denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace. The gateway worker attaches only the budget interceptor, opt-in; see Shipped scope.
 - [x] **Crash-injection conformance test:** Killing and restarting the runtime at arbitrary `llm.complete` and `action.outcome` boundaries on a multi-step reference coglet reproduces the uninterrupted run's exact final `/data` state hash, call sequence, and zero duplicate adapter side effects using only the journal and `/data` tree.
 - [ ] **Zero-NIC hosted egress check** (open: host-side allowlist/audit/credential-refusal contract shipped in `coglet-worker-control::egress`; the no-NIC launch and proxy wiring in the CAOS executor remain): A hosted CAOS cold-path build/tool worker runs with no guest NIC and zero raw credentials in env/filesystem, reaching only operator-allowlisted hosts through the host-side egress proxy and failing closed on any other destination.
