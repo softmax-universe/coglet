@@ -703,9 +703,16 @@ export function createCanvas(rootEl, instId, callbacks) {
       }
       const picked = new Set(hits.filter(id => !hits.some(other => other !== id && belongsTo(model, other, id))));
       if (picked.size) { selectedIds = picked; syncSelection(); }
+    } else if (!prev.moved && prev.redrawn && prev.nodeId) {
+      // An update replaced the pressed card, so the browser's click reaches no card: select it here.
+      if (e.type !== 'pointercancel' && e.target.closest?.('.node-box')?.dataset.nodeId === prev.nodeId) {
+        if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(prev.nodeId);
+        else selectSingle(prev.nodeId);
+      }
     } else if (!prev.moved && (e.target === svg || e.target === viewport)) {
       clearSelection();
     }
+    if (prev.fitOwed && showsWhole) fitWholePicture(false);
   };
   viewport.addEventListener('click', (e) => {
     if (suppressClick) { e.stopPropagation(); suppressClick = false; }
