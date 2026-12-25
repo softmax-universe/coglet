@@ -377,7 +377,26 @@ impl<E: Engine> Graph<E> {
             stopped: false,
             #[cfg(feature = "native-engine")]
             _dir: None,
-        })
+        };
+        graph.start()?;
+        Ok(graph)
+    }
+
+    /// Gives each ready member its first step.
+    fn start(&mut self) -> Result<()> {
+        /// A first step only takes the timer, so there is nothing to call.
+        struct Nobody;
+        impl Host for Nobody {
+            fn call(&mut self, _: &str, _: &str, _: Value, _: Reply) {}
+        }
+        for n in 0..self.slots.len() {
+            let slot = &mut self.slots[n];
+            if slot.timer.take().is_some() {
+                slot.service.queue_due_timers(self.now)?;
+                self.step(n, &mut Nobody)?;
+            }
+        }
+        Ok(())
     }
 
     /// Queues a message from the embedding program.
