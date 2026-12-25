@@ -298,7 +298,9 @@ fn drive(
     let config = surface_config(S, C, 100_000_000).unwrap();
     let surface = Surface::open(config, &env.path("surface"), backend.clone()).unwrap();
     let kill = surface.kill_switch();
-    discovered(&backend, 2);
+    if !env.fake.slow.load(Ordering::SeqCst) {
+        discovered(&backend, 2);
+    }
     let mut link = SocketConnection::connect(&socket, uid, surface, 0).unwrap();
     let started = Instant::now();
     let mut settled: Option<Instant> = None;
