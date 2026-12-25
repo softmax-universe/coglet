@@ -75,6 +75,9 @@ final class ConsoleLayoutTests: XCTestCase {
         let pressed = try await secondPage.evaluateJavaScript(
             "[...document.querySelectorAll('.tp-shape button')].find(b => b.textContent === 'List').getAttribute('aria-pressed')")
         XCTAssertEqual(pressed as? String, "true")
+        let sorted = try await secondPage.evaluateJavaScript(
+            "document.querySelector('.tp-head [data-sort=\"word\"]').parentElement.getAttribute('aria-sort')")
+        XCTAssertEqual(sorted as? String, "ascending")
     }
 
     private func makeController(_ defaults: UserDefaults, frameName: String) -> ConsoleWindowController {
