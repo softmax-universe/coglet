@@ -366,6 +366,64 @@ test('with `overview` the console opens as a table, and a new scope drops the ch
   }
 });
 
+test('the table keeps the sort column and direction for the next start', () => {
+  const storage = new Map();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) },
+    configurable: true,
+  });
+  const coglet = (id, busySeconds) => ({ id, label: id, kind: 'coglet', status: 'running', stats: { at: 1000, steps: 1, busySeconds } });
+  const snapshot = { scope: 's', root: { id: 'root', label: 'root', kind: 'group', status: 'idle', children: [coglet('a', 2), coglet('b', 1)] } };
+  /** A new start with what is in storage; `act` gets the table. */
+  const start = (act) => {
+    const env = mount({ overview: true });
+    try {
+      env.ui.update(snapshot);
+      const table = env.rootEl.querySelector('.obs-table');
+      const head = table.querySelector('.tp-head'), grid = table.querySelector('.tp-grid');
+      act({
+        sorted: () => head.children.filter(c => c.getAttribute('aria-sort') !== 'none')
+          .map(c => `${c.children[0].dataset.sort} ${c.getAttribute('aria-sort')}`),
+        click: key => head.dispatchEvent(new StubEvent('click', { target: head.querySelector(`[data-sort="${key}"]`) })),
+        press: key => grid.dispatchEvent(new StubEvent('keydown', { key })),
+        names: () => table.querySelectorAll('.tp-name').map(n => n.textContent),
+      });
+    } finally {
+      env.ui.destroy();
+      env.restore();
+    }
+  };
+  const saved = () => storage.get('coglet-console-sort');
+  try {
+    start(({ sorted, click, press }) => {
+      assert.deepEqual(sorted(), ['busy descending']);
+      assert.equal(saved(), undefined, 'the default is not a choice');
+      click('word');
+      assert.equal(saved(), 'word up');
+      press('r');
+      assert.equal(saved(), 'word down');
+      press('>');
+      assert.equal(saved(), 'name up');
+      press('<');
+      assert.equal(saved(), 'word up');
+      click('name');
+      click('name');
+      assert.equal(saved(), 'name down');
+    });
+    start(({ sorted, names }) => {
+      assert.deepEqual(sorted(), ['name descending']);
+      assert.deepEqual(names().slice(-2), ['b', 'a']);
+    });
+    for (const damaged of ['', 'name', 'gone up', 'name sideways', 'name up more', '{"sort":"name"}']) {
+      storage.set('coglet-console-sort', damaged);
+      start(({ sorted }) => assert.deepEqual(sorted(), ['busy descending'], `kept: ${damaged}`));
+    }
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage;
+  }
+});
+
 test('a connected peer opens alone on the map and in the table; + still adds it', () => {
   const seen = [];
   const env = mount({ onSelectionChange: ids => seen.push(ids) });
