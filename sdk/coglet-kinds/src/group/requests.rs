@@ -30,9 +30,29 @@ pub(super) struct Request {
     /// How often its member has heard it once more.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) repeats: u32,
-    /// Path and id of the member it was taken from, if that one may still work on it.
+    /// Whether a member ever heard of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) told: bool,
+    /// How often it went from one coglet to another. It has another id at each of them, so
+    /// that a late answer of an earlier one ends nothing, also if it comes back there.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) moves: u32,
+    /// Path and id of the member it was taken from, which may still work on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) had: Option<(String, String)>,
+}
+
+/// The request a member means, if that is still the one it was told about.
+pub(super) fn meant(requests: &BTreeMap<u64, Request>, id: &str) -> Option<u64> {
+    let key = id.split('.').next()?.parse().ok()?;
+    requests.get(&key).filter(|r| r.name(key) == id)?;
+    Some(key)
+}
+
+/// Whether that coglet is still a member that can hear something.
+fn runs(members: &BTreeMap<String, Member>, (_, coglet): &(String, String)) -> bool {
+    let up = |m: &Member| matches!(m.status, Status::Up | Status::Starting);
+    members.values().any(|m| m.coglet == *coglet && up(m))
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -43,13 +63,22 @@ impl Request {
     pub(super) fn is_with(&self, name: &str) -> bool {
         self.member.as_ref().is_some_and(|(n, _)| n == name)
     }
+    /// What members call it.
+    pub(super) fn name(&self, key: u64) -> String {
+        match self.moves {
+            0 => key.to_string(),
+            n => format!("{key}.{n}"),
+        }
+    }
     /// Sends it to a member, with all that was said about it since.
     fn give(&self, key: u64, path: &str, cx: &mut Cx) {
         let mut body = self.body.clone();
-        body["id"] = key.to_string().into();
+        body["id"] = self.name(key).into();
         cx.send(path, &self.kind, body);
         for (kind, body) in &self.follows {
-            cx.send(path, kind, body.clone());
+            let mut body = body.clone();
+            body["id"] = self.name(key).into();
+            cx.send(path, kind, body);
         }
     }
     pub(super) fn bytes(&self) -> usize {
@@ -62,9 +91,12 @@ impl State {
     /// Has the requests this member got since then handed out once more. A member
     /// that still works on one ignores the repetition.
     pub(crate) fn repeat(&mut self, name: &str, since: u64) {
+        let member = self.members.get(name);
+        let had = member.map(|m| (m.path.clone(), m.coglet.clone()));
         for r in self.requests.values_mut() {
             if r.is_with(name) && r.given_at >= since {
                 r.member = None;
+                r.had.clone_from(&had);
                 r.again = false;
                 r.heard = false;
                 r.repeats = 0;
@@ -148,18 +180,22 @@ impl<P: Policy> Group<P> {
             request.member = Some((candidates[i].name.into(), member.have.clone()));
             request.attempts += 1;
             request.given_at = cx.now;
-            // Two of them must not work on it.
-            let had = request.had.take().filter(|(_, id)| *id != member.coglet);
-            if let Some((path, _)) = had {
-                self.cancel(*key, &path, true, cx);
+            let had = request.had.take();
+            if had.as_ref().is_none_or(|(_, id)| *id != member.coglet) {
+                // Two of them must not work on it.
+                if let Some((path, _)) = had.filter(|had| runs(&state.members, had)) {
+                    self.cancel(&request.name(*key), &path, true, cx);
+                }
+                request.moves += u32::from(request.told || request.attempts > 1);
             }
+            request.told = true;
             request.give(*key, &member.path, cx);
         }
     }
 
     /// Has a member end a request that is no longer its own.
-    fn cancel(&self, key: u64, path: &str, moved: bool, cx: &mut Cx) {
-        if let Some((kind, body)) = self.contract.cancel(&key.to_string(), moved) {
+    pub(super) fn cancel(&self, id: &str, path: &str, moved: bool, cx: &mut Cx) {
+        if let Some((kind, body)) = self.contract.cancel(id, moved) {
             cx.send(path, kind, body);
         }
     }
@@ -213,9 +249,7 @@ impl<P: Policy> Group<P> {
                 request.again = false;
                 request.heard = false;
                 request.repeats = 0;
-                request.had = member
-                    .filter(|m| matches!(m.status, Status::Up | Status::Starting))
-                    .map(|m| (m.path.clone(), m.coglet.clone()));
+                request.had = member.map(|m| (m.path.clone(), m.coglet.clone()));
                 if member.is_none_or(|m| m.have == code) {
                     served.push(Served {
                         code,
@@ -235,8 +269,8 @@ impl<P: Policy> Group<P> {
             };
             let (kind, body) = self.contract.failed(&request.id, failure);
             cx.send(&request.from, kind, body);
-            if let Some((path, _)) = &request.had {
-                self.cancel(*key, path, false, cx);
+            if let Some((path, _)) = request.had.as_ref().filter(|had| runs(members, had)) {
+                self.cancel(&request.name(*key), path, false, cx);
             }
             false
         });

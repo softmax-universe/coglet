@@ -53,7 +53,13 @@ impl Lane {
             result: Ok(info),
         })
     }
-    fn say(&mut self, id: &str, path: &str, kind: &str, body: Value) -> Sent {
+    fn say(&mut self, id: &str, path: &str, kind: &str, mut body: Value) -> Sent {
+        // Members name a job as it was told to them last.
+        let job = body["about"]["job"].as_str().and_then(|n| n.parse().ok());
+        let request = job.and_then(|key: u64| Some((key, self.state.requests.get(&key)?)));
+        if let Some((key, request)) = request.filter(|(_, r)| r.is_with(id)) {
+            body["about"]["job"] = request.name(key).into();
+        }
         self.feed(Input::Message(Message {
             from: path.into(),
             from_id: id.into(),
@@ -200,7 +206,9 @@ fn an_exception_about_waiting_work_is_not_answered_yet() {
     lane.job("1");
     // It was taken back and nobody can have it now. The member may get it again, and
     // would give it up if it heard that the job is not its own.
-    lane.state.requests.get_mut(&0).unwrap().member = None;
+    let request = lane.state.requests.get_mut(&0).unwrap();
+    request.member = None;
+    request.had = Some(("/a".into(), "a".into()));
     for member in lane.state.members.values_mut() {
         member.status = Status::Starting;
     }

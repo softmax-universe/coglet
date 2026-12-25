@@ -26,7 +26,7 @@ use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
 mod raise;
 use raise::Raised;
 mod requests;
-use requests::Request;
+use requests::{Request, meant};
 mod policy;
 pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
@@ -275,8 +275,9 @@ impl<P: Policy> Group<P> {
                     self.look(state, &name, cx);
                     if self.contract.role(&kind) == Some(Role::Feed) {
                         state.items.push((kind, body));
-                    } else if let Some(key) =
-                        body["id"].as_str().and_then(|id| id.parse::<u64>().ok())
+                    } else if let Some(key) = body["id"]
+                        .as_str()
+                        .and_then(|id| meant(&state.requests, id))
                     {
                         self.take_back(state, |k, r| k == key && r.is_with(&name), cx);
                     }
@@ -376,8 +377,11 @@ impl<P: Policy> Group<P> {
             }
         }
         if EXCEPTION.role(&m.kind).is_some() {
-            let about = m.body["about"]["job"].as_str().and_then(|n| n.parse().ok());
-            let request = about.and_then(|n: u64| state.requests.get_mut(&n));
+            // With a caller it is about a job of somebody below.
+            let about = m.body["about"]["job"].as_str();
+            let about = about.filter(|_| m.body["caller"].is_null());
+            let about = about.and_then(|id| meant(&state.requests, id));
+            let request = about.and_then(|key| state.requests.get_mut(&key));
             let member = state.members.iter().find(|(_, x)| x.path == m.from);
             if let (Some(r), Some((name, _))) = (request, member)
                 && r.is_with(name)
@@ -405,7 +409,7 @@ impl<P: Policy> Group<P> {
                 }
                 return;
             }
-            let key = id.parse::<u64>().unwrap_or(u64::MAX);
+            let key = meant(&state.requests, &id).unwrap_or(u64::MAX);
             let request = state
                 .requests
                 .get(&key)
@@ -422,6 +426,10 @@ impl<P: Policy> Group<P> {
             }
             if role == Some(Role::Close) {
                 let request = state.requests.remove(&key).expect("found above");
+                if request.repeats > 0 {
+                    // It may hear of it once more only now, and would begin anew.
+                    self.cancel(&id, &m.from, true, cx);
+                }
                 let code = request.member.map(|(_, code)| code);
                 if let Some(code) = code.filter(|code| *code == member.have) {
                     state.served.push(Served {
@@ -469,6 +477,8 @@ impl<P: Policy> Group<P> {
                     again: false,
                     heard: false,
                     repeats: 0,
+                    told: false,
+                    moves: 0,
                     had: None,
                 };
                 state.requests.insert(state.next, request);
@@ -477,7 +487,7 @@ impl<P: Policy> Group<P> {
             (Some(Role::Open), Some(_)) => {}
             (Some(Role::Follow), Some((key, request))) => {
                 let mut body = m.body;
-                body["id"] = key.to_string().into();
+                body["id"] = request.name(*key).into();
                 if let Some((name, _)) = &request.member {
                     cx.send(&state.members[name].path, &m.kind, body.clone());
                 }

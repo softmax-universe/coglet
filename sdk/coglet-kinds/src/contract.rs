@@ -122,7 +122,7 @@ impl Contract {
         matches!(self.name, "store" | "aggregator" | "interface")
     }
     /// The message that has a coglet end a request before it is done, for the contracts
-    /// that have one. `moved` says that another member has it now.
+    /// that have one. `moved` says that it is no longer that of this coglet.
     pub fn cancel(&self, id: &str, moved: bool) -> Option<(&'static str, Value)> {
         let mut body = json!({"id": id});
         if moved {
@@ -203,8 +203,8 @@ pub enum Worker {
     #[serde(rename = "worker.cancel")]
     Cancel {
         id: String,
-        /// Another member has it now. What both would use, such as a session that
-        /// belongs to the job, stays as it is. The job is answered all the same, as
+        /// It is no job of this member any more: another one has it, or it is answered. What both would use, such as a session that
+        /// belongs to the job, stays as it is. The job is answered all the same if it is open, as
         /// whoever stands in between may wait for that.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         moved: bool,
