@@ -30,9 +30,9 @@ final class ConsoleCohortReader {
                     let (hub, programs) = await Self.offMain { (root.flatMap(Self.readHub), Self.readPrograms(excluding: own)) }
                     guard !Task.isCancelled, let self else { return }
                     var next = self.cohort
-                    next.macRead = true
                     next.hub = hub
                     next.programs = programs
+                    next.macRead = true
                     self.cohort = next
                 }
                 try? await Task.sleep(for: .seconds(2))
