@@ -15,7 +15,8 @@ class FakeNode {
     };
   }
   set className(v) { String(v).split(/\s+/).filter(Boolean).forEach(c => this.classList.add(c)); }
-  setAttribute(k, v) { if (k === 'class') this.className = v; }
+  setAttribute(k, v) { (this.attrs ??= new Map()).set(k, String(v)); if (k === 'class') this.className = v; }
+  getAttribute(k) { return this.attrs?.get(k) ?? null; }
   append(...kids) { for (const k of kids) if (typeof k !== 'string') { k.parentNode = this; this.children.push(k); } }
   replaceChildren(...kids) { this.children = []; this.append(...kids); }
   remove() {}
