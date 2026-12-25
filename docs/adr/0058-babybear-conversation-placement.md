@@ -37,7 +37,7 @@ daemon's `operator.sock`. That daemon has no path to the runtime WAL where
 `messaging.*` is admitted. Line numbers below refer to `main` at `ac9f616331f1`.
 
 - `messaging.` is a reserved private kind
-  ([catalog.rs:15-27](../../crates/coglet-runtime/src/catalog.rs)).
+  ([catalog.rs:15-27](../../crates/coglet-extension-catalog/src/catalog.rs)).
 - It is admitted only through the runtime receiver from a live surface session,
   after `provision_private_owner` binds one source to one owner coglet
   ([private-store-ingress.md](../../crates/coglet-runtime/private-store-ingress.md),

@@ -47,7 +47,7 @@ runtime.
 The surface emits an event such as `grounding.answer` with the payload above. A
 digest-pinned extension catalog declares it
 ([catalog contract:111-126](../../crates/coglet-runtime/trusted-extension-catalog.md);
-`grounding` is not a [reserved namespace](../../crates/coglet-runtime/src/trusted_catalog.rs)).
+`grounding` is not a [reserved namespace](../../crates/coglet-extension-catalog/src/trusted_catalog.rs)).
 The App subscribes and holds the grant. The runtime already checks the source and
 grant epoch, schema, grant lease and source sequence
 ([surface_events.rs:135-175](../../crates/coglet-runtime/src/execution/surface_events.rs)).
@@ -80,7 +80,7 @@ checks it again ([grounding.rs:117-136](../../coglets/face/src/grounding.rs)).
   [intent catalog](../../spec/catalogs/intent.catalog.v2.json) is also installed:
   that declares `intent.report` as an event with the Work report shape, not
   Face's, and a composed set rejects a duplicate operation name
-  ([trusted_catalog.rs:130-134](../../crates/coglet-runtime/src/trusted_catalog.rs)).
+  ([trusted_catalog.rs:144-148](../../crates/coglet-extension-catalog/src/trusted_catalog.rs)).
   There the App must use another action name. With either name a host must still
   turn the dispatched action into an `intent.report` event for Face from
   `mission_source`, because an emitted action does not reach another coglet by

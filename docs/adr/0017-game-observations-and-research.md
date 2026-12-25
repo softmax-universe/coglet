@@ -28,7 +28,7 @@ as `configure` or `open_panel` authorizes its native effect.
 
 At tag `v0.0.0-rc1` and main `523ab21`, `cogletd` compiles in only
 `spec/capabilities/bindings.json`
-(`crates/coglet-runtime/src/catalog.rs`). Capabilities admission, events,
+(`crates/coglet-extension-catalog/src/catalog.rs`). Capabilities admission, events,
 reads and action results reject every operation outside that file
 (`surface_authority.rs`, `surface_events.rs`, `surface_reads.rs`,
 `dispatch.rs`). `catalog::uri` hard-codes
