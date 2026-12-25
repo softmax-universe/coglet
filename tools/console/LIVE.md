@@ -48,9 +48,8 @@ personal loopback server as a multi-user service. Requests still require the exa
 is enabled, and the CSP forbids third-party scripts/connections. The viewer accepts only a private,
 owner-held regular export, refuses final symlinks and special files, caps it at 2 MiB, and rejects stale
 exports after eight seconds. Failure clears details, topology and provenance, then retries. No SQLite
-or WAL is opened by the viewer. If a publication fails (a write error, or an export over 2 MiB), the
-router keeps serving and the publisher tries again on the next tick; meanwhile the old export ages out
-rather than masquerading as a live connection.
+or WAL is opened by the viewer. If the optional publisher fails, the router can keep serving; its old
+export ages out rather than masquerading as a live connection.
 
 ## Explicit manage log inspection
 
