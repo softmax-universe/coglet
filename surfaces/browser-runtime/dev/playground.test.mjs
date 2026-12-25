@@ -626,7 +626,8 @@ await check("it fits a phone, and works with the keyboard", async () => {
     await eve.page.setViewportSize(size);
     const covered = () => eve.page.evaluate(() => {
       const top = Math.min(...[...document.querySelectorAll(".picture")].map((e) => e.getBoundingClientRect().top));
-      return document.querySelector("#title p").getBoundingClientRect().bottom - top;
+      const text = [...document.querySelectorAll("#title p")].filter((e) => e.offsetHeight);
+      return text.length ? text[0].getBoundingClientRect().bottom - top : NaN;
     });
     assert.ok(await covered() <= 0, `the pictures cover ${await covered()} pixels of the text at ${size.width} x ${size.height}`);
     if (size.height === 659) await eve.picture("7-short");
