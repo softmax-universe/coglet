@@ -412,8 +412,8 @@ export function createCanvas(rootEl, instId, callbacks) {
     const [id] = selectedIds;
     const n = model.nodes.get(id); // a paused table can select a card the map does not have yet
     if (selectedIds.size !== 1 || !n) return;
-    // Cards in a compact container are drawn from 225% on; cards deeper in a top container only when zoomed in
-    // enough to take the pointer.
+    // Cards in a compact container are drawn from 225% on; cards deeper in a top container once its insides show,
+    // as for the marquee.
     const compact = !!model.nodes.get(n.parentId)?._lod2Container;
     let top = n;
     while (top.depth > 1 && model.nodes.has(top.parentId)) top = model.nodes.get(top.parentId);
