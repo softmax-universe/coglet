@@ -252,7 +252,8 @@ extension ConsoleCohort {
             } else {
                 node["cogletType"] = "directory"
                 node["status"] = "idle"
-                node["subtitle"] = folder.count == 1 ? "1 coglet" : "\(folder.count) coglets"
+                // Of a cut list, a folder may hold more than these.
+                node["subtitle"] = (folder.count == 1 ? "1 coglet" : "\(folder.count) coglets") + (cloudHasMore ? " shown" : "")
                 node["description"] = folder.path
             }
             return node
