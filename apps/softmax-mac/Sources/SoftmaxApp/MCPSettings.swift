@@ -148,8 +148,6 @@ final class MCPSettingsOwner: ObservableObject {
                 guard generation == current else { return }
                 startup.emit(.failed)
                 fail("Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.")
-                // A person who cancels authentication has declined; nothing is broken.
-                if (error as? LAError)?.code == .userCancel { failure = nil }
             }
         }
     }
