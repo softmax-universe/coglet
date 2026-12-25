@@ -72,6 +72,7 @@ function targetNode(t, at) {
     subtitle: `${t.connected ? 'connected' : 'disconnected'} · ${tokens === null ? '— tok/m' : `${tokens} tok/m`}`,
     description: st ? `step ${st.step ?? '—'} · pending ${st.pending ?? '—'}` : 'No fresh health report',
     load: tokens === null ? null : { tokensPerMin: tokens, runsPerMin: null, maxTokens: Math.max(35000, tokens), maxRuns: 60 },
+    stats: waiting === null ? null : { at, waiting },
     telemetry: {
       metrics: [singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens)],
       events,
