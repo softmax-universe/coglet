@@ -106,6 +106,18 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testRejectedCredentialStaysInBrowserWorkStatusAfterRetirement() {
+        let owner = BrowserWorkSettingsOwner(shell: ShellModel(testing: true), session: RealtimeVoiceSession(
+            manager: RealtimeSessionManager(preferred: .text, tokens: BrowserPreviewTokens())))
+        owner.startFinished(.refused, route: "openai", epoch: UUID())
+        XCTAssertFalse(owner.status.contains("credential_rejected"))
+        owner.startFinished(.credentialRejected, route: "openai", epoch: UUID())
+        XCTAssertTrue(owner.status.contains("credential_rejected: the openai provider"), owner.status)
+        owner.retire()
+        XCTAssertTrue(owner.status.contains("credential_rejected"), owner.status)
+    }
+
+    @MainActor
     func testConsoleSnapshotBuilderProducesValidJSONWithoutInitializingLazySubsystems() throws {
         let model = ShellModel(testing: true)
         XCTAssertFalse(model.browserBridgeActive)

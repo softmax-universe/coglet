@@ -161,4 +161,8 @@ relax them for setup convenience.
   `browser_health` outside its own module, and no real authenticated probe
   implements `AuthenticatedRouteProbe` there, so the companion does not report
   this yet.
+- A browser session start refused with HTTP 401 or 403 now shows
+  `credential_rejected` and the provider route in the Mac app's browser-work
+  status. It reports a failed start, not idle health, so the criterion stays
+  unchecked.
 - Item 4 (hosted placement) remains open, so the status stays `in-progress`.

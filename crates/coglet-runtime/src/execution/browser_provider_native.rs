@@ -26,6 +26,14 @@ const GEMINI: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.gener
 fn failure() -> io::Error {
     io::Error::other("provider connection unavailable")
 }
+#[derive(Debug)]
+struct CredentialRejected;
+impl std::fmt::Display for CredentialRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("provider credential rejected")
+    }
+}
+impl std::error::Error for CredentialRejected {}
 fn atom(s: &str) -> bool {
     (1..=256).contains(&s.len())
         && s.bytes()
@@ -144,6 +152,13 @@ impl NativeBrowserProviderConnection {
             session,
         )
     }
+    /// True only when the provider answered the upgrade with HTTP 401 or 403.
+    /// Other refusals and transport errors stay one indistinct failure.
+    pub fn credential_rejected(error: &io::Error) -> bool {
+        error
+            .get_ref()
+            .is_some_and(|e| e.is::<CredentialRejected>())
+    }
     fn connect(
         provider: &str,
         host: &str,
@@ -173,7 +188,13 @@ impl NativeBrowserProviderConnection {
             socket,
             Arc::new(config),
         )
-        .map_err(|_| failure())
+        .map_err(|e| {
+            if Self::credential_rejected(&e) {
+                e
+            } else {
+                failure()
+            }
+        })
     }
     fn upgrade(
         provider: &str,
@@ -440,7 +461,15 @@ fn credential(token: &str) -> bool {
 fn check_upgrade(bytes: &[u8], key: &str) -> io::Result<()> {
     let header = std::str::from_utf8(bytes).map_err(|_| failure())?;
     let mut lines = header.split("\r\n");
-    if lines.next() != Some("HTTP/1.1 101 Switching Protocols") {
+    let status = lines.next().ok_or_else(failure)?;
+    if status != "HTTP/1.1 101 Switching Protocols" {
+        let mut parts = status.split(' ');
+        if parts.next() == Some("HTTP/1.1") && matches!(parts.next(), Some("401" | "403")) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                CredentialRejected,
+            ));
+        }
         return Err(failure());
     }
     let mut accept = None;
@@ -663,3 +692,6 @@ impl Drop for NativeBrowserProviderWriter<'_> {
         }
     }
 }
+#[cfg(test)]
+#[path = "../browser_provider_upgrade_tests.rs"]
+mod upgrade_tests;

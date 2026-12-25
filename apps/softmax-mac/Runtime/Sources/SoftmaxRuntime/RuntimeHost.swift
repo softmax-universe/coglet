@@ -251,9 +251,11 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// that SAME incarnation in the callback. This is not enrollment, consent,
     /// or adoption of an existing provider socket. Ordinary start() still refuses
     /// browser-work installations until the app selects this installed mode.
+    @discardableResult
     public func startInstalledBrowser(configURL: URL, browserDirectory: URL, receiverConfigURL: URL? = nil, bootstrap: RuntimeBrowserBootstrap,
-                                      attach: @MainActor (BrowserSurfaceMailbox) throws -> Void) async {
-        guard !busy, !isTerminating, state != .running else { return }
+                                      attach: @MainActor (BrowserSurfaceMailbox) throws -> Void) async
+        -> RuntimeBrowserStartResult {
+        guard !busy, !isTerminating, state != .running else { return .refused }
         busy = true; defer { busy = false }
         generation &+= 1; let expected = generation
         do {
@@ -273,9 +275,12 @@ private final class HelperExitRelay: @unchecked Sendable {
                     guard let self else { return }; await self.poll()
                 }
             }
+            return .started
         } catch {
             detachAppSurface(); try? await executor.stop()
             if !isTerminating, generation == expected { fail(HostFailure("Installed browser startup refused")) }
+            // Reported even if the child's exit notice advanced the generation first.
+            return error is RuntimeBrowserCredentialRejected ? .credentialRejected : .refused
         }
     }
     /// Native selection Stop must fence even while startup is suspended on the executor.

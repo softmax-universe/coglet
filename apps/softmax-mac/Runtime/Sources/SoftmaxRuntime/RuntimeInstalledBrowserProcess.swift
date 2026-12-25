@@ -82,6 +82,11 @@ struct RuntimeRetainedIdentity {
     }
 }
 
+/// The original host reported that the provider refused the session credential.
+struct RuntimeBrowserCredentialRejected: Swift.Error {}
+
+public enum RuntimeBrowserStartResult: Sendable { case started, refused, credentialRejected }
+
 /// Bootstrap goes only to the original child's anonymous descriptor, never argv,
 /// environment, a file or diagnostics. It cannot adopt a Foundation connection.
 public struct RuntimeBrowserBootstrap: Encodable, Sendable {
@@ -174,8 +179,9 @@ struct RuntimeInstalledBrowserClock: Decodable {
     let continuous_us: UInt64
 
     static func startupClock(_ line: Data, receiverPending: inout Bool) throws -> Self? {
-        if receiverPending, let fields = try? JSONSerialization.jsonObject(with: line) as? [String: String],
-           fields.count == 2, fields["device"] != nil, fields["hub"] != nil {
+        let fields = try? JSONSerialization.jsonObject(with: line) as? [String: String]
+        if fields == ["stage": "credential_rejected"] { throw RuntimeBrowserCredentialRejected() }
+        if receiverPending, let fields, fields.count == 2, fields["device"] != nil, fields["hub"] != nil {
             receiverPending = false
             return nil
         }
@@ -273,10 +279,14 @@ final class RuntimeInstalledBrowserProcess {
         var receiverPending = true
         while true {
             let now = try runtimeContinuousMicros()
-            guard now >= start, now - start < lifetime, child.isAlive else { throw HostFailure("Original browser startup expired") }
+            guard now >= start, now - start < lifetime else { throw HostFailure("Original browser startup expired") }
             var byte: UInt8 = 0
             let n = try runtimeControlRead(fd, into: &byte, count: 1)
-            if n == 0 { usleep(1000); continue }
+            if n == 0 {
+                // Liveness only when drained: a refusing host exits right after its record.
+                guard child.isAlive else { throw HostFailure("Original browser startup expired") }
+                usleep(1000); continue
+            }
             if byte == 10 {
                 if let clock = try RuntimeInstalledBrowserClock.startupClock(line, receiverPending: &receiverPending) { return clock }
                 line.removeAll(keepingCapacity: true)

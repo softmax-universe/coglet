@@ -223,6 +223,7 @@ impl Bootstrap {
     }
     fn connect(self) -> Result<NativeBrowserProviderConnection> {
         // Never stringify provider errors or retain/log the credential record.
+        // A rejected credential adds one fixed startup record for the parent.
         match self.provider.as_str() {
             "openai" => NativeBrowserProviderConnection::connect_openai(
                 &self.token,
@@ -232,7 +233,12 @@ impl Bootstrap {
             "gemini" => NativeBrowserProviderConnection::connect_gemini(&self.token, &self.session),
             _ => unreachable!(),
         }
-        .map_err(|_| denied())
+        .map_err(|error| {
+            if NativeBrowserProviderConnection::credential_rejected(&error) {
+                println!("{}", serde_json::json!({"stage":"credential_rejected"}));
+            }
+            denied()
+        })
     }
 }
 fn read_bootstrap(fd: RawFd, until: Instant) -> Result<Bootstrap> {

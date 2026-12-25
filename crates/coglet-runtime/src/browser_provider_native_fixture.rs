@@ -22,14 +22,8 @@ pub(crate) struct Peer {
     pub start: mpsc::Sender<bool>,
     pub done: thread::JoinHandle<Vec<u8>>,
 }
-pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
-    pair_with_ingress_wait(provider, Duration::from_secs(10))
-}
-
-pub(crate) fn pair_with_ingress_wait(
-    provider: &str,
-    ingress_wait: Duration,
-) -> (NativeBrowserProviderConnection, Peer) {
+/// One ephemeral self-signed localhost pair.
+pub(crate) fn tls_configs() -> (rustls::ServerConfig, ClientConfig) {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
     std::fs::write(p.join("openssl.cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=v3\n[dn]\n[v3]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n").unwrap();
@@ -87,6 +81,17 @@ pub(crate) fn pair_with_ingress_wait(
         .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
+    (server, client)
+}
+pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
+    pair_with_ingress_wait(provider, Duration::from_secs(10))
+}
+
+pub(crate) fn pair_with_ingress_wait(
+    provider: &str,
+    ingress_wait: Duration,
+) -> (NativeBrowserProviderConnection, Peer) {
+    let (server, client) = tls_configs();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     // Pin the receive window before SYN negotiation. Native autotuning can keep
     // accepting tiny writes after a large write has returned WouldBlock; an
