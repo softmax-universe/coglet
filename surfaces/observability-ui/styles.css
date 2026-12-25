@@ -585,6 +585,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding: 7px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line);
 }
+.telemetry-bar .obs-pill-group:last-child { margin-left: auto; } /* on the right, also alone */
 .telemetry-bar .obs-pill-group button { font: 10.5px var(--mono); padding: 3px 7px; }
 .sp-body { flex: 1; overflow-y: auto; padding: 12px 14px 18px; }
 .sp-section { margin-bottom: 14px; }
@@ -700,7 +701,7 @@ dialog.obs-search .obs-search-item[aria-selected="true"] { border-color: var(--m
 .obs-search-note:not(:empty) { padding-top: 8px; }
 /* Opt-in inspector tabs and host interactions stay container-scoped. */
 .obs-root .inspector-tabs { margin: 8px 16px; flex-shrink: 0; }
-.obs-root .telemetry-bar[hidden] { display: none; }
+.obs-root .telemetry-bar[hidden], .obs-root .telemetry-bar [hidden] { display: none; }
 .obs-root .patch-diff, .obs-root .memories-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .obs-root .send-event { width: 100%; }
 .obs-root .send-event form, .obs-root .memories-panel form { display: grid; gap: 6px; margin: 8px 0; }

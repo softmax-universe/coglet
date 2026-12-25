@@ -420,7 +420,7 @@ test('observed deliveries surface as payload-free signal events in the Events li
   // A coglet with no observations shows the explicit empty state, not fabricated rows.
   env.node(C_FAULT).click();
   assert.equal(env.panel().querySelectorAll('.event-row').length, 0);
-  assert.match(env.panel().textContent, /No matching events\./);
+  assert.match(env.panel().textContent, /No events reported\./);
 }));
 
 // ---- 4. Table / selection / multi-select --------------------------------------------------
