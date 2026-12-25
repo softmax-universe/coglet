@@ -534,7 +534,6 @@ for (const flushed of [true, false]) {
       assert.ok(Math.abs(to.y - (from.y + 50 / z)) < 1e-6, `${id}.y`);
     }
     assert.equal(next.nodes.get('alpha.mgr').x, freshModel().nodes.get('alpha.mgr').x);
-    assert.ok(orig);
     assert.equal(viewport.captured.size, 0);
   }));
 }
