@@ -55,6 +55,11 @@ final class ConsoleLayoutTests: XCTestCase {
         try await waitUntil("choice saved") {
             first.layoutStore.values["coglet-console-table"] == "list"
         }
+        _ = try await firstPage.evaluateJavaScript(
+            "document.querySelector('.tp-head [data-sort=\"word\"]').click(); true")
+        try await waitUntil("sort saved") {
+            first.layoutStore.values["coglet-console-sort"] == "word up"
+        }
         let screen = try XCTUnwrap(NSScreen.main).visibleFrame
         first.window?.setFrame(NSRect(x: screen.minX + 20, y: screen.minY + 20, width: 800, height: 580), display: true)
         let frame = try XCTUnwrap(first.window?.frame)
