@@ -169,13 +169,10 @@ export function renderDescriptors(descriptors, node, options = {}) {
       const status = el('span', { role: 'status' });
       const key = dispatchKey('action', node, d.id);
       if (enabled) hostPending(options, key, button);
-      button.addEventListener('click', async () => {
-        if (!enabled) return;
-        await dispatchHost(options, key, button, async () => {
-          try { await options.onViewAction(node.address, d.id); status.textContent = 'Action completed'; }
-          catch { status.textContent = 'Action failed'; }
-        });
-      });
+      button.addEventListener('click', () => enabled && dispatchHost(options, key, button, async () => {
+        try { await options.onViewAction(node.address, d.id); status.textContent = 'Action completed'; }
+        catch { status.textContent = 'Action failed'; }
+      }));
       section.append(button, status);
     }
     wrap.append(section);
@@ -473,10 +470,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   function renderMetrics(telemetry) {
     const sec = headed(`Metrics (last ${state.timeRange.toUpperCase()})`, [el('span', { class: 'ev-ts' }, 'coglet.metrics')]);
-    if (!telemetry.metrics.length) {
-      sec.append(el('div', { class: 'obs-empty' }, 'No metrics reported.'));
-      return sec;
-    }
+    if (!telemetry.metrics.length) { sec.append(el('div', { class: 'obs-empty' }, 'No metrics reported.')); return sec; }
 
     if (state.metricMode === 'sparklines') {
       const grid = el('div', { class: 'metric-grid' });
@@ -551,11 +545,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   }
 
   function renderEvents(telemetry) {
-    if (!telemetry.events.length) {
-      const sec = headed('Events (0)');
-      sec.append(el('div', { class: 'obs-empty' }, 'No events reported.'));
-      return sec;
-    }
+    if (!telemetry.events.length) { const sec = headed('Events (0)'); sec.append(el('div', { class: 'obs-empty' }, 'No events reported.')); return sec; }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
     for (const [k, lbl] of filters) {
@@ -584,10 +574,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   function renderLogs(telemetry) {
     const sec = headed('Logs');
-    if (!telemetry.logs.length) {
-      sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.'));
-      return sec;
-    }
+    if (!telemetry.logs.length) { sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.')); return sec; }
     const row = el('div', { class: 'log-filter-row' });
     const inp = el('input', { type: 'search', class: 'log-filter-input', placeholder: 'Filter logs…', value: state.logQuery });
     const warnBtn = el('button', { type: 'button', class: `btn-outline${state.logWarnOnly ? ' active' : ''}` }, 'WARN only');
@@ -749,19 +736,15 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const status = el('span', { role: 'status' });
       const key = dispatchKey('join', node, session.id);
       hostPending(options, key, button);
-      button.addEventListener('click', async () => {
-        await dispatchHost(options, key, button, async () => {
-          try { await options.onJoinSession(node.address, session.id); status.textContent = 'Session joined'; }
-          catch { status.textContent = 'Join session failed'; }
-        });
-      });
+      button.addEventListener('click', () => dispatchHost(options, key, button, async () => {
+        try { await options.onJoinSession(node.address, session.id); status.textContent = 'Session joined'; }
+        catch { status.textContent = 'Join session failed'; }
+      }));
       actionsEl.append(button, status);
     }
   }
 
-  function rerender() {
-    if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
-  }
+  function rerender() { if (state.lastModel) render(state.lastModel, state.lastSelectedIds); }
 
   /** Everything of the model that the panel shows, but the reported numbers (see updateNumbers). The places on the map are not. Null if a host's section can't be compared. */
   function contentOf(model, selectedIds) {
@@ -991,11 +974,8 @@ function interactiveGraph(pts, color, unit, onHover) {
   if (nums.length >= 2) {
     const lo = Math.min(...nums), hi = Math.max(...nums), span = hi - lo || 1;
     let d = '';
-    const coords = pts.map((p, i) => p.v === null ? null : ({
-      x: 12 + (i / Math.max(1, pts.length - 1)) * 316,
-      y: 116 - ((p.v - lo) / span) * 96,
-      pt: p,
-    }));
+    const coords = pts.map((p, i) => p.v === null ? null
+      : ({ x: 12 + (i / Math.max(1, pts.length - 1)) * 316, y: 116 - ((p.v - lo) / span) * 96, pt: p }));
     coords.forEach((c, i) => { if (c) d += `${d && coords[i - 1] ? 'L' : 'M'}${c.x.toFixed(1)} ${c.y.toFixed(1)}`; });
     svg.append(sEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 2 }));
     const cross = sEl('line', { x1: 0, y1: 8, x2: 0, y2: 122, stroke: 'var(--dim)', 'stroke-dasharray': '3 3', display: 'none' });
