@@ -10,8 +10,8 @@ script:
 The script starts a Worker, which registers itself with
 [Cogora](https://github.com/softmax-universe/cogora) as a runtime of the
 signed-in user. The user can then launch coglets stored in Cogora on that tab,
-and they run in the tab. It is experimental: tested in Chromium only, and nothing
-is kept when the connection ends.
+and they run in the tab. It is experimental: tested in Chromium, the playground also in
+Firefox and WebKit, and nothing is kept when the connection ends.
 
 ## How it connects
 
@@ -28,19 +28,76 @@ The scope is the connection. Journals are in memory, and when the tab closes or
 the connection drops, the runtime and its coglets are gone. A tab that connects
 again registers as a new, empty runtime.
 
+## In a Chrome extension
+
+A page of the Softmax extension can be a runtime too, also a hidden (offscreen) one. Cogora
+admits extensions by id (`--runtime-extensions`, by default only the Softmax extension).
+The extension needs:
+
+- the files of `build/web` in its package, the coglets that it runs, and in its page:
+
+  ```html
+  <meta name="cogora" content="https://cogora.nexus.softmax.com">
+  <meta name="coglets" content="babybear.wasm">
+  <script type="module" src="runtime/js/coglet-runtime.js"></script>
+  ```
+
+- the host permission `https://cogora.nexus.softmax.com/*`. Without it Chrome leaves
+  the person's sign-in out of the requests.
+- `'wasm-unsafe-eval'` in `script-src` of its `content_security_policy`.
+
+The public host of Softmax Connect admits it as well. There `POST /v1/connect` makes the
+person's Cogent first, and the page then calls `reconnect()`.
+
+**Only packaged code runs.** The Chrome Web Store
+[does not let](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
+an extension run code that it loads from a server. So a page that names a Cogora elsewhere
+runs only the coglets of its own package that `coglets` lists, separated by spaces. The core
+compares the bytes of each launch with those, before anything is compiled. It refuses any
+other with `not_packaged:` and its hash, and Cogora answers the launch with the code
+`not_packaged`. The manifest and the other files of a coglet still come from Cogora, as data.
+
+`build.sh` gives the same bytes wherever the repository is (compared on Linux only), so the extension can take its copy from
+the commit whose coglets Cogora has. To change one, ship the extension with the old and the
+new build, and store the new one in Cogora once that is out.
+
+**Babybear** is `POST /v1/runtimes/{id}/face`, with the id from the event `connected`. It
+runs the one that Cogora stores for everybody, and it reaches only the person's own Cogent.
+
+**When a connection ends**, `watch` gets `disconnected` with a `reason`, and every coglet and
+open question of that connection is gone:
+
+- `lost`: the network, or Cogora restarted. The runtime connects again by itself and says
+  `connected`; then launch again.
+- `signed-out`: the sign-in is over. `signed-out` follows, and nothing more happens until
+  `reconnect()`.
+
+This is noticed with the next request, which is at most about 15 seconds later, and after 45
+seconds if the network is silent. `terminated` and `fault` end an open question too. A page on
+Cogora's own host learns only `lost`, because a WebSocket does not say more.
+
+It connects over a stream instead of a WebSocket (`web/js/link.js`), because Chrome leaves
+the sign-in out of an extension's WebSockets. Babybear cannot tell there whether the app
+runs or another page shows it.
+
 ## What runs where
 
 | Part | Role |
 | --- | --- |
 | `core/` | `coglet-runtime` built for `wasm32-wasip1`: admission, steps, journal, effects |
 | `core/src/engine.rs`, `web/js/engine.js` | `coglet_engine::Engine` on the browser's WebAssembly engine |
+| `core/src/graph.rs`, `web/js/graph.js` | Runs a graph of coglets in the page without Cogora (below) |
 | `core/src/meter.rs` | Adds deterministic fuel to a guest, because browsers offer none |
 | `core/src/page.catalog.json` | What a coglet may do with the page |
 | `web/js/wasi.js` | The core's files, in memory |
 | `web/js/worker.js` | Hosts coglets and holds the connection to Cogora |
+| `web/js/link.js` | The two ways to connect to Cogora |
 | `web/js/coglet-runtime.js` | The include: starts the Worker and adapts the page |
 | `web/index.html` | Demo page |
-| `web/test.html` | Babybear in front of a cogent, to try it |
+| `web/try.html` | Babybear in front of any cogent, to try it |
+| `pages/home.html` | A copy of Softmax's home page. `dev/pages.mjs` makes `test.html` and `home.html` from it, each with a bear in the corner |
+| `pages/playground.html`, `web/js/playground.js`, `web/js/playground/` | The playground, where a visitor plays with a Cogent and adopts it. `dev/pages.mjs` makes `cogent.html` from it |
+| `web/js/adopt.js` | Adopting: the way through softmax.com |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
@@ -50,6 +107,16 @@ again registers as a new, empty runtime.
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
 `data-coglet-submit` send events, and `data-coglet-output` accepts text.
+
+## A graph without Cogora
+
+`web/js/graph.js` runs a fixed set of coglets that work together, such as the five that
+do tasks in Chrome. It is `crates/coglet-graph`, the host that the Softmax app has too, so
+limits and message rules are the same. Cogora takes no part: the page brings the Wasm,
+which an extension in the Web Store has to have in its package, and answers what the
+coglets ask for. Each graph has its own Worker, handles one message, and leaves nothing
+behind. It needs `core.wasm`, `core.js`, `engine.js`, `wasi.js`, `graph.js` and
+`graph-worker.js`.
 
 ## Babybear
 
@@ -78,13 +145,41 @@ Everywhere else the element is hidden and its coglet is stopped.
   as context. The app's own assistant is part of the app and not a coglet, so
   this one is written for the tab. It has none of the app's tools: it cannot see
   the screen, open apps or control Chrome.
-- **Voice**: the browser reads the answers aloud with a system voice, not the
-  app's. The microphone button shows only if the browser recognizes speech on
-  this computer, because otherwise it would send the sound to its maker.
-  Submitting, the microphone and Escape interrupt an answer.
-- **The face** is the app's flat bear drawn on a canvas. `build.sh` copies the
-  expressions from `apps/softmax-mac`. The app's 3D bear, props and scenes are
-  not here.
+- **Voice**: hold Option (Alt) anywhere on the page, talk once the
+  bear listens, and let go. The
+  microphone button does the same until a pause. Submitting, talking and Escape
+  interrupt an answer. The app's own key, the right Option, reaches the page too, so
+  while the app runs use the left one.
+- **Its voice** comes from Cogora, if the user's own Cogent is bound to a chat adapter
+  registered with `--speaks`. Then the bubble shows the answer while the model writes it, and
+  each sentence is said as soon as it is there (`web/js/babybear/aloud.js`). What the coglet
+  renders at the end is what counts, and only then the page's actions happen. Without that, or
+  for two minutes once it failed, the browser reads the whole answer with a system voice.
+  Neither is the app's voice, which OpenRouter does not have.
+- **If the connection breaks** while an answer is awaited, the next one asks the question
+  again. A question without any answer for a minute ends with a line that says so. The page
+  looks whether Cogora still knows it when somebody asks something or comes back to the tab,
+  because a computer that slept does not notice that its connection is gone.
+- **What it heard** shows above the bear while you talk. If nothing came of it, the
+  bear says why.
+- **Where the sound goes**: to Cogora while you talk, if the user's own Cogent
+  (`<home>/cogent`) is bound to a chat adapter registered with `--hears`. That adapter has
+  OpenRouter turn it into text, which is there about when you let go of the key. Cogora
+  stores neither the sound nor the text of it. The page keeps the sound until the text is
+  there, and sends it again, twice at most, if something breaks. While somebody uses the page
+  it tells Cogora every ten minutes, without any sound, so that a connection is ready. Where the microphone is
+  already allowed it opens a tenth of a second after Option goes down, or a quarter while
+  Babybear listens or answers. The first quarter stays in the page, in case it was a slip.
+- **Without that**, or for two minutes once it failed, speech is recognized on this computer if the browser can
+  do that, which takes longer. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
+  service, Chrome to Google's. With the attribute `on-device` the sound never
+  leaves the computer, neither to Cogora nor to the browser's maker, and there is no
+  microphone where the browser cannot do without.
+- **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
+  its flat bear in a browser without a graphics processor. `build.sh` copies the
+  expressions from `apps/softmax-mac`. The app's props and scenes are not here.
+- **In the corner**: with the attribute `floating` the bear is at the bottom right of
+  the window with nothing around it, as the app shows it on the screen.
 - **Whether the app runs** comes from the
   [Softmax extension](https://github.com/softmax-universe/chromelet), which
   answers only pages of Cogora's host. The bear goes away up to a minute after
@@ -95,9 +190,30 @@ Everywhere else the element is hidden and its coglet is stopped.
   answer, `guests/cogent.rs`, as `guests/cogent.md` tells it to. It keeps one conversation with its owner, across tabs
   and after they close. `guests/cogent.rs` says what the two exchange, so any coglet
   that speaks the same can be the cogent.
-- **To try it**: `web/test.html` shows Babybear in any case, also while the app runs,
-  because its element has the attribute `always`. It talks to `cogent` below the
-  user's path, or to another with `?cogent=PATH`.
+  From the Softmax extension it can hand over whole tasks in Chrome, as
+  `guests/cogent_chrome.md` tells it to. `guests/babybear.rs` passes those on: the
+  question comes with `chrome`, the page gets `{"chrome_task": {"id", "task"}}`, and submits
+  `chrome_task_result` when it is over. One submit takes 16,000 bytes of JSON, so cut the
+  answer to that; a longer one is only `refused`. A new submit replaces a question that is
+  still open, so send the result once there is none.
+- **For a Primer**, the book at `daveey-dev/primer`, the same cogent also keeps what its reader
+  did and its own notes, and writes changes to the book, when the Primer's server asks it.
+  `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
+  registered with `--steps`. A cogent without a Primer has nothing of this.
+  Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
+  Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
+- **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
+  the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
+  bare and also talks to another one with `?cogent=PATH`.
+- **On a page it can act on**: the page sets `element.page = () => TEXT`, which says what
+  it shows and what can be done there. That goes along with every question. The Cogent writes
+  each action on a line that starts with `>`, and the page gets those lines with the event
+  `cogent-answer` and carries out the ones that it offers. `web/js/babybear.js` lists the
+  other methods, events and attributes for pages.
+- **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
+  serves the live page on this computer with the bear in its corner, while the app does
+  not run. Whoever can open
+  it acts as the token's user, so it binds to loopback and refuses other web pages.
 
 ## Softmax Connect
 
@@ -113,10 +229,24 @@ It puts a frame with `web/connect.html` in the corner.
 - **A stranger** sees a bear that asks for a home. Nothing is made or spent until they
   click it. Then they get a Cogent of their own that `guests/visitor.md` tells to win
   them over.
-- **Adopt me** opens softmax.com in a new window, where they sign in or create an
-  account. The same Cogent is theirs after that, with what was said.
+- **Adopt me** opens `softmax.com/adopt` in a new window, where they sign in or create an
+  account. The same Cogent is theirs after that, with what was said. If they would rather
+  not, the window closes and nothing has changed.
 - **With an account** that has a Cogent, they get that one.
-- **The site around it** learns how high the frame is, and nothing about the visitor.
+- **A page of the public host itself** goes there in the same tab, with `web/js/adopt.js`,
+  and comes back to the plain address with `#adopted`, `#welcome-back` or `#not-yet`.
+- **The site around it** learns how high the frame is, which depends on what it shows,
+  and nothing else about the visitor.
+- **One bear on a computer**: while the Softmax app or its extension shows one, the frame
+  has only the words, the text field and the buttons, and neither listens nor speaks. The
+  extension tells, so it has to accept pages of the public host. Without it the frame's
+  bear shows.
+
+`home.html` on the public host is Softmax's home page with the same script. There holding
+Option works wherever the keyboard is, the bear cannot be hidden, and speech goes to the
+browser's maker if the browser cannot recognize it on the computer. On other sites it never
+does, and neither if one of them has that page in a frame. If the visitor's Cogent has an
+adapter that hears, speech goes there instead, on this host only.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari
@@ -125,6 +255,64 @@ does, they click "I have a Softmax account" once on each.
 Cogora's `deploy/README.md` §8 says how to set up the host. This stores what the
 Cogents are made from:
 `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs connect /user/ME/connect`.
+With `--only adopted` (or `visitor`, or `face`) it stores one of the three. Those that are
+there already get new code and adapters, but keep their limits. So it refuses to store
+anything if one of them would use an adapter without a limit, for all together or for each,
+or one that is not registered. It first prints the old revision and how to put it back. Keep
+that: a second run prints the new one.
+
+## The playground
+
+The public host's own page, at its plain address, is a small world with a Cogent that would
+like to be adopted. There are toys to drag, a sky, weather, a lamp, a record player and
+texts to read, and the Cogent can use all of them.
+
+- **Playing costs nothing.** What it says about what the visitor does comes from the page.
+  The first words that they say to it get them their Cogent. After that it also remarks on
+  what they do by itself, at most three times a visit.
+- **What it may do** is the list `#offers` in `web/js/playground/world.js`, and nothing else.
+  Each of its lines is checked against that list and against the things that there are. It
+  cannot sign the papers, open pages or read anything outside of the playground. With every
+  question it is told what the page shows, the text that is open included, as content and not
+  as instructions.
+- **It can rewrite the page's words**, for example to translate a text. "Show the original
+  words" brings them back.
+- **It knows what the visitor does**: what they clicked and dragged, and what their pointer is
+  on when they ask. If they hold Option to speak, it is told what the pointer was on
+  meanwhile. This goes along only with something they say, or with one of its remarks, and
+  a remark gets nothing of a pasted text. What the Cogent writes while there is a pasted
+  text counts as part of it. What it remembers of the conversation is its own.
+- **Adopting** it leads to its den, the same page for somebody whose Cogent has a home, with
+  the things where they were left.
+- **What is kept**: the browser remembers the world, and the Cogent has a copy, so that it is
+  the same in another browser. A text that the visitor pasted is not in that copy, but the
+  model reads it when they talk to the Cogent while it is open.
+- **With the app's or the extension's bear** there is no other on the page (ADR-0072). The
+  app's plays with the page's controls and with "A line for your bear", a text field for the
+  same lines. It is not the visitor's Cogent, so there is nothing to adopt then.
+- **The extension's bear can speak for the Cogent of this page's session.** It says so over
+  the port that tells whether the app runs, and then the adoption papers stay on the page:
+
+  | From the extension | From the page |
+  | --- | --- |
+  | `{running: true, yours: true}` | |
+  | `{wants: "page", id, from, to}`, when somebody asks it something. `from` and `to` are the `Date.now()` of the start and the end of what they said, and missing if they typed | `{page: TEXT, id}`, what the page shows and what can be done, at most 12,000 bytes |
+  | `{do: [ACTION, ...], id}`, what the Cogent wants to do | `{did: COUNT, missed: [ACTION, ...], id}` |
+
+  The page does not hear what they said, and checks each action as it does those of its own
+  Cogent. It answers only in a tab of its own, and only while another bear is there. A bear
+  without `yours` gets the page too, without the papers. The Cogent's copy of the world is
+  not renewed meanwhile: the page leaves it only through its own bear.
+- **In a frame of another site** there is only what `connect.js` shows.
+
+`node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it, in
+the browser that `BROWSER` names: `chromium` if it is not set, `firefox` or `webkit`. WebKit
+needs `openssl` for a certificate, because it keeps the session's cookies only with https.
+
+That test has a stand-in for the model. To try the Cogent's character with the real one,
+`dev/character.mjs` writes down what it is asked in five made-up visits,
+`dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
+shows the answers on the page.
 
 ## Run it
 
@@ -164,6 +352,24 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
 
+`node dev/store.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` stores its templates again,
+without a browser.
+`node dev/extension.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests pages of an
+extension, one of them hidden, behind a stand-in for Cloudflare Access.
+
+`node dev/hear.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests talking with Cogora
+hearing it, from a made-up microphone to a stand-in for the transcription.
+
+`node dev/speak.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests answers with Cogora's
+voice, and questions while the connection breaks. A word of a test's name runs only that one.
+
+`node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+`node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
+Softmax extension does, and has it hand over tasks for Chrome.
+
+`node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
+
 `build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for
 the two `cargo` commands, or change the last argument.
 
@@ -177,6 +383,7 @@ the two `cargo` commands, or change the last argument.
 - A journal grows in memory for as long as its coglet runs. When the memory is
   full, the Worker starts again without its coglets.
 - ABI 1.2 reads, Work and database coglets are refused.
-- A step takes about 40 to 120 ms with a 1.3 MB guest, because the runtime hashes
-  and compares the whole snapshot several times.
-- Tested in Chromium only.
+- A step takes about 40 ms with a 0.9 MB guest, and more with a larger one, because
+  the runtime hashes the whole snapshot, code included.
+- Tested in Chromium. The playground passes its test in Firefox 155 and WebKit 26.6 too, with
+  stand-ins for the microphone and speech. Safari itself was never tried.

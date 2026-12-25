@@ -27,8 +27,8 @@ fn worker(reply: &str, crash_on: &str) -> Code {
     code(worker_wasm(), "worker", "worker.json", behaviour)
 }
 fn config(child: &str, judge: Option<&str>) -> Value {
-    json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss",
-        "policy": {"samples": 3, "share": 500, "slowdown": 100_000}})
+    json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss", "raise_to": "/boss",
+        "policy": {"samples": 3, "before": 3, "share": 500, "slowdown": 100_000, "margin": 0, "certainty": 0}})
 }
 fn optimizer(child: &str, judge: Option<&str>) -> Code {
     let config = config(child, judge);
@@ -84,8 +84,10 @@ fn live(host: &Host) -> Value {
 fn better_code_is_promoted_and_worse_code_is_not() {
     for restarts in [false, true] {
         let scores = json!({"reply": "", "crash_on": null, "scores": {"one": 500, "two": 900}});
+        let mut o1 = optimizer("w1", Some("/judge"));
+        o1.files["optimizer.json"]["policy"]["certainty"] = json!(3000);
         let (mut host, _) = lane([
-            ("o1", optimizer("w1", Some("/judge"))),
+            ("o1", o1),
             ("w1", worker("one", "never")),
             ("w2", worker("two", "never")),
             ("j1", code(worker_wasm(), "judge", "worker.json", scores)),
@@ -180,7 +182,7 @@ fn a_proposal_can_heal_code_that_was_given_up() {
         "worker.job",
         json!({"id": "x", "spec": "job"}),
     );
-    host.until(|h| h.outside.iter().any(|m| m.1 == "group.gave_up"));
+    host.until(|h| h.outside.iter().any(|m| m.1 == "exception.raised"));
     propose(&mut host, "w2");
     // The request that was lost waits for the live coglet; new ones need not.
     assert_eq!(jobs(&mut host, "a", 3, "job")[2]["ok"]["by"], "two");
@@ -279,7 +281,11 @@ fn optimizer_and_group_bring_each_other_back() {
         jobs(&mut host, "a", 1, "job");
         let group = host.create("/lane/live", "g1", None);
         host.give(&lane, &group);
-        let guarded = |h: &Host| h.state("/lane/live")["members"]["(guarded)"].clone();
+        let guarded = |h: &Host| {
+            let guarded = &h.state("/lane/live")["guarded"];
+            let first = guarded.as_object().and_then(|g| g.values().next());
+            first.cloned().unwrap_or_default()
+        };
         host.until(|h| guarded(h)["good"] == "o1");
 
         host.set_code(&lane, "o2");

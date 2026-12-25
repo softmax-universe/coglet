@@ -367,8 +367,18 @@ async fn run_and_check(
     }
     let initial = env.call(step.clone()).await;
     if held {
-        assert_eq!(initial["error"]["code"], "unavailable", "{initial}");
-        assert!(initial.get("result").is_none());
+        // Either this request or the handler's retry driver runs the queued
+        // step first. The identical retry always finds the attempt already
+        // held, which is what the request sees when the driver won. Both must
+        // answer alike, return no result, and leave publication held below.
+        let latched = std::fs::read(env.config.kill_switch.as_ref().unwrap()).unwrap();
+        assert_eq!(latched, b"{\"latched\":true}", "{initial}");
+        let found_held = env.call(step.clone()).await;
+        for reply in [&initial, &found_held] {
+            assert_eq!(reply["error"]["code"], "unavailable", "{reply}");
+            assert_eq!(reply["error"]["retryable"], true, "{reply}");
+            assert!(reply.get("result").is_none());
+        }
     } else {
         assert_eq!(initial["type"], "reply", "{initial}");
     }

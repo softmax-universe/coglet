@@ -223,6 +223,10 @@
         {
           "op": "literal",
           "value": "phone"
+        },
+        {
+          "op": "literal",
+          "value": "ring"
         }
       ]
     },

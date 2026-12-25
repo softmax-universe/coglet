@@ -42,25 +42,25 @@ targets:
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.json
+      - path: ../../spec/catalogs/mcp.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+      - path: ../../spec/catalogs/mcp.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.json
+      - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.sha256
+      - path: ../../spec/catalogs/screen.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.json
+      - path: ../../spec/catalogs/browser.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.sha256
+      - path: ../../spec/catalogs/browser.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.json
+      - path: ../../spec/catalogs/macos.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.sha256
+      - path: ../../spec/catalogs/macos.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.json
+      - path: ../../spec/catalogs/overlay.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+      - path: ../../spec/catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
     dependencies:
       - package: SoftmaxCore
@@ -125,7 +125,7 @@ targets:
           set -euo pipefail
           DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
           mkdir -p "$DST"
-          for f in index.mjs model.mjs canvas.mjs routing.mjs tree.mjs panel.mjs styles.css; do
+          for f in index.mjs model.mjs canvas.mjs routing.mjs rows.mjs table.mjs panel.mjs styles.css; do
             cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
           done
         inputFiles:
@@ -134,7 +134,8 @@ targets:
           - $(SRCROOT)/../../surfaces/observability-ui/canvas.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/panel.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/routing.mjs
-          - $(SRCROOT)/../../surfaces/observability-ui/tree.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/rows.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/table.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/styles.css
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/index.mjs
@@ -142,7 +143,8 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/canvas.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/panel.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/routing.mjs
-          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/tree.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/rows.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/table.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/styles.css
     settings:
       base:
@@ -172,25 +174,25 @@ targets:
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.json
+      - path: ../../spec/catalogs/mcp.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+      - path: ../../spec/catalogs/mcp.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.json
+      - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/screen.catalog.v1.sha256
+      - path: ../../spec/catalogs/screen.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.json
+      - path: ../../spec/catalogs/browser.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/browser.catalog.v1.sha256
+      - path: ../../spec/catalogs/browser.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.json
+      - path: ../../spec/catalogs/macos.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/macos.catalog.v1.sha256
+      - path: ../../spec/catalogs/macos.catalog.v1.sha256
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.json
+      - path: ../../spec/catalogs/overlay.catalog.v1.json
         buildPhase: resources
-      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+      - path: ../../spec/catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
       - path: Tests/AppProofFixtures
     settings:

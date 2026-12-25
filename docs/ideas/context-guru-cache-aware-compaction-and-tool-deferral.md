@@ -47,10 +47,28 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 - `sdk/memory/src/context/trim.rs`: the pure, integer-only `conservative` trimming ladder (`trim_conservative` / `trim_conservative_after`). It collapses exact-duplicate and superseded tool outputs to fixed stub lines, never touches the newest `keep_recent`, pinned, or warm-prefix (`PrefixController` cut) entries, and is idempotent. Its canonical rendering is byte-identical across re-runs, so the SHA-256 state hash is replay-equal (`sdk/memory/tests/trim.rs`).
 - `sdk/memory/src/context/trim.rs` also has an opt-in search-result folding rule (default off): for tools listed in `TrimConfig::fold_tools`, an older entry whose non-empty `TrimEntry::result_ids` set is a subset of a later same-tool entry's `result_ids` is replaced by the fixed stub `[trimmed folded into #<id>]` (`TrimReason::Folded`). Partial overlaps, empty id sets, other tools, and the newest `keep_recent`, pinned, or warm-prefix entries are never folded; with `fold_tools` empty the outcome is unchanged. It stays idempotent and replay-equal (`sdk/memory/tests/trim.rs`).
 - Offline `observe` comparison: `sdk/memory/examples/trim_replay.rs` ([usage](../../sdk/memory/examples/trim_replay.md)) runs one caller-exported tool-output trace against several named `TrimConfig` candidates and reports bytes before and after, trimmed ids by reason and the canonical rendering, without applying a trim (`sdk/memory/tests/trim_replay_cli.rs`). It does not export traces from `coglet run`.
-- Still open: wiring the ladder into the prompt assembler / `coglet replay` end-to-end (lossless reformatting is not built).
+- Opt-in use in one prompt path: with the `trim` feature of `coglet-guest-rust` and `ChatConfig::trim` set (default off), `chat::AgentLoop` trims the tool results of the `llm.chat` requests it stages; its saved history keeps every output ([`trim_chat_replay.rs`](../../crates/coglet-cli/tests/trim_chat_replay.rs)). Search-result folding is not wired.
+- Still open: other prompt paths, including `llm.complete`, and lossless reformatting (not built).
 
 ## Acceptance Criteria
 
 - [ ] **Warm-cache preservation test:** A staged compaction summary is **not** injected while the prompt cache clock is warm (below the hard window ceiling), preserving 100% cached-prefix hits; once the cache expires (or window hits ceiling), the staged summary swaps in cleanly on the next `llm.complete`.
 - [ ] **Deterministic trimming & replay test:** Enabling the deterministic (`conservative`) trim pipeline reduces input tokens on a multi-step trace with repeated/superseded tool outputs while reproducing the exact same state hash under `coglet replay`.
 - [ ] **History-driven tool deferral & attribution test:** Tools with zero invocations over a configurable window are emitted as deferred stubs (loaded on demand when requested), and the trace ledger reports per-tool token overhead saved.
+
+### What the tests prove (2026-12-23)
+
+No criterion is ticked, because each asks for more than the library tests show. Status stays `in-progress`.
+
+- **Warm-cache preservation:** [`pre_expiry.rs`](../../sdk/memory/tests/pre_expiry.rs) shows that
+  `PrefixController` keeps the warm prefix byte-identical and swaps the staged summary in at expiry
+  or the hard ceiling. Open: a test through the next `llm.complete`. Provider cache hits are not measured.
+- **Deterministic trimming and replay:** [`trim.rs`](../../sdk/memory/tests/trim.rs) shows smaller
+  output and an equal state hash across re-runs.
+  [`trim_chat_replay.rs`](../../crates/coglet-cli/tests/trim_chat_replay.rs) shows smaller `llm.chat`
+  input (JSON bytes) on a multi-step trace, and `coglet replay` reaching the run's state hash. Open:
+  input tokens are not measured.
+- **Tool deferral and attribution:** [`tool_deferral.rs`](../../sdk/guest-rust/tests/tool_deferral.rs)
+  shows that unused tools become stubs, and [`tool_overhead.rs`](../../sdk/guest-rust/tests/tool_overhead.rs)
+  accounts for schema tokens that the caller supplies. Open: loading a stub on demand, and per-tool
+  savings reported by the trace ledger.

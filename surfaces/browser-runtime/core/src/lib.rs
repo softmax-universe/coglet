@@ -9,7 +9,12 @@
 //! treat everything a browser runtime reports as a claim.
 #[cfg(target_arch = "wasm32")]
 pub mod engine;
+#[cfg(target_arch = "wasm32")]
+mod graph;
+#[cfg(target_arch = "wasm32")]
+mod memcmp;
 pub mod meter;
+pub mod packaged;
 
 use coglet_runtime::{Engine, RuntimeService, TrustedExtensionCatalog, digest};
 use serde_json::{Value, json};
@@ -178,9 +183,18 @@ mod exports {
     }
 
     fn dispatch(request: &Value) -> Result<Value> {
+        let op = text(request, "op")?;
+        if op.starts_with("graph.") {
+            return crate::graph::dispatch(op, request);
+        }
+        if op == "packaged" {
+            let wasm = request["wasm"].as_array().ok_or("missing wasm")?;
+            let wasm = wasm.iter().map(|hex| hex.as_str().ok_or("invalid hex"));
+            packaged::only(wasm.map(|hex| unhex(hex?)).collect::<Result<_>>()?)?;
+            return Ok(json!({}));
+        }
         let id = text(request, "coglet")?;
         COGLETS.with_borrow_mut(|coglets| {
-            let op = text(request, "op")?;
             if op == "open" {
                 if coglets.contains_key(id) {
                     return Err("conflict: coglet is already running here".into());
@@ -190,6 +204,7 @@ mod exports {
                 }
                 let wal = text(request, "wal")?;
                 let hosted = Hosted::open(Path::new(wal), &request["launch"], |code, budgets| {
+                    packaged::check(&code)?;
                     PortableEngine::new(Browser, code, budgets)
                 })?;
                 let status = hosted.status();

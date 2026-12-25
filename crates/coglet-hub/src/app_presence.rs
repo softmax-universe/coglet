@@ -1,13 +1,17 @@
 //! Host-owned Face and application-domain presence orchestration.
+mod accounts;
 mod backend;
 mod bridge;
+mod chrome;
 mod cleaner;
 pub mod clock;
+pub mod cogent;
 mod dispatcher;
 pub mod runtime;
 pub mod secrets;
 pub mod socket;
 mod turn_log;
+mod unread;
 pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
 pub use dispatcher::PresenceOutboxDispatcher;
 
@@ -32,6 +36,9 @@ pub struct Settings {
     /// The person's language, such as `en-US`. Babybear replies in it unless asked otherwise.
     #[serde(default)]
     pub language: Option<String>,
+    /// Shares the conversation with the person's cogent on Cogora. Absent unless they chose it.
+    #[serde(default)]
+    pub cogent: Option<cogent::Settings>,
 }
 pub const DEFAULT_TTS_ENDPOINT: &str = "https://api.openai.com/v1/audio/speech";
 pub const DEFAULT_LLM_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
@@ -95,6 +102,7 @@ impl Settings {
             || self.model.len() > 128
             || !valid_endpoint(&self.tts_endpoint, DEFAULT_TTS_ENDPOINT)
             || !valid_endpoint(&self.llm_endpoint, DEFAULT_LLM_ENDPOINT)
+            || self.cogent.as_ref().is_some_and(|c| !c.valid())
         {
             return Err(crate::Error::Invalid);
         }

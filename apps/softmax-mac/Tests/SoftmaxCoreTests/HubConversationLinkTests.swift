@@ -293,6 +293,80 @@ final class HubConversationLinkTests: XCTestCase {
         XCTAssertEqual(types, ["conversation_turn", "conversation_cancel", "consume_domain_updates", "consume_domain_updates"])
     }
 
+    @MainActor func testV6DecodesUnreadTextAndSendsDismissals() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper"), trace = directory.appendingPathComponent("trace")
+        func update(_ revision: Int, count: Int = 2, items: String) -> String {
+            """
+            echo '{"type":"presence_update","revision":\(revision),"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":\(count),"items":\(items)}]}'
+            """
+        }
+        let good = #"[{"id":"b","text":"Creeper nearby"},{"id":"a","text":"Iron smelted"}]"#
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        while IFS= read -r command; do
+            printf '%s\\n' "$command" >> '\(trace.path)'
+            case "$command" in
+                *'"127.0.0.1:6"'*)
+                    echo '{"state":"connected","conversation_version":6}'
+                    \(update(1, items: good))
+                    \(update(2, count: 1, items: good))
+                    \(update(3, items: #"[{"id":"a","text":"x"},{"id":"a","text":"y"}]"#))
+                    \(update(4, items: #"[{"id":"a","text":" "}]"#))
+                    \(update(5, items: #"[{"id":"a b","text":"x"}]"#))
+                    \(update(6, items: "[]"))
+                    echo '{"type":"presence_update","revision":7,"active_app":"computer"}'
+                    ;;
+                *'"127.0.0.1:5"'*)
+                    echo '{"state":"connected","conversation_version":5}'
+                    \(update(8, items: good))
+                    echo '{"type":"presence_update","revision":9,"active_app":"computer"}'
+                    ;;
+                *dismiss_domain_updates*) echo '{"type":"presence_update","revision":10,"active_app":"computer"}' ;;
+            esac
+        done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let ready = expectation(description: "ready")
+        let v6 = expectation(description: "v6"), v5 = expectation(description: "v5"), dismissed = expectation(description: "dismissed")
+        var pending: [UInt64: [HubPendingDomainUpdate]] = [:]
+        link.onConversation = { event in
+            guard case .presenceUpdate(let revision, _, _, let updates) = event else { return }
+            pending[revision] = updates
+            switch revision {
+            case 7: v6.fulfill()
+            case 9: v5.fulfill()
+            case 10: dismissed.fulfill()
+            default: break
+            }
+        }
+        try link.start(key: Data(repeating: 4, count: 32)) { if case .ready = $0 { ready.fulfill() } }
+        await fulfillment(of: [ready], timeout: 5)
+        try link.connect(HubPairing(name: "v6", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:6"]))
+        await fulfillment(of: [v6], timeout: 5)
+        XCTAssertEqual(pending.keys.sorted(), [1, 7], "malformed items fail closed")
+        XCTAssertEqual(pending[1]?.first?.items, [.init(id: "b", text: "Creeper nearby"), .init(id: "a", text: "Iron smelted")])
+        try link.dismissDomainUpdates(domain: "minecraft", ids: ["b"])
+        await fulfillment(of: [dismissed], timeout: 5)
+        XCTAssertThrowsError(try link.dismissDomainUpdates(domain: "minecraft", ids: []))
+        XCTAssertThrowsError(try link.dismissDomainUpdates(domain: "minecraft", ids: ["a", "a"]))
+        XCTAssertThrowsError(try link.dismissDomainUpdates(domain: "computer", ids: ["a"]))
+
+        try link.connect(HubPairing(name: "v5", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:5"]))
+        await fulfillment(of: [v5], timeout: 5)
+        XCTAssertNil(pending[8], "items were not negotiated")
+        XCTAssertThrowsError(try link.dismissDomainUpdates(domain: "minecraft", ids: ["a"]))
+        let sent = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").filter { $0.contains("dismiss") }
+        XCTAssertEqual(sent, [#"{"domain":"minecraft","ids":["b"],"type":"dismiss_domain_updates"}"#])
+    }
+
     @MainActor func testReplyModeReplaysPerHelperAndV5CaptionOpensATurn() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

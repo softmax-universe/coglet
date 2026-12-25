@@ -281,7 +281,7 @@ impl RuntimeService {
                     "original WAL origin/catalog/profile pins differ from configuration".into(),
                 );
             }
-            Self::validate_gateway_origin(&original, &[], gateway_origin.as_ref())?;
+            Self::validate_gateway_origin(&original, std::iter::empty(), gateway_origin.as_ref())?;
             let mut expected_root = configured.initial_setup.clone();
             let original_root = original
                 .completed_segments
@@ -359,7 +359,7 @@ impl RuntimeService {
                 queue_capacity,
             )?
         };
-        Self::validate_gateway_origin(&state, store.record_heads(), gateway_origin.as_ref())?;
+        Self::validate_gateway_origin(&state, store.origins(), gateway_origin.as_ref())?;
         let policy_adopted = state.gateway_origin != gateway_origin;
         state.gateway_origin = gateway_origin.clone();
         // Reconstruct from immutable initial intent order and committed call
@@ -402,15 +402,25 @@ impl RuntimeService {
         }
         // Restart has no live authenticated leases. Keep source highwaters but
         // never deliver queued old-owner observations into a fresh connection.
-        if !state.private_events.is_empty() || !state.heard_pending.is_empty() {
+        // A retained grant is the exception: its host resumes that same epoch,
+        // and expiry and ownership are still checked before delivery.
+        let discard: Vec<u64> = state
+            .private_events
+            .iter()
+            .filter(|(_, l)| !l.retained(&state))
+            .map(|(ordinal, _)| *ordinal)
+            .collect();
+        if !discard.is_empty() || !state.heard_pending.is_empty() {
             state.heard_pending.clear();
-            let revoked = std::mem::take(&mut state.private_events);
+            for ordinal in &discard {
+                state.private_events.remove(ordinal);
+            }
             let attempted =
                 historical_scope(legacy_version(&state.runtime.manifest["version"]), || {
                     Self::attempted_ordinals(&state)
                 })?;
             state.router.retain_ordinals(|ordinal| {
-                !revoked.contains_key(&ordinal) || attempted.contains(&ordinal)
+                !discard.contains(&ordinal) || attempted.contains(&ordinal)
             });
             normalized = true;
         }
@@ -476,6 +486,7 @@ impl RuntimeService {
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
             active_work_request: None,
+            message_grants: None,
             #[cfg(feature = "native-engine")]
             calibrated_native_prepare: false,
             #[cfg(feature = "device")]
@@ -612,8 +623,10 @@ impl RuntimeService {
             checkpoint: None,
             clock_anchor: None,
             dispatch_order: Vec::new(),
+            message_names: Default::default(),
             dispatches: BTreeMap::new(),
             surface_epochs: BTreeMap::new(),
+            retained_grants: BTreeMap::new(),
             staged_boundary: None,
             staged_heard_provenance: BTreeMap::new(),
             private_file_provenance: BTreeMap::new(),

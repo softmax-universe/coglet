@@ -30,6 +30,9 @@ impl Fixture {
         let root = tempfile::tempdir().unwrap();
         let make = || async {
             Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")
+                .unwrap()
                 .alpns(vec![ALPN.to_vec()])
                 .bind()
                 .await

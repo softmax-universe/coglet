@@ -32,7 +32,8 @@ import FaceMac
     private var feeding: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var idleSince: TimeInterval?
-    public var willBegin: (() -> Void)?
+    /// A stream's first audio reached the player.
+    public var onStreamStarted: ((String) -> Void)?
     /// A final item finished playing (or `closeStream` found the stream already drained).
     public var onStreamDrained: ((String) -> Void)?
     public init(session: FacePlaybackSession, synthesis: any LocalSpeechSynthesis,
@@ -144,7 +145,6 @@ import FaceMac
         guard current == nil, !queue.isEmpty else { return }
         let item = queue.removeFirst(); current = item
         guard now() < item.deadline else { fail("deadline_exceeded"); return }
-        willBegin?()
         token = session.begin()
         if item.deadline != .max {
             expiry = Task { [weak self] in
@@ -195,7 +195,10 @@ import FaceMac
         guard let current, let token else { return }
         guard now() < current.deadline else { fail("deadline_exceeded"); return }
         while offset < frames.count {
-            do { try session.speech.enqueue(frames[offset], token: token); offset += 1 }
+            do {
+                try session.speech.enqueue(frames[offset], token: token); offset += 1
+                if current.chunk == 0, offset == 1 { onStreamStarted?(current.stream) }
+            }
             catch FacePlaybackError.capacity { return } // retry unchanged PCM after native drain
             catch { fail("unavailable"); return }
         }

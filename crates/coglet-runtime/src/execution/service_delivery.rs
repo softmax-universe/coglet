@@ -87,11 +87,7 @@ impl RuntimeService {
 
     /// Number of durably failed guest attempts. Supervisor status, not a wire message.
     pub fn failed_attempts(&self) -> usize {
-        self.store
-            .record_heads()
-            .iter()
-            .filter(|r| r["status"] == "aborted")
-            .count()
+        self.store.aborted_count()
     }
 
     /// The authenticated surface/router must have authorized external events
@@ -110,8 +106,8 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let ordinal = next.router.enqueue(event.clone())?;
         Self::route_local_mail(&mut next, ordinal, &event)?;
-        self.store.commit(
-            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+        self.store.commit_owned(
+            serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,
         )?;
         self.state = next;
@@ -225,6 +221,7 @@ impl RuntimeService {
         }
         self.require_work_execution_supported()?;
         let mut next = self.state.clone();
+        next.runtime.records.spill_to(self.store.spill());
         let mut inputs = context.clone();
         next.work_attempt_origin = if context["grants"]
             .as_array()
@@ -326,8 +323,11 @@ impl RuntimeService {
                 self.store
                     .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
             } else {
-                self.store
-                    .commit_with_logs_validated(&state, Some(&result["journal"]), &logs)?;
+                self.store.commit_with_logs_validated(
+                    std::borrow::Cow::Owned(state),
+                    Some(&result["journal"]),
+                    &logs,
+                )?;
             }
             Ok(result)
         })();
@@ -394,14 +394,19 @@ impl RuntimeService {
         }
         // Stamped under the service lock; see `stage_inbox`.
         let now = now.max(self.state.runtime.time);
-        let mut next = self.state.clone();
-        let mut due: Vec<_> = next
+        let mut due: Vec<_> = self
+            .state
             .runtime
             .pending_timers
             .values()
             .filter(|timer| timer["at"].as_u64().unwrap() <= now)
             .cloned()
             .collect();
+        // Most steps have no due timer; do not copy the retained state for them.
+        if due.is_empty() {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
         due.sort_by_key(|timer| {
             (
                 timer["at"].as_u64().unwrap(),
@@ -519,6 +524,7 @@ impl RuntimeService {
             .map(|s| s.changes)
             .unwrap_or_default();
         all_changes.extend_from_slice(changes);
+        next.runtime.records.spill_to(self.store.spill());
         let record = next
             .runtime
             .seal_boundary_inner(trace_id, logical_time, &all_changes)?;

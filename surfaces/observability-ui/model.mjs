@@ -109,6 +109,17 @@ function normalizeTelemetry(raw) {
   return { metrics, events, logs, patches: normalizePatches(raw.patches), memories: normalizeMemories(raw.memories) };
 }
 
+/** Counters and gauges for the table; what a host does not report stays null. `at` is when they were read, in ms. */
+function normalizeStats(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = { owner: text(raw.owner), code: text(raw.code) };
+  for (const k of ['at', 'steps', 'failed', 'sent', 'busySeconds', 'waiting', 'tokensPerMin', 'rssBytes', 'pid',
+    'cpuSeconds', 'tokensIn', 'tokensOut', 'costUsd', 'unpriced']) {
+    out[k] = Number.isFinite(raw[k]) && raw[k] >= 0 ? raw[k] : null;
+  }
+  return out;
+}
+
 /** Validate, normalize, index, and lay out an ObservabilitySnapshot. */
 export function normalizeSnapshot(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Snapshot must be an object');
@@ -143,7 +154,11 @@ export function normalizeSnapshot(raw) {
       status: typeof n.status === 'string' ? n.status : 'unknown',
       subtitle: typeof n.subtitle === 'string' ? n.subtitle : '',
       description: typeof n.description === 'string' ? n.description : '',
+      note: typeof n.note === 'string' ? n.note : null,
+      // What it is for: null where the host knows no roles, empty if nobody stated it.
+      role: typeof n.role === 'string' ? n.role.trim() : null,
       load,
+      stats: normalizeStats(n.stats),
       cogletType: text(n.cogletType),
       sessions: Array.isArray(n.sessions) ? n.sessions.filter(s => s && typeof s.id === 'string').map(s => ({
         id: s.id, model: text(s.model), state: text(s.state), startedAt: text(s.startedAt),

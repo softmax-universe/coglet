@@ -2,7 +2,6 @@
 """Rebuild committed exports: uv run --with cairosvg --with pillow generate-assets.py."""
 from pathlib import Path
 import json
-import math
 import cairosvg
 
 ROOT = Path(__file__).resolve().parent

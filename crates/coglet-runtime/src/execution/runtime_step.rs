@@ -251,7 +251,7 @@ impl Runtime {
                     .ok_or("missing /code/bin/step.wasm")?,
             )?))
         };
-        #[cfg(feature = "native-engine")]
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
         let code_hash = if legacy_version(&self.manifest["version"]) {
             // Historical snapshots may contain now-forbidden .git components;
             // no current filesystem mount is needed for offline reconstruction.
@@ -263,7 +263,7 @@ impl Runtime {
                 .map_err(|e| e.to_string())?
                 .to_owned()
         };
-        #[cfg(not(feature = "native-engine"))]
+        #[cfg(not(any(feature = "native-engine", feature = "portable-engine")))]
         let code_hash = raw_code_hash()?;
         let mut record = json!({
             "version":if observation.is_some() { "1.1" } else { if legacy_version(&self.manifest["version"]) { "0.1" } else { "1.0" } },

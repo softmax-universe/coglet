@@ -73,7 +73,7 @@ class BridgeTests(unittest.TestCase):
                 try:
                     if payload is None:
                         bridge.handle(connection, os.getuid() if allowed_uid is None else allowed_uid,
-                                      str(self.broker), timeout=0.3)
+                                      str(self.broker))
                     else:
                         with connection:
                             connection.recv(1)

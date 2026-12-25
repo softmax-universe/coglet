@@ -8,7 +8,7 @@ and [Secrets and adapters](../../docs/cogent-design/secrets.md).
 `MUST`, `MUST NOT`, and `SHOULD` have their RFC 2119 meanings.
 These capabilities are provisioned through three separate single-namespace
 [ADR-0022](../../docs/adr/0022-embedded-product-catalogs.md) trusted product
-extension catalogs under `apps/softmax-mac/Resources/Catalogs/`:
+extension catalogs under `spec/catalogs/`:
 `browser.catalog.v1.json` (namespace `browser`), `mcp.catalog.v1.json`
 (namespace `mcp`), and `macos.catalog.v1.json` (namespace `macos`), with closed
 CDDL/JSON schemas in `spec/messages/{browser,mcp,macos}.{cddl,schema.json}` and
@@ -56,15 +56,34 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
-- **App presence for one web origin:** The extension MAY tell pages of
-  `https://cogora.nexus.softmax.com` whether the Softmax app is connected to it, as
-  `{running: true | false | null}`, where `null` means unknown. A page uses this to
-  leave Babybear to the app. `externally_connectable` MUST name only that origin.
-  The extension MUST NOT tell a page anything else and MUST ignore what a page sends.
-- **Babybear without the app:** While the app is not connected, the toolbar action MAY
-  open one small window with `/runtime/babybear.html` of that origin. The extension
-  MUST close it when the app connects, and MUST NOT open it unasked except to bring
-  back a window that it closed for the app.
+- **One active face (ADR-0072):** The extension MAY tell pages of
+  `https://cogora.nexus.softmax.com` and `https://cogent.softmax.com`, also in a frame on
+  another site, whether a better face than theirs has their tab, as
+  `{running: true | false | null}`. `true` means that the Softmax app is connected, or
+  that the extension's own Babybear is on the tab or in its own window, or that the tab
+  is its place while the app is away, also if the person has hidden it. `false` means
+  none of these, and `null` that nobody can tell. The extension sends it again when it
+  changes.
+  A page MUST NOT draw a face or listen to the talk key before the first answer, or
+  while the answer is `true`. If it can't connect to the extension, it may do both.
+  `externally_connectable` MUST name only those two origins. Apart from the next rule, the
+  extension MUST NOT tell a page anything else and MUST ignore what a page sends.
+- **Acting on cogent.softmax.com (ADR-0072):** While the person asks the extension's Babybear
+  something, the extension MAY ask the page of `https://cogent.softmax.com` in the top frame of
+  the tab in front, over that port, what it shows and offers:
+  `{wants: "page", id, from, to}`, where `from` and `to` are when they spoke, or missing. The
+  page answers `{page: TEXT, id}` with at most 12,000 bytes. The extension MUST go on without it
+  after 300 ms, MUST pass the text on only to the person's own cogent, as page content, and MUST
+  NOT ask if the person blocked that site or turned off what Softmax may know of their screen. It MAY then
+  send the actions of the cogent's answer as `{do: [ACTION, ...], id}`, only to the page that it
+  asked. The page MUST check each against what it offers. The extension MUST NOT send the page the
+  person's question. A Chrome task from such an answer MUST be treated as if it had read a page.
+- **Babybear without the app:** While the app is away, the extension MAY show its own
+  Babybear in the corner of the tab in front. Where Chrome lets no extension draw, the
+  toolbar action MAY open one small window with it instead. Both MUST go when the app
+  connects, or once the extension's own Chrome task has ended and its answer was there to
+  read. The window MUST NOT open unasked. It MUST speak only for the person's own cogent. To
+  someone who has none it MAY offer one to adopt, and MUST NOT create one unasked.
 - **Four capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
@@ -103,19 +122,57 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
      form navigations, and MUST refuse (`permission_denied`, returning partial
      progress and a fresh snapshot) any step targeting or triggering
-     `button[type="submit"]`, a `button` without a known type (unless it has no
-     form, sits in a banner that is not about a step that is hard to undo, and says
-     only that it closes something),
+     `button[type="submit"]`, a `button` without a type that belongs to a form, a `button` without a
+     type and without a form whose name has a word on the extension's list of
+     answers and actions (such as Confirm, Subscribe or Refund), has no letters or
+     digits, or has characters outside the Latin script, or if the page names another
+     language than English,
      `input[type="submit"]`, `<form>` submission
      (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
      or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
-     controls whose accessible name or host-classified origin rule matches
-     sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
+     controls whose accessible name is an order, or that a host-classified origin
+     rule marks, with sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
      `pay`, `purchase`, `checkout`, `place order`, `book`, `transfer`, `delete`,
      `remove`, `archive`, `authorize`, `grant`, `sign in`), or any action
      control on a host-marked sensitive origin (checkout, banking, email send,
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
+     Steps that can be changed back are not final steps and MUST NOT need a
+     commit: choosing an option, tab, menu item or row, ticking, sorting,
+     filtering, opening and closing. A link that opens a page is judged by its
+     whole name, so a headline with such a verb in it can be opened. One submit is
+     allowed: the search of the site itself, which is a `GET` form to the page's own
+     origin with a single search field that holds what the same task typed. No other
+     part of it may be ticked, name a step such as delete, or hold a secret, and the
+     form is checked again after the page's own handlers. It does no more than opening
+     the address it leads to.
+     A `role="dialog"` is redacted and refused if it asks for or shows a password,
+     key, code or payment, if its text looks like one, or if the page names another
+     language than English or names none and shows no sign of English. In a dialog
+     that asks a question in its heading or text (other than one that starts with where,
+     which, what, when, who or how, or that offers help), or whose text has a word from the extension's list
+     about money, signing in or steps that are hard to undo, only the names on a fixed
+     list work: those that leave it, those that choose a day, size, color or filter,
+     and those that show details.
+     A name that would agree instead is refused, such as Cancel in "Cancel your booking?".
+     Options, tabs, ticks, toggles and menu openers work there too, unless their name
+     is on the lists of verbs and actions that apply outside dialogs. In any other
+     dialog, a button without a name, or whose name is on those lists or on a longer
+     one for dialogs, is refused. The bare answers OK, Okay, Yes, Save, Accept,
+     Continue and Proceed work only in such a dialog. Apply and Clear all also work in one
+     with something at stake, because filters show prices, but not if the text says that
+     something is deleted, replaced, sent or lost, or asks a question under a heading that
+     doesn't say to filter or sort. All of these need something in the dialog to pick,
+     or a heading that says to choose, filter or sort. The heading may have no listed
+     word otherwise. A box such as "Don't ask again" is nothing to pick. They are also
+     refused next to a text field that isn't a search, because they would hand in what is
+     written there. A number field or a slider counts as one if the dialog is about an
+     offer, amount, bid, tip or price. Because price filters have such fields too, Apply
+     and Clear all are refused next to them only if the dialog mentions an offer, bid or
+     tip and its heading doesn't say to filter or sort.
+     `dismiss_banner` follows its own rules for closing.
+     An option of a dropdown is refused if the dropdown is a menu of actions and the
+     option is one of the sensitive verbs or words above.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
      with `permission_denied` on origins that are not allowed or that the host
      marked sensitive. On allowed origins, before dispatching pointer events, the
@@ -305,11 +362,16 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
 - **Restart after Stop:** The app MAY send `can_restart: true` with `task.begin`. If the
-  person stops that task, the extension shows that it is stopped until they click the
-  toolbar icon again, and then sends `{"type": "restart"}` once. The extension MUST NOT
+  person stops that task, the extension shows for a limited time that it is stopped. If they
+  click the toolbar icon in that time, it sends `{"type": "restart"}` once. The extension MUST NOT
   send it otherwise, because an older app closes the connection. A restart carries no
   authority. The app MUST start a new task from the person's own request, MUST NOT resume
   the stopped one, and MUST ask again for every approval.
+- **Turning the extension off:** While no task runs, a click on the toolbar icon MAY turn the
+  whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
+  icon MUST show it. While it is off, the extension MUST answer every request except
+  `task.end` with `permission_denied` and the message "Softmax is turned off in the
+  extension". It MUST NOT run a task, show a face or listen to keys.
 
 ### Closed browser wire types
 
@@ -332,12 +394,13 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). What floats over the page comes first, up to half of the nodes. The rest keeps document order. If not everything fits, what is in view is kept first. Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
 | `browser.query` | `browser.control` | action | `{tab_id: TabId, xpath: str(1..1024), ref?: BrowserRef, columns?: [1*12 str(1..1024)], depth?: 0..8, max_nodes: 1..512}` | Evaluates one XPath 1.0 expression with the browser's own evaluator over a redacted, inert copy of the page, so neither the expression nor a condition in it can reach a credential field, a hidden form value or the query string of an address. It starts at `ref`, or at `<html>`. Returns `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), value?: str(0..4096), matched: 0..65536, nodes: [0*512 {ref?: BrowserRef, tag: str(1..64), depth: 0..8, text: str(0..1024), attrs: [0*24 {name: str(1..64), value: str(0..1024)}], cells?: [1*12 str(0..1024)], more?: 1..65536}], truncated: bool}`. `columns` are evaluated from each match and answered as `cells` in the same order. `depth` adds an outline of the levels below each match, where `more` counts like siblings that were left out. `value` answers an expression that gives a string, number or boolean. The copy is limited to 20,000 elements. An expression that could freeze the tab fails with `resource_exhausted`. |
-| `browser.edit` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, edits: [1*20 BrowserEdit]}` | Changes what the open page shows, until it reloads (ADR-0064). `BrowserEdit` is `look` (`dark`, `light`, `dim`, `sepia`, `grey`, `normal`), `css` (a style sheet), `style` (declarations for parts), `text` (new text for up to 256 parts), `replace` (words everywhere, also in text that loads later), `insert` (HTML), `remove`, `move`, `copy` or `undo` (the last `steps` edits, or all). Parts are named by `refs` or by one `xpath`, exactly one of the two. Returns `{tab_id, nav_seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" \| "error" \| "navigated", reason?: str(1..64), snapshot}`. An edit is made whole or not at all, and the first refused one stops the rest. The extension MUST refuse: CSS that could load an address, at-rules other than `@media` and `@supports`, `pointer-events` and animations; HTML with scripts, forms, buttons, fields or frames, links to another site that the page does not have, and images that it does not show; changes to credential fields, dialogs and text editors; and every edit on a sensitive origin. After each edit it MUST compare the page's controls that submit, send, buy, delete or take a secret with how they were, and take the edit back if one is disguised, or if the last of its kind that buys, pays, authorizes or takes a secret is hidden. This check is a DOM heuristic. `browser.commit` takes no edits. |
+| `browser.edit` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, edits: [1*20 BrowserEdit]}` | Changes what the open page shows, until it reloads (ADR-0064), or on later visits too after `keep` (ADR-0066). `BrowserEdit` is `look` (`dark`, `light`, `dim`, `sepia`, `grey`, `normal`), `css` (a style sheet), `style` (declarations for parts), `text` (new text for up to 256 parts), `replace` (words everywhere, also in text that loads later), `insert` (HTML), `remove`, `move`, `copy`, `undo` (the last `steps` edits; without `steps`, all that are not kept, or the kept ones when there are no others) or `keep` (stores the edits made so far on this page as one entry, `for` this `page` or the whole `site`, under a `name`). Parts are named by `refs` or by one `xpath`, exactly one of the two. Returns `{tab_id, nav_seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" \| "error" \| "navigated", reason?: str(1..64), snapshot}`. An edit is made whole or not at all, and the first refused one stops the rest. The extension MUST refuse: CSS that could load an address, at-rules other than `@media` and `@supports`, `pointer-events` and animations; HTML with scripts, forms, buttons, fields or frames, links to another site that the page does not have, and images that it does not show; changes to credential fields, dialogs and text editors; and every edit on a sensitive origin. After each edit it MUST compare the page's controls that submit, send, buy, delete or take a secret with how they were, and take the edit back if one is disguised, or if the last of its kind that buys, pays, authorizes or takes a secret is hidden. This check is a DOM heuristic. `browser.commit` takes no edits. |
 | `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the page's marked ad slots. It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
 | `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, `download {url: BrowserUrl}`, `bookmark {url: BrowserUrl, title: str(1..96)}`, or `delete_cookies {origin: BrowserUrl, names: [1*8 str(1..128)]}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.kept` | `browser.control` | action | `{action: "list" \| "on" \| "off" \| "forget", id?: str(1..64)}` → `{kept: [0*200 {id: str(1..64), site: BrowserUrl, path?: str(1..512), name: str(1..80), edits: 1..1000, on: bool}]}` | Lists the edits that the person kept (ADR-0066), and switches one on or off or removes it, also in open tabs. `id` MUST be there for every action but `list`. Leaves out sites that are blocked or not permitted. The extension stores kept edits on this computer only, never from a private window, checks each one again on every page as `browser.edit` does, and switches off those of a site that becomes blocked or sensitive. |
 | `browser.downloads` | `browser.control` | action | `{}` → `{downloads: [0*32 {download_id: u64, url: BrowserUrl, filename: str(0..256), state: "in_progress" \| "complete" \| "interrupted", bytes_received: u64, total_bytes?: u64, needs_person: bool}]}` | Lists up to the 32 most recent downloads this task started through `browser.commit`. Omits entries whose origin is no longer allowed. |
 | `browser.bookmarks` | `browser.control` | action | `{query: str(1..128)}` → `{bookmarks: [0*50 {url: BrowserUrl, title: str(0..256)}], truncated: bool}` | Searches the person's bookmarks on allowed origins. `truncated` means more than 50 matched. |
 | `browser.history` | `browser.history` | action | `{query?: str(1..128), start_ms?: 0..2^53-1, end_ms?: 0..2^53-1}` → `{visits: [0*50 {url: BrowserUrl, title: str(0..256), last_visit_ms: 0..2^53-1}], truncated: bool}` | Searches the person's history on allowed origins, newest first. Times are Unix milliseconds. Needs a native card once per task. `truncated` means there may be older matches. |

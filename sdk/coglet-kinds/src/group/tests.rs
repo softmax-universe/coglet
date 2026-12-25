@@ -1,5 +1,6 @@
 use super::*;
 use crate::contract::WORKER;
+use crate::group::host::tag;
 use crate::step::Effect;
 use serde_json::json;
 
@@ -24,10 +25,10 @@ fn message(from: &str, kind: &str, body: Value) -> Input {
         body,
     })
 }
-fn done(tag: &str, result: Value) -> Input {
-    let (step, name) = tag.split_once(':').unwrap();
+fn done(about: &str, result: Value) -> Input {
+    let (step, name) = about.split_once(':').unwrap();
     Input::Outcome {
-        tag: super::tag(step, name, ""),
+        tag: tag(step, name, ""),
         result: Ok(result),
     }
 }
@@ -100,7 +101,164 @@ fn steering_follows_a_request_to_its_next_member() {
         .map(|m| (m.0, m.1))
         .collect();
     let expect = |k: &str| ("/b".to_owned(), k.to_owned());
-    assert_eq!(kinds, [expect("worker.job"), expect("worker.steer")]);
+    // It is not certain that the first one never got it.
+    let end = ("/a".to_owned(), "worker.cancel".to_owned());
+    assert_eq!(kinds, [end, expect("worker.job"), expect("worker.steer")]);
+}
+
+#[test]
+fn a_request_stays_with_a_member_that_lost_an_event() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    feed(&mut state, message("/me", "worker.job", job));
+    let steer = json!({"id": "x", "message": "left"});
+    feed(&mut state, message("/me", "worker.steer", steer));
+    let mut n = 0;
+    let mut drop_one = |state: &mut State| {
+        let mut all = Vec::new();
+        for _ in 0..2 {
+            n += 1;
+            let fault = Fault {
+                coglet: "a".into(),
+                revision: "r".into(),
+                reason: "?".into(),
+                event_id: format!("e{}", (n - 1) / 2),
+                fault_id: format!("f{n}"),
+            };
+            all.extend(sent(feed(state, Input::Fault(fault))));
+            all.extend(sent(feed(state, done("start:a", json!({})))));
+        }
+        all.into_iter().map(|m| (m.0, m.1)).collect::<Vec<_>>()
+    };
+    let to = |path: &str, kind: &str| (path.to_owned(), kind.to_owned());
+    let news = json!({"id": "0", "update": 1});
+    let raised = json!({"id": "e", "about": {"job": "0"}, "kind": "question", "message": "?"});
+    let raised = message("/a", "exception.raised", raised);
+    // Whatever it says about it will do.
+    for sign in [message("/a", "worker.progress", news.clone()), raised] {
+        feed(&mut state, sign);
+        // Nothing goes to b, which has nothing to do.
+        let again = [to("/a", "worker.job"), to("/a", "worker.steer")];
+        assert_eq!(drop_one(&mut state), again);
+        assert_eq!(state.requests[&0].attempts, 1);
+    }
+    // Nothing was heard of it since, so it may be what the member fails on.
+    let open = serde_json::to_value(&state).unwrap();
+    let mut moved = vec![to("/a", "worker.cancel")];
+    moved.extend(["worker.job", "worker.steer"].map(|kind| to("/b", kind)));
+    assert_eq!(drop_one(&mut state), moved);
+    assert_eq!(state.requests[&0].attempts, 2);
+
+    // It says something each time and fails all the same. That does not go on for ever.
+    let mut state: State = serde_json::from_value(open).unwrap();
+    feed(&mut state, message("/a", "worker.progress", news.clone()));
+    assert_eq!(drop_one(&mut state).len(), 2);
+    feed(&mut state, message("/a", "worker.progress", news));
+    assert_eq!(drop_one(&mut state), moved);
+}
+
+/// The job of a member goes to another one, because a message to it was not delivered.
+fn lose(state: &mut State, from: &str, id: &str) -> Vec<(String, String, Value)> {
+    // Those that were looked at after the last time run.
+    for name in ["a", "b"] {
+        if state.members[name].status == Status::Starting {
+            feed(state, done(&format!("start:{name}"), json!({})));
+        }
+    }
+    let lost = Input::Undelivered {
+        to: from.into(),
+        kind: "worker.job".into(),
+        body: json!({"id": id}),
+        failure: Failure {
+            code: "internal".into(),
+            message: "unknown".into(),
+            retryable: false,
+        },
+    };
+    sent(feed(state, lost))
+}
+
+#[test]
+fn a_late_answer_of_an_earlier_member_ends_nothing() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    feed(&mut state, message("/me", "worker.job", job));
+    let told = |path: &str, kind: &str, body: Value| (path.to_owned(), kind.to_owned(), body);
+    let moved = |id: &str| json!({"id": id, "moved": true});
+    let expect = [
+        told("/a", "worker.cancel", moved("0")),
+        told("/b", "worker.job", json!({"id": "0.1", "spec": 1})),
+    ];
+    assert_eq!(lose(&mut state, "/a", "0"), expect);
+    // It comes back to a, which still ends what it had before.
+    let expect = [
+        told("/b", "worker.cancel", moved("0.1")),
+        told("/a", "worker.job", json!({"id": "0.2", "spec": 1})),
+    ];
+    assert_eq!(lose(&mut state, "/b", "0.1"), expect);
+    let failure = json!({"code": "cancelled", "message": "", "retryable": false});
+    let late = |id: &str| json!({"id": id, "result": {"error": failure}});
+    for (from, id) in [("/a", "0"), ("/b", "0.1"), ("/a", "0.1"), ("/a", "0.02")] {
+        let late = message(from, "worker.done", late(id));
+        assert_eq!(sent(feed(&mut state, late)), []);
+    }
+    // Nor does a message to it that comes back late.
+    assert_eq!(lose(&mut state, "/a", "0"), []);
+    let steer = message("/me", "worker.steer", json!({"id": "x", "message": "left"}));
+    let steered = json!({"id": "0.2", "message": "left"});
+    assert_eq!(
+        sent(feed(&mut state, steer)),
+        [told("/a", "worker.steer", steered)]
+    );
+    // Three had it, which is enough. The last one is to stop as well.
+    let up = lose(&mut state, "/a", "0.2");
+    assert_eq!((up[0].0.as_str(), up[0].1.as_str()), ("/me", "worker.done"));
+    assert_eq!(up[1..], [told("/a", "worker.cancel", json!({"id": "0.2"}))]);
+    assert!(state.requests.is_empty());
+}
+
+#[test]
+fn a_member_that_answers_forgets_what_it_may_hear_once_more() {
+    for repeats in [0, 1] {
+        let mut state = up();
+        feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+        state.requests.get_mut(&0).unwrap().repeats = repeats;
+        let over = message("/a", "worker.done", json!({"id": "0", "result": {"ok": 1}}));
+        let mut to: Vec<_> = sent(feed(&mut state, over))
+            .into_iter()
+            .map(|m| (m.0, m.1))
+            .collect();
+        to.sort();
+        let mut expect = vec![("/me".to_owned(), "worker.done".to_owned())];
+        if repeats > 0 {
+            expect.insert(0, ("/a".into(), "worker.cancel".into()));
+        }
+        assert_eq!(to, expect);
+    }
+}
+
+#[test]
+fn work_handed_out_once_more_keeps_its_name_at_the_same_member() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let r = state.requests.get_mut(&0).unwrap();
+    (r.heard, r.again, r.repeats) = (true, true, 2);
+    state.repeat("a", 0);
+    let r = &state.requests[&0];
+    assert_eq!((r.heard, r.again, r.repeats), (false, false, 0));
+    // The oldest member with the least to do is the same one.
+    let again = sent(feed(&mut state, message("/a", PONG, json!({}))));
+    let job = ("/a".to_owned(), "worker.job".to_owned(), json!({"id": "0"}));
+    assert_eq!(again, [job]);
+    state.repeat("a", 0);
+    state.members.get_mut("a").unwrap().status = Status::GivenUp;
+    let next = sent(feed(&mut state, message("/a", PONG, json!({}))));
+    let job = (
+        "/b".to_owned(),
+        "worker.job".to_owned(),
+        json!({"id": "0.1"}),
+    );
+    assert_eq!(next, [job], "the one that was given up hears nothing");
 }
 
 #[test]
@@ -123,6 +281,163 @@ fn a_silent_member_is_looked_at() {
             .iter()
             .any(|e| matches!(e, Effect::Call { capability, .. } if capability == "coglet.start"))
     );
+}
+
+/// How long after this step the next beat comes, if the step set one.
+fn next_beat(effects: &[Effect]) -> Option<u64> {
+    effects.iter().rev().find_map(|e| match e {
+        Effect::Timer { name, at } if name == BEAT => Some(at - SECOND),
+        _ => None,
+    })
+}
+
+#[test]
+fn beats_are_rare_while_all_is_well() {
+    let (busy, idle) = (Some(60 * SECOND), Some(600 * SECOND));
+    let mut state = up();
+    let beat = || Input::Timer(BEAT.into());
+    let pong = |from| message(from, PONG, json!({"id": BEAT}));
+    let job = |id| message("/me", "worker.job", json!({"id": id, "spec": 1}));
+    // The next one is close until the last member has answered.
+    let quiet = |state: &mut State| {
+        assert_eq!(next_beat(&feed(state, beat())), busy);
+        assert_eq!(next_beat(&feed(state, pong("/a"))), None);
+        assert_eq!(next_beat(&feed(state, pong("/b"))), idle);
+        assert_eq!(next_beat(&feed(state, pong("/b"))), None, "nobody asked");
+    };
+    quiet(&mut state);
+
+    // Work that a member gets brings it closer, once.
+    assert_eq!(next_beat(&feed(&mut state, job("x"))), busy);
+    assert_eq!(next_beat(&feed(&mut state, job("y"))), None);
+    assert_eq!(next_beat(&feed(&mut state, job("waits"))), None);
+    quiet(&mut state);
+    // What members say about it does not, but work that waited does.
+    let news = |kind, id| {
+        let body = json!({"id": id, "update": {}, "result": {}});
+        message(if id == "1" { "/b" } else { "/a" }, kind, body)
+    };
+    assert_eq!(
+        next_beat(&feed(&mut state, news("worker.progress", "0"))),
+        None
+    );
+    assert_eq!(next_beat(&feed(&mut state, news("worker.done", "0"))), busy);
+    quiet(&mut state);
+    for id in ["1", "2"] {
+        assert_eq!(next_beat(&feed(&mut state, news("worker.done", id))), None);
+    }
+    assert!(state.requests.is_empty());
+    quiet(&mut state);
+
+    // An answer does not put off the look at new work.
+    feed(&mut state, beat());
+    feed(&mut state, pong("/a"));
+    feed(&mut state, job("z"));
+    assert_eq!(next_beat(&feed(&mut state, pong("/b"))), None);
+    quiet(&mut state);
+}
+
+#[test]
+fn a_silent_member_with_a_request_is_noticed_in_time() {
+    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let group = group();
+    let mut state = up();
+    let at = |state: &mut State, now, input| {
+        group.handle(state, input, &mut Cx::at(now)).unwrap();
+    };
+    let job = message("/me", "worker.job", json!({"id": "x", "spec": 1}));
+    at(&mut state, SECOND, job);
+    let mut silent = None;
+    while state.members["a"].status == Status::Up {
+        let now = state.next_beat;
+        at(&mut state, now, Input::Timer(BEAT.into()));
+        for member in ["/a", "/b"] {
+            if member == "/b" || silent.is_none() {
+                at(&mut state, now, message(member, PONG, json!({"id": BEAT})));
+            }
+        }
+        // Right after it answered for the last time.
+        let since = *silent.get_or_insert(now);
+        assert!(now <= since + idle + 2 * busy, "too late");
+    }
+}
+
+#[test]
+fn a_request_is_taken_back_in_time_also_between_rare_beats() {
+    let mut group = group();
+    let patience = 200 * SECOND;
+    group.config.policy.patience_us = patience;
+    let mut state = up();
+    let at = |state: &mut State, now, input| {
+        let mut cx = Cx::at(now);
+        group.handle(state, input, &mut cx).unwrap();
+        sent(cx.effects)
+    };
+    let given = SECOND;
+    let job = message("/me", "worker.job", json!({"id": "x", "spec": 1}));
+    at(&mut state, given, job);
+    let mut beats = 0;
+    loop {
+        let now = state.next_beat;
+        assert!(now <= given + patience + 1, "too late");
+        beats += 1;
+        let effects = at(&mut state, now, Input::Timer(BEAT.into()));
+        if effects.iter().any(|(_, kind, _)| kind == "worker.job") {
+            break;
+        }
+        for member in ["/a", "/b"] {
+            at(&mut state, now, message(member, PONG, json!({"id": BEAT})));
+        }
+    }
+    assert_eq!(beats, 2, "one after the job came, one to take it back");
+}
+
+#[test]
+fn new_code_of_the_guarded_coglet_proves_itself_at_the_normal_pace() {
+    let (busy, idle) = (60 * SECOND, 600 * SECOND);
+    let mut group = group();
+    group.config.members.clear();
+    group.config.guards = vec!["/lane".into()];
+    let mut state = State::default();
+    let pong = || {
+        Input::Message(Message {
+            from: "/lane".into(),
+            from_id: "lane".into(),
+            kind: PONG.into(),
+            body: json!({"id": BEAT}),
+        })
+    };
+    group.handle(&mut state, pong(), &mut Cx::at(1)).unwrap();
+    for revision in ["o1", "o2"] {
+        let info = json!({"coglet": "lane", "path": "/lane", "revision": revision,
+            "state": "running"});
+        let mut seen = None;
+        while state.guarded["lane"].good.as_deref() != Some(revision) {
+            let now = state.next_beat;
+            let read = done(&format!("read:{GUARDED}lane"), info.clone());
+            for input in [Input::Timer(BEAT.into()), read, pong()] {
+                group.handle(&mut state, input, &mut Cx::at(now)).unwrap();
+            }
+            seen.get_or_insert(now);
+            assert!(now <= seen.unwrap() + 2 * busy);
+        }
+        // Proved, so nothing is left to watch closely.
+        let now = state.next_beat;
+        let beat = Input::Timer(BEAT.into());
+        group.handle(&mut state, beat, &mut Cx::at(now)).unwrap();
+        group.handle(&mut state, pong(), &mut Cx::at(now)).unwrap();
+        assert_eq!(state.next_beat, now + idle);
+    }
+}
+
+#[test]
+fn an_overdue_beat_comes_at_the_normal_pace() {
+    let mut state = up();
+    feed(&mut state, Input::Timer(BEAT.into()));
+    let mut cx = Cx::at(state.next_beat + 60 * SECOND);
+    let other = Input::Timer("other".into());
+    group().handle(&mut state, other, &mut cx).unwrap();
+    assert_eq!(state.next_beat, cx.now + 60 * SECOND);
 }
 
 #[test]
@@ -239,7 +554,7 @@ fn requests_beyond_the_limit_are_refused() {
 #[test]
 fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
     let mut group = group();
-    group.config.guards = Some("/lane".into());
+    group.config.guards = vec!["/lane".into()];
     let mut state = up();
     let feed = |state: &mut State, input| {
         let mut cx = Cx::at(SECOND);
@@ -250,7 +565,7 @@ fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
             .collect::<Vec<_>>()
     };
     let seen = |revision: &str, now: &str, path: &str| Input::Outcome {
-        tag: tag("read", GUARDED, ""),
+        tag: tag("read", &format!("{GUARDED}o"), ""),
         result: Ok(json!({"coglet": "o", "path": path, "revision": revision, "state": now})),
     };
     for (n, revision, now) in [
@@ -273,9 +588,209 @@ fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
             _ => &[],
         };
         assert_eq!(asked, expected);
-        assert_eq!(state.members[GUARDED].want, revision);
+        assert_eq!(state.guarded["o"].want, revision);
     }
     // The late report of a former member led to the wrong coglet.
     feed(&mut state, seen("o3", "stopped", "/lane/a"));
-    assert!(!state.members.contains_key(GUARDED));
+    assert!(state.guarded.is_empty());
+}
+
+fn guards(paths: Value) -> Group<Simple> {
+    let config = json!({"members": [], "guards": paths, "policy": {}});
+    Group {
+        contract: &WORKER,
+        config: serde_json::from_value(config).unwrap(),
+    }
+}
+/// The answer to a look at the guarded coglet `id`, which is at the path `/id`.
+fn looked(id: &str, revision: &str, now: &str) -> Input {
+    let info = json!({"coglet": id, "path": format!("/{id}"), "revision": revision, "state": now});
+    done(&format!("read:{GUARDED}{id}"), info)
+}
+fn pong_of(id: &str) -> Input {
+    Input::Message(Message {
+        from: format!("/{id}"),
+        from_id: id.into(),
+        kind: PONG.into(),
+        body: json!({"id": BEAT}),
+    })
+}
+/// Whom a beat asked for a sign of life.
+fn pinged(effects: Vec<Effect>) -> Vec<String> {
+    let pings = sent(effects).into_iter().filter(|m| m.1 == PING);
+    pings.map(|m| m.0).collect()
+}
+
+#[test]
+fn guards_are_one_path_or_several() {
+    for (paths, expected) in [
+        (json!(null), &[][..]),
+        (json!("/a"), &["/a"]),
+        (json!(["/a", "/b"]), &["/a", "/b"]),
+    ] {
+        assert_eq!(guards(paths).config.guards, expected);
+    }
+}
+
+#[test]
+fn every_guarded_coglet_is_repaired_by_itself() {
+    let group = guards(json!(["/x", "/y"]));
+    let mut state = State::default();
+    let mut feed = |input| {
+        let mut cx = Cx::at(SECOND);
+        group.handle(&mut state, input, &mut cx).unwrap();
+        cx.effects
+    };
+    // Nobody has to say anything first: each is asked, and is known once it answers.
+    assert_eq!(pinged(feed(Input::Timer(BEAT.into()))), ["/x", "/y"]);
+    for _ in 0..2 {
+        for id in ["x", "y"] {
+            feed(pong_of(id));
+            feed(looked(id, "r1", "running"));
+        }
+    }
+    for id in ["x", "y"] {
+        feed(pong_of(id));
+    }
+    let fault = |id: &str, revision: &str| {
+        Input::Fault(Fault {
+            coglet: id.into(),
+            revision: revision.into(),
+            reason: "trap".into(),
+            event_id: "e".into(),
+            fault_id: format!("f-{id}"),
+        })
+    };
+    let read = |id| vec![("coglet.read".to_owned(), json!({"coglet": id}))];
+    assert_eq!(asked(&feed(fault("x", "r2"))), read("x"));
+    assert_eq!(asked(&feed(fault("y", "r1"))), read("y"));
+    let calls = |effects: &[Effect]| -> Vec<_> {
+        let calls = asked(effects).into_iter();
+        calls.map(|(c, a)| (c, a["coglet"].clone())).collect()
+    };
+    let steps = |id: &str, names: &[&str]| -> Vec<_> {
+        let names = names.iter();
+        names.map(|n| (format!("coglet.{n}"), json!(id))).collect()
+    };
+    // New code that failed gives way to the code that had proved itself.
+    assert_eq!(
+        calls(&feed(looked("x", "r2", "faulted"))),
+        steps("x", &["set_code", "redeliver", "start"])
+    );
+    assert_eq!(
+        calls(&feed(looked("y", "r1", "faulted"))),
+        steps("y", &["redeliver", "start"])
+    );
+    // One that is no longer to be guarded is left alone.
+    assert_eq!(asked(&feed(fault("z", "r1"))), read("z"));
+    assert!(asked(&feed(looked("z", "r1", "faulted"))).is_empty());
+    assert_eq!(state.guarded.keys().collect::<Vec<_>>(), ["x", "y"]);
+}
+
+#[test]
+fn a_coglet_that_cannot_be_read_is_forgotten_and_found_again_at_its_path() {
+    let group = guards(json!(["/x"]));
+    let mut state = State::default();
+    let mut now = SECOND;
+    let mut feed = |state: &mut State, input| {
+        now += SECOND;
+        let mut cx = Cx::at(now);
+        group.handle(state, input, &mut cx).unwrap();
+        cx.effects
+    };
+    let lost = |id: &str, code: &str| Input::Outcome {
+        tag: tag("read", &format!("{GUARDED}{id}"), ""),
+        result: Err(Failure {
+            code: code.into(),
+            message: String::new(),
+            retryable: false,
+        }),
+    };
+    // The late fault of a former member, which this group may no longer read.
+    for code in ["not_found", "permission_denied"] {
+        feed(
+            &mut state,
+            Input::Fault(Fault {
+                coglet: "old".into(),
+                revision: "r1".into(),
+                reason: "trap".into(),
+                event_id: "e".into(),
+                fault_id: code.into(),
+            }),
+        );
+        assert_eq!(state.guarded.len(), 1);
+        feed(&mut state, lost("old", code));
+        assert!(state.guarded.is_empty(), "{code}");
+    }
+
+    // What answers before it was read proves no code.
+    for _ in 0..3 {
+        feed(&mut state, pong_of("x"));
+    }
+    assert_eq!(state.guarded["x"].good, None);
+    feed(&mut state, looked("x", "r1", "running"));
+    // Somebody else may own it for a while.
+    feed(&mut state, lost("x", "permission_denied"));
+    assert_eq!(state.guarded["x"].status, Status::GivenUp);
+    // A host may say the same of one that is gone, so another one is looked for.
+    let beat = || Input::Timer(BEAT.into());
+    assert_eq!(pinged(feed(&mut state, beat())), ["/x"]);
+    feed(&mut state, lost("x", "not_found"));
+    assert!(state.guarded.is_empty());
+    assert_eq!(pinged(feed(&mut state, beat())), ["/x"]);
+}
+
+#[test]
+fn a_guarded_coglet_that_somebody_stopped_is_not_asked_anything() {
+    let group = guards(json!(["/x"]));
+    let mut state = State::default();
+    let beat = |state: &mut State, now: &str| {
+        let mut cx = Cx::at(state.next_beat.max(SECOND));
+        let at = cx.now;
+        group
+            .handle(state, Input::Timer(BEAT.into()), &mut cx)
+            .unwrap();
+        let asked = pinged(cx.effects);
+        let mut cx = Cx::at(at);
+        group
+            .handle(state, looked("x", "r1", now), &mut cx)
+            .unwrap();
+        (asked, state.next_beat - at)
+    };
+    group
+        .handle(&mut state, pong_of("x"), &mut Cx::at(1))
+        .unwrap();
+    beat(&mut state, "stopped");
+    let rarely = 600 * SECOND;
+    for _ in 0..4 {
+        assert_eq!(beat(&mut state, "stopped"), (vec![], rarely));
+    }
+    // It is looked at all the same, so a start is noticed.
+    beat(&mut state, "running");
+    assert_eq!(beat(&mut state, "running").0, ["/x"]);
+}
+
+#[test]
+fn the_one_guarded_coglet_of_an_older_group_stays_guarded() {
+    let group = guards(json!(["/x", "/y"]));
+    let mut old = json!(State::default());
+    old.as_object_mut().unwrap().remove("guarded");
+    let member = Member {
+        status: Status::Up,
+        coglet: "x".into(),
+        path: "/x".into(),
+        good: Some("r1".into()),
+        ..Member::default()
+    };
+    let mut member = json!(member);
+    member.as_object_mut().unwrap().remove("stopped");
+    old["members"][GUARDED] = member;
+    let mut state: State = serde_json::from_value(old).unwrap();
+    let mut cx = Cx::at(SECOND);
+    group
+        .handle(&mut state, Input::Timer("other".into()), &mut cx)
+        .unwrap();
+    assert!(asked(&cx.effects).is_empty(), "it is not stopped");
+    assert!(state.members.is_empty());
+    assert_eq!(state.guarded["x"].good.as_deref(), Some("r1"));
 }

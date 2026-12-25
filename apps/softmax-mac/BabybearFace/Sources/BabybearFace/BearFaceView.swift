@@ -77,6 +77,9 @@ public struct BearBeat: Equatable, Sendable {
 
 final class BeatMemo { var seq: Int? }
 
+/// The last pose the live face put on screen.
+final class DrawnPose { var pose: BearPose? }
+
 enum BearFacePresentation {
     static func strength(_ pose: BearPose, intensity: Double, library: BearLibrary, time: Double, mouthLevel: Double? = nil) -> BearPose {
         guard intensity < 1 else { return pose }
@@ -132,6 +135,7 @@ public struct BearFaceView: View {
     @State private var player = BearFacePlayer()
     @State private var policy = FacePolicy()
     @State private var memo = BeatMemo()
+    @State private var drawn = DrawnPose()
     @State private var shown = false
     @State private var lastExpression: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -194,7 +198,7 @@ public struct BearFaceView: View {
         player.antics = Self.anticsEnabled(visible: visible, reduceMotion: reduceMotion)
         return Group {
             if visible {
-                FaceTimeline(policy: policy) { face(kind, now: $0) }
+                FaceTimeline(policy: policy, moved: { moved(at: $0) }) { face(kind, now: $0) }
             } else {
                 // Paused when not visible: one still frame of the settled expression, no ticking.
                 face(kind, now: Date().timeIntervalSinceReferenceDate, settled: true)
@@ -222,14 +226,23 @@ public struct BearFaceView: View {
         play(beat, now: Date().timeIntervalSinceReferenceDate)
     }
 
-    @ViewBuilder func face(_ kind: BearRenderer, now: Double, settled: Bool = false) -> some View {
+    private func pose(at now: Double, settled: Bool) -> BearPose {
         let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel, settled: settled), intensity: intensity,
                                                    library: .shared, time: now, mouthLevel: mouthLevel)
-        let p: BearPose = {
-            var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
-            pose.badge = badge ?? environmentBadge
-            return pose
-        }()
+        var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+        pose.badge = badge ?? environmentBadge
+        return pose
+    }
+
+    /// Computing a pose takes about a microsecond, a redraw about a millisecond.
+    private func moved(at now: Double) -> Bool {
+        guard let last = drawn.pose else { return true }
+        return BearShot.visiblyDiffer(pose(at: now, settled: false), last)
+    }
+
+    @ViewBuilder func face(_ kind: BearRenderer, now: Double, settled: Bool = false) -> some View {
+        let p = pose(at: now, settled: settled)
+        let _ = drawn.pose = p
         switch kind {
         #if canImport(Metal) && canImport(MetalKit) && !os(watchOS)
         case .clay: ClayBearView(pose: p, backdrop: floating == nil)
@@ -445,12 +458,6 @@ public final class FaceStats {
     public var clayBudget: ClayBudget { lock.lock(); defer { lock.unlock() }; return budget }
 
     public var clayOverBudget: Bool { lock.lock(); defer { lock.unlock() }; return budget.plush }
-
-    /// Test hook: forget the GPU history and the budget verdict.
-    public func resetGPU() {
-        lock.lock(); defer { lock.unlock() }
-        gpuDraws = 0; gpuTotal = 0; gpuMax = 0; budget = ClayBudget(budgetMs: FaceStats.defaultBudgetMs)
-    }
 
     public var snapshot: [String: Any] {
         lock.lock(); defer { lock.unlock() }

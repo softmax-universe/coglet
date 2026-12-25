@@ -1,9 +1,9 @@
 # ADR-0059: Typed grounding-answer path from the user's surface to the App Coglet
 
-- Status: Proposed
+- Status: Accepted (option A)
 - Date: 2026-12-22
 - Authors: Coglet contributors
-- Related PR: this ADR's review PR (decision request; no implementation)
+- Related PR: [#1417](https://github.com/softmax-universe/coglet/pull/1417) (decision request)
 - Supersedes / superseded by: none
 
 ## Context
@@ -38,11 +38,11 @@ rendered `face.deck.grounding`, never from a transcript, model or provider.
 
 ## Decision
 
-Proposed: **option A, the user's surface delivers the answer directly to the App
+Accepted: **option A, the user's surface delivers the answer directly to the App
 Coglet**, first only where that surface can already deliver events to the App's
 runtime.
 
-### Option A: surface to App (recommended)
+### Option A: surface to App (accepted)
 
 The surface emits an event such as `grounding.answer` with the payload above. A
 digest-pinned extension catalog declares it
@@ -106,7 +106,7 @@ event.
   needs a `turn`, `call` and `epoch` that a typed answer does not have, plus
   WorkLink registration, and its report is not Face's mission report.
 
-Rejected for now: it adds a second validator and custodian of the value without
+Rejected: it adds a second validator and custodian of the value without
 removing the App's checks, and needs a forwarding path that does not exist.
 
 ### App on another device: not covered by either option
@@ -253,7 +253,7 @@ the deployment must provide the return route described under Option A
 
 ## Verification
 
-None in this PR. After acceptance, the reference App round-trip test must deliver
+The reference App round-trip test must deliver
 `grounding.answer` through surface-session admission, not call the App or
 `deliver_event` directly, and feed the App's emitted reports to Face. It covers: grounded with
 zero extra turns; missing and ambiguous with one prompt and resume; wrong
@@ -271,6 +271,15 @@ hands the reports to Face itself) or a remote App.
 
 ## Approval
 
-Pending. Needed from the reviewer: accept option A with its co-located limit and
-with Face republishing the answer value on `face.deck`, or choose option B, or
-require remote Apps in the first version.
+Accepted by David on card ask-fa563f774a1b49abace2a7e5d1fafd99: option A, with
+its same-device limit and with Face republishing the answer value on `face.deck`.
+Remote Apps are not required in the first version.
+
+The [`grounding` catalog](../../coglets/face/catalogs/grounding.catalog.v1.json)
+declares the `grounding.answer` event and names the App's report action
+`grounding.report`, so it composes with the intent catalog.
+[`grounding_answer.rs`](../../crates/coglet-runtime/tests/grounding_answer.rs)
+covers the list under Verification on the surface path, with a native reference
+App and, with `native-engine`, the
+[Wasm reference App](../../coglets/grounding-app/README.md). No surface control
+or App-to-Face return route exists yet.

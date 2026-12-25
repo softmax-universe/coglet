@@ -52,10 +52,8 @@ impl Fixture {
         adjust(&mut setup);
         let mut service = if mcp {
             setup["supervisor_reads"][0]["operation"] = json!("mcp.accounts");
-            let raw =
-                include_bytes!("../../../apps/softmax-mac/Resources/Catalogs/mcp.catalog.v1.json");
-            let pin =
-                include_str!("../../../apps/softmax-mac/Resources/Catalogs/mcp.catalog.v1.sha256");
+            let raw = include_bytes!("../../../spec/catalogs/mcp.catalog.v1.json");
+            let pin = include_str!("../../../spec/catalogs/mcp.catalog.v1.sha256");
             let catalog = crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                 raw,
                 pin.trim(),
@@ -604,21 +602,28 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
     .unwrap();
     let delayed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let witness = delayed.clone();
+    // Pump deadlines follow a clock that only this test moves. Real time passes
+    // the lifetime before the pump starts, as it can on a loaded runner.
+    let start = Instant::now();
+    let lifetime = start + Duration::from_millis(10);
+    TEST_NOW.set(Some(start));
     session.test_set_pump_hook(Box::new(move |session, _| {
         if session.front().is_some() {
             witness.store(true, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(150));
+            TEST_NOW.set(Some(lifetime));
         }
     }));
+    std::thread::sleep(Duration::from_millis(20));
     let result = serve_session_until(
         &mut stream,
         &mut session,
         Instant::now(),
         Some(Publication::Managed(&f.gate)),
-        Some(Instant::now() + Duration::from_millis(100)),
+        Some(lifetime),
         &mut |_, _| {},
     );
-    assert!(result.is_err());
+    TEST_NOW.set(None);
+    assert!(matches!(result, Err(e) if e == "adapter session deadline expired"));
     assert!(
         delayed.load(Ordering::SeqCst),
         "never stalled with queued response"

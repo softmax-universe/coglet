@@ -1,0 +1,16 @@
+name: rust-deep-daily
+# Non-required. Daily full Rust qualification of main. A separate file because
+# stability.yml is at the org limit of 8 jobs per workflow.
+# To start a run by hand, dispatch rust-deep.yml.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: read
+jobs:
+  rust-deep:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rust-deep.yml

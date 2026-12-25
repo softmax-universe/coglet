@@ -32,7 +32,10 @@ case "$helper" in
     package="coglet-hub"; binary="coglet-router-receiver"
     extra="--no-default-features,--features,browser-installed-host"; check=router-receiver
     ;;
-  work-hub) package="coglet-hub"; binary="coglet-hub" ;;
+  work-hub)
+    # Its coglets do whole Chrome tasks (ADR-0067).
+    package="coglet-hub"; binary="coglet-hub"; extra="--features,chrome-coglets"
+    ;;
   *) usage ;;
 esac
 # Xcode runs helper phases concurrently. The hub, browser and router binaries

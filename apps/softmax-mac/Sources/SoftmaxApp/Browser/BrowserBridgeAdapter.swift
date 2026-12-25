@@ -29,6 +29,8 @@ public struct BrowserConsentRequest: Sendable, Equatable {
     /// One yes covers this kind of reading until the task ends. Never set for `browser.commit`.
     /// `summary` is then the app's own text on what the coglet can do, not the coglet's.
     public var coversTask = false
+    /// The script that a yes runs on the page. The card shows all of it (ADR-0073).
+    public var script: String?
 }
 
 public protocol BrowserConsentPresenting: Sendable {
@@ -124,6 +126,8 @@ private final class BrowserEventRelay: @unchecked Sendable {
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
     public static let requestTimeoutNs: UInt64 = 30_000_000_000
+    /// The extension's file card closes by itself after two minutes, and reading the files takes a while.
+    public static let fileCardNs: UInt64 = 140_000_000_000
     public static let maxFrameStoreOwners = 64
 
     private let policy: @Sendable () -> BrowserPolicySnapshot
@@ -131,6 +135,7 @@ public actor BrowserBridgeAdapter {
     private let consent: any BrowserConsentPresenting
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
+    private let fileCardNs: UInt64
     private nonisolated let eventRelay: BrowserEventRelay
     private let toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)?
 
@@ -151,6 +156,7 @@ public actor BrowserBridgeAdapter {
         consent: any BrowserConsentPresenting,
         frameStore: PrivateFrameStore = PrivateFrameStore(),
         requestTimeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs,
+        fileCardNs: UInt64 = BrowserBridgeAdapter.fileCardNs,
         eventHandler: BrowserEventHandler? = nil,
         policyAuthority: (any BrowserPolicyAuthority)? = nil,
         toolbarHandler: (@Sendable (BrowserToolbarClick) -> Void)? = nil
@@ -161,6 +167,7 @@ public actor BrowserBridgeAdapter {
         self.consent = consent
         self.frameStore = frameStore
         self.requestTimeoutNs = requestTimeoutNs
+        self.fileCardNs = fileCardNs
         self.eventRelay = BrowserEventRelay(eventHandler)
     }
 
@@ -386,23 +393,40 @@ public actor BrowserBridgeAdapter {
         return try sanitize("browser.snapshot", result)
     }
     static let cannotJoin = "the extension cannot join an open tab"
+    static let noScripts = "the extension cannot run scripts"
 
-    /// Host-only: lists the person's own tabs, or with `arrange` closes, groups or moves some
-    /// and lists them again. The extension leaves out tabs on sites that Softmax may not use.
-    func personTabs(arrange: BrowserJSON? = nil, cogletID: String, taskLabel: String?, taskID: String,
-                    unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+    /// Host-only operations that need no more than the site rules: the person's own tabs, a
+    /// video in a task tab, and saving text. The extension checks the arguments, and leaves out
+    /// tabs on sites that Softmax may not use.
+    func hostOnly(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
+                  unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
         let snapshot = policy()
-        let result = try await request(arrange == nil ? "task.list_tabs" : "task.arrange_tabs", args: arrange ?? .object([:]),
-                                       context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
+        let result = try await request(operation, args: args, context: context(cogletID, taskLabel, snapshot, taskID: taskID),
+                                       dispatchPolicy: snapshot)
+        guard operation == "task.list_tabs" || operation == "task.arrange_tabs" else { return try sanitize(operation, result) }
         guard case .object(var fields) = result, let tabs = fields["tabs"]?.arrayValue else { throw BrowserBridgeError.internalError("tabs") }
         fields["tabs"] = .array(tabs.filter { tab in
             guard let url = tab["url"]?.stringValue else { return false }
             return url == "chrome://newtab/" || (try? checkNavigable(url: url, snapshot)) != nil
         })
-        return try sanitize("browser.tabs", .object(fields))
+        return try sanitize(operation, .object(fields))
+    }
+
+    /// Host-only: runs a script on a task tab's page once, after the person saw its code and said
+    /// yes (ADR-0073). It is no step of the guest's `browser.commit`, so no coglet can send one there.
+    func addScript(_ args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
+                   unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        try BrowserOperationPolicy.validateScript(args)
+        guard case .object(var fields) = args, let code = fields.removeValue(forKey: "code") else { throw BrowserBridgeError.invalidArgument("code") }
+        fields["step"] = .object(["kind": .string("script"), "code": code])
+        let snapshot = policy()
+        return try await commit(.object(fields), cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot,
+                                context: context(cogletID, taskLabel, snapshot, taskID: taskID), authorized: authorized)
     }
 
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
@@ -441,10 +465,15 @@ public actor BrowserBridgeAdapter {
             throw BrowserBridgeError.conflict("the origin does not match the step")
         }
 
+        // An extension from before scripts prepares any step and refuses it only after the person's yes.
+        let isScript = step["kind"]?.stringValue == "script"
+        guard !isScript || target.hasPrefix("script of ") else { throw BrowserBridgeError.unsupported(Self.noScripts) }
+
         // Phase 2: mandatory native consent. No guest field can skip, waive or pre-answer it.
-        let approved = await consent.requestConsent(BrowserConsentRequest(
-            summary: summary, origin: originCanonical, target: target, action: action,
-            taskLabel: taskLabel, cogletID: cogletID))
+        var card = BrowserConsentRequest(summary: summary, origin: originCanonical, target: target, action: action,
+                                         taskLabel: taskLabel, cogletID: cogletID)
+        if isScript { card.script = step["code"]?.stringValue }
+        let approved = await consent.requestConsent(card)
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this action") }
         // Kill / grant replacement / Stop during the card must win: never send the nonce.
@@ -461,7 +490,15 @@ public actor BrowserBridgeAdapter {
             "tab_id": tabID, "nav_seq": navSeq, "step": step, "summary": .string(summary),
             "authorization_nonce": .string(nonce)
         ]), context: context, dispatchPolicy: snapshot)
-        return try sanitize("browser.commit", result)
+        let page = try sanitize("browser.commit", result)
+        guard card.script != nil else { return page }
+        // What a script returned, or its error, is the page's word for all we know.
+        guard case .object(var fields) = page, case .bool(let ok)? = result["script"]?["ok"],
+              let text = result["script"]?["text"]?.stringValue, text.utf8.count <= 4_096 else {
+            throw BrowserBridgeError.internalError("script result")
+        }
+        fields["script"] = .object(["ok": .bool(ok), "text": .string(text)])
+        return .object(fields)
     }
 
     /// Reading the person's own browser data: a native card once per task and operation.
@@ -660,7 +697,13 @@ public actor BrowserBridgeAdapter {
         let data = try BrowserEnvelope.encodeRequest(id: id, operation: operation, args: args, context: context)
         // Fixed-read refreshes share the native execution lane with effects.
         // Never hold physical control behind a 30-second cache request.
-        let timeout = operation == "browser.tabs" ? min(requestTimeoutNs, 500_000_000) : requestTimeoutNs
+        let timeout: UInt64
+        switch operation {
+        case "browser.tabs": timeout = min(requestTimeoutNs, 500_000_000)
+        // The person looks for a file while this waits (ADR-0075).
+        case "task.attach_file": timeout = requestTimeoutNs + fileCardNs
+        default: timeout = requestTimeoutNs
+        }
         let result: BrowserJSON = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Swift.Error>) in
                 pending[id] = continuation
@@ -681,6 +724,9 @@ public actor BrowserBridgeAdapter {
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: timeout)
                     await self?.timeoutRequest(id)
+                }
+                if operation == "task.attach_file", let dispatchPolicy {
+                    Task { [weak self] in await self?.endRequest(id, unlessPolicyStays: dispatchPolicy) }
                 }
             }
         } onCancel: {
@@ -703,6 +749,13 @@ public actor BrowserBridgeAdapter {
         if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
         resume(id, .failure(.deadlineExceeded))
         await kill(reason: "runtime_kill", emitEvent: !cleanup)
+    }
+    /// The file card stays open for minutes. A site that the person blocks meanwhile gets no file.
+    private func endRequest(_ id: String, unlessPolicyStays snapshot: BrowserPolicySnapshot) async {
+        while pending[id] != nil {
+            guard policy() == snapshot else { return await kill(reason: "runtime_kill") }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }

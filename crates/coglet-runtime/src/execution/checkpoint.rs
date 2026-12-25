@@ -69,7 +69,19 @@ impl RuntimeService {
     ///
     /// Only services driven through the hosted API can be checkpointed. State
     /// that belongs to any other path is refused, never dropped.
+    ///
+    /// Always refused with `private-ownership-foundation`. Step records are what
+    /// marks a coglet's content as private, also in a journal written without the
+    /// feature, and a checkpoint drops them: its files could then count as public.
+    /// Supporting both needs the classification carried into the new journal.
     pub fn checkpoint(&self, change: CheckpointChange<'_>) -> Result<Value> {
+        if cfg!(feature = "private-ownership-foundation") {
+            return Err(
+                "checkpoints are not supported with private-ownership-foundation: \
+                 they would drop the step records that mark private content"
+                    .into(),
+            );
+        }
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
@@ -212,7 +224,7 @@ impl RuntimeService {
 
     /// Fail closed: a field this module does not know must be at its default.
     fn refuse_uncarried(old: &ServiceState, seed: &ServiceState) -> Result<()> {
-        const CARRIED: [&str; 9] = [
+        const CARRIED: [&str; 10] = [
             "runtime",
             "router",
             "dispatches",
@@ -221,6 +233,8 @@ impl RuntimeService {
             // History, or derived from what is carried.
             "completed_segments",
             "dispatch_order",
+            // Bound again by the host on every open.
+            "message_names",
             "staged_boundary",
             "fenced_staged_prefix",
         ];

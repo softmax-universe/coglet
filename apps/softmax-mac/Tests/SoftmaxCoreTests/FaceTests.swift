@@ -83,41 +83,23 @@ final class FaceTests: XCTestCase, @unchecked Sendable {
         for expression in FaceExpression.allCases {
             try driver.setExpression(expression.rawValue, intensity: 1000, durationMS: 100)
             XCTAssertEqual(driver.expression, expression)
-            let p = driver.parameters(reduceMotion: false)
-            switch expression {
-            case .neutral: XCTAssertEqual(p, FaceParameters(state: .idle))
-            case .listening: XCTAssertEqual(p.headScale, 1.025)
-            case .thinking: XCTAssertEqual(p.eyeHeight, 26)
-            case .speaking: XCTAssertEqual(p.mouthHeight, 40)
-            case .happy: XCTAssertEqual(p.happy, 1)
-            case .concerned: XCTAssertEqual(p.concerned, 1)
-            }
+            XCTAssertEqual(driver.intensity, 1)
         }
         time = 10.05
         try driver.setExpression("happy", intensity: 500, durationMS: 200)
         time = 10.11; driver.tick()
         XCTAssertEqual(driver.expression, .happy, "old expiry cannot erase replacement")
-        XCTAssertEqual(driver.parameters(reduceMotion: false).happy, 0.5)
+        XCTAssertEqual(driver.intensity, 0.5)
         time = 10.26; driver.tick()
         XCTAssertEqual(driver.expression, .neutral)
+        XCTAssertEqual(driver.intensity, 0)
         XCTAssertThrowsError(try driver.setExpression("unknown", intensity: 1000, durationMS: 1))
         XCTAssertThrowsError(try driver.setExpression("happy", intensity: -1, durationMS: 1))
         XCTAssertThrowsError(try driver.setExpression("happy", intensity: 1, durationMS: 60001))
         try driver.setExpression("happy", intensity: 999, durationMS: 0)
         XCTAssertEqual(driver.expression, .neutral)
         driver.setState(.listening(level: 0.8))
-        XCTAssertEqual(driver.parameters(reduceMotion: true).headScale, 1)
         driver.reset()
         XCTAssertEqual(driver.state, .idle)
-    }
-
-    func testStatesMapToDesignParametersAndClampLevels() {
-        XCTAssertEqual(FaceParameters(state: .idle).mouthHeight, 16)
-        XCTAssertEqual(FaceParameters(state: .listening(level: 2)).headScale, 1.025)
-        XCTAssertEqual(FaceParameters(state: .thinking).eyeHeight, 26)
-        XCTAssertEqual(FaceParameters(state: .speaking(level: 1)).mouthHeight, 88)
-        XCTAssertEqual(FaceParameters(state: .speaking(level: -.infinity)).mouthHeight, 16)
-        XCTAssertEqual(FaceParameters(state: .speaking(level: .nan)).mouthHeight, 16)
-        XCTAssertEqual(FaceParameters(state: .listening(level: 1), reduceMotion: true).headScale, 1)
     }
 }

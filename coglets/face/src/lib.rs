@@ -4,6 +4,7 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod apps;
 pub mod grounding;
 pub mod projection;
 pub mod room;
@@ -44,6 +45,9 @@ struct State {
     /// Installed shared-room config, loaded fresh each wake; never persisted.
     #[serde(skip)]
     room_cfg: Option<room::Config>,
+    /// Unanswered app Choice per speech source (opt-in `apps.json` only).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    asks: BTreeMap<String, apps::Ask>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, ProviderSession>,
     /// Next unconsumed `/data/inbox.jsonl` index. Absent in states written
@@ -174,7 +178,7 @@ fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<State, HostError> {
 
 /// Speak router-authored text. Only host-materialized `runtime.inbox` wakes
 /// authorize reading `/data/inbox.jsonl`; rows are consumed once, in order, up
-/// to the newest wake. Inbox structure is validated fail-closed; a row that is
+/// to the newest wake, returning its `llm.reply` rows. Inbox structure is validated fail-closed; a row that is
 /// not a well-formed `face.say` from a router (`hub:` sender) is skipped, so a
 /// bad message cannot wedge the cursor.
 fn say_from_router<H: Host>(
@@ -185,7 +189,7 @@ fn say_from_router<H: Host>(
     work_events: &mut Vec<Event>,
     projection_events: &mut Vec<Event>,
     projecting: bool,
-) -> Result<(), HostError> {
+) -> Result<Vec<serde_json::Value>, HostError> {
     let mut upto: Option<u64> = None;
     for e in events
         .iter()
@@ -199,8 +203,9 @@ fn say_from_router<H: Host>(
             .ok_or(HostError::InvalidArgument)?;
         upto = Some(upto.map_or(n, |m| m.max(n)));
     }
+    let mut replies = Vec::new();
     let Some(upto) = upto else {
-        return Ok(());
+        return Ok(replies);
     };
     let raw = ctx.read_file(INBOX_PATH)?.unwrap_or_default();
     if raw.len() > MAX_INBOX_BYTES {
@@ -255,6 +260,9 @@ fn say_from_router<H: Host>(
             if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
                 work_events.push(receipt);
             }
+            if row["event"]["kind"] == "llm.reply" {
+                replies.push(row);
+            }
         }
         index += 1;
     }
@@ -262,7 +270,7 @@ fn say_from_router<H: Host>(
         return Err(HostError::InvalidArgument);
     }
     state.inbox_cursor = state.inbox_cursor.max(end);
-    Ok(())
+    Ok(replies)
 }
 fn record_keep<H: Host>(ctx: &mut Context<'_, H>, keep: Option<&str>) -> Result<(), HostError> {
     if let Some(instruction) = keep {
@@ -517,7 +525,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     } else {
         Vec::new()
     };
-    say_from_router(
+    let replies = say_from_router(
         ctx,
         &own,
         &mut state,
@@ -526,6 +534,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         &mut projection_events,
         projecting,
     )?;
+    // App routing covers the plain Face only; room and projection keep theirs.
+    let apps = if projecting || state.room_cfg.is_some() {
+        None
+    } else {
+        apps::config(ctx)?
+    };
+    if apps.is_none() {
+        state.asks.clear();
+    }
     // Room mode sleeps (no provider session, no spoken reply) unless a fresh
     // router presence snapshot saw a human; plain Faces are always awake.
     let awake = state.room_cfg.is_none() || state.room.awake(ctx.logical_time);
@@ -567,6 +584,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         // Native reflex has already stopped/ducked output. Keep no output text,
         // issue no replacement stream, and never infer heard text from playback.
         if event.kind == "speech.barge_in" {
+            state.asks.remove(&event.source);
             continue;
         }
         let utterance = text(&event.payload, "utterance")?;
@@ -575,6 +593,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
         if event.kind == "speech.start" {
             if capture.utterance.as_deref() != Some(utterance) {
+                state.asks.remove(&event.source);
                 capture.utterance = Some(utterance.into());
                 capture.revision = 0;
                 capture.closed = false;
@@ -672,6 +691,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             };
             spoken = safe;
         }
+        if let Some(cfg) = &apps {
+            let ask = apps::ask(ctx, cfg, &spoken, utterance, &event.correlation_id)?;
+            state.asks.insert(event.source.clone(), ask);
+            continue;
+        }
         let id = ctx.next_id()?;
         let stream = ctx.next_id()?;
         ctx.emit(&Action {
@@ -690,6 +714,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 .ok_or(HostError::InvalidArgument)?,
             correlation_id: event.correlation_id.clone(),
         })?;
+    }
+    // After speech, so a newer utterance in this wake supersedes an old answer.
+    if let Some(cfg) = &apps {
+        for row in &replies {
+            apps::reply(ctx, &own, cfg, &mut state.asks, row)?;
+        }
     }
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
     projection::route(

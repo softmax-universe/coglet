@@ -8,6 +8,7 @@
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, fmtRate } from './model.mjs';
+import { resizeEdge } from './panel.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -80,12 +81,17 @@ export function createCanvas(rootEl, instId, callbacks) {
   const minimapCard = document.createElement('div');
   minimapCard.className = 'obs-minimap';
   const minimapSvg = sEl('svg', { preserveAspectRatio: 'xMidYMid meet' });
-  minimapCard.append(minimapSvg);
+  minimapCard.append(minimapSvg, resizeEdge(rootEl, {
+    name: '--minimap', label: 'Size of the small map', initial: 184, min: 120, axis: 'x', grows: 1,
+    max: () => Math.min(640, (rootEl.clientWidth || 1280) - 24, ((rootEl.clientHeight || 820) - 180) * 1.77),
+  }));
 
   rootEl.append(hudTop, marqueeEl, viewport, minimapCard);
 
   let model = null;
   let cam = { x: 0, y: 0, z: 0.35 };
+  let shown = true, undrawn = null; // while hidden, nothing is drawn: `undrawn` says what to catch up on
+  let showsWhole = true; // until the person moves the camera
   let vp = { left: 0, top: 0, width: 1200, height: 800 };
   let activeStreams = new Set(['data', 'policy', 'patches']);
   let showLoadBars = true;
@@ -192,6 +198,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function markInteracting() {
+    showsWhole = false;
     rootEl.classList.add('interacting');
     if (interactTimer) clearTimeout(interactTimer);
     interactTimer = setTimeout(() => { rootEl.classList.remove('interacting'); interactTimer = 0; }, 130);
@@ -202,10 +209,13 @@ export function createCanvas(rootEl, instId, callbacks) {
     rafId = requestAnimationFrame(() => { rafId = 0; applyCamera(); });
   }
 
+  /** How much of what is inside groups shows. An overview shows it at every zoom: a big picture is not empty boxes. */
+  const insides = (z) => (callbacks.overview ? 1 : smoothstep(0.42, 0.62, z));
+
   function applyCamera() {
     if (!model) return;
     worldRoot.setAttribute('transform', `translate(${cam.x.toFixed(2)} ${cam.y.toFixed(2)}) scale(${cam.z.toFixed(4)})`);
-    const t1 = +smoothstep(0.42, 0.62, cam.z).toFixed(3);
+    const t1 = +insides(cam.z).toFixed(3);
     const t2 = +smoothstep(1.65, 2.25, cam.z).toFixed(3);
 
     if (t1 !== lastT1) {
@@ -351,8 +361,9 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function syncSelection() {
-    const visible = applyFlowFilter();
-    updateBreadcrumbs(true);
+    const visible = shown ? applyFlowFilter()
+      : !model ? 0 : model.edges.filter(e => edgeMatchesSelection(model, e, selectedIds)).length;
+    if (shown) updateBreadcrumbs(true);
     callbacks.onSelectionChange(selectedIds, visible);
   }
 
@@ -370,11 +381,12 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const availW = Math.max(200, vp.width - (reservePanel ? 420 : 0) - pad * 2);
+    const side = reservePanel ? Math.min(parseFloat(rootEl.style?.getPropertyValue?.('--side')) || 420, Math.max(420, vp.width - 320)) : 0;
+    const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
     const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
     const target = {
-      x: (vp.width - (reservePanel ? 420 : 0) - w * z) / 2 - x * z,
+      x: (vp.width - side - w * z) / 2 - x * z,
       y: (vp.height - h * z) / 2 - y * z,
       z,
     };
@@ -392,12 +404,12 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitWholePicture(animate = false) {
-    if (model) fitBox(0, 0, model.worldW, model.worldH, 32, animate, false);
+    if (model) { fitBox(0, 0, model.worldW, model.worldH, 32, animate, false); showsWhole = true; }
   }
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ);
+    if (n) { showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
   }
 
   function buildScene(nextModel) {
@@ -680,7 +692,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const y0 = (Math.min(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
       const x1 = (Math.max(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
       const y1 = (Math.max(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
-      const t1 = smoothstep(0.42, 0.62, cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
+      const t1 = insides(cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
       const hits = [];
       for (const n of model.nodes.values()) {
         if (n.depth === 0) continue;
@@ -703,6 +715,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     const r = minimapCard.getBoundingClientRect();
     const wx = ((e.clientX - r.left) / Math.max(1, r.width)) * model.worldW;
     const wy = ((e.clientY - r.top) / Math.max(1, r.height)) * model.worldH;
+    showsWhole = false;
     cam.x = vp.width / 2 - wx * cam.z;
     cam.y = vp.height / 2 - wy * cam.z;
     scheduleCameraFrame();
@@ -716,7 +729,10 @@ export function createCanvas(rootEl, instId, callbacks) {
   viewport.addEventListener('pointerenter', refreshViewportRect);
   window.addEventListener('resize', refreshViewportRect);
   window.addEventListener('scroll', refreshViewportRect, { passive: true, capture: true });
-  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(refreshViewportRect) : null;
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    refreshViewportRect();
+    if (callbacks.overview && showsWhole) fitWholePicture(false);
+  }) : null;
   ro?.observe(viewport);
   refreshViewportRect();
 
@@ -726,29 +742,44 @@ export function createCanvas(rootEl, instId, callbacks) {
     return active && worldRoot.contains(active) ? active.closest('.node-box')?.dataset.nodeId : undefined;
   }
 
+  function drawModel(nextModel, refit, before = model) {
+    const keepFocusId = refit ? undefined : focusedNodeId();
+    cancelDrag();
+    refreshViewportRect();
+    defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
+    for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
+    for (const [id, delta] of offsets) {
+      const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
+    }
+    resetBtn.hidden = offsets.size === 0;
+    const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
+    buildScene(nextModel);
+    if (refit || (callbacks.overview && grown && showsWhole)) fitWholePicture(false);
+    else applyCamera();
+    // After the camera pass, so LOD and culling visibility are already settled.
+    if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+  }
+
   return {
     setModel(nextModel, isNewScope) {
-      const keepFocusId = isNewScope ? undefined : focusedNodeId();
-      cancelDrag();
-      refreshViewportRect();
-      if (isNewScope) offsets.clear();
-      defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
-      for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
-      for (const [id, delta] of offsets) {
-        const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
-      }
-      resetBtn.hidden = offsets.size === 0;
-      buildScene(nextModel);
-      if (isNewScope) {
-        selectedIds.clear();
-        fitWholePicture(false);
-      } else {
-        for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
-        applyCamera();
+      if (isNewScope) { offsets.clear(); selectedIds.clear(); }
+      else for (const id of [...selectedIds]) if (!nextModel.nodes.has(id)) selectedIds.delete(id);
+      if (shown) drawModel(nextModel, isNewScope);
+      else {
+        undrawn = { refit: isNewScope || !!undrawn?.refit, before: undrawn ? undrawn.before : model };
+        model = nextModel;
       }
       syncSelection();
-      // After the camera pass, so LOD and culling visibility are already settled.
-      if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
+    },
+    /** A hidden canvas keeps the selection and draws nothing. */
+    setShown(on) {
+      if (on === shown) return;
+      cancelDrag();
+      shown = on;
+      if (!on || !model) return;
+      if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
+      undrawn = null;
+      syncSelection();
     },
     toggleStream(stream) {
       if (activeStreams.has(stream)) activeStreams.delete(stream);
@@ -761,6 +792,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     fitWholePicture,
     zoomToNode,
     selectSingle,
+    selectOnly(id) { selectedIds = new Set([id]); syncSelection(); },
     toggleMulti,
     clearSelection,
     focusAndSelect(id, maxZ) { selectedIds = new Set([id]); syncSelection(); zoomToNode(id, maxZ); },
@@ -769,7 +801,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null;
+      model = null; undrawn = null;
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();

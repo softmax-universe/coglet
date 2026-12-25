@@ -22,17 +22,19 @@ final class FaceHost: ObservableObject {
     }
     @Published var revision = 0
     @Published var compact = false
-    @Published var demo = false
     @Published private(set) var voiceStatus: String?
     /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
     @Published private(set) var routerInjured = false
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
     @Published private(set) var visible = false
+    /// Ends timed expressions while a face is on screen.
     private var timer: Timer?
+    /// Follows playback. Runs only while speech plays, whether or not a face is showing.
+    private var speechClock: Timer?
     private var conversationVisible = false
     private var orbVisible = false
     var renderingActive: Bool { timer != nil }
-    private var demoStart = 0.0
+    var speechClockRunning: Bool { speechClock != nil }
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
     let hubConversation: HubConversationPlayback
@@ -52,6 +54,7 @@ final class FaceHost: ObservableObject {
             guard let self, self.speech.active else { return }
             self.driver.setState(.speaking(level: self.speech.level))
         }
+        playback.onBegin = { [weak self] in self?.startSpeechClock() }
         playback.onFinish = { [weak self] in
             guard let self else { return }
             self.driver.setState(.idle)
@@ -67,7 +70,9 @@ final class FaceHost: ObservableObject {
         hubConversation.allowProactive = { [weak self, weak shell] in
             guard let self, let shell else { return false }
             // Text on screen is still being read; a rejected update waits as a dot on its app's icon.
-            guard shell.replies.modes.speaks || shell.replies.presenter.visibleText == nil else { return false }
+            // A reminder gives way and comes back, so it holds nothing up.
+            let presenter = shell.replies.presenter
+            guard shell.replies.modes.speaks || presenter.visibleText == nil || presenter.isShowingReminder else { return false }
             return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
                 && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
         }
@@ -84,12 +89,7 @@ final class FaceHost: ObservableObject {
         }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
         hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
-        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
-        runtimeSpeech.willBegin = { [weak self] in
-            // A mood may precede its first speech chunk. Only demo teardown
-            // resets expression; ordinary playback must preserve that mood.
-            if let self, self.demo { self.stopDemo() }
-        }
+        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.stopped) }
     }
     func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
         switch action.capability {
@@ -133,7 +133,7 @@ final class FaceHost: ObservableObject {
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
     func beginSpeech() -> UUID {
-        stopDemo()
+        driver.reset()
         let token = playback.begin()
         shell?.stopFacePlayback = { [weak self] in self?.playback.stop() }
         return token
@@ -149,15 +149,10 @@ final class FaceHost: ObservableObject {
         try? speech.finish(token: token)
     }
     func stopRealtime() { realtimeToken = nil; playback.stop() }
-    func startDemo() {
-        shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
-    }
-    func stopDemo() { demo = false; driver.reset() }
     /// Option key-down: show `.listening` on the first rendered frame, before
     /// audio start completes. A failed start fires onTalkChange ->
     /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.
     func primeListening() {
-        if demo { stopDemo() }
         guard !speech.active else { return }
         voiceStatus = nil
         driver.setState(.listening(level: 0))
@@ -173,8 +168,7 @@ final class FaceHost: ObservableObject {
         case .offline: voiceStatus = "Hub disconnected · check Settings"
         default: voiceStatus = nil
         }
-        if shell.state == .listening && demo { stopDemo() }
-        guard !demo, !speech.active else { return }
+        guard !speech.active else { return }
         switch shell.state {
         case .listening: driver.setState(.listening(level: Double(shell.level)))
         case .thinking: driver.setState(.thinking)
@@ -196,15 +190,22 @@ final class FaceHost: ObservableObject {
     private func updateVisibilityTimer() {
         timer?.invalidate(); timer = nil
         guard visible || orbVisible || conversationVisible else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.driver.tick(); self.speech.tick()
-                if self.demo { DemoFaceDriver(driver: self.driver).step(seconds: ProcessInfo.processInfo.systemUptime - self.demoStart) }
-            }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.driver.tick() }
+        }
+        timer?.tolerance = 0.05
+    }
+    private func startSpeechClock() {
+        guard speechClock == nil else { return }
+        speechClock = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepSpeechClock() }
         }
     }
-    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+    private func stepSpeechClock() {
+        guard speech.active else { speechClock?.invalidate(); speechClock = nil; return }
+        observedPlayback.sample(); speech.tick()
+    }
+    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor
@@ -215,6 +216,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     private let shell: ShellModel
     private var control: NativeButtonRegistration?
     var onOpenConversation: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
     var frame: CGRect { panel.frame }
     private var localEscape: Any?
     private var globalEscape: Any?
@@ -237,6 +239,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         button.setAccessibilityLabel("Open conversation")
         button.onClick = { [weak self] in self?.onOpenConversation?() }
         button.onVoice = button.onClick
+        button.contextMenu = { [weak self] in self?.contextMenu() }
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
         let artwork = BabybearCanvas(rootView: BabybearPresence(host: host, visible: true))
         // Drawing-only child: FacePanel, not SwiftUI's window-size negotiation,
@@ -263,39 +266,81 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             catch { shell.appControlFailure(.invalidRegistration) }
         }
         onChange?()
+        watchEscape()
+    }
+    /// Watches while Babybear is on screen, drawn here or by the orb.
+    private func watchEscape() {
+        guard host.visible || shell.orbEnabled else {
+            if let localEscape { NSEvent.removeMonitor(localEscape) }
+            if let globalEscape { NSEvent.removeMonitor(globalEscape) }
+            localEscape = nil; globalEscape = nil
+            return
+        }
         guard localEscape == nil else { return }
+        // Escape stops the current turn but never hides Babybear. Hiding is an explicit
+        // menu choice, so a stray Escape cannot make the app look closed.
         localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                if self?.onEscape?() != true { self?.hide() }
-                return nil
-            }; return event
+            guard event.keyCode == 53, let self else { return event }
+            return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
         // Requires an existing keyboard-observation grant; never requests one.
-        // Escape dismisses this transient Face while another app keeps focus, unless
-        // unread domain bubbles remain pending (in which case it only stops active audio/PTT).
         globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
         }
     }
-    func handleGlobalEscape() {
-        if !host.pendingDomainUpdates.isEmpty {
-            if host.hubConversation.turn != nil || host.speech.active || shell.ptt.state != .idle {
-                host.cancel()
-            }
-            return
-        }
-        hide()
+    func handleGlobalEscape() { stopCurrentTurn() }
+    /// Returns true when Escape was meant for Babybear. Any other key window, such as
+    /// Settings or the command palette, still receives it.
+    func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
+        if addressed, onEscape?() == true { return true }
+        // Meant for Babybear: stop everything, including a typed local turn that has not
+        // produced a reply yet and so shows no sign of being active.
+        if addressed { host.cancel() } else { stopCurrentTurn() }
+        return addressed
     }
+    private func stopCurrentTurn() {
+        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+            || shell.realtimeVoice?.session.isTurnActive == true
+            || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
+        host.cancel()
+    }
+    /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
+    static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {
+        !testing && !headless && state != .onboarding && !orbEnabled
+    }
+    /// The orb and this panel both draw Babybear, so switching one swaps the other: never two, never none.
+    /// Also runs at launch, when neither is up yet.
+    func place(show: () -> Void) {
+        if shell.orbEnabled {
+            if host.visible { hide(stoppingTurn: false) }
+        } else if Self.showsAtLaunch(testing: shell.testing, headless: shell.headlessRoomHost,
+                                     state: shell.state, orbEnabled: false) { show() }
+        watchEscape()
+    }
+    var watchesEscape: Bool { localEscape != nil }
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem), keyEquivalent: "")
+        let hide = NSMenuItem(title: "Hide Babybear", action: #selector(hideItem), keyEquivalent: "")
+        for (item, id) in [(settings, "face.menu.settings"), (hide, "face.menu.hide")] {
+            item.target = self
+            SoftmaxStatusMenu.identify(item, as: id)
+            menu.addItem(item)
+        }
+        return menu
+    }
+    @objc private func openSettingsItem() { onOpenSettings?() }
+    @objc private func hideItem() { hide() }
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
-    func hide() {
+    func hide(stoppingTurn: Bool = true) {
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()
-        host.cancel(); host.setVisible(false); panel.orderOut(nil)
-        if let localEscape { NSEvent.removeMonitor(localEscape) }
-        if let globalEscape { NSEvent.removeMonitor(globalEscape) }
-        localEscape = nil; globalEscape = nil
+        if stoppingTurn { host.cancel() }
+        host.setVisible(false); panel.orderOut(nil)
+        watchEscape()
         onChange?()
     }
     func windowDidMove(_ notification: Notification) {

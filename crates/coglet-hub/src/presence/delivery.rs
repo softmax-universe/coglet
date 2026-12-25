@@ -571,6 +571,59 @@ impl Store {
         Ok(out)
     }
 
+    /// Every `(domain, delivery_id, text)` unread update, newest first.
+    pub(crate) fn domain_unread_items(
+        &self,
+        cogent: &str,
+    ) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT domain, delivery_id, text FROM domain_unread_updates
+             WHERE cogent=?1 ORDER BY id DESC LIMIT 128",
+        )?;
+        let rows = stmt.query_map([cogent], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Remove the given unread updates of `domain`, returning the `(delivery_id, text)`
+    /// of those that existed, oldest first. Removing the last one also clears its holds,
+    /// as a drain does.
+    pub(crate) fn domain_dismiss_unread_updates(
+        &mut self,
+        cogent: &str,
+        domain: &str,
+        domain_coglet: &str,
+        ids: &[String],
+    ) -> Result<Vec<(String, String)>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut out: Vec<(i64, String, String)> = Vec::new();
+        for id in ids {
+            let row = tx
+                .query_row(
+                    "DELETE FROM domain_unread_updates
+                     WHERE cogent=?1 AND domain=?2 AND delivery_id=?3 RETURNING id, text",
+                    params![cogent, domain, id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((order, text)) = row {
+                out.push((order, id.clone(), text));
+            }
+        }
+        let left: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND domain=?2)",
+            params![cogent, domain],
+            |r| r.get(0),
+        )?;
+        if !out.is_empty() && !left {
+            clear_domain_holds(&tx, cogent, domain_coglet)?;
+        }
+        tx.commit()?;
+        out.sort_by_key(|row| row.0);
+        Ok(out.into_iter().map(|(_, id, text)| (id, text)).collect())
+    }
+
     /// Newest up to `8` `(domain, text)` unread updates across `cogent`.
     pub fn domain_peek_unread_updates(&self, cogent: &str) -> Result<Vec<(String, String)>> {
         Ok(self
@@ -647,23 +700,31 @@ impl Store {
             "DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2",
             params![cogent, domain],
         )?;
-        tx.execute(
-            "DELETE FROM presence_holds WHERE cogent=?1 AND coglet=?2",
-            params![cogent, domain_coglet],
-        )?;
-        let (dropped, last_early_ms, last_check_in_ms) =
-            load_hold_meta(&tx, cogent, domain_coglet)?;
-        if dropped != 0 || last_early_ms.is_some() || last_check_in_ms.is_some() {
-            save_hold_meta(
-                &tx,
-                cogent,
-                domain_coglet,
-                0,
-                last_early_ms,
-                last_check_in_ms,
-            )?;
-        }
+        clear_domain_holds(&tx, cogent, domain_coglet)?;
         tx.commit()?;
         Ok(out)
     }
+}
+
+fn clear_domain_holds(
+    tx: &rusqlite::Transaction<'_>,
+    cogent: &str,
+    domain_coglet: &str,
+) -> Result<()> {
+    tx.execute(
+        "DELETE FROM presence_holds WHERE cogent=?1 AND coglet=?2",
+        params![cogent, domain_coglet],
+    )?;
+    let (dropped, last_early_ms, last_check_in_ms) = load_hold_meta(tx, cogent, domain_coglet)?;
+    if dropped != 0 || last_early_ms.is_some() || last_check_in_ms.is_some() {
+        save_hold_meta(
+            tx,
+            cogent,
+            domain_coglet,
+            0,
+            last_early_ms,
+            last_check_in_ms,
+        )?;
+    }
+    Ok(())
 }

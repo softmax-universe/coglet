@@ -1,5 +1,5 @@
 ; ADR-0049 product extension (screen); provisioned only through an ADR-0022 trusted
-; catalog (apps/softmax-mac/Resources/Catalogs/screen.catalog.v1.json). Self-contained
+; catalog (spec/catalogs/screen.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
 screen = screen-empty / screen-active-window / screen-capture-args / screen-capture-result / screen-document-args / screen-document-result / screen-frame-ready / screen-revoked

@@ -12,6 +12,20 @@ ID = re.compile(r'[0-9a-f]{64}')
 COGLET = re.compile(r'coglet:[0-9a-f]{64}')
 
 
+def surface_position(order):
+    """Where a device's surface goes, by its order among that device's surfaces.
+
+    Eight cells do not overlap. They fill from the bottom right; the top left cell
+    belongs to the runtime. Later surfaces reuse the cells, stepped right and up
+    so that part of each card stays visible, for up to 32 distinct positions;
+    after that positions repeat.
+    """
+    layer, cell = divmod(order, 8)
+    row, column = divmod(cell, 3)
+    step = layer % 4
+    return dict(x=450-210*column+20*step, y=300-120*row-10*step)
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
@@ -72,8 +86,10 @@ class LiveExport:
                     raise ValueError('Invalid event metadata')
                 events.append(event)
                 if event['source'].startswith('surface:') and not any(n['id']==event['source'] for n in nodes):
-                    nodes.append(dict(id=event['source'],kind='surface',label=event['source'][:24],children=[],position=dict(x=40,y=230),description='Authenticated event source; no remote preview'))
-                    next(n for n in nodes if n['id']==device)['children'].append(event['source'])
+                    owner = next(n for n in nodes if n['id']==device)
+                    # The owner's children are its runtime, then its surfaces.
+                    nodes.append(dict(id=event['source'],kind='surface',label=event['source'][:24],children=[],position=surface_position(len(owner['children'])-1),description='Authenticated event source; no remote preview'))
+                    owner['children'].append(event['source'])
         presence = dict(known=False,attention=None,present=[],limit=0)
         p = value.get('presence')
         if isinstance(p,dict) and p.get('cogent')=='hub:'+hub and p.get('attention') in seen and isinstance(p.get('present'),list) and set(p['present']) <= seen:

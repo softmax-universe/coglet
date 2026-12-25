@@ -178,6 +178,13 @@ Optional application-only L9 grounding (not ADR-0051 Work or a wire extension):
   the pending type and offered candidate. Once grounded, opening another slot
   requires a fresh router-selected request. Speech text cannot resolve a slot.
 - Grounded reports clear question prose and add no model/clarification calls.
+  The user's typed answer goes from the surface straight to the App
+  ([ADR-0059](../../docs/adr/0059-grounding-answer-path.md)), as the
+  `grounding.answer` event of the
+  [`grounding` catalog](catalogs/grounding.catalog.v1.json). The App validates it
+  and reports `grounded` with `answer`, then again without it. Face republishes
+  the value on `face.deck`, so do not use this path for secrets. No installed
+  component yet routes the App's report back to Face.
   Fixed-schema reports omit both focus `request` and report `grounding` to bypass
   this gate. Neither path executes work or grants authority. Request/mission and
   source-sequence fences survive restart; barge-in only affects speech.
@@ -205,6 +212,25 @@ and the full Face suite. The public guest test forwards actual Slow Loop receipt
 through Face inbox, checks 3/10 HUD, chat/voice, inspectors, housekeeping, replay,
 rollback and actual speech reducer admission; the original mission reaches 10/10
 after barge-in. This proves guest integration, not device acoustics/widget deployment.
+
+## App routing (opt-in)
+
+Install [apps-manifest.json](apps-manifest.json) and `/code/face/apps.json`:
+`{"apps":["browser","notes"],"model":"<route>","llm_sender":"hub:<64 hex>","min_confidence_millionths":800000}`
+(2-16 distinct app names, at most 2048 bytes; a malformed file fails closed).
+A final utterance then gets no echo. The Face sends one `llm.complete` request
+with `input` `{kind: "decide.choice", instructions, state, options}`. The gateway
+must answer that kind with `output` `{choice, confidence}`, with `confidence` an
+integer in millionths, as an `llm.reply` inbox row from `llm_sender`. An offered
+choice at or above the threshold emits the product-local granted action
+`face.route {app, source, utterance}`. The transcript is not persisted, so the
+consumer joins it by source and utterance. Any other answer, including a failed
+reply, asks the user which app and routes nowhere. The user's next utterance is
+a new question. A new utterance or barge-in drops the pending one. Room,
+projection and admitted provider sessions do not use app routing. Do not combine
+`apps.json` with `realtime.json`: an utterance that ends while the provider
+session is still opening is served by both.
+`tests/app_routing.rs` covers these paths and replay.
 
 ## Shared-room policy
 

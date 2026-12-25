@@ -10,7 +10,11 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 coglet-engine = { path = "../../../crates/coglet-engine" }
+coglet-graph = { path = "../../../crates/coglet-graph", default-features = false }
 coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["portable-engine"] }
+# A catalog's patterns match here as on every other host. coglet-types leaves
+# out the tables for `\p` and case in Wasm, to keep guests small.
+regex = { version = "1", default-features = false, features = ["unicode"] }
 serde_json = "1"
 wasm-encoder = { version = "=0.245.1", features = ["wasmparser"] }
 wasmparser = "=0.245.1"
@@ -22,11 +26,20 @@ tempfile = "3"
 wasmtime = { version = "=51.0.0", default-features = false, features = ["std", "runtime", "cranelift"] }
 wat = "1.245.1"
 
+# No code here names regex: listing it turns its `unicode` feature on for
+# coglet-types.
+[package.metadata.cargo-machete]
+ignored = ["regex"]
+
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# Each step hashes the coglet's whole snapshot, code included.
+[profile.release.package.sha2]
+opt-level = 3
 
 # Standalone like the reference guests: it targets wasm32-wasip1 and must not
 # change the root lock file or the device build.

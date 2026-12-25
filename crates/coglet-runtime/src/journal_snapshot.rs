@@ -22,17 +22,32 @@ pub(super) fn record_delta(state: &Value, record: &Value) -> Result<(&'static st
     if crate::cbor_size(record)? > MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL record too large".into());
     }
-    let mut record = record.clone();
-    let (key, against) = match state_delta::repeats(record.get("boundary")) {
+    let Some(fields) = record.as_object() else {
+        return Ok((KEY, profile_value(&json!([record]), 1)?));
+    };
+    let (key, against) = match state_delta::repeats(fields.get("boundary")) {
         true => (CHAINED_KEY, Basis::Chain),
         false => (KEY, Basis::Files),
     };
-    if let Some(changes) = record.get_mut("boundary") {
-        state_delta::boundary_fields(changes, &state["runtime"]["files"], false, against)?;
+    // The difference to `record_basis`, without copying either one's files.
+    let files = &state["runtime"]["files"];
+    let mut edits = serde_json::Map::new();
+    for name in ["input_files", "output_files"] {
+        let edit = match fields.get(name) {
+            Some(value) => state_delta::compact_change(files, value),
+            None => Some(json!([])),
+        };
+        edits.extend(edit.map(|edit| (name.to_owned(), edit)));
     }
-    let delta = profile_value(
-        &state_delta::compact_difference(&record_basis(state), &record),
-        1,
-    )?;
-    Ok((key, delta))
+    for (name, value) in fields {
+        if matches!(name.as_str(), "input_files" | "output_files") {
+            continue;
+        }
+        let mut value = value.clone();
+        if name == "boundary" {
+            state_delta::boundary_fields(&mut value, files, false, against)?;
+        }
+        edits.insert(name.clone(), Value::Array(vec![value]));
+    }
+    Ok((key, profile_value(&Value::Object(edits), 1)?))
 }

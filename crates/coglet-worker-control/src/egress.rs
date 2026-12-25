@@ -206,7 +206,7 @@ impl EgressPolicy {
 }
 
 /// Lower-case, strip one trailing dot, and require ASCII hostname or IP literal.
-fn normalize_host(host: &str) -> Result<String, Rejection> {
+pub(crate) fn normalize_host(host: &str) -> Result<String, Rejection> {
     let h = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
     if h.is_empty() || h.len() > MAX_HOST {
         return Err(reject(RejectKind::Malformed, "host empty or too long"));

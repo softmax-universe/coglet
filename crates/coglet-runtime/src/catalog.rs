@@ -30,6 +30,11 @@ pub(crate) fn private_kind(kind: &str) -> bool {
     kind.starts_with("speech.") || private_store_kind(kind)
 }
 
+/// True for a built-in adapter operation, in any direction.
+pub(crate) fn is_operation(name: &str) -> bool {
+    operations().get(name).is_some()
+}
+
 pub(crate) fn operation(name: &str, direction: &str) -> Result<&'static Value> {
     let op = operations().get(name).ok_or("unsupported operation")?;
     if op["direction"] != direction {

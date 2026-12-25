@@ -23,7 +23,8 @@
     <key>NSCameraUsageDescription</key><string>Softmax uses the camera when you enable an adapter that needs video capture.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Softmax connects to local devices through adapters you enable, and finds computers you can share your screen with.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Softmax connects to Bluetooth devices through adapters you enable.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Softmax automates applications through adapters you enable.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Softmax asks other apps to do things for you, such as playing or pausing music in Spotify and Apple Music.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Softmax reads the titles and times of your events to answer questions about your calendar. It never changes your calendar.</string>
     <key>NSBonjourServices</key><array>
         <string>_ssh._tcp</string><string>_rtsp._tcp</string><string>_http._tcp</string>
         <string>_home-assistant._tcp</string><string>_hap._tcp</string><string>_airplay._tcp</string>
@@ -31,7 +32,7 @@
     </array>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>SUFeedURL</key><string>https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml</string>
     <key>SUPublicEDKey</key><string>wqqPlN6h4M2gm0N8cRpfGkUQe/bBns+xvxuqgVkyJjo=</string>
     <key>SURequireSignedFeed</key><true/>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>

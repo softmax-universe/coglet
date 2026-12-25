@@ -20,7 +20,7 @@ fn manifest<H: Host>(ctx: &mut Context<'_, H>) -> Result<Value, HostError> {
     serde_json::from_slice(&bytes.unwrap_or_default()).map_err(|_| HostError::InvalidArgument)
 }
 
-#[cfg(any(feature = "babybear", feature = "chat", feature = "cogent"))]
+#[cfg(any(feature = "babybear", feature = "chat"))]
 /// The payload of the `action.outcome` at line `index` of the inbox.
 fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
     let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
@@ -51,3 +51,10 @@ fn act<H: Host>(
     })?;
     Ok(id)
 }
+
+// Here, so that the lines above keep their numbers: they are in the Wasm of the other coglets,
+// and an extension runs a face only if it is the one that it brought.
+#[cfg(feature = "cogent")]
+mod inbox;
+#[cfg(feature = "cogent")]
+mod primer;

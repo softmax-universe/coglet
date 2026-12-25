@@ -37,6 +37,7 @@ export class MemoryFile {
 export class Wasi {
   /** name -> {file, created}. `created` false means "does not exist yet". */
   #files = new Map();
+  #folders = [];
   #fds = new Map([[ROOT_FD, { dir: true }]]);
   #nextFd = ROOT_FD + 1;
   #memory = null;
@@ -52,6 +53,21 @@ export class Wasi {
     this.#files.delete(name);
   }
   attach(memory) { this.#memory = memory; }
+  /** Let the core make and delete files of its own, in memory, whose names start with
+   *  `/wal/<name>/`. */
+  folder(name) {
+    this.#folders.push(`${name}/`);
+    return `${ROOT}/${name}`;
+  }
+  #isFolder(name) {
+    return name === "." || name === "" || this.#folders.includes(`${name.replace(/\/$/, "")}/`);
+  }
+  #entry(name) {
+    if (!this.#files.has(name) && this.#folders.some((folder) => name.startsWith(folder))) {
+      this.#files.set(name, { file: new MemoryFile(), created: false });
+    }
+    return this.#files.get(name);
+  }
 
   #view() { return new DataView(this.#memory.buffer); }
   #bytes(ptr, len) { return new Uint8Array(this.#memory.buffer, ptr, len); }
@@ -117,10 +133,10 @@ export class Wasi {
         if (!this.#fds.get(dir)?.dir) return NOTDIR;
         const name = new TextDecoder().decode(this.#bytes(pathPtr, pathLen));
         const fd = this.#nextFd;
-        if (name === "." || name === "") {
+        if (this.#isFolder(name)) {
           this.#fds.set(fd, { dir: true });
         } else {
-          const entry = this.#files.get(name);
+          const entry = this.#entry(name);
           if (!entry) return NOENT;
           if (oflags & O_DIRECTORY) return NOTDIR;
           if (entry.created && oflags & O_CREAT && oflags & O_EXCL) return EXIST;
@@ -141,9 +157,14 @@ export class Wasi {
       },
       path_filestat_get: (_dir, _look, ptr, len, out) => {
         const name = new TextDecoder().decode(this.#bytes(ptr, len));
-        if (name === "." || name === "") return stat(out, DIRECTORY, 0);
+        if (this.#isFolder(name)) return stat(out, DIRECTORY, 0);
         const entry = this.#files.get(name);
         return entry?.created ? stat(out, REGULAR, entry.file.getSize()) : NOENT;
+      },
+      path_unlink_file: (_dir, ptr, len) => {
+        const name = new TextDecoder().decode(this.#bytes(ptr, len));
+        if (!this.#folders.some((folder) => name.startsWith(folder))) return NOSYS;
+        return this.#files.delete(name) ? OK : NOENT;
       },
       fd_filestat_set_size: (fd, size) => {
         const file = this.#file(fd);
@@ -205,4 +226,12 @@ export class Wasi {
       get: (target, name) => target[name] ?? (() => NOSYS),
     });
   }
+}
+
+/** Uint8Array.toHex, which Chrome has only since version 140. */
+export function hex(bytes) {
+  const digits = Array.from({ length: 256 }, (_, n) => n.toString(16).padStart(2, "0"));
+  const parts = new Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) parts[i] = digits[bytes[i]];
+  return parts.join("");
 }

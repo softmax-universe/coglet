@@ -155,6 +155,11 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
     // Explicit supervisor startup request, under inherited supervision and exclusive WAL
     // custody, before listeners, work-router launch or native guest execution.
     if reconcile_retention {
+        // ADR-0070: after a reboot, expire everything retained instead of
+        // refusing forever. Existing history is only ever appended to.
+        if service.fence_changed_boot_for_local_restart()? {
+            eprintln!("local reboot recovery: retained deadlines expired; history retained");
+        }
         let count = service.retire_expired_dispatches_for_local_restart()?;
         eprintln!("local retention restart: retired {count} expired dispatches; receipts retained");
     }

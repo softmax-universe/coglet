@@ -279,7 +279,9 @@ one synchronous bounded callback and checks exact current token, local/peer,
 role, TLS channel binding, lifetime and caller cancellation/deadline before and
 after it. Replacement/detach therefore cannot interleave with that callback.
 Contention/poison refuses immediately; there is no lock wait while a Store writer
-is held. Equal-token reattachment conservatively retires old pins; lower-token
+is held. Only the gateway's read-only journal acquisition, on its own blocking
+worker with no other lock held, waits out contention until its deadline.
+Equal-token reattachment conservatively retires old pins; lower-token
 attachment and stale-token detach leave the selected successor intact. The
 lifetime map has one entry per selected connection, bounded by the existing
 128-peer registry; it is not persistent authority or a second database.
@@ -870,6 +872,89 @@ tests qualify actual CLI → Unix socket → reference Service → encrypted iro
 production DeviceHandler, real native WASI log bytes, original retries and runtime
 historical-path denial. Those handler tests do not claim daemon death/restart or
 forced-cancellation scheduling; the retained daemon-tail target is separate.
+
+### Conversation ingress (ADR-0058, `local-3`)
+
+Only the installed Work host serves `local-3`, and only in a build with
+`installed-work-host,private-ownership-foundation`. The hub daemon's
+`operator.sock` refuses it. The `hub-work-host` workflow builds that pair and runs
+the `coglet-hub` tests with it on `main`; label a PR `hub-ci` to run it before merging. The protected host configuration takes one optional
+`conversation` object, which a trusted local admin writes:
+
+```json
+{"conversation":{"socket_dir":"/var/lib/coglet/conversation","uid":1000,
+"owner":"coglet:OWNER_64_HEX_ID","source":"surface:DEDICATED_64_HEX_ID",
+"actor":"PROVISIONED_ACTOR"}}
+```
+
+`uid` must equal the service UID and `socket_dir` must be an existing mode-0700
+directory that it owns. The socket is `conversation.sock`. No operation creates
+or changes the mapping, and without it there is no socket. `owner` is a dedicated
+installed coglet whose runtime target pins the Babybear messaging catalog.
+`source` must not be a device, a peer or a Work target source.
+
+`conversation.send` takes `kind` (`messaging.chat_message` or
+`messaging.chat_send`) and `payload`. An `applied` receipt means the event was
+recorded in the owner's WAL. It does not mean processed or delivered. Retrying
+the same operation ID returns that receipt without a second admission. A send
+the owner refuses for about one second, for example an invalid payload or an
+unresolved step, ends `failed` with `permission_denied`; that receipt is final,
+so send again under a new operation ID.
+
+**What keeps a queued send.** The host records its grant for the source in the
+owner's WAL. A queued event that no step has attempted survives a host stop,
+restart and a replaced source session: the next session resumes the same grant
+epoch and expiry. It is still discarded when a newer grant epoch is installed
+for the source, the grant is killed, the owner binding changes, or the grant
+expires. A reboot fence (ADR-0070) discards it too. Resuming never extends the grant. It lasts 365 days, and the host
+starts a new epoch only when none is current, so restart it after expiry. A
+discarded event is not re-sent: send it again under a new operation ID and a
+new `request_id`. A `chat_send` that reuses an admitted `request_id` fails with
+`permission_denied`. Disconnect still revokes everything else the session held;
+only the queue and its grant outlive it. A host started without `conversation`,
+or with another `owner`, `source` or `actor`, discards the old grant and its queue during
+recovery, before that target can run. A target that is no longer pinned is not
+opened, so its queue is held: pinning it again with the same mapping before the
+grant expires resumes it, and with any other mapping discards it. Starting
+without the mapping is also how an operator clears a full queue: until then it
+refuses new sends and other events for that owner. The
+host's heartbeat runs a queued event only if the owner is started and its pin
+has a `native_schedule`; otherwise the event stays queued.
+
+Admission records the service UID as person `service-uid:UID` and peer
+`unix-peer-uid:UID`, and this host as node `device:ID`. None of these names a
+human or a paired device.
+
+Send receipts are never evicted. The owner admits at most 4096 sends over its
+lifetime, and `operator_operations` holds at most 4096 records.
+
+`conversation.reply.get` takes the `request_id` of a `messaging.chat_send` and
+returns `receipts` and `messages`, each with at most one entry. Both are empty
+while the request is unknown or still queued. The host produces them from the
+owner's WAL when asked; it admits no event and stores nothing.
+
+- The receipt is a `messaging.chat_receipt`. `delivered: true` means a committed
+  step of the owner coglet consumed the send. `false` means the event left the
+  queue without one, or was never queued because the owner does not subscribe to
+  `messaging.chat_send`. Neither says that a person or a chat network received
+  anything.
+- To answer, the owner coglet writes one `messaging.chat_message` as JSON to
+  `/data/conversation/replies/<request_id>.json`. The host returns it only if it
+  has exactly the catalog fields, the same `network` and `conversation_id` as the
+  send, ids of 1 to 256 characters and at most 16384 bytes of text. The receipt
+  then carries its `message_id`.
+- A reply file passes the private read gate: if its step also depended on input
+  of unknown origin (an external boundary change or an unclassified file), the
+  whole read is refused. It is also refused while the owner has an unfinished
+  step or staged change, so a client retries `permission_denied`. Bound those
+  retries: a refusal for unknown origin is permanent and hides the receipt too.
+
+Tool updates are not returned. A `messaging.chat_message` sent by the client has
+no `request_id`, so it gets no receipt.
+
+If the configured Work peer ends and `conversation` is set, the host closes its
+Work listener, logs the reason and keeps serving conversation until the host
+stops it, which includes its hub session ending. Restart it to resume Work.
 
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,

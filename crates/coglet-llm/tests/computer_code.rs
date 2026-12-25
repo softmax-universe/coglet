@@ -436,3 +436,64 @@ fn the_examples_in_the_description_and_the_skill_run() {
         assert_eq!(seen.len(), 11, "{seen:?}");
     }
 }
+
+#[test]
+fn rows_are_saved_as_a_table_that_spreadsheets_read() {
+    let code = r##"
+        let rows = [#{name: "Coot, blue", price: 5.5, note: "=1+1"}, #{name: "Brent \"Bay\"", price: -3}, #{name: "-12", note: "two\nlines"}];
+        save("Boats.csv", rows, ["name", "price", "note"]);
+        save("Notes.md", "# Notes").file"##;
+    let (out, seen) = play(code, |cap, args| match cap {
+        "browser.save_text" => json!({"file": args["name"], "bytes": 9}),
+        _ => json!({}),
+    });
+    assert_eq!(out["untrusted_output"], "Notes.md\n");
+    let table = "name,price,note\n\"Coot, blue\",5.5,'=1+1\n\"Brent \"\"Bay\"\"\",-3,\n-12,,\"two\nlines\"\n";
+    assert_eq!(
+        seen[0],
+        (
+            "browser.save_text".into(),
+            json!({"name":"Boats.csv","text":table})
+        )
+    );
+    // Where a comma is the decimal mark, spreadsheets split at semicolons.
+    let (_, seen) = play(
+        r##"save("a.tsv", [#{a: "x;=1+1", b: 2}], ["a", "b"])"##,
+        shop,
+    );
+    assert_eq!(seen[0].1["text"], "a\tb\n\"x;'=1+1\"\t2\n");
+    let (out, seen) = play(r##"save("a.json", [#{a: 1}], ["a"])"##, shop);
+    assert!(seen.is_empty() && out["untrusted_error"].as_str().unwrap().contains(".tsv"));
+    let (out, _) = play(r##"save("a.csv", [1], ["a"])"##, shop);
+    assert!(
+        out["untrusted_error"]
+            .as_str()
+            .unwrap()
+            .contains("must be a map"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_script_that_judges_by_words_or_guesses_addresses_is_told_so() {
+    let visit = |addresses: &str, rule: &str| {
+        let code = format!(
+            r#"let out = [];
+let list = open("https://shop.example/list");
+let links = query(list, "//li[contains(., 'Lamp')]", #{{columns: #{{url: ".//a/@href"}}}}).matches;
+for url in {addresses} {{ let p = open(url); let t = extract(p, "article").text; {rule} close(p); }}
+out"#
+        );
+        play(&code, shop).0["note"].to_string()
+    };
+    let real = "links.map(|link| `https://shop.example/${link.ref.sub_string(1)}`)";
+    let guessed = r#"["https://shop.example/mail/1", "https://shop.example/mail/2", "https://shop.example/mail/3"]"#;
+    let words = r#"if contains(t, "can you") { out.push(url); }"#;
+    assert!(visit(real, words).contains("by reading"));
+    assert_eq!(visit(real, "out.push(t);"), "null");
+    assert!(visit(guessed, "out.push(t);").contains("numbered addresses"));
+    // Not a judgement, and addresses that anybody can know.
+    let doubles = "if !out.contains(url) { out.push(url); }";
+    let known = r#"["https://a.example/s?k=kettle", "https://b.example/search?q=kettle", "https://c.example/find/kettle"]"#;
+    assert_eq!(visit(known, doubles), "null");
+}

@@ -32,7 +32,7 @@ final class RuntimeBrowserReceiptTests: XCTestCase {
         values.append(.map([]))
         values.append(values[0])
         let owner = "coglet:" + String(repeating: "b", count: 64), cid = String(repeating: "1", count: 32)
-        let catalogData = try Data(contentsOf: repository.appendingPathComponent("apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json"))
+        let catalogData = try Data(contentsOf: repository.appendingPathComponent("spec/catalogs/browser.catalog.v1.json"))
         let catalog = try TrustedExtensionCatalog(json: Array(catalogData), sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
         let operations = catalog.operations.filter { $0.name == "browser.snapshot" }
         let grant = EffectiveSurfaceGrant(coglet: owner, operations: ["browser.snapshot"], resources: [], expires: 10_000_000)

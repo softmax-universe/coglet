@@ -77,11 +77,13 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private var iconName: String?
     private var overlayItem: NSMenuItem?
     private var snapshotPresentation: MenuPresentation?
+    /// What the open menu's Show/Hide title promises, even if a reply brings Babybear up meanwhile.
+    private var titleHidesBabybear = false
 
     init(model: ShellModel, summonCoglet: @escaping () -> Void,
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
          searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void,
-         openConsole: @escaping () -> Void = {},
+         openConsole: @escaping () -> Void = {}, hideFace: @escaping () -> Void = {},
          defaults: UserDefaults = .standard) {
         self.model = model
         self.dismissOverlay = dismissOverlay
@@ -109,7 +111,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             invokeAsync: { _, context in try await checkUpdates(context) }) {
                 model.updates.showAvailableUpdate()
             }
-        add("Summon Cogent", id: "menu.summon_coglet", action: summonCoglet)
+        add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
+            if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
+        }
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Console…", id: "menu.console", action: openConsole)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
@@ -119,7 +123,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         let dismiss = NSMenuItem(title: "Dismiss Overlay", action: #selector(dismissOverlayItem), keyEquivalent: "\u{1b}")
         dismiss.target = self
         dismiss.keyEquivalentModifierMask = []
-        identify(dismiss, as: "menu.native.dismiss_overlay")
+        Self.identify(dismiss, as: "menu.native.dismiss_overlay")
         overlayItem = dismiss
         menuNeedsUpdate(menu)
         statusItem.menu = menu
@@ -135,7 +139,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
                      invokeAsync: ControlRegistry.AsyncInvocation? = nil, action: @escaping () -> Void) {
         let item = NSMenuItem(title: title, action: #selector(selectItem(_:)), keyEquivalent: key)
         item.target = self
-        identify(item, as: id)
+        Self.identify(item, as: id)
         item.isEnabled = enabled
         commands.append(Command(item: item, registryLabel: registryLabel ?? title, sensitive: sensitive, perform: action, invoke: { [weak self] _ in
             guard adapterSynchronous else { throw ControlRegistryFailure.unsupported }
@@ -156,6 +160,10 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = command.item.identifier?.rawValue else { continue }
             if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
+            if id == "menu.summon_coglet" {
+                titleHidesBabybear = model.faceHost.visible
+                command.item.title = BabybearCommand.title(visible: titleHidesBabybear)
+            }
             menu.addItem(command.item)
             if id == action?.controlID { addSeparator("action") }
             if id == "menu.summon_coglet", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }
@@ -183,11 +191,11 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     private func addSeparator(_ group: String) {
         let separator = NSMenuItem.separator()
-        identify(separator, as: "menu.separator." + group)
+        Self.identify(separator, as: "menu.separator." + group)
         menu.addItem(separator)
     }
 
-    private func identify(_ item: NSMenuItem, as id: String) {
+    static func identify(_ item: NSMenuItem, as id: String) {
         item.identifier = NSUserInterfaceItemIdentifier(id)
         // Match the native CogletMenuButton's runtime-checked AX setter.
         let setter = NSSelectorFromString("setAccessibilityIdentifier:")
@@ -201,7 +209,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = item.identifier?.rawValue else { continue }
             do {
                 mounts.append(try model.appControls.mount(id: id, window: "menu_bar", route: "menu",
-                    role: "button", label: command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
+                    role: "button", label: id == "menu.summon_coglet" ? item.title : command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
                     value: { .map([.init("kind", .text("none"))]) },
                     enabled: { item.isEnabled }, visible: { [weak self] in
                         guard let self else { return false }

@@ -58,7 +58,28 @@ Every step still begins from identical bytes, so replay stays exact and the cost
 - **Warm instance reuse as the default.** Keeping an instance alive between steps is faster still, but a guest that quietly keeps state in memory breaks replay until a sampled fresh-instance check catches it. Consider it only if snapshot start is not enough, and only with that check.
 - **Moving raw audio or per-frame input into coglets.** High-rate signal stays in adapters, which report events.
 
-## Evidence & Outcome (partial; 2026-12-14)
+## Evidence & Outcome (partial; 2026-12-23)
+
+[Release-profile evidence](../evidence/step-cost/release-2026-12-23/README.md),
+source `6828418830fcc43157a4990fb729359a7386b176`: the same synthetic 10 Hz
+probe, three runs on each of two unreserved container hosts. All six passed the
+effect and replay checks and missed 0/100 slots. Step p50 was 31.958 to
+34.633 ms, p99 37.973 to 44.861 ms and max 48.677 ms or less. Internal phase
+breakdown is unavailable.
+
+Step time rose with step index in all six runs (median 26.9 to 28.5 ms over
+measured samples 1-25, 36.6 to 40.0 ms over samples 76-100), so these figures
+apply only to a 120-step history.
+
+[History-length evidence](../evidence/step-cost/history-2026-12-23/README.md),
+source `e0052bd12ec2ba7104a23b7b6a069ebb72000fa6`, three 1,200-step runs: step
+time grew with history, with one sharp drop at step 722 where the WAL switches to
+state deltas. Guest execution stayed at 0.3 to 0.4 ms; the growth is in
+host-side enqueue, step and dispatch work, and its cause inside those is not
+isolated. Snapshot start targets instance creation, so these numbers give no
+reason to expect it to remove this growth.
+
+The earlier 2026-12-14 dev-profile observation follows.
 
 [Native phase-1 evidence](../evidence/step-cost/README.md) from Linux host
 `hermes-worker-a2`, source `ab3628c39a7e69ae139e34f42d42d152fcd016d1`:
@@ -73,7 +94,7 @@ capacity measurement and does not isolate instantiation cost.
 | Class | Numerical budget | Evidence verdict |
 | --- | --- | --- |
 | Voice / Face | Not defined by the frozen phase-1 spec | Unqualified: no Face guest or voice trace executed |
-| Fast loop | 100 ms at 10 Hz; 16.667 ms at 60 Hz; 8.333 ms at 120 Hz are input-slot envelopes, not approved class p99 budgets | Synthetic 10 Hz run misses its slot envelope (98/100); actual fast-loop guest and 60/120 Hz are unqualified |
+| Fast loop | 100 ms at 10 Hz; 16.667 ms at 60 Hz; 8.333 ms at 120 Hz are input-slot envelopes, not approved class p99 budgets | Synthetic 10 Hz release runs missed 0/100 slots (2026-12-23; the 2026-12-14 dev-profile run missed 98/100); actual fast-loop guest and 60/120 Hz are unqualified |
 | Interpreted guest | Not defined by the frozen phase-1 spec | Unqualified: no interpreter/JS guest executed |
 
 The producer rejects 60/120 Hz (exit 1), and the frozen v1 validator rejects
@@ -85,8 +106,8 @@ The 2026-12-14 bounded-work ruling on evidence card `t_911b069d73f14e74`
 retains the frozen 10 Hz contract and defers 60/120 Hz and undefined budget
 qualification; the acceptance criteria below are unchanged.
 
-ADR-needed note: the synthetic 10 Hz slot miss warrants further measurement,
-not snapshot implementation. If actual class qualification misses its approved
+ADR-needed note: the 2026-12-14 synthetic 10 Hz slot miss did not recur in the
+release-profile runs, and nothing here justifies snapshot implementation. If actual class qualification misses its approved
 budget, specify snapshot start in an ADR before ABI/package changes. No snapshot
 start or warm-instance reuse is implemented here.
 

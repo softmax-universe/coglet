@@ -164,6 +164,7 @@ fn producer_code(reply: &Value) -> &str {
 
 impl Daemon {
     async fn start_enabled(&mut self, bundle: &PatchFixture) {
+        self.provision_speech_owner().await;
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
     }
@@ -189,9 +190,44 @@ impl Daemon {
         db.execute_batch("BEGIN EXCLUSIVE;").unwrap();
         db
     }
-    async fn step(&mut self) -> u64 {
+    /// Committed guest steps. A private-bound target refuses `hub.status`
+    /// while a turn is pending, and after receiver input (ADR-0038), so with
+    /// the foundation on this reads the producer's health counters instead.
+    async fn step(&mut self, bundle: &PatchFixture) -> u64 {
+        if cfg!(feature = "private-ownership-foundation") {
+            let health = self.health(bundle).await;
+            return health["result"]["counters"]["committed"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("{health}"));
+        }
         let status = self.env.simple("hub.status").await;
         status["result"]["step"].as_u64().unwrap()
+    }
+    async fn step_at_least(&mut self, bundle: &PatchFixture, minimum: u64) {
+        if !cfg!(feature = "private-ownership-foundation") {
+            restart_adapter::step_at_least(&mut self.env, minimum).await;
+            return;
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.step(bundle).await < minimum {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("real guest must commit after adapter event")
+    }
+    /// The receiver's reply for `id`, or `None` where it may not be exported.
+    /// A private-bound target exports `manage.step` receipts only (ADR-0038), so
+    /// with the foundation on every lifecycle, push and inbox receipt is
+    /// refused, even to the actor that made the request. That is asserted here;
+    /// callers prove the outcome through status, the producer or the guest.
+    async fn receipt(&mut self, id: &str) -> Option<Value> {
+        let reply = receipt_of(&mut self.env, id).await;
+        if cfg!(feature = "private-ownership-foundation") {
+            assert_eq!(reply["error"]["code"], "permission_denied", "{reply}");
+            return None;
+        }
+        Some(reply)
     }
     async fn health(&mut self, bundle: &PatchFixture) -> Value {
         self.local("observe_health", self.pins(bundle)).await

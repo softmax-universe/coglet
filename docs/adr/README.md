@@ -64,13 +64,22 @@ and the other ADR status decisions remain separate.
 | 0056 | [Pair the browser extension automatically](0056-automatic-browser-pairing.md) | Proposed; amends ADR-0049's opt-in for Native Messaging only |
 | 0057 | [Chrome tools for the paired router](0057-chrome-tools-for-the-paired-router.md) | Accepted; the paired local router asks, the Mac app's browser bridge enforces the site list and Stop |
 | 0058 | [Where Babybear conversation send and reply run](0058-babybear-conversation-placement.md) | Accepted for placement only (installed Work host); reply text open; not implemented |
-| 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Proposed; decision request, nothing installed |
+| 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Accepted (option A); catalog and reference round-trip test only, no surface control or return route |
 | 0060 | [Use every site the person allows in Chrome](0060-every-site-chrome-allows.md) | Accepted; replaces the default site list of ADR-0056 and ADR-0057 with Chrome's own permission and a blocked list |
 | 0061 | [Work in Chrome tabs that are already open](0061-chrome-tabs-that-are-already-open.md) | Accepted; amends ADR-0057 so a request can use the person's open tab or go on in an earlier one |
 | 0062 | [Page queries and code for Chrome tasks](0062-page-queries-and-code-for-chrome-tasks.md) | Accepted; amends ADR-0049 and ADR-0057 with XPath over a redacted copy of the page and a sandboxed script that calls the Chrome tools |
 | 0063 | [Tell the router what the person is looking at](0063-screen-facts-with-each-request.md) | Accepted; amends ADR-0057 and ADR-0061 so each request carries facts about the app, page, selection, mouse and clicks |
 | 0064 | [Edit any page in Chrome](0064-edit-any-page-in-chrome.md) | Accepted; amends ADR-0049 and ADR-0057 with edits to what a page shows, as checked CSS and HTML, with undo |
 | 0065 | [Find and tidy the person's own tabs](0065-tidy-the-persons-tabs.md) | Accepted; amends ADR-0061 so a request can list, show, close, group and move the tabs the person has open |
+| 0066 | [Keep page edits for the next visit](0066-keep-page-edits.md) | Accepted; amends ADR-0064 so an edit can come back when the page or site is opened again, with a list to switch off and remove |
+| 0067 | [Videos, pictures, saved text and watched pages in Chrome tasks](0067-videos-pictures-and-saved-text-in-chrome.md) | Accepted; amends ADR-0057 with video controls, one picture of a page, new text files in Downloads and pages that Chrome looks at again |
+| 0068 | [Harmless steps in Chrome need no approval](0068-harmless-steps-need-no-approval.md) | Accepted; amends ADR-0049 and ADR-0057 so choosing, opening, filtering and searching need no card, and dialogs without secrets can be used |
+| 0069 | [Coglets do whole tasks in Chrome](0069-coglets-do-chrome-tasks.md) | Accepted; amends ADR-0057 so that coglets do Chrome tasks and may press a button that sends, buys or deletes after a card for each press |
+| 0070 | [Recover the Mac app runtime after a reboot](0070-mac-runtime-reboot-recovery.md) | Accepted; amends ADR-0039 for the Mac app helper; real-Mac reboot qualification separate |
+| 0072 | [One active face in each place](0072-one-active-face-per-place.md) | Accepted; builds on ADR-0036 so the app's bear goes before the Chrome extension's, and that before a web page's own, and all of them speak for the person's own cogent |
+| 0073 | [Scripts for working buttons and widgets, approved one by one](0073-approved-page-scripts.md) | Accepted; amends ADR-0049, ADR-0057 and ADR-0064 so that Softmax may run a script on a page after the person has seen its code and said yes |
+| 0074 | [The adoption page keeps its own bear](0074-the-adoption-page-keeps-its-bear.md) | Rejected (2026-12-23); ADR-0072 holds on cogent.softmax.com too |
+| 0075 | [Files for a page, chosen on the extension's card](0075-files-chosen-on-the-extensions-card.md) | Accepted; amends ADR-0049, ADR-0057 and ADR-0069 so that Softmax may ask for a file, which the person picks and approves in one step |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

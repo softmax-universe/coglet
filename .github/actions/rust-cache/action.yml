@@ -21,6 +21,10 @@ inputs:
     description: 'Install/cache cargo-nextest binary on Linux runners'
     required: false
     default: "false"
+  save-if:
+    description: "Passed to Swatinem/rust-cache; 'false' restores without saving"
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -85,3 +89,4 @@ runs:
         key: ${{ inputs.key }}
         shared-key: ${{ inputs.shared-key }}
         workspaces: ${{ inputs.workspaces }}
+        save-if: ${{ inputs.save-if }}

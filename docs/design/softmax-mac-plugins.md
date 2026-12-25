@@ -185,8 +185,9 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   credentials or over 8 KB are rejected, as are `javascript:`, `data:`, `blob:`
   and custom schemes.
 - Views (`Sources/SoftmaxApp/Plugins/DisplaySurfaces/`): `ImageSurfaceView`
-  (aspect-fit, zoom), `MovieSurfaceView` (`AVKit.VideoPlayer`; the player is
-  stopped and released on close through `MoviePlayerHandle`), `WebSurfaceView`
+  (aspect-fit, zoom), `MovieSurfaceView` (`AVPlayerView` in an
+  `NSViewRepresentable`; the player is stopped and released on close through
+  `MoviePlayerHandle`), `WebSurfaceView`
   (`WKWebView`, non-persistent data store, every navigation re-checked against
   `DisplayURLPolicy`, popups load in the same surface or are refused, downloads
   and file pickers refused). The Console's own navigation policy is unchanged.
@@ -201,6 +202,39 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   re-validated.
 - Manual exercise: Settings → Connections & Advanced → Advanced & Developer →
   “Open URL in Surface…” / “Open File in Surface…”.
+- **Live verification:** signed `softmax-mac-v0.0.1-rc30` aborted on opening a
+  movie surface (web and image surfaces worked): it used SwiftUI `VideoPlayer`
+  and did not link `AVKit.framework`. `release.py` and the deep CI Release build
+  now fail if AVKit is not linked.
+
+  Re-checked 2026-12-23 on `daveey-mini-1` (macOS 27.2.1, 26B131) with the
+  installed, notarized 0.0.1-rc32 (build 949), which links `AVKit.framework`:
+  - **Pass:** an H.264 `file://` movie opened in a surface and played to the end
+    of its 60 s timeline; same process before and after, no new crash report
+    ([playing](../evidence/softmax-mac-rc32/movie-playing.png),
+    [ended](../evidence/softmax-mac-rc32/movie-ended.png)).
+  - **Pass:** Settings → Plugins lists the three built-ins and the Baby Bear Room
+    adapter, and Connections & Advanced has no second External Adapters block
+    ([built-ins](../evidence/softmax-mac-rc32/plugins-built-in.png),
+    [adapters](../evidence/softmax-mac-rc32/plugins-adapters.png),
+    [connections](../evidence/softmax-mac-rc32/connections-advanced.png)).
+  - **Pass:** Screen Sharing shows the seeded "Mac Mini One" → `daveey-mini-1`
+    ([computers](../evidence/softmax-mac-rc32/screen-sharing-computers.png)).
+  - **Defect seen:** Baby Bear Room showed "Unable to start — retrying" while an
+    orphaned copy of the adapter (parent PID 1) still held its lock file. That
+    the lock causes the failure is inferred, not tested.
+
+  The two checks rc32 left open were run later the same day on the same host,
+  with the then-installed, notarized 0.0.1-rc33 (build 952), which also links
+  `AVKit.framework`. They were observed through the Accessibility API and
+  `UserDefaults`:
+  - **Pass:** with an H.264 `file://` movie surface open and playing, turning
+    Display Surfaces off closed its window. The app kept running (same process).
+  - **Pass:** Voice app launching, turned off, was still off after quitting and
+    relaunching `/Applications/Softmax.app` (new process), both in the stored
+    setting and on the Settings switch.
+
+  Both switches were turned back on afterwards and the app was left running.
 
 ### Follow-ups
 
@@ -230,12 +264,23 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
+| `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
+| `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
+| `music.play` | `query` (<= 200 B), `kind` (`track`\|`album`\|`artist`\|`playlist`) | the same for Spotify, with `found: {kind, untrusted_name, untrusted_by}`; `{error: "NotOpen"}`, `"SignedOut"`, `"NotFound"`, `"NotStarted"` or `"Refused"` |
+| `reminders.set` | `text` (<= 200 B), and one of `in_seconds` (1 second to 366 days) or `at` (local `YYYY-MM-DDTHH:MM:SS`) | `{id, text, due}`; `{error: "InThePast"}`, `"InvalidTime"` or `"TextTooLong"`; at 50 waiting: `{error: "TooMany"}` |
+| `reminders.list` | none | `{now, reminders: [{id, text, due}]}` |
+| `reminders.cancel` | `id` | `{cancelled}`; none: `{error: "Unknown"}` |
+| `calendar.events` | optional `from` and `to` (local `YYYY-MM-DDTHH:MM:SS`, at most 31 days, default the next 7 days) | `{now, from, to, events: [{untrusted_title, start, end}]}`, an all-day event with `all_day`, `first_day` and `last_day` instead; past 25 events, `left_out`; `{error: "NotAllowedYet"}`, `"NotAllowed"`, `"InvalidTime"` or `"InvalidRange"` |
+| `slack.search` | `query` (<= 500 characters), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
+| `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
+| `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
   enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
-  `screen_share.connect` with `voice.screen-sharing`. The bridge re-reads the catalog at
+  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`,
+  `calendar.events` with `calendar`, `slack.search` with `slack`, `github.notifications` with `github`, `gmail.search` with `gmail`. The bridge re-reads the catalog at
   every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
   (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
   disabled plugin returns `Unavailable`.
@@ -257,10 +302,119 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
   later move into the surface contract that needs an ADR (`docs/adr/`).
 
+## Music (`music-control`, kind `adapter`)
+
+A built-in plugin, enabled by default. It lets the Computer planner see and control what
+Spotify or Apple Music is playing. Sound in a Chrome tab stays with `browser.media`.
+
+- **One fixed script.** `MusicScript` (`SoftmaxCore/Plugins/MusicControl.swift`) runs through
+  `osascript` in the bounded process that `macos.script` uses. The model picks an action and a
+  player from closed lists. Bundle IDs and the script are constants, and argv holds only a fixed
+  word, a checked number and a checked Spotify address.
+- **Consent is macOS's.** The first call to a player shows the system's Automation prompt for
+  Softmax. A No comes back as `NotAllowed` and an unanswered prompt as `NoAnswer`.
+  After a No, macOS does not ask again, so the Plugins page names the refused player and opens the
+  Automation pane. The row goes away once that player answers, or when Softmax quits.
+- **Nothing is started.** A closed player gives `NotOpen`, and the script checks again before it
+  talks to one. With both open, the one that is playing is used, then a paused one, then any that
+  answers. A tie goes to Spotify. If the other one could not be reached and nothing is known to be
+  playing, the result carries a `note` that it may be the one playing.
+- Track names come from whoever published them, so their keys start with `untrusted_`. They are cut
+  to 200 characters on one line. After a web page has been read in a turn, these tools are refused,
+  like the other Mac tools.
+- **Playing by name is Spotify only.** `music.play` asks Spotify's Web API for the best match and hands
+  its address to the script, so the sound comes from the Spotify app. For a playlist, the person's own
+  come first (up to 200). Lookup and playing share 12 seconds.
+- **Signing in.** On the Plugins page, the person gives the client ID of their own app at
+  developer.spotify.com and signs in on Spotify's page in the browser (Authorization Code with PKCE, so
+  there is no secret). The browser returns to a random port on 127.0.0.1. Spotify accepts any port
+  there when the path matches a registered one, `/spotify/callback`. Softmax asks only to read the
+  person's playlists. The refresh token stays in this Mac's Keychain, and signing out deletes it.
+  Spotify ends a sign-in after 180 days.
+- **Spotify's rules.** Spotify's Developer Policy does not allow AI assistants or voice control, so it
+  could cut this access off. That risk was accepted on 2026-12-23. Each person uses their
+  own client ID; do not ship a shared one.
+- Not yet: Liked Songs, queueing, and playing on another device.
+
+## Reminders (`reminders`, kind `adapter`)
+
+A built-in plugin, enabled by default, for timers and one-time reminders. It needs no macOS permission.
+
+- **Saved first.** `RemindersCore` writes the list to this app's defaults before the tool answers. A
+  reminder is removed only when the person closes it or cancels it, so it survives a restart.
+- **Shown by Babybear.** A due reminder appears in the reply bubble with one sound, whatever the
+  voice and text choices are, and stays until its close button is clicked. It waits while the person
+  is talking, or a reply is arriving or on screen. If a reply or a failure message takes its place, it
+  comes back afterwards. All that are due share the bubble, and closing it closes them all. A turn
+  that works in Chrome can hold a reminder back for up to 5 minutes.
+- **Hiding Babybear hides it.** A reminder that comes due brings Babybear up once. If the person hides
+  Babybear, it stays hidden until Babybear is shown again or another reminder comes due.
+- **Times.** `at` is this Mac's local time when the reminder is set, and is kept as one moment: after
+  travel it still comes due at that moment. Changing the Mac's clock moves timers with it.
+- **Only while Softmax runs.** One that comes due while the Mac sleeps or Softmax is closed appears
+  within 30 seconds of waking, or at the next launch.
+- Switching the plugin off keeps what is waiting and shows nothing until it is on again.
+- Not yet: repeating reminders, snooze, and speaking the reminder aloud.
+
+## Calendar (`calendar`, kind `adapter`)
+
+A built-in plugin, **off by default**, that answers questions about the calendars in this Mac's
+Calendar app. It only reads.
+
+- **What leaves the Mac.** Titles and times of the events in the range go to the model that answers.
+  Places, notes, guests and calendar names do not. Events that were cancelled or that the person
+  declined are left out.
+- **Consent.** Switching the plugin on shows macOS's own question. After a No, the tool returns
+  `NotAllowed` and macOS is not asked again. The app needs
+  `com.apple.security.personal-information.calendars` in its signature, because it uses the hardened runtime.
+- **Strangers can write a title** by sending an invitation. The key starts with `untrusted_`, the text is
+  cut to 200 characters on one line, and once a turn has read events the hub refuses everything except
+  the calendar, connected accounts, and setting and listing reminders (`private::allowed_after`). So a title cannot make that
+  turn open or show an address that carries other titles. Later turns are not covered: the answer stays in the
+  short conversation history, and a title saved as a reminder comes back when reminders are listed.
+- **The conversation log** keeps only the size of the events and of what follows from them, like visited pages.
+- **Shared conversations.** If the person shares conversations with their cogent, an answer about the
+  calendar is shared like any other.
+- Not yet: adding events, places and guests, and a warning before a meeting starts.
+
+## Connected accounts (`slack`, `github` and `gmail`, kind `adapter`)
+
+Built-in plugins, **off by default**, that answer questions from the person's own accounts. They only read.
+
+- **Two steps.** Switching one on offers its tool. It reads nothing until the person has also pressed Connect in
+  Settings and signed in, in their browser. The app opens only `https://connect.composio.dev/` pages, and only
+  after that press.
+- **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
+  but the hub never passes the call on. It checks the switch again before each read.
+- **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
+  Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
+  belong to the login name on the Mac (`softmax-<name>`), so a person's Macs with one login name share them, and
+  Disconnect ends one for all of them. That separates people only by name: whoever has the key can reach every sign-in
+  in the project, so each person needs a project and key of their own.
+- **Disconnect** asks the service to end the sign-in. If that fails, Composio still forgets it, and the grant may stay
+  listed at the service until the person removes it there. Settings then says so.
+- **The key on the Mac.** This is separate from the `mcp` adapter of ADR-0049, which leases a session from the vault:
+  here the hub on the Mac keeps the project key in memory, and asks the broker again when it is over 15 minutes old.
+- **Why it cannot write.** Each tool makes only fixed requests that are in the code. The model gives only the search
+  words and hours. The sign-in asks Slack only for `search:read.public`, `.private`, `.im` and `.mpim`, and GitHub only for
+  `notifications`. GitHub's `notifications` also allows some small changes, such as marking them read, which
+  nothing here does. Composio keeps each set of permissions under a versioned name (`config` in the code). Only a
+  sign-in under that name and for this login name is used, so nobody should edit those sets at Composio.
+- **Strangers can write a message or a title.** The same rules as for the calendar apply: `untrusted_` keys, short
+  single lines, and no web, cards or other tools for the rest of a turn that has read any. The conversation log keeps
+  only sizes. Answers stay in the short conversation history, and are shared if the person shares conversations.
+- Slack's search cannot tell which messages are unread, and some workspaces do not allow it.
+- **Gmail's sign-in allows more than reading.** Composio's own Google app offers only full mailbox access
+  (`https://mail.google.com/`). The owner chose it over a Google app of their own that can only read. So for Gmail,
+  only the hub's code keeps it to reading: it sends nothing but `GET` for a search and for the sender, subject and
+  first words of at most 10 mails. The project key at Composio is not limited in that way: whoever has it can also
+  send and delete mail while the person is signed in.
+
 ## Non-goals
 
 - **No in-process third-party code loading.** Softmax never `dlopen`s or links
   third-party plugin code. Third-party plugins install as signed external
   adapters, run out of process, and are verified as described in
   [external-adapters.md](../external-adapters.md).
-- No change to the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+- No new operations in the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
+  It only knows the route of the Plugins page, so that the page's controls can register.

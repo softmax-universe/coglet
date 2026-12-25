@@ -140,7 +140,9 @@ version = "0.1.0"
 dependencies = [
  "coglet-engine",
  "coglet-engine-wasmtime",
+ "coglet-graph",
  "coglet-runtime",
+ "regex",
  "serde_json",
  "tempfile",
  "wasm-encoder 0.245.1",
@@ -206,6 +208,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "coglet-graph"
+version = "0.1.0"
+dependencies = [
+ "coglet-runtime",
+ "hex",
+ "serde_json",
 ]
 
 [[package]]

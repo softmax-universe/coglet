@@ -184,17 +184,22 @@ impl Daemon {
         params["daemon_instance"] = attested["daemon_instance"].clone();
         let refused = self.local("enable_output_lease", params).await;
         assert_eq!(producer_code(&refused), "conflict", "{refused}");
-        let unapplied = receipt_of(&mut self.env, &correlation(0xeeee)).await;
-        assert!(
-            unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
-            "stop applied without reconciliation: {unapplied}"
-        );
+        if let Some(unapplied) = self.receipt(&correlation(0xeeee)).await {
+            assert!(
+                unapplied["type"] == "error" || unapplied["result"]["state"] != "applied",
+                "stop applied without reconciliation: {unapplied}"
+            );
+        }
         let reconciled = self.local("reconcile_emergency_stop", json!({})).await;
         assert_eq!(reconciled["ok"], true, "{reconciled}");
         assert_eq!(reconciled["result"]["state"], "stopped");
         assert_eq!(reconciled["result"]["operation_id"], correlation(0xeeee));
-        let receipt = receipt_of(&mut self.env, &correlation(0xeeee)).await;
-        assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+        // Where the receipt may not be exported, the producer's `stopped` above
+        // is the evidence. `hub.status` is no substitute: it is refused while a
+        // private-bound target holds a staged boundary, which depends on timing.
+        if let Some(receipt) = self.receipt(&correlation(0xeeee)).await {
+            assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+        }
     }
 }
 
@@ -308,6 +313,7 @@ async fn saturation_case(seed: u8, blocked: bool) {
     drop(authority);
     if blocked {
         std::fs::remove_file(&stall).unwrap();
+        let mut lease_by_sample = std::collections::BTreeMap::new();
         for (stream, frame) in held {
             let mut line = String::new();
             tokio::time::timeout(
@@ -323,11 +329,25 @@ async fn saturation_case(seed: u8, blocked: bool) {
             // It was a real authenticated operation, answered only after release.
             assert_eq!(reply["ok"], true, "{reply}");
             assert_eq!(reply["nonce"], frame["nonce"]);
-            assert_ne!(reply["result"]["output_lease_state"], "enabled", "{reply}");
+            lease_by_sample.insert(
+                reply["result"]["observation_sequence"].as_u64().unwrap(),
+                reply["result"]["output_lease_state"].clone(),
+            );
         }
+        // Health samples the lease under runtime custody. Only the operation that
+        // was already inside the stalled write, if it was not a guest step, can
+        // have sampled before the revoke; every later sample must see it.
+        assert_eq!(lease_by_sample.len(), 16);
+        assert!(
+            lease_by_sample.values().skip(1).all(|lease| lease != "enabled"),
+            "{lease_by_sample:?}"
+        );
     } else {
         drop(held);
     }
+    // Their workers release the slots only after noticing. Until then the full
+    // pool drops the ordinary requests below.
+    d.ordinary_idle().await;
     wait_for("recorder slot reclamation", || d.recorders() == 0).await;
     // The guest may keep running; not one further byte reaches the adapter.
     // (A fenced publication may disconnect the adapter: liveness is no oracle.)

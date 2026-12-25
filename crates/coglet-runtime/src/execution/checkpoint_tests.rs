@@ -1,3 +1,5 @@
+// With `private-ownership-foundation` only the refusal is left to test.
+#![cfg_attr(feature = "private-ownership-foundation", allow(dead_code))]
 use super::*;
 
 const RAW: &str = include_str!("../../examples/trusted-extension-catalog.json");
@@ -128,6 +130,7 @@ fn finish(s: &mut RuntimeService, trace: &str) -> Vec<Value> {
     out
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_checkpoint_continues_as_if_the_journal_had_not_been_replaced() {
     let dir = tempfile::tempdir().unwrap();
@@ -159,6 +162,7 @@ fn a_checkpoint_continues_as_if_the_journal_had_not_been_replaced() {
     step(&mut new, "3", 9500, json!([])).unwrap();
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn undispatched_actions_keep_their_order() {
     let dir = tempfile::tempdir().unwrap();
@@ -177,6 +181,7 @@ fn undispatched_actions_keep_their_order() {
     );
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn used_effect_ids_and_the_clock_do_not_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -194,6 +199,7 @@ fn used_effect_ids_and_the_clock_do_not_restart() {
     assert_eq!(record["actions"], json!([]));
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_checkpoint_can_forget_what_is_finished() {
     let dir = tempfile::tempdir().unwrap();
@@ -251,6 +257,7 @@ fn a_checkpoint_can_forget_what_is_finished() {
     step(&mut new, "3", 9700, json!([])).unwrap();
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_journal_opens_only_with_its_own_checkpoint() {
     let dir = tempfile::tempdir().unwrap();
@@ -282,6 +289,7 @@ fn with(code: &Value) -> CheckpointChange<'_> {
     }
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_queued_event_can_be_left_out() {
     let dir = tempfile::tempdir().unwrap();
@@ -338,6 +346,7 @@ fn other_code(base: &Value) -> Value {
     }})
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_checkpoint_can_change_the_code_and_change_it_back() {
     let dir = tempfile::tempdir().unwrap();
@@ -376,6 +385,7 @@ fn a_checkpoint_can_change_the_code_and_change_it_back() {
     finish(&mut back, "3");
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn code_that_cannot_continue_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -401,6 +411,7 @@ fn code_that_cannot_continue_is_refused() {
     old.checkpoint(with(&good)).unwrap();
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn state_of_another_path_is_refused_not_dropped() {
     let dir = tempfile::tempdir().unwrap();
@@ -412,6 +423,7 @@ fn state_of_another_path_is_refused_not_dropped() {
     assert!(error.contains("surface_epochs"), "{error}");
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
 #[test]
 fn a_catalog_that_cannot_finish_what_is_open_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -431,5 +443,23 @@ fn a_catalog_that_cannot_finish_what_is_open_is_refused() {
         let opened = RuntimeService::open_with_catalog(&path, &setup, 128, smaller);
         let error = opened.err().unwrap();
         assert!(error.contains(why), "{error}");
+    }
+}
+
+/// The step records are what tells private content apart, and this journal has
+/// no classification of its own, as if it had been written without the feature.
+#[cfg(feature = "private-ownership-foundation")]
+#[test]
+fn a_checkpoint_is_refused_while_private_ownership_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = busy(&dir.path().join("wal"));
+    s.state.private_step_provenance.clear();
+    let forget = CheckpointChange {
+        forget: true,
+        ..CheckpointChange::default()
+    };
+    for change in [CheckpointChange::default(), forget] {
+        let error = s.checkpoint(change).unwrap_err();
+        assert!(error.contains("private-ownership-foundation"), "{error}");
     }
 }

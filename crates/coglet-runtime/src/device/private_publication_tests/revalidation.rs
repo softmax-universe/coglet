@@ -35,7 +35,9 @@ fn apply(f: &Fixture, change: Change) {
         Change::GrantRevoked => {
             let mut db = rusqlite::Connection::open(authority_path(f)).unwrap();
             coglet_common::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
-            let tx = db.transaction().unwrap();
+            let tx = db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
             Authority::revoke_grant_in(&tx, f.hub.id(), "manage.read", Some(&f.coglet), 8).unwrap();
             tx.commit().unwrap();
         }

@@ -9,13 +9,13 @@ use std::path::PathBuf;
 const FAMILIES: [(&str, usize); 5] = [
     ("screen", 5),
     ("overlay", 13),
-    ("browser", 15), // ADR-0049: browser.eval is not a permitted operation.
+    ("browser", 18), // ADR-0049: browser.eval is not a permitted operation.
     ("mcp", 5),
     ("macos", 5),
 ];
 
 fn dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/softmax-mac/Resources/Catalogs")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/catalogs")
 }
 
 fn artifact(family: &str) -> (Vec<u8>, String) {

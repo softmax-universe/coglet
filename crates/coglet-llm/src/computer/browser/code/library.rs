@@ -323,6 +323,56 @@ fn maps(engine: &mut Engine) {
         });
 }
 
+/// A table as text. Cells that a spreadsheet would run as a formula stay text.
+pub fn sheet(name: &str, rows: &[Dynamic], columns: &[Dynamic]) -> Made<String> {
+    let between = match name.rsplit('.').next() {
+        Some("csv") => ',',
+        Some("tsv") => '\t',
+        _ => return Err("rows and columns go in a .csv or .tsv file; give a text instead".into()),
+    };
+    fn line(out: &mut String, between: char, cells: impl Iterator<Item = String>) -> Made<()> {
+        for (n, cell) in cells.enumerate() {
+            if n > 0 {
+                out.push(between);
+            }
+            let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r'])
+                && cell.replace(',', "").parse::<f64>().is_err();
+            // Where a comma is the decimal mark, spreadsheets split at semicolons, and there
+            // the quotes below only count for the first cell of a row.
+            let cell = ["=", "+", "-", "@"].iter().fold(cell, |cell, sign| {
+                cell.replace(&format!(";{sign}"), &format!(";'{sign}"))
+            });
+            let cell = if formula { format!("'{cell}") } else { cell };
+            if cell.contains([',', ';', '\t', '"', '\n', '\r']) {
+                *out += &format!("\"{}\"", cell.replace('"', "\"\""));
+            } else {
+                *out += &cell;
+            }
+            fits(out.len(), MAX_TEXT)?;
+        }
+        out.push('\n');
+        Ok(())
+    }
+    let show = |value: Option<&Dynamic>| match value {
+        Some(value) if !value.is_unit() => super::display(value),
+        _ => String::new(),
+    };
+    let names: Vec<String> = columns.iter().map(super::display).collect();
+    let mut out = String::new();
+    line(&mut out, between, names.iter().cloned())?;
+    for row in rows {
+        let Some(row) = row.read_lock::<Map>() else {
+            return Err("each row must be a map".into());
+        };
+        line(
+            &mut out,
+            between,
+            names.iter().map(|name| show(row.get(name.as_str()))),
+        )?;
+    }
+    Ok(out)
+}
+
 fn sort_key(value: &Dynamic) -> Value {
     match value.read_lock::<ImmutableString>() {
         Some(text) => clip(&text, SORT_BYTES).into(),

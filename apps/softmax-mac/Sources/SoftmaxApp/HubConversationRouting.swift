@@ -16,7 +16,9 @@ extension ShellModel {
     }
 
     func recomputePendingDomainUpdates() {
-        let filtered = authoritativePendingDomainUpdates.filter { inFlightDomainConsumes[$0.domain] == nil }
+        let filtered = authoritativePendingDomainUpdates.compactMap {
+            inFlightDomainConsumes[$0.domain] == nil ? $0.removing(dismissedUpdateIDs) : nil
+        }
         if faceHost.pendingDomainUpdates != filtered {
             faceHost.pendingDomainUpdates = filtered
         }
@@ -35,6 +37,7 @@ extension ShellModel {
         updateCompanionAccess { $0.routerReported(activeApp: activeApp, pending: pendingUpdates) }
         faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
         authoritativePendingDomainUpdates = pendingUpdates
+        dismissedUpdateIDs.formIntersection(pendingUpdates.flatMap(\.items).map(\.id))
         inFlightDomainConsumes = inFlightDomainConsumes.filter { domain, _ in
             pendingUpdates.contains { $0.domain == domain }
         }
@@ -68,16 +71,26 @@ extension ShellModel {
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
         inFlightDomainConsumes.removeAll()
+        dismissedUpdateIDs.removeAll()
         recomputePendingDomainUpdates()
     }
 
     func cancelHubConversation() {
+        browserTurnTools.turnCancelled()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
         if !inFlightDomainConsumes.isEmpty {
             inFlightDomainConsumes.removeAll()
             recomputePendingDomainUpdates()
         }
+    }
+
+    /// Closes unread updates without a reply. They return if the router never hears of it.
+    func dismissDomainUpdates(domain: String, ids: [String]) {
+        guard let connection = hubConnection, !ids.isEmpty else { return }
+        dismissedUpdateIDs.formUnion(ids)
+        do { try connection.dismissDomainUpdates(domain: domain, ids: ids) } catch { dismissedUpdateIDs.subtract(ids) }
+        recomputePendingDomainUpdates()
     }
 
     func consumeDomainUpdates(domain: String) {
@@ -99,7 +112,7 @@ extension ShellModel {
             faceHost.hubConversation.stop()
             inFlightDomainConsumes.removeValue(forKey: domain)
             recomputePendingDomainUpdates()
-            recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+            recordVoiceTurnFailed(VoiceNotices.router)
         }
     }
 
@@ -132,6 +145,7 @@ extension ShellModel {
         browserTurnTools.remember(request: request, turn: id, restarted: restarted)
         do { try connection.conversationTurn(text: text, turnID: id, source: source, focusSeq: source == .voice ? pttFocusSeq : nil) }
         catch { faceHost.hubConversation.stop(); throw error }
+        if source == .voice { realtimeVoice?.routerTurnSent(id) }
     }
 
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.

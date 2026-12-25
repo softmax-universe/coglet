@@ -10,13 +10,28 @@
 //   <form data-coglet-submit="say">     sends page.submit {target: "say", text},
 //                                       with the value of its first field
 //   <p data-coglet-output="chat">       accepts page.render {target: "chat", text}
+//
+// A page of the Softmax extension has a copy of these files and names Cogora:
+//
+//   <meta name="cogora" content="https://cogora.nexus.softmax.com">
+//   <meta name="coglets" content="babybear.wasm">
+//
+// The second one lists the coglets in its package. Cogora can launch nothing else there.
+const named = document.querySelector("meta[name=cogora]")?.content;
+/** Where Cogora is. */
+export const cogora = new URL(named ?? "/", import.meta.url);
+
 const listeners = new Set();
 const replies = new Map();
 let nextReply = 0;
-let worker, overrun;
+let worker, overrun, connected; // the event, while it is true
 
 function run() {
-  worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module", name: "coglet-runtime" });
+  const url = new URL("./worker.js", import.meta.url);
+  if (named) url.searchParams.set("cogora", named);
+  const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
+  for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
+  worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   worker.onmessage = ({ data }) => handlers[data.type]?.(data);
 }
 
@@ -32,7 +47,9 @@ function restart(detail) {
 }
 
 function notify(event) {
-  for (const listener of listeners) listener(event);
+  if (event.event === "connected") connected = event;
+  else if (event.event === "disconnected" || event.event === "terminated") connected = undefined;
+  for (const listener of [...listeners]) listener(event);
 }
 
 function render({ target, text }) {
@@ -81,13 +98,24 @@ document.addEventListener("submit", (event) => {
   emit("page.submit", { target: form.dataset.cogletSubmit, text: form.elements[0].value });
 });
 
+/** Look whether Cogora still knows this runtime, and connect again if not. */
+export function check() { worker.postMessage({ type: "check" }); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+// The connection of the last network is dead, but nobody says so.
+addEventListener("online", () => worker.postMessage({ type: "renew" }));
+
+/** Register again, with the session that the browser has now. */
+export function reconnect() { restart({}); }
+
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
   worker.postMessage({ type: "event", kind, payload });
 }
-/** Watch runtime status. Returns a function that stops watching. */
+/** Watch runtime status, from "connected" if it is. Returns a function that stops watching. */
 export function watch(listener) {
   listeners.add(listener);
+  const already = connected;
+  if (already) queueMicrotask(() => listeners.has(listener) && listener(already));
   return () => listeners.delete(listener);
 }
 /** Drive or inspect a hosted coglet without Cogora. For development. */

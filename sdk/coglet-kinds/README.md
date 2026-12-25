@@ -31,6 +31,79 @@ larger. `coglet build` itself accepts up to 4 MiB, so it does not catch this.
 The [workspace README](../../README.md) explains `--source-tree`, `--recipe` and
 `--policy`. A host that names the coglet itself replaces the manifest's `id`.
 
+## Show how it is doing
+
+A coglet that implements `Coglet::panel` decides what its details show:
+
+```rust
+fn panel(&self, state: &State, _now: u64) -> Option<Panel> {
+    let open = state.jobs.len();
+    let level = if open > 80 { Level::Warn } else { Level::Ok };
+    Some(Panel::new()
+        .metrics("Jobs", [Metric::new("open", open).label("Open").max(100.0).level(level)])
+        .facts("Set to", [("Lane", self.config.lane.as_str())]))
+}
+```
+
+It is asked after every wake, and the answer is committed with the state as
+`/data/panel.json`. A guest without this crate can write that file itself. Everybody
+who may read the coglet sees the panel, so keep secrets out of it. The builders are
+in [`src/panel.rs`](src/panel.rs).
+
+A `Group` and an `Optimizer` have a panel already: members and guarded
+coglets up, open requests, failures of the last hour, a table of all they look after with
+names and paths, and the trial that runs. In the table a member that was replaced starts
+again with no failures. The panel says that something failed and not why, since a reason
+may quote a request. It is as old as the last wake, in a quiet group up to
+`idle_heartbeat_us`.
+
+## Say what it expects, and learn from the surprise
+
+A coglet that guesses, such as what a job will cost or how somebody will answer,
+writes the guess down before it can know, as a `Forecast` with a chance for every
+outcome:
+
+```rust
+let expects = Forecast::new("answers@3", "ask 17", cx.now, weights)?;
+// later, once it is known:
+let bits = state.tally.settle(&expects, "yes");
+```
+
+`bits` is the surprise: near 0 for what was certain, 1 for a coin toss, and nothing if the
+forecast didn't have that outcome, which counts in `Tally::missed`. `Tally::skill` says
+whether the coglet knows more than somebody who only counts the outcomes, and
+`Tally::drift` whether it is surprised more than it should be. Use surprise to decide
+where to look. Don't pay anybody for it, see [`src/forecast.rs`](src/forecast.rs).
+
+## Raise what a coglet cannot deal with
+
+A coglet that gets stuck does not ask a person. It sends `exception.raised` to its
+supervisor, the coglet that manages it, keeps the job open and goes on when
+`exception.handled` comes. The bodies are `Raised` and `Handling` in
+[`src/contract.rs`](src/contract.rs).
+
+- Repeat it with the same `id` until the answer comes, and send `exception.withdrawn`
+  if the cause is gone. Closing the job ends its exceptions, too. An `id` stands for one
+  question: take a new one for the next, also for another job.
+- A Group asks its policy (`Policy::handle`) about each exception a member raises about a job,
+  and answers now or later, or raises it further. `Simple` answers `retry` after the
+  pauses in `retries_us`, such as `{"outage": [300000000, 900000000]}` for two tries
+  after 5 and 15 minutes. Tries that a member got count for each job and kind. With a `retry_at` it waits at
+  least until then, but raises one that is more than a day away. `permission` and `access`
+  always go up. Without `retries_us` everything does.
+- What the policy does not answer goes to `raise_to`,
+  with the job under the name its own caller gave it, and that caller in `caller`
+  unless the job came from `raise_to`. It repeats that about every ten minutes, so whoever
+  gets it may forget one that has not come for an hour.
+- A Group also raises a member that it gave up and a guarded coglet that it cannot
+  bring back. `retry` has it try again, `give_up` leaves that coglet alone until it gets
+  other code or somebody starts it.
+- A job whose member waits for an answer takes no place of that member and does not run
+  out of time. If another member takes the job over and asks the very same, it gets the
+  answer to the first question, and to nothing else.
+- An error as the result means that nobody decided, such as `unavailable` if there is
+  no `raise_to`. Then the job has to end by itself, or ask again later.
+
 ## Files next to the Wasm
 
 A composite reads these under `/code/`:

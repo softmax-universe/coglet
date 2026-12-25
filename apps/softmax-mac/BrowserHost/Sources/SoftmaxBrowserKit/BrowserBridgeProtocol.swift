@@ -205,13 +205,16 @@ public enum BrowserOperationPolicy {
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
-        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit"
+        "browser.bookmarks", "browser.history", "browser.cookies", "browser.query", "browser.edit",
+        "browser.kept"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
     public static let hostOnlyOperations: Set<String> = [
         "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
-        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs"
+        "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs",
+        "task.media", "task.picture", "task.save_text", "task.watch", "task.watches", "task.print", "task.aloud", "task.load_more",
+        "task.attach_file"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
@@ -287,6 +290,13 @@ public enum BrowserOperationPolicy {
                 throw BrowserBridgeError.invalidArgument("edits must hold 1..20 entries")
             }
             for edit in edits { try validateEdit(edit) }
+        case "browser.kept":
+            try closed(fields, required: ["action"], optional: ["id"])
+            let action = try text(fields["action"], min: 1, max: 16, name: "action")
+            guard ["list", "on", "off", "forget"].contains(action), (action == "list") == (fields["id"] == nil) else {
+                throw BrowserBridgeError.invalidArgument("action")
+            }
+            if fields["id"] != nil { _ = try text(fields["id"], min: 1, max: 64, name: "id") }
         case "browser.batch":
             try closed(fields, required: ["tab_id", "nav_seq", "steps"], optional: [])
             _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
@@ -372,9 +382,51 @@ public enum BrowserOperationPolicy {
         case "undo":
             try closed(fields, required: ["kind"], optional: ["steps"])
             if fields["steps"] != nil { _ = try range(fields, "steps", 1...1_000) }
+        case "keep":
+            try closed(fields, required: ["kind", "for", "name"], optional: [])
+            try one("for", of: ["page", "site"]); _ = try text(fields["name"], min: 1, max: 80, name: "name")
         default:
             throw BrowserBridgeError.invalidArgument("unknown edit kind")
         }
+    }
+
+    /// Host-only (ADR-0073): a script for one page, which the person reads on the card. Characters
+    /// that hide or reorder text could make the card show something else than what runs.
+    public static func validateScript(_ args: BrowserJSON) throws {
+        guard case .object(let fields) = args else { throw BrowserBridgeError.invalidArgument("args must be an object") }
+        try closed(fields, required: ["tab_id", "nav_seq", "code", "summary"], optional: [])
+        _ = try uint(fields, "tab_id"); _ = try uint(fields, "nav_seq")
+        let summary = try text(fields["summary"], min: 1, max: BrowserLimits.maxSummaryBytes, name: "summary")
+        let code = try text(fields["code"], min: 1, max: 16_384, name: "code")
+        for value in [summary, code] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw BrowserBridgeError.invalidArgument("code and summary can't be blank")
+        }
+        guard isReadable(code, lines: true) else { throw BrowserBridgeError.invalidArgument("code has characters that can't be shown") }
+        guard isReadable(summary, lines: false) else { throw BrowserBridgeError.invalidArgument("summary has characters that can't be shown") }
+        // Code far below an empty stretch is easy to miss on the card.
+        var blank = 0
+        for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
+            blank = line.allSatisfy(\.isWhitespace) ? blank + 1 : 0
+            guard blank <= 10 else { throw BrowserBridgeError.invalidArgument("code has too many blank lines in a row") }
+        }
+    }
+
+    /// Whether every character shows. One that doesn't could make two names look the same, or hold hidden text.
+    private static func isReadable(_ text: String, lines: Bool) -> Bool {
+        var last: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            defer { last = scalar }
+            // Gives an emoji its colours. A few emoji are also letters of a name.
+            if scalar.value == 0xfe0f, let before = last, before.value > 0x7f, before.properties.isEmoji, !before.properties.isIDContinue { continue }
+            if lines, scalar == "\n" || scalar == "\t" { continue }
+            // Blank or missing pictures that count as characters.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x2800 || scalar.value == 0xfffc { return false }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: return false
+            default: break
+            }
+        }
+        return true
     }
 
     public static func validateStep(_ step: BrowserJSON, sensitive: Bool) throws {

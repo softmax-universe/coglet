@@ -13,6 +13,19 @@ fn entry(name: &str) -> Value {
     json!({"name":name,"parameters":{"type":"object","properties":{}}})
 }
 
+async fn cohort(root: &std::path::Path) -> Value {
+    let mut stream = UnixStream::connect(root.join("domains.sock"))
+        .await
+        .unwrap();
+    socket::write(&mut stream, &json!({"kind":"cohort"}))
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), socket::read(&mut stream))
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 async fn register(root: &std::path::Path, hub: &str, catalog: Vec<Value>) -> Value {
     let mut stream = UnixStream::connect(root.join("domains.sock"))
         .await
@@ -65,6 +78,7 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
+            cogent: None,
             language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
@@ -75,6 +89,42 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
     .await
     .unwrap();
     let hub_id = hub.id().to_string();
+
+    // The Console's question lists who is connected and registers nothing.
+    let empty = cohort(root_path).await;
+    assert_eq!(empty["kind"], "cohort");
+    assert_eq!(empty["hub"], hub_id);
+    assert_eq!(empty["face"]["present"], false);
+    assert_eq!(empty["domains"], json!([]));
+    let mut game = UnixStream::connect(root_path.join("domains.sock"))
+        .await
+        .unwrap();
+    socket::write(
+        &mut game,
+        &json!({"kind":"register","domain":"minecraft","device":hub_id,
+            "match_rules":[{"app_bundle_id":"com.example.game"}]}),
+    )
+    .await
+    .unwrap();
+    timeout(Duration::from_secs(5), socket::read(&mut game))
+        .await
+        .unwrap()
+        .unwrap();
+    let one = cohort(root_path).await;
+    assert_eq!(
+        one["domains"],
+        json!([{"domain":"minecraft","label":"Minecraft",
+            "coglet":coglet_hub::app_presence::AppPresenceBackend::domain_id("minecraft"),
+            "device":hub_id,"in_front":false,"pid":std::process::id()}])
+    );
+    drop(game);
+    timeout(Duration::from_secs(5), async {
+        while cohort(root_path).await["domains"] != json!([]) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a coglet that left is no longer listed");
 
     // Unknown capability: refused.
     let frame = register(root_path, &hub_id, vec![entry("display.explode")]).await;
@@ -87,20 +137,21 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
     )
     .await;
     assert_eq!(frame["kind"], "rejected");
-    // More entries than CAPABILITIES.len(): refused.
+    // More entries than there are operations: refused.
     let mut excess: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
+    excess.push(entry("browser.press"));
     excess.push(entry("display.show"));
-    assert_eq!(excess.len(), coglet_llm::computer::CAPABILITIES.len() + 1);
     let frame = register(root_path, &hub_id, excess).await;
     assert_eq!(frame["kind"], "rejected");
-    // The full catalog is accepted.
-    let full: Vec<Value> = coglet_llm::computer::CAPABILITIES
+    // The full catalog is accepted, with the press that only the coglets use.
+    let mut full: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
+    full.push(entry("browser.press"));
     let frame = register(root_path, &hub_id, full).await;
     assert_eq!(frame, json!({"kind":"registered","domain":"computer"}));
 

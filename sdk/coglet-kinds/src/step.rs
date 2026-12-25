@@ -6,6 +6,8 @@
 //! commit. A handler that fails or traps leaves neither state nor effects.
 use crate::contract::Failure;
 use crate::manage::{FAULTED, Fault, Manage};
+use crate::panel::{PANEL_PATH, Panel};
+use coglet_guest_rust::chat::json_to_cbor;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
 use coglet_types::Value as Profile;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -23,6 +25,15 @@ const ACTION_DEADLINE: u64 = 3600 * SECOND;
 /// A message that certainly was not delivered is sent again after 1 s, then 2 s,
 /// up to 64 s apart, for about a day.
 const TRIES: u32 = 1400;
+/// A timer this late does not come any more: whoever watches this coglet had it go on
+/// without the event.
+const LOST_AFTER: u64 = 60 * SECOND;
+/// Most bytes and messages of a queue that go out in one step, below what a step may send:
+/// Cogora takes 64 messages from one.
+const BATCH: usize = 512 * 1024;
+const BATCH_LEN: usize = 50;
+/// Bytes that are enough for one message.
+const ONE: usize = 1;
 /// Deepest message body taken in. The saved state wraps bodies in more levels,
 /// and a state too deep to parse would end the coglet for good.
 const MAX_DEPTH: usize = 64;
@@ -76,6 +87,11 @@ pub trait Coglet: Sized {
     type State: Default + Serialize + DeserializeOwned;
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError>;
     fn handle(&self, state: &mut Self::State, input: Input, cx: &mut Cx) -> Result<(), HostError>;
+    /// What to show of this coglet to whoever may read it, asked for after every
+    /// wake. `now` is the logical time in microseconds.
+    fn panel(&self, _state: &Self::State, _now: u64) -> Option<Panel> {
+        None
+    }
 }
 
 /// Reads and parses a JSON file of the code tree.
@@ -185,6 +201,13 @@ enum Alarm {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Blocked {
     tries: u32,
+    /// When they are sent again.
+    #[serde(default)]
+    due: u64,
+    /// The one of them that is on its way, to see whether the path is open again. All
+    /// others would only fail with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    probe: Option<u64>,
     waiting: BTreeMap<u64, Send>,
 }
 
@@ -274,6 +297,7 @@ pub fn run<C: Coglet, H: Host>(
             alarms: &mut saved.alarms,
         };
         desk.release()?;
+        desk.overdue()?;
         for value in deliveries {
             if let Some(input) = desk.receive(&value)? {
                 let mut cx = Cx::at(desk.ctx.logical_time);
@@ -283,6 +307,17 @@ pub fn run<C: Coglet, H: Host>(
                 }
             }
         }
+    }
+    match coglet.panel(&saved.state, ctx.logical_time) {
+        Some(panel) => {
+            let bytes = serde_json::to_vec(&panel).map_err(encoding)?;
+            ctx.write_file(PANEL_PATH, &bytes)?;
+        }
+        // An empty file is no panel: the code before this may have had one.
+        None if ctx.read_file(PANEL_PATH)?.is_some_and(|p| !p.is_empty()) => {
+            ctx.write_file(PANEL_PATH, &[])?;
+        }
+        None => {}
     }
     let bytes = serde_json::to_vec(&saved).map_err(encoding)?;
     ctx.write_file(STATE_PATH, &bytes)
@@ -394,13 +429,7 @@ impl<H: Host> Desk<'_, '_, H> {
                 return Ok(match self.alarms.remove(&text(payload, "id")?) {
                     Some(Alarm::Named(name)) => Some(Input::Timer(name)),
                     Some(Alarm::Resend(to)) => {
-                        let blocked = self.blocked.get_mut(&to);
-                        for (n, send) in blocked
-                            .map(|b| std::mem::take(&mut b.waiting))
-                            .unwrap_or_default()
-                        {
-                            self.emit(n, send)?;
-                        }
+                        self.resend(&to, ONE)?;
                         None
                     }
                     Some(Alarm::Wake) | None => None,
@@ -455,22 +484,34 @@ impl<H: Host> Desk<'_, '_, H> {
         };
         Ok(match (self.pending.remove(&text(payload, "id")?), result) {
             (Some(Pending::Call { tag }), result) => Some(Input::Outcome { tag, result }),
-            (Some(Pending::Send(_, send)), Ok(_)) => {
-                if self
-                    .blocked
-                    .get(&send.to)
-                    .is_some_and(|b| b.waiting.is_empty())
+            (Some(Pending::Send(n, send)), Ok(_)) => {
+                // The path is open again, so more of what waits can go.
+                if let Some(blocked) = self.blocked.get_mut(&send.to)
+                    && blocked.probe.is_none_or(|probe| probe == n)
                 {
-                    self.blocked.remove(&send.to);
+                    blocked.probe = None;
+                    self.resend(&send.to, BATCH)?;
                 }
                 None
             }
             (Some(Pending::Send(n, send)), Err(failure)) => {
                 let blocked = self.blocked.entry(send.to.clone()).or_default();
+                let was_probe = blocked.probe == Some(n);
+                if was_probe {
+                    blocked.probe = None;
+                }
                 // A late sign of life is worth nothing.
-                let probe = [PING, PONG].contains(&send.kind.as_str());
-                if !failure.retryable || probe || blocked.tries > TRIES {
-                    if blocked.waiting.is_empty() {
+                let sign = [PING, PONG].contains(&send.kind.as_str());
+                if !failure.retryable || sign || blocked.tries > TRIES {
+                    if was_probe && !blocked.waiting.is_empty() && failure.retryable && !sign {
+                        // It is the path rather than this message, so the next one waits too.
+                        let at = self.ctx.logical_time + (SECOND << 6);
+                        blocked.due = at;
+                        self.alarm(Alarm::Resend(send.to.clone()), at)?;
+                    } else if was_probe && !blocked.waiting.is_empty() {
+                        // The next one may fare better.
+                        self.resend(&send.to, ONE)?;
+                    } else if blocked.waiting.is_empty() && blocked.probe.is_none() {
                         self.blocked.remove(&send.to);
                     }
                     return Ok(Some(Input::Undelivered {
@@ -480,9 +521,12 @@ impl<H: Host> Desk<'_, '_, H> {
                         failure,
                     }));
                 }
-                if blocked.waiting.is_empty() {
+                let mut alarms = self.alarms.values();
+                let set = alarms.any(|alarm| matches!(alarm, Alarm::Resend(to) if *to == send.to));
+                if !set && blocked.probe.is_none() {
                     let at = self.ctx.logical_time + (SECOND << blocked.tries.min(6));
                     blocked.tries += 1;
+                    blocked.due = at;
                     self.alarm(Alarm::Resend(send.to.clone()), at)?;
                 }
                 let blocked = self.blocked.get_mut(&send.to).expect("made above");
@@ -518,11 +562,54 @@ impl<H: Host> Desk<'_, '_, H> {
         let n = *self.sent;
         *self.sent += 1;
         match self.blocked.get_mut(&send.to) {
-            Some(b) if !b.waiting.is_empty() && send.kind != PING => {
+            Some(b) if (b.probe.is_some() || !b.waiting.is_empty()) && send.kind != PING => {
                 b.waiting.insert(n, send);
                 Ok(())
             }
             _ => self.emit(n, send),
+        }
+    }
+
+    /// Sends the first ones that wait for this path, up to about so many bytes. If the last
+    /// of them arrives, the others follow. All at once could be more than a step may send, and
+    /// then no step would ever succeed.
+    fn resend(&mut self, to: &str, bytes: usize) -> Result<(), HostError> {
+        self.alarms
+            .retain(|_, alarm| !matches!(alarm, Alarm::Resend(t) if t == to));
+        let Some(blocked) = self.blocked.get_mut(to) else {
+            return Ok(());
+        };
+        let (mut size, mut now) = (0, Vec::new());
+        while let Some((n, send)) = blocked.waiting.pop_first() {
+            size += send.body.to_string().len();
+            now.push((n, send));
+            if size >= bytes || now.len() == BATCH_LEN {
+                break;
+            }
+        }
+        if bytes == BATCH && blocked.waiting.is_empty() {
+            self.blocked.remove(to);
+        } else {
+            blocked.probe = now.last().map(|(n, _)| *n);
+            // Its outcome may get lost too. One that is only late does no harm.
+            blocked.due = self.ctx.logical_time.saturating_add(LOST_AFTER);
+        }
+        for (n, send) in now {
+            self.emit(n, send)?;
+        }
+        Ok(())
+    }
+
+    /// Sends the first message of a path for which a timer or an outcome got lost. Nothing else
+    /// would, and all that is said to that path later waits behind it. Other such paths have
+    /// their turn with the next events.
+    fn overdue(&mut self) -> Result<(), HostError> {
+        let now = self.ctx.logical_time;
+        let late = |b: &Blocked| !b.waiting.is_empty() && now > b.due.saturating_add(LOST_AFTER);
+        let mut late = self.blocked.iter().filter(|(_, b)| late(b));
+        match late.next().map(|(to, _)| to.clone()) {
+            Some(to) => self.resend(&to, ONE),
+            None => Ok(()),
         }
     }
 
@@ -553,9 +640,7 @@ impl<H: Host> Desk<'_, '_, H> {
             id: id.clone(),
             coglet: me,
             capability: capability.into(),
-            args: Profile::serialized(args)
-                .and_then(|v| v.deserialized())
-                .map_err(encoding)?,
+            args: json_to_cbor(args)?.deserialized().map_err(encoding)?,
             deadline: self.ctx.logical_time.saturating_add(ACTION_DEADLINE),
             correlation_id: self.correlation.clone(),
         })?;
@@ -586,207 +671,4 @@ impl<H: Host> Desk<'_, '_, H> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_copy_does_not_keep_the_id_of_its_original() {
-        let (original, copy) = ("coglet:aa", "coglet:bb");
-        let digest = Sha256::digest(b"coglet-hosted-surface-v1:coglet:aa");
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        let source = format!("surface:{hex}");
-        assert_eq!(identity(original, &source).as_deref(), Some(original));
-        assert_eq!(identity(copy, &source), None);
-        assert_eq!(identity(original, copy).as_deref(), Some(copy));
-    }
-
-    /// Files and staged actions of one coglet, without a runtime.
-    #[derive(Default)]
-    struct Fake {
-        files: BTreeMap<String, Vec<u8>>,
-        actions: Vec<Value>,
-        timers: Vec<Value>,
-        inbox: u64,
-        step: u64,
-    }
-    impl Host for Fake {
-        fn call(&mut self, op: coglet_guest_rust::Operation, bytes: &[u8]) -> i32 {
-            let value = coglet_types::decode_profile(bytes)
-                .unwrap()
-                .deserialized()
-                .unwrap();
-            match op {
-                coglet_guest_rust::Operation::Emit => self.actions.push(value),
-                coglet_guest_rust::Operation::Timer => self.timers.push(value),
-                _ => {}
-            }
-            0
-        }
-        fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
-            Ok(self.files.get(path).cloned())
-        }
-        fn read_file_range(
-            &mut self,
-            path: &str,
-            offset: u64,
-            limit: usize,
-        ) -> Result<Option<Vec<u8>>, HostError> {
-            let rest = self.files[path].get(offset as usize..).unwrap_or(&[]);
-            Ok(Some(rest[..rest.len().min(limit)].to_vec()))
-        }
-        fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
-            self.files.insert(path.into(), bytes.into());
-            Ok(())
-        }
-    }
-    impl Fake {
-        fn wake(&mut self, kind: &str, payload: Value) -> Result<(), HostError> {
-            let source = format!("coglet:{}", "a".repeat(64));
-            let event = json!({"source": source, "kind": kind, "seq": 0, "logical_time": 0,
-                "payload": payload, "correlation_id": "0".repeat(32)});
-            let event = Profile::serialized(&event).unwrap().deserialized().unwrap();
-            self.step += 1;
-            run::<Echo, _>(&mut Context::new(self, self.step, 0, 0), &[event])
-        }
-        fn message(&mut self, kind: &str, payload: &str) -> Result<(), HostError> {
-            self.wake(
-                "router.message",
-                json!({"sender_path": "/a", "sender_coglet_id": "", "kind": kind, "payload_json": payload}),
-            )
-        }
-        /// Puts an answer into the inbox without waking the coglet.
-        fn row(&mut self, action: &Value, mut payload: Value) {
-            payload["id"] = action["id"].clone();
-            let row = json!({"index": self.inbox, "id": action["id"],
-                "event": {"kind": "action.outcome", "payload": payload}});
-            let inbox = self.files.entry(INBOX_PATH.into()).or_default();
-            inbox.extend(format!("{row}\n").bytes());
-            self.inbox += 1;
-        }
-        fn answer(&mut self, action: &Value, payload: Value) {
-            self.row(action, payload);
-            self.wake("runtime.inbox", json!({"index": self.inbox - 1, "id": ""}))
-                .unwrap();
-        }
-        fn sent(&mut self) -> (Vec<Value>, Vec<String>) {
-            let actions = std::mem::take(&mut self.actions);
-            let bodies = actions
-                .iter()
-                .map(|a| a["args"]["payload_json"].as_str().unwrap().into());
-            (actions.clone(), bodies.collect())
-        }
-    }
-    /// Sends every message back and keeps the last one.
-    struct Echo;
-    impl Coglet for Echo {
-        type State = Value;
-        fn open(_: &mut ReadCode<'_>) -> Result<Self, HostError> {
-            Ok(Self)
-        }
-        fn handle(&self, state: &mut Value, input: Input, cx: &mut Cx) -> Result<(), HostError> {
-            match input {
-                Input::Message(m) => {
-                    cx.send(&m.from, &m.kind, m.body.clone());
-                    *state = m.body;
-                }
-                Input::Event { kind, payload } => cx.send("/b", &kind, payload),
-                _ => {}
-            }
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn nesting_cannot_make_the_state_unreadable() {
-        let mut host = Fake::default();
-        for depth in [60, 65, 120, 5000] {
-            for kind in ["x.y", PING] {
-                let body = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
-                host.message(kind, &body).unwrap();
-            }
-        }
-        host.message("x.y", "1").unwrap();
-        let bodies = host.sent().1;
-        assert!(bodies[0].starts_with("[[["));
-        assert_eq!(bodies[2..].iter().filter(|b| b.starts_with('[')).count(), 0);
-    }
-
-    #[test]
-    fn events_of_adapters_reach_the_handler_and_unknown_ones_of_the_runtime_do_not() {
-        let mut host = Fake::default();
-        host.message("x.y", "1").unwrap();
-        let payload = json!({"session": "a", "payload_json": "{"});
-        host.wake("session.settled", payload.clone()).unwrap();
-        host.wake("runtime.novelty", json!({})).unwrap();
-        let (actions, bodies) = host.sent();
-        assert_eq!(bodies, ["1", &payload.to_string()]);
-        assert_eq!(actions[1]["args"]["kind"], "session.settled");
-    }
-
-    #[test]
-    fn answers_are_read_when_the_host_has_removed_the_ones_before() {
-        let mut host = Fake::default();
-        let no = json!({"status": "failed",
-            "error": {"code": "unavailable", "message": "", "retryable": true}});
-        let yes = json!({"status": "succeeded", "result": {}});
-        for (n, removed) in [false, true, false, true, true].into_iter().enumerate() {
-            host.message("x.y", &n.to_string()).unwrap();
-            host.message("x.y", "\"other\"").unwrap();
-            let (sent, bodies) = host.sent();
-            assert_eq!(bodies[0], n.to_string());
-            if removed {
-                host.files.insert(INBOX_PATH.into(), Vec::new());
-                host.inbox = 0;
-            }
-            // The wake for the first new row gets lost, but not the row.
-            host.row(&sent[0], no.clone());
-            host.answer(&sent[1], yes.clone());
-            let timer = host.timers.pop().expect("the refusal was read");
-            host.wake("runtime.timer", timer).unwrap();
-            let (again, _) = host.sent();
-            host.answer(&again[0], yes.clone());
-        }
-    }
-
-    #[test]
-    fn a_state_from_before_rows_were_remembered_goes_on() {
-        let mut host = Fake::default();
-        host.message("x.y", "1").unwrap();
-        let (sent, _) = host.sent();
-        host.answer(&sent[0], json!({"status": "succeeded", "result": {}}));
-        let state: Value = serde_json::from_slice(&host.files[STATE_PATH]).unwrap();
-        let mut old = state.clone();
-        old.as_object_mut().unwrap().remove("inbox_last").unwrap();
-        host.files.insert(STATE_PATH.into(), old.to_string().into());
-        host.message("x.y", "2").unwrap();
-        let (sent, _) = host.sent();
-        host.answer(&sent[0], json!({"status": "succeeded", "result": {}}));
-        let state: Value = serde_json::from_slice(&host.files[STATE_PATH]).unwrap();
-        assert_eq!(state["inbox_index"], 2);
-        assert_eq!(state["pending"], json!({}));
-    }
-
-    #[test]
-    fn refused_messages_are_sent_again_in_order() {
-        let mut host = Fake::default();
-        host.message("x.y", "1").unwrap();
-        host.message("x.y", "2").unwrap();
-        let (first, _) = host.sent();
-        let no = json!({"status": "failed",
-            "error": {"code": "unavailable", "message": "", "retryable": true}});
-        host.answer(&first[0], no.clone());
-        host.message("x.y", "3").unwrap();
-        host.answer(&first[1], no);
-        assert!(host.sent().1.is_empty());
-        assert_eq!(host.timers.len(), 1);
-        let timer = host.timers.remove(0);
-        host.wake("runtime.timer", timer).unwrap();
-        let (again, bodies) = host.sent();
-        assert_eq!(bodies, ["1", "2", "3"]);
-        for action in &again {
-            host.answer(action, json!({"status": "succeeded", "result": {}}));
-        }
-        host.message("x.y", "4").unwrap();
-        assert_eq!(host.sent().1, ["4"]);
-    }
-}
+mod tests;

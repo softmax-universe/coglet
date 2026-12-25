@@ -289,7 +289,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_minimal_entitlements(self):
         ent=plistlib.loads((SCRIPTS.parent/'release.entitlements').read_bytes())
-        self.assertEqual(set(ent),{'com.apple.security.device.audio-input','com.apple.security.device.camera','com.apple.security.automation.apple-events','com.apple.security.network.client','com.apple.security.network.server'})
+        self.assertEqual(set(ent),{'com.apple.security.device.audio-input','com.apple.security.device.camera','com.apple.security.automation.apple-events','com.apple.security.personal-information.calendars','com.apple.security.network.client','com.apple.security.network.server'})
         self.assertTrue(all(ent.values()))
 
     def test_sparkle_seed_format_and_production_key_pin(self):
@@ -305,6 +305,36 @@ class ReleasePolicyTests(unittest.TestCase):
         with patch.dict(os.environ,{'SPARKLE_PRIVATE_KEY':base64.b64encode(bytes(64)).decode()}):
             with self.assertRaises(ValueError): release.prepare_sparkle_key('adhoc')
 
+    def test_feed_branch_replaces_builds_but_never_moves_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d); remote = root/'remote.git'; checkout = root/'checkout'
+            git = lambda *a, cwd=checkout: subprocess.run(
+                ('git', *a), cwd=cwd, check=True, capture_output=True, text=True).stdout
+            git('init', '--bare', str(remote), cwd=root); git('init', str(checkout), cwd=root)
+            git('remote', 'add', 'origin', str(remote))
+            def publish(channel, build, cwd=checkout):
+                feed = root/'appcast.xml'
+                # CRLF proves the signed bytes are stored unfiltered.
+                feed.write_bytes(f'<rss xmlns:sparkle="{SPARKLE[1:-1]}"><channel><item>\r\n'
+                    f'<sparkle:version>{build}</sparkle:version><enclosure/></item></channel></rss>'.encode())
+                result = subprocess.run(['bash', str(SCRIPTS/'publish-feed.sh'), channel, str(feed)],
+                                        cwd=cwd, capture_output=True, text=True)
+                return result.returncode, feed.read_bytes()
+            def served(channel):
+                return subprocess.run(('git', 'show', f'softmax-mac-updates:{channel}/appcast.xml'),
+                                      cwd=remote, check=True, capture_output=True).stdout
+            code, first = publish('preview', 9); self.assertEqual((code, served('preview')), (0, first))
+            code, second = publish('preview', 10); self.assertEqual((code, served('preview')), (0, second))
+            code, _ = publish('preview', 9); self.assertEqual((code, served('preview')), (0, second))
+            nested = checkout/'nested'; nested.mkdir()
+            code, _ = publish('preview', 9, nested); self.assertEqual((code, served('preview')), (0, second))
+            code, stable = publish('stable', 9); self.assertEqual((code, served('stable')), (0, stable))
+            self.assertEqual(served('preview'), second)
+            self.assertNotEqual(publish('nightly', 11)[0], 0)
+            self.assertEqual(git('status', '--porcelain'), '')
+            self.assertEqual(git('rev-list', '--count', 'softmax-mac-updates', cwd=remote).strip(), '3')
+            shutil.rmtree(remote); self.assertNotEqual(publish('preview', 11)[0], 0)
+
     def test_isolated_acceptance_keeps_upstream_preference_and_production_trust(self):
         # This guards our integration, not Sparkle's implementation or installed
         # update behavior. The native acceptance card exercises the actual route.
@@ -312,7 +342,7 @@ class ReleasePolicyTests(unittest.TestCase):
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['SUPublicEDKey'], PUBLIC_KEY)
         self.assertEqual(info['SUFeedURL'],
-                         'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml')
+                         'https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml')
         updater = (app / 'Sources/SoftmaxApp/Updates.swift').read_text()
         self.assertIn('SoftmaxReleaseChannel', updater)
         self.assertIn('== "developer-id"', updater)
@@ -324,10 +354,10 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertNotIn('SUFeedURL', updater)
         workflow = (app.parents[1] / '.github/workflows/softmax-mac-release.yml').read_text()
         self.assertIn("!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')", workflow)
-        stable, preview = (workflow.index(f'gh release upload {feed} ') for feed in ('softmax-mac-updates', 'softmax-mac-updates-preview'))
+        stable, preview = (workflow.index(f'publish-feed.sh {channel} ') for channel in ('stable', 'preview'))
         # A preview failure must never keep a stable release from its feed.
         self.assertLess(stable, preview)
-        self.assertLess(workflow.index('appcast_build'), preview)
+        self.assertNotIn('gh release upload', workflow)  # published releases are locked
         doc = (app.parents[1] / 'docs/releasing-softmax-mac.md').read_text()
         self.assertIn('defaults write com.softmax.app SUFeedURL -string', doc)
         self.assertIn('defaults delete com.softmax.app SUFeedURL', doc)
@@ -341,6 +371,53 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertEqual(next_rc_tag([tag+'0.0.1-rc30', tag+'0.0.1']), 'softmax-mac-v0.0.2-rc1')
         self.assertEqual(next_rc_tag([tag+'0.9.0-rc3', tag+'0.10.0-rc1']), 'softmax-mac-v0.10.0-rc2')
         with self.assertRaises(ValueError): next_rc_tag(['refs/tags/v0.0.1-rc5'])
+
+    def test_cut_needs_an_unreleased_main_commit_with_a_full_mac_run(self):
+        jobs = 'macos-swift-packages macos-snapshots macos-runtime-conformance macos-app-release'
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / 'repo'
+            (repo / '.github/workflows').mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                                      cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(path, text):
+                (repo / path).write_text(text)
+                git('add', '-A'); git('commit', '-qm', text)
+                return git('rev-parse', 'HEAD')
+
+            git('init', '-q', '-b', 'main')
+            older = commit('app', '1')
+            released = commit('app', '2')
+            git('tag', 'softmax-mac-v0.0.1-rc1')
+            before_workflow = commit('app', '3')
+            tested = commit('.github/workflows/w.yml', '4')
+            main = commit('app', '5')
+            git('checkout', '-q', '-b', 'side', tested)
+            side = commit('app', '6')
+            gh = Path(d) / 'gh'
+            gh.write_text('#!/bin/bash\ncase "$2" in */jobs*) echo "$JOBS";; *) echo "$RUNS";; esac\n')
+            gh.chmod(0o755)
+
+            def check(sha=tested, runs='7', passed=jobs):
+                env = {**os.environ, 'PATH': f'{d}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r',
+                       'RUNS': runs, 'JOBS': passed}
+                done = subprocess.run(['bash', SCRIPTS/'check-cut-commit.sh', sha, main],
+                                      cwd=repo, env=env, capture_output=True, text=True)
+                return done.returncode, done.stdout, done.stderr
+
+            self.assertEqual(check()[:2], (0, f'commit={tested}\n'))
+            self.assertEqual(check(sha=main)[0], 0)
+            for refused, reason in (({'sha': tested[:8]}, 'full commit SHA'), ({'sha': side}, 'not on main'),
+                                    ({'sha': released}, 'already released'), ({'sha': older}, 'already released'),
+                                    ({'sha': before_workflow}, 'workflow files changed'),
+                                    ({'runs': ''}, 'no passing full Mac run'),
+                                    ({'passed': jobs.replace('macos-snapshots ', '')}, 'no passing full Mac run')):
+                with self.subTest(refused):
+                    code, out, err = check(**refused)
+                    self.assertEqual((code, out), (1, ''))
+                    self.assertIn(reason, err)
 
     def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
         with tempfile.TemporaryDirectory() as d:

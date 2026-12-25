@@ -6,7 +6,10 @@ import Foundation
     func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws
     /// Synchronous native stop and queue flush; never awaits a runtime action.
     func stop()
+    /// Flushes like `stop`, but more speech may follow: the output may stay ready for it.
+    func flush()
 }
+public extension FacePlaybackDevice { func flush() { stop() } }
 public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
 
 /// TTS PCM consumer. The caller owns synthesis, grants, action outcomes and deadlines.
@@ -25,7 +28,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     public var onFinish: ((_ cancelled: Bool) -> Void)?
     public init(device: any FacePlaybackDevice) { self.device = device }
     public func begin() -> UUID {
-        stop()
+        if active { stop() } else { device.flush(); clear() }
         let value = UUID(); token = value; return value
     }
     public func enqueue(_ frame: PCMFrame, token: UUID) throws {
@@ -72,7 +75,25 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     }
     private func completeIfDrained() {
         guard active, ended, pending == 0 else { return }
-        token = nil; device.stop(); clear(); onChange?(); onFinish?(false)
+        token = nil; device.flush(); clear(); onChange?(); onFinish?(false)
+    }
+}
+
+/// Runs `end` once nothing has called `hold` for `delay` after the latest `release`.
+@MainActor final class Linger {
+    private let delay: Duration
+    private let end: @MainActor () -> Void
+    private var pending: Task<Void, Never>?
+    init(for delay: Duration, end: @escaping @MainActor () -> Void) { self.delay = delay; self.end = end }
+    deinit { pending?.cancel() }
+    func hold() { pending?.cancel(); pending = nil }
+    func release() {
+        hold()
+        pending = Task { [weak self, delay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            pending = nil; end()
+        }
     }
 }
 
@@ -80,11 +101,17 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
 @preconcurrency import AVFoundation
 
 /// AVAudioPlayerNode stop() flushes all scheduled buffers locally.
+/// Restarting the engine costs about 50 ms of main thread and silence, so between spoken
+/// sentences it stays on. stop() still ends it at once: the microphone may open next.
 @MainActor public final class EngineFacePlayback: FacePlaybackDevice {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var rate: Double?
-    public init() { engine.attach(player) }
+    private let linger: Linger
+    public init() {
+        linger = Linger(for: .seconds(5)) { [engine] in engine.stop() }
+        engine.attach(player)
+    }
     public var renderedFrames: Int64 {
         guard let time = player.lastRenderTime, let position = player.playerTime(forNodeTime: time) else { return 0 }
         return max(0, position.sampleTime)
@@ -95,16 +122,22 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
               let data = buffer.floatChannelData else { throw FacePlaybackError.invalidPCM }
         if rate != frame.sampleRate {
             guard !player.isPlaying else { throw FacePlaybackError.invalidPCM }
+            engine.stop() // Never rewire a running graph.
             engine.connect(player, to: engine.mainMixerNode, format: format); rate = frame.sampleRate
         }
         buffer.frameLength = buffer.frameCapacity
         frame.samples.withUnsafeBufferPointer { source in data[0].update(from: source.baseAddress!, count: source.count) }
+        linger.hold()
         if !engine.isRunning { try engine.start() }
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
             Task { @MainActor in completion() }
         }
         if !player.isPlaying { player.play() }
     }
-    public func stop() { player.stop(); engine.stop() }
+    public func stop() { linger.hold(); player.stop(); engine.stop() }
+    public func flush() {
+        player.stop()
+        if engine.isRunning { linger.release() }
+    }
 }
 #endif

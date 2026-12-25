@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Babybear and your cogent</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+  body { max-width: 34rem; margin: 2rem auto; padding: 0 1rem; display: grid; justify-items: center; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; font-size: .85rem; overflow-wrap: anywhere; }
+  dd { margin: 0; }
+</style>
+<coglet-babybear floating hidden></coglet-babybear>
+<p>Hold Option (Alt) and talk to Babybear, down in the corner. Or click it to type.
+  While the Softmax app runs, its Babybear is there instead.</p>
+<dl>
+  <dt>This tab</dt><dd id="tab">Connecting to Cogora…</dd>
+  <dt>Your cogent</dt><dd id="cogent">…</dd>
+</dl>
+<script type="module">
+  import { watch } from "./js/coglet-runtime.js";
+  const $ = (id) => document.getElementById(id);
+  const named = new URLSearchParams(location.search).get("cogent") || "cogent";
+  document.querySelector("coglet-babybear").setAttribute("cogent", named);
+  await import("./js/babybear.js"); // Reads the attribute.
+  watch(async ({ event, path, error }) => {
+    if (event === "disconnected") $("tab").textContent = "Not connected to Cogora. Trying again…";
+    if (event === "signed-out") $("tab").textContent = "You are not signed in to Cogora.";
+    if (event === "fault") $("tab").textContent = `A coglet failed: ${error}`;
+    if (event !== "connected") return;
+    $("tab").textContent = path;
+    const cogent = named.startsWith("/") ? named : `${path.split("/").slice(0, 3).join("/")}/${named}`;
+    const response = await fetch(`/v1/coglets${cogent}`);
+    const { status } = response.ok ? await response.json() : { status: "not in Cogora" };
+    $("cogent").textContent = `${cogent}, ${status}`;
+  });
+</script>
+</html>

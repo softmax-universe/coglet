@@ -319,15 +319,28 @@ final class BrowserBridgeProtocolTests: XCTestCase {
             ["kind": .string("replace"), "find": .string("a"), "with": .string("")],
             ["kind": .string("insert"), "ref": .string("e1"), "where": .string("instead"), "html": .string("<p>x</p>")],
             ["kind": .string("move"), "refs": refs, "to": .string("e2"), "where": .string("end")],
-            ["kind": .string("undo")], ["kind": .string("undo"), "steps": .int(1)]
+            ["kind": .string("undo")], ["kind": .string("undo"), "steps": .int(1)],
+            ["kind": .string("keep"), "for": .string("site"), "name": .string("Dark")]
         ] { XCTAssertTrue(valid(edit), "\(edit)") }
         for edit: [String: BrowserJSON] in [
-            ["kind": .string("script"), "code": .string("1")], ["kind": .string("look"), "look": .string("odd")],
+            ["kind": .string("script"), "code": .string("1")], ["kind": .string("keep"), "for": .string("all"), "name": .string("Dark")], ["kind": .string("look"), "look": .string("odd")],
             ["kind": .string("remove")], ["kind": .string("remove"), "refs": refs, "xpath": .string("//a")], ["kind": .string("remove"), "refs": .array([])],
             ["kind": .string("move"), "refs": refs, "to": .string("e2"), "where": .string("instead")],
             ["kind": .string("css"), "css": .string("p{}"), "url": .string("x")], ["kind": .string("undo"), "steps": .int(0)],
             ["kind": .string("insert"), "ref": .string("e1"), "where": .string("end"), "html": .string(String(repeating: "a", count: 32_769))]
         ] { XCTAssertFalse(valid(edit), "\(edit)") }
+    }
+
+    func testKeptEditsAreNamedByIdExceptInAList() {
+        func valid(_ args: [String: BrowserJSON]) -> Bool {
+            (try? BrowserOperationPolicy.validateGuest(operation: "browser.kept", args: .object(args))) != nil
+        }
+        XCTAssertTrue(valid(["action": .string("list")]))
+        for action in ["on", "off", "forget"] {
+            XCTAssertTrue(valid(["action": .string(action), "id": .string("a")])); XCTAssertFalse(valid(["action": .string(action)]))
+        }
+        XCTAssertFalse(valid(["action": .string("list"), "id": .string("a")]))
+        XCTAssertFalse(valid(["action": .string("add"), "id": .string("a")]))
     }
 
     func testOpenRejectsNonHTTPAndCredentialedURLs() {
@@ -1242,6 +1255,9 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         for text in ["", "a b.example", "*", "a.*.example", "300.1.1.1", "1.2.3", "file:///etc/passwd", "https://me:pw@a.example"] {
             XCTAssertFalse(store.addBlockedOrigin(text), text)
         }
+        XCTAssertTrue(store.wholeTasks)
+        store.wholeTasks = false
+        XCTAssertFalse(BrowserPolicyStore(defaults: defaults).wholeTasks)
         let every = store.snapshot()
         XCTAssertTrue(every.admits("https://a.example"))
         store.onlyChosenSites = true

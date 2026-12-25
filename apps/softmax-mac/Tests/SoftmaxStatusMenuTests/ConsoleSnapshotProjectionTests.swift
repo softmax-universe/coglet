@@ -102,14 +102,14 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertTrue(events(nodes[0]).isEmpty)
     }
 
-    func testEventsAreCappedAtTwentyNewestFirstWithAgeIndex() throws {
+    func testEventsAreCappedAtTwentyNewestFirstWithoutInventedAge() throws {
         let owned = (0..<25).map { action(owner: "w", id: "id\($0)", epoch: UInt64($0)) }
         let foreign = [action(owner: "other", id: "zz", epoch: 99)]
         let node = project([coglet("w")], actions: owned + foreign)[0]
         let evs = events(node)
         XCTAssertEqual(evs.count, 20)
         XCTAssertEqual(evs.map { $0["ts"] as? String }, (5..<25).reversed().map { "epoch \($0)" })
-        XCTAssertEqual(evs.map { $0["ageMin"] as? Double }, (0..<20).map { Double($0) })
+        XCTAssertEqual(evs.map { $0["ageMin"] as? Double }, Array(repeating: 0, count: 20), "no observation time: no invented age")
         XCTAssertEqual(evs[0]["payload"] as? String, "id=id24 · final=false")
         XCTAssertEqual(evs[0]["kind"] as? String, "signal")
         XCTAssertEqual(evs[0]["source"] as? String, "Softmax.Runtime.w")

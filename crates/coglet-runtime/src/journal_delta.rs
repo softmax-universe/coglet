@@ -19,15 +19,34 @@ pub(super) fn difference(before: &Value, after: &Value) -> Value {
 pub(super) fn compact_difference(before: &Value, after: &Value) -> Value {
     diff(before, after, true)
 }
+/// The edit from `before` to `after`, or none if they are equal. An object is
+/// equal exactly if it needs no edit, so its contents are compared once, not
+/// again at every level above them: they include all installed code.
+fn changed(before: &Value, after: &Value, compact: bool) -> Option<Value> {
+    if before.is_object() && after.is_object() {
+        let edits = diff(before, after, compact);
+        return edits
+            .as_object()
+            .is_some_and(|e| !e.is_empty())
+            .then_some(edits);
+    }
+    (before != after).then(|| diff(before, after, compact))
+}
+/// As [`compact_difference`], or none if there is no difference.
+pub(super) fn compact_change(before: &Value, after: &Value) -> Option<Value> {
+    changed(before, after, true)
+}
 fn diff(before: &Value, after: &Value, compact: bool) -> Value {
     if compact && let (Some(old), Some(new)) = (before.as_array(), after.as_array()) {
         let edits: Map<String, Value> = new
             .iter()
             .enumerate()
-            .filter_map(|(i, v)| match old.get(i) {
-                Some(prior) if prior == v => None,
-                Some(prior) => Some((i.to_string(), diff(prior, v, true))),
-                None => Some((i.to_string(), serde_json::json!([v]))),
+            .filter_map(|(i, v)| {
+                let edit = match old.get(i) {
+                    Some(prior) => changed(prior, v, true)?,
+                    None => serde_json::json!([v]),
+                };
+                Some((i.to_string(), edit))
             })
             .collect();
         return serde_json::json!(["array", new.len(), edits]);
@@ -61,9 +80,10 @@ fn diff(before: &Value, after: &Value, compact: bool) -> Value {
         let mut edits = Map::new();
         for (key, value) in after {
             match before.get(key) {
-                Some(old) if old == value => (),
                 Some(old) => {
-                    edits.insert(key.clone(), diff(old, value, compact));
+                    if let Some(edit) = changed(old, value, compact) {
+                        edits.insert(key.clone(), edit);
+                    }
                 }
                 None => {
                     edits.insert(key.clone(), Value::Array(vec![value.clone()]));

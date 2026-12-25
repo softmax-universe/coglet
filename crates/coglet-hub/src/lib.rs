@@ -18,6 +18,7 @@ pub use browser::{
 pub mod app_presence;
 pub mod browser;
 pub mod build;
+pub mod cogent_router;
 pub mod face_presence;
 #[cfg(feature = "optimizer-operator")]
 pub mod gate;
@@ -26,6 +27,10 @@ pub mod gateway_worker;
 pub mod installed_work;
 #[cfg(all(feature = "qualification-test-support", not(debug_assertions)))]
 compile_error!("qualification-test-support is forbidden in release builds");
+// The Chrome coglets run in coglet-graph, which checkpoints its journals, and the
+// runtime refuses checkpoints while private ownership is on.
+#[cfg(all(feature = "chrome-coglets", feature = "private-ownership-foundation"))]
+compile_error!("chrome-coglets cannot be combined with private-ownership-foundation");
 
 mod intent_contract;
 pub mod kernel;
@@ -167,6 +172,7 @@ impl Store {
         #[cfg(feature = "private-ownership-foundation")]
         kernel::private_ownership::initialize(&tx)?;
         mail_routing::initialize(&tx)?;
+        cogent_router::initialize(&tx)?;
         tx.commit()?;
         Ok(Self { db })
     }

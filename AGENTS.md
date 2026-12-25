@@ -97,10 +97,12 @@ weaken security, required tests, independent review, or merge-queue gates.
   contracts, Python and Go SDKs and Swift code generation.
   Run browser tests locally in headless mode. The Chrome extension and its tests
   are in [chromelet](https://github.com/softmax-universe/chromelet).
-- **Required invariant — every pull request and merge queue job finishes within
-  60 seconds, with no exceptions.** `check_ci_budget.py` fails a slower job, with
-  a cold cache too, and `test_ci_budget.py` rejects a job without that check.
-  Move slow work to main, a label or a dispatch instead of raising the limit.
+- **Required invariant — every pull request and merge queue job's own work
+  finishes within 60 seconds, with no exceptions.** `check_ci_budget.py` fails a
+  slower job, with a cold cache too, and `test_ci_budget.py` rejects a job without
+  that check. Move slow work to main, a label or a dispatch instead of raising the
+  limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
+  check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
   so run the affected Swift tests locally or add `mac-ci` before merging a Mac
   change. The `release`, `Apple runtime release` and `Home production runtime`
@@ -146,11 +148,11 @@ weaken security, required tests, independent review, or merge-queue gates.
   pending push. Check the full diff since the last successful main run so
   replacing a pending push cannot drop a native change. Run all four Mac jobs
   for relevant or uncertain changes. A skipped build produces no native evidence.
-  Swift and WAMR platforms may cancel an active run for a newer matching main
-  push. Preserve exact-head and queue checks. Cancelled runs provide no
-  qualification or reusable evidence. Dispatches remain
-  SHA-scoped. This does not authorize manual run cancellation, queue-setting
-  changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
+  WAMR platforms also finishes its active run and keeps only the latest pending
+  matching push. Swift may cancel an active run for a newer one. Preserve
+  exact-head and queue checks. Cancelled runs provide no qualification or
+  reusable evidence. Dispatches remain SHA-scoped. This does not authorize
+  manual run cancellation, queue-setting changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
   Red main holds non-fix merges, not builders.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the

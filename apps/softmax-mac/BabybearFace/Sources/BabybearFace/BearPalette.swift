@@ -19,7 +19,7 @@ public enum BearPalette {
     public static let bg0: UInt32 = 0x241a2e, bg1: UInt32 = 0x0c0911
     public static let fur: UInt32 = 0xb27a4c, furHi: UInt32 = 0xc9935f
     public static let furLo = hex(0x8f5d37), ear = hex(0xf2b8a8), muzzle = hex(0xf3d9b5), nose = hex(0x3b2418)
-    public static let ink = hex(0x2b1a12), brow = hex(0x6b4428), blush = hex(0xff7aa8), mouth = hex(0x7a2e2a)
+    public static let ink = hex(0x2b1a12), blush = hex(0xff7aa8)
     public static let tongue = hex(0xff8a9a), white = hex(0xffffff), heart = hex(0xff4f8b), star = hex(0xffd166)
     public static let tear = hex(0x7cc8ff), vein = hex(0xff4d4d), fx = hex(0xfff3e0), antenna = hex(0xd9cfc5)
     public static let cover = hex(0x3f6fb5), coverLo = hex(0x2c4f86), page = hex(0xfbf3e0), pageLine = hex(0xc9b99a)

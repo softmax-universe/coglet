@@ -8,7 +8,8 @@ use coglet_hub::{
     operator::socket::StateLock,
 };
 use coglet_proto::conversation::{
-    self, Conversation, Message, OFFER_V4, PendingDomainUpdate, PresenceBadge, Source, VERSION_V4,
+    self, Conversation, Message, OFFER_V4, OFFER_V6, PendingDomainUpdate, PresenceBadge, Source,
+    VERSION_V4,
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
@@ -37,7 +38,7 @@ fn domain_badge_and_store_unread_bounds_and_single_tx_drain() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let mut store = Store::open(dir.path().join("store.db")).unwrap();
     let host = SecretKey::generate().public().to_string();
     let cogent = format!("hub:{host}");
     let attention = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -213,7 +214,7 @@ async fn unfocused_authenticated_call_stays_silent_and_transitions_preserve_bubb
         dev_ep.id(),
         pairing,
         None,
-        &OFFER_V4,
+        &OFFER_V6,
     )
     .await
     .unwrap();
@@ -313,6 +314,7 @@ async fn unfocused_authenticated_call_stays_silent_and_transitions_preserve_bubb
             label: "Minecraft".into(),
         },
         count: 1,
+        items: vec![],
     }];
     let mut saw_pending = false;
     while let Ok(Some(msg)) = timeout(Duration::from_millis(250), c.next()).await {
@@ -392,7 +394,8 @@ async fn unfocused_authenticated_call_stays_silent_and_transitions_preserve_bubb
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let mut c2 = Conversation::connect_offering(&dev_ep, addr, &OFFER_V4)
+    // v6 also carries the text.
+    let mut c2 = Conversation::connect_offering(&dev_ep, addr, &OFFER_V6)
         .await
         .unwrap();
     let replay = timeout(Duration::from_secs(3), c2.next())
@@ -405,7 +408,9 @@ async fn unfocused_authenticated_call_stays_silent_and_transitions_preserve_bubb
             Message::PresenceUpdate {
                 ref pending_updates,
                 ..
-            } if pending_updates == &expected_pending
+            } if pending_updates.len() == 1
+                && pending_updates[0].count == 1
+                && pending_updates[0].items[0].text == "Found diamonds nearby!"
         ),
         "reconnect lost pending_updates: {replay:?}"
     );
@@ -432,6 +437,66 @@ async fn unfocused_authenticated_call_stays_silent_and_transitions_preserve_bubb
     assert_eq!(
         backend.recent_and_held_domain_updates().await.unwrap(),
         vec![("minecraft".into(), "Found diamonds nearby!".into())]
+    );
+
+    // 5) Dismissing removes only what was named, silently, and keeps it for follow-ups.
+    for (seq, text) in [(3, "Night is falling"), (4, "Creeper nearby")] {
+        backend
+            .proactive(
+                "minecraft",
+                json!({
+                    "kind": "minecraft.update",
+                    "seq": seq,
+                    "logical_time": seq,
+                    "correlation_id": corr_hex,
+                    "payload": {"kind": "speech", "text": text}
+                }),
+            )
+            .await
+            .unwrap();
+    }
+    async fn next_items(c: &mut Conversation) -> Vec<conversation::UnreadUpdate> {
+        match timeout(Duration::from_secs(3), c.next()).await.unwrap() {
+            Some(Message::PresenceUpdate {
+                mut pending_updates,
+                ..
+            }) => pending_updates.pop().map(|p| p.items).unwrap_or_default(),
+            other => panic!("dismissal must not speak: {other:?}"),
+        }
+    }
+    let texts = |items: &[conversation::UnreadUpdate]| {
+        items.iter().map(|i| i.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&next_items(&mut c2).await), ["Night is falling"]);
+    let both = next_items(&mut c2).await;
+    assert_eq!(texts(&both), ["Creeper nearby", "Night is falling"]);
+    backend
+        .dismiss_domain_updates("minecraft", vec![both[0].id.clone(), "unknown".into()])
+        .await
+        .unwrap();
+    assert_eq!(texts(&next_items(&mut c2).await), ["Night is falling"]);
+    backend
+        .dismiss_domain_updates("minecraft", vec![both[1].id.clone()])
+        .await
+        .unwrap();
+    assert!(next_items(&mut c2).await.is_empty());
+    assert!(
+        backend
+            .dismiss_domain_updates("computer", vec!["a".into()])
+            .await
+            .is_err()
+    );
+    let recent = backend.recent_and_held_domain_updates().await.unwrap();
+    assert_eq!(
+        recent
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Found diamonds nearby!",
+            "Night is falling",
+            "Creeper nearby"
+        ]
     );
 
     drop(c2);
@@ -605,6 +670,7 @@ async fn consume_updates_barge_in_preserves_planner_memory_and_empty_click_finis
                 openai_scope: "openai.inference".into(),
                 model: "gpt-5.4".into(),
                 cleaner_model: "off".into(),
+                cogent: None,
                 language: None,
                 tts_endpoint,
                 llm_endpoint: if llm_endpoint.is_empty() {

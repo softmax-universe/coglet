@@ -40,6 +40,7 @@ def cases(rules):
     add('revision-without-cursor','app-controls-args',False,dict(window='settings',after=None,limit=1,revision=3))
     add('connected-apps-location','app-location',True,dict(window='settings',route='connectedapps'))
     add('connected-apps-wrong-window','app-location',False,dict(window='about',route='connectedapps'))
+    add('plugins-location','app-location',True,dict(window='settings',route='plugins'))
     add('unknown-settings-route','app-location',False,dict(window='settings',route='browser'))
     add('bad-window-route','app-location',False,dict(window='about',route='privacy'))
     add('unknown-window','app-window-args',False,dict(window='arbitrary'))

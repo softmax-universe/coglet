@@ -157,3 +157,18 @@ The comparator tolerance and accessibility exemptions remain unchanged.
 A native raster comparison is not proof of acoustic performance, a real-account
 TCC allow/deny cycle, signed updates or notarization. Those remain with their
 existing owners; do not claim them from this visual suite.
+
+## Contrast findings on readable text
+
+A Replies section at the end of the Voice page was tried and taken out, because the
+dark audit failed its first row title at screen y 757 on every run. The failure text
+now includes a screenshot measurement taken just after the finding.
+
+- `51348471277` (`324cc0fb`), "Voice replies": `#F3F4FB` ink on `#20232F`, 14.26:1.
+- `51361306920` (`bd7d45e2`), rows swapped, "Text replies" at the same spot: the same
+  colours and ratio. The other label passed in its new place.
+- `51337273311` (`41dd30ae`), window 92 pt taller: "Voice replies" again, plus two
+  other texts after scrolling, one of them on the light Permissions page.
+
+So the finding most likely follows the place on screen, not the ink or the words. The
+cause inside the audit is unknown, and no exemption was added.

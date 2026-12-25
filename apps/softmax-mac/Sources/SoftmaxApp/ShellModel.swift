@@ -88,7 +88,8 @@ final class ShellModel: ObservableObject {
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
-        currentTurn: { [unowned self] in faceHost.hubConversation.turn }
+        currentTurn: { [unowned self] in faceHost.hubConversation.turn },
+        wholeTasks: { [unowned self] in browserService.wholeTasks }
     )
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
@@ -112,11 +113,11 @@ final class ShellModel: ObservableObject {
     var hubWasConnected = false
     var authoritativePendingDomainUpdates: [HubPendingDomainUpdate] = []
     var inFlightDomainConsumes: [String: String] = [:]
+    /// Closed here, but possibly still listed by the router.
+    var dismissedUpdateIDs: Set<String> = []
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?
-    /// Redacted per-turn latency milestones (names and ms offsets only).
-    @Published var voiceTimingDiagnostics: String?
     @Published var preferredVoiceRoute: VoiceRoute = .localMac {
         didSet {
             guard !testing else { return }
@@ -198,7 +199,8 @@ final class ShellModel: ObservableObject {
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
-                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -274,11 +276,28 @@ final class ShellModel: ObservableObject {
     }
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect), gated per plugin.
+    let music = AppleScriptMusicController()
+    lazy var spotify = SpotifyAccount(keychain: testing ? EmptyKeychain() : SecurityHubKeychain(), send: SpotifyWeb.send)
+    lazy var spotifySignIn = SpotifySignInFlow(account: spotify)
+    lazy var reminders = RemindersCore(isEnabled: { [unowned self] in self.plugins.isEnabled(RemindersCore.pluginID) })
+    private var reminderClock: ReminderClock?
+    private let calendar = CalendarCore(reader: EventKitCalendar())
+    lazy var accounts: ConnectedAccounts = makeAccounts()
+    private func makeAccounts() -> ConnectedAccounts {
+        ConnectedAccounts(ask: { [weak self] service, action in
+            guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
+            return await HubAccounts.ask(service, action, root: root)
+        }, open: { NSWorkspace.shared.open($0) })
+    }
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, reminders.*, calendar.events, slack.search, github.notifications, gmail.search), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
+        music: music,
+        spotify: spotify,
+        reminders: reminders,
+        calendar: calendar,
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
@@ -288,6 +307,12 @@ final class ShellModel: ObservableObject {
     func observeAgentToolPlugins() {
         agentToolSnapshot.store(agentTools.catalog())
         var last = agentTools.catalog().compactMap { $0["name"] as? String }
+        reminderClock = ReminderClock(core: reminders, presenter: replies.presenter) { [weak self] isNew in
+            guard let self else { return false }
+            return RemindersCore.mayShow(
+                isNew: isNew, busy: self.state == .onboarding || self.turnIsActive || self.faceHost.speech.active,
+                babybearVisible: self.faceHost.visible || self.orbEnabled)
+        }
         agentToolsSubscription = plugins.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -296,7 +321,11 @@ final class ShellModel: ObservableObject {
                 self.agentToolSnapshot.store(catalog)
                 let now = catalog.compactMap { $0["name"] as? String }
                 guard now != last else { return }
+                if now.contains(AgentToolName.calendarEvents), !last.contains(AgentToolName.calendarEvents), !self.testing {
+                    self.calendar.switchedOn()
+                }
                 last = now
+                self.reminders.enabledChanged()
                 self.computerBridge?.refreshCatalog()
             }
     }
@@ -328,7 +357,9 @@ final class ShellModel: ObservableObject {
     /// Failure of the most recent voice turn; cleared when the next turn starts.
     @Published private(set) var voiceTurn = VoiceTurnAttention()
     var attentionMessage: String? { message ?? voiceTurn.failure }
-    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }; func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
+    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
+    /// Said above Babybear too: a turn that fails in silence looks like one that was never heard.
+    func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure); replies.presenter.notice(failure) }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             #if SOFTMAX_TEST_HOST
@@ -430,15 +461,6 @@ final class ShellModel: ObservableObject {
     }
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
     var stopFacePlayback: (() -> Void)?
-    @discardableResult
-    func beginFacePlayback(stop: @escaping () -> Void) -> UInt64 {
-        ptt.setState(.speaking)
-        stopFacePlayback = stop
-        return ptt.operationID
-    }
-    func finishFacePlayback(operation: UInt64) {
-        if ptt.complete(operation: operation, state: .speaking) { stopFacePlayback = nil }
-    }
     func finishSpeechInput(operation: UInt64) { ptt.complete(operation: operation, state: .thinking) }
     var state: AppState {
         talkState == .idle ? machine.state : talkState
@@ -473,6 +495,8 @@ final class ShellModel: ObservableObject {
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
             self?.replies.presenter.clear()
+            // A new press is a new attempt: if the microphone fails again, say so again.
+            if self?.talkState == .error { self?.talkState = .idle }
             self?.onTalkWillStart?()
         }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
@@ -483,6 +507,7 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .error { cues.play(.error) }
             }
             if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
+            if ptt.state == .error && talkState != .error { replies.presenter.notice(VoiceNotices.microphone) }
             realtimeVoice?.stateChanged()
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()
@@ -503,8 +528,7 @@ final class ShellModel: ObservableObject {
         updateHotkeyName()
     }
     private func updateHotkeyName() {
-        hotkeyName = keySource.keyCode == 61 && keySource.modifiers == 0 ? "Right Option" :
-            "Key \(keySource.keyCode) · modifiers \(keySource.modifiers)"
+        hotkeyName = HotkeyName.describe(keyCode: keySource.keyCode, modifiers: keySource.modifiers)
     }
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
@@ -562,6 +586,7 @@ final class ShellModel: ObservableObject {
             })
         }
         browserServiceStorage = service
+        service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.updateCompanionBrowser(bundleID: $0)
         }

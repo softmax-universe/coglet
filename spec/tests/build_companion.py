@@ -8,7 +8,7 @@ builder emits, deterministically:
 - spec/fixtures/<family>/cases.json (golden positives with cbor_hex, closed
   negatives: floats, unknown/missing fields, out-of-range milli coordinates,
   oversize text/arrays, unknown enum values);
-- apps/softmax-mac/Resources/Catalogs/<family>.catalog.v1.json and a separately
+- spec/catalogs/<family>.catalog.v1.json and a separately
   reviewed <family>.catalog.v1.sha256 pin (ADR-0022 local catalog v1, one
   namespace per artifact).
 
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'codegen'))
 from cddl import parse  # noqa: E402
 
-CATALOGS = 'apps/softmax-mac/Resources/Catalogs'
+CATALOGS = 'spec/catalogs'
 FAMILIES = ('screen', 'overlay', 'browser', 'mcp', 'macos')
 U64 = 18446744073709551615
 
@@ -71,6 +71,7 @@ BINDINGS = {
             'browser.extract': ('browser.control', 'action', 'browser-extract-args', 'browser-extract-result', []),
             'browser.query': ('browser.control', 'action', 'browser-query-args', 'browser-query-result', []),
             'browser.edit': ('browser.control', 'action', 'browser-edit-args', 'browser-edit-result', []),
+            'browser.kept': ('browser.control', 'action', 'browser-kept-args', 'browser-kept-result', []),
             'browser.batch': ('browser.control', 'action', 'browser-batch', 'browser-batch-result', []),
 
             'browser.screenshot': ('browser.control', 'action', 'browser-screenshot', 'browser-screenshot-result', []),
@@ -362,6 +363,9 @@ def fixtures(family, rules):
         over('browser-edit-args', setp(['edits'], [{'kind': 'undo'}] * 21), 'edits-over')
         ok('browser-edit-args', setp(['edits'], [{'kind': 'undo'}]), 'edit-undo-all')
         ok('browser-edit-args', setp(['edits'], [{'kind': 'remove', 'xpath': '//aside'}]), 'edit-by-xpath')
+        ok('browser-edit-args', setp(['edits'], [{'kind': 'keep', 'for': 'site', 'name': 'Dark'}]), 'edit-keep')
+        over('browser-edit-args', setp(['edits'], [{'kind': 'keep', 'for': 'all', 'name': 'Dark'}]), 'edit-keep-everywhere')
+        over('browser-kept-args', setp(['action'], 'edit'), 'kept-unknown-action')
         over('browser-edit-args', setp(['edits'], [{'kind': 'script', 'code': '1'}]), 'edit-no-script')
         over('browser-edit-args', setp(['edits'], [{'kind': 'css', 'css': 'a{}', 'url': 'x'}]), 'edit-css-no-url')
         over('browser-tabs-result', setp(['tabs'], [sample(rules, rules['browser-tab-info'])] * 129), 'tabs-over')

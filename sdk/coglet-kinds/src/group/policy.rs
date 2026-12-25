@@ -1,9 +1,11 @@
 //! What a group decides, and the policy it starts with.
+use crate::contract::{Do, Handling, Raised, Trouble as Kind};
 use crate::manage::Fault;
 use crate::step::SECOND;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 /// The decisions of a group.
 pub trait Policy {
@@ -24,6 +26,12 @@ pub trait Policy {
     /// Whether a request this member loses has used up an attempt.
     fn counts(&self, _member: &str) -> bool {
         true
+    }
+    /// The answer to an exception a member raised about a request, and when to give it,
+    /// or `None` to raise the exception further. `before` says how many of its kind this
+    /// policy has answered for the request, and `now` when the member asked first.
+    fn handle(&self, _exception: &Raised, _before: usize, _now: u64) -> Option<(u64, Handling)> {
+        None
     }
     /// How long a member may keep a request before it counts as an attempt.
     fn patience(&self) -> u64;
@@ -56,7 +64,7 @@ pub enum Recovery {
     DropEvent,
     /// A new member with fresh state.
     Replace,
-    /// Leave it stopped and tell the listener.
+    /// Leave it stopped and raise it.
     GiveUp,
 }
 
@@ -78,7 +86,13 @@ pub struct Simple {
     pub replacements: usize,
     pub window_us: u64,
     pub patience_us: u64,
+    /// The kinds of exceptions that a request gets new tries for before they are raised
+    /// further, with the pause before each try. Those that only a person may answer
+    /// always go up.
+    pub retries_us: BTreeMap<Kind, Vec<u64>>,
 }
+/// Whoever waits longer than this for something to work by itself should be asked.
+const LONG: u64 = 24 * 3600 * SECOND;
 impl Default for Simple {
     fn default() -> Self {
         Self {
@@ -90,6 +104,7 @@ impl Default for Simple {
             replacements: 2,
             window_us: 600 * SECOND,
             patience_us: 24 * 3600 * SECOND,
+            retries_us: BTreeMap::new(),
         }
     }
 }
@@ -128,5 +143,21 @@ impl Policy for Simple {
     }
     fn patience(&self) -> u64 {
         self.patience_us
+    }
+    fn handle(&self, exception: &Raised, before: usize, now: u64) -> Option<(u64, Handling)> {
+        if matches!(exception.kind, Kind::Permission | Kind::Access) {
+            return None;
+        }
+        let pause = *self.retries_us.get(&exception.kind)?.get(before)?;
+        let ready = exception.retry_at.unwrap_or(now);
+        if ready > now.saturating_add(LONG) {
+            return None;
+        }
+        let handling = Handling {
+            what: Do::Retry,
+            say: None,
+            by: "the supervisor".into(),
+        };
+        Some((ready.max(now.saturating_add(pause)), handling))
     }
 }

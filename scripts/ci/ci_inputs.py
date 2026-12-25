@@ -35,6 +35,7 @@ PREFIXES = (
     "crates/coglet-hub/",
     "crates/coglet-runtime/src/browser_",
     "coglets/speech-echo/",
+    "spec/catalogs/",  # five are bundled in the app
 )
 FILES = {
     "crates/coglet-mock/examples/app_surface_peer.rs",
@@ -262,7 +263,8 @@ def is_skip_safe(suite: str, path: str) -> bool:
 
     if suite == "rust":
         # The AIDE adapter is Python, and its native check runs a compiled guest.
-        if path.startswith("surfaces/aide/"):
+        # The browser core is a standalone crate that compiles in non-Rust files.
+        if path.startswith(("surfaces/aide/", "surfaces/browser-runtime/core/")):
             return False
         # Standalone non-Rust product/SDK trees outside the Cargo workspace.
         return path.startswith((
@@ -353,7 +355,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
 
     if suite == "conformance":
         # Conformance touches spec/, codegen/, conformance/, Rust/Go/Python SDKs,
-        # crates/, apps/softmax-mac/Surface/, apps/softmax-mac/Resources/Catalogs/,
+        # crates/, apps/softmax-mac/Surface/, spec/catalogs/,
         # apps/softmax-mac/tools/runtime-config.schema.json, and provisioning tests.
         # Skip pure docs, standalone surface apps, release/deploy/skills, and pure
         # Mac UI/test directories outside those conformance inputs.

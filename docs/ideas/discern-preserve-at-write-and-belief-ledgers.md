@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: in-progress
 priority: high
-issue: null
+issue: 759
 source: neurips-2026-cl-workshops
 created: 2026-12-12
 proposal_id: discern-preserve-at-write-and-belief-ledgers
@@ -53,8 +53,19 @@ estimate:
 - Heavy external graph databases (implement cleanly on Coglet's existing SQLite/owned-DB layer).
 - Blocking low-latency sensory ingestion on synchronous LLM conflict resolution.
 
+## Shipped so far
+
+- `sdk/memory` `coglet_memory::belief`: an opt-in, in-process ledger. Observations are append-only with source and time, explicit `Conflicts` / `Supersedes` / `Refutes` edges, typed abstention, caller-evaluated cash-out results and `contradiction_density` (`cargo test --locked -p coglet-memory --test belief`; contract in [BELIEF.md](../../sdk/memory/BELIEF.md)).
+- `coglets/memory` uses that ledger in its opt-in coworld belief transactions ([README](../../coglets/memory/README.md#transactional-coworld-beliefs-opt-in-sdk-ledger); `cargo test --locked --manifest-path coglets/memory/Cargo.toml --test coworld_beliefs`, a public host seam rather than live WAMR).
+
+Still open:
+
+- Hub memory. `coglet-hub` does not use the ledger, so criterion 1 is proven for the SDK library only and stays unchecked.
+- A contradiction density diagnostic in Hub health/doctor checks.
+- Running cash-out checks. The ledger compares result strings the caller supplies; it never pulls a sensor or queries a database.
+
 ## Acceptance Criteria
 
 - [ ] Hub memory tests demonstrate two conflicting timestamped writes are both preserved with provenance, and read-time resolution returns the current state (or explicit `Abstain` on ambiguous entity collision).
-- [ ] A Belief Ledger transaction rejects a state update that breaks an existing claim's cash-out test unless an explicit supersession is recorded.
-- [ ] `contradiction_density` is computed deterministically over a test ledger fixture.
+- [x] A Belief Ledger transaction rejects a state update that breaks an existing claim's cash-out test unless an explicit supersession is recorded. (SDK library; an explicit refutation also retires the obligation. Test `atomic_cash_out_obligations_and_explicit_exceptions`.)
+- [x] `contradiction_density` is computed deterministically over a test ledger fixture. (SDK library. Tests `density_denominator_counts_distinct_active_claims_not_edges` and `snapshot_reload_replays_exactly_and_rejects_corruption`.)

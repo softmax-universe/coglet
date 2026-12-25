@@ -56,7 +56,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
-        case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media web enable disable"
+        case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media music spotify web enable disable"
         }
     }
 }
@@ -228,7 +228,7 @@ struct SettingsView: View {
             .sheet(isPresented: $model.keyboardShortcutsOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Keyboard shortcuts").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or cancel speech\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
+                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or stop Babybear talking\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
                     CogletButton("Done", id: "keyboard_shortcuts.done", registry: model.appControls,
                         window: "keyboard_shortcuts", route: "shortcuts", failure: model.appControlFailure) {
                             model.keyboardShortcutsOpen = false
@@ -344,7 +344,9 @@ struct SettingsView: View {
                     }, failure: model.appControlFailure)
             }
             if let reason = model.voiceRouteReason {
-                Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
+                Text(model.activeVoiceRoute == model.preferredVoiceRoute
+                    ? "The last voice turn had a problem: \(VoiceNotices.fallback(reason))."
+                    : "\(model.voiceRouteLabel) is in use for now, because \(VoiceNotices.fallback(reason)).")
             }
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
@@ -515,7 +517,9 @@ struct OnboardingView: View {
                         HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub",
                             showsDevelopmentWarning: false)
                         LoginItemControls(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
-                        Text("Voice not set up · return to Settings to review permissions and connection.")
+                        Text(model.permissions.canUseGlobalPushToTalk && model.hasWorkingRouter
+                            ? "Voice is ready · \(model.toggleMode ? "press" : "hold") \(model.hotkeyName) in any app to talk to Babybear."
+                            : "Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }
                 if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()) }

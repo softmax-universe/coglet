@@ -21,6 +21,9 @@ impl Fixture {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let hub = Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
             .alpns(vec![ALPN.to_vec()])
             .transport_config(
                 iroh::endpoint::QuicTransportConfig::builder()
@@ -31,6 +34,9 @@ impl Fixture {
             .await
             .unwrap();
         let device = Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
             .transport_config(
                 iroh::endpoint::QuicTransportConfig::builder()
                     .stream_receive_window(1024u32.into())

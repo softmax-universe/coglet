@@ -30,7 +30,7 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
     }
     private func catalogs() throws -> [[String: String]] {
         try [("spec/catalogs/intent.catalog.v2.json", FaceWorkProvisioning.browserIntentPin),
-             ("apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json", FaceWorkProvisioning.browserCatalogPin)].map {
+             ("spec/catalogs/browser.catalog.v1.json", FaceWorkProvisioning.browserCatalogPin)].map {
             ["json": try String(contentsOf: repository.appendingPathComponent($0.0), encoding: .utf8), "sha256": $0.1]
         }
     }

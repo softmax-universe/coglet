@@ -30,6 +30,7 @@ import XCTest
         let manager: DisplaySurfaceManager
         let launcher: FakeLauncher
         let opener: FakeOpener
+        let music: FakeMusicPlayers
         let registry: PluginRegistry
         let cleanup: () -> Void
     }
@@ -42,14 +43,17 @@ import XCTest
                     RemoteComputer(id: "m2", name: "Studio", host: "studio.local")])
         let host = FakeHost()
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
-        let launcher = FakeLauncher(apps), opener = FakeOpener()
+        let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
-        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor] {
+        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
+                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
-        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener },
+        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
+                                        reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
+                                        calendar: CalendarCore(reader: FakeCalendar()),
                                         computers: store, isEnabled: { registry.isEnabled($0) })
-        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener,
+        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
 
@@ -59,10 +63,19 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
+        let optional = [CalendarCore.pluginID, "slack", "github", "gmail"]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications", "gmail.search"]),
+                       "the calendar and accounts are off until the person turns them on")
+        for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
+        for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
-        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect"])
+        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect", "music.now_playing", "music.control", "music.play",
+                                         "reminders.set", "reminders.list", "reminders.cancel"])
+        rig.registry.setEnabled(false, id: RemindersCore.pluginID)
         rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
+        XCTAssertEqual(names(rig), ["screen_share.connect", "music.now_playing", "music.control", "music.play"])
+        rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
         XCTAssertTrue(names(rig).isEmpty)
@@ -70,6 +83,7 @@ import XCTest
 
     func testCatalogSchemasAreClosedObjects() throws {
         let rig = try make(); defer { rig.cleanup() }
+        for service in AccountService.allCases { rig.registry.setEnabled(true, id: service.pluginID) }
         for entry in rig.tools.catalog() {
             let parameters = try XCTUnwrap(entry["parameters"] as? [String: Any])
             XCTAssertEqual(parameters["type"] as? String, "object")
@@ -206,6 +220,52 @@ import XCTest
         let denied = await rig.tools.perform("screen_share.connect", ["computer": "Studio", "host": "x"])
         XCTAssertEqual(denied["error"] as? String, "Denied")
         XCTAssertEqual(rig.opener.opened.count, 1)
+    }
+
+    func testCalendarIsUnavailableWhileOff() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let off = await rig.tools.perform("calendar.events", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: CalendarCore.pluginID)
+        let on = await rig.tools.perform("calendar.events", [:])
+        XCTAssertNotNil(on["events"])
+        let denied = await rig.tools.perform("calendar.events", ["calendar": "Work"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+    }
+
+    func testTheAppNeverReadsAnAccountItself() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for service in AccountService.allCases {
+            rig.registry.setEnabled(true, id: service.pluginID)
+            let result = await rig.tools.perform(service.tool, ["query": "x"])
+            XCTAssertEqual(result["error"] as? String, "Unavailable")
+        }
+    }
+
+    // MARK: music
+
+    func testMusicToolsReachThePlayerOnlyWhileEnabledAndWellFormed() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        rig.music.open = [.spotify: .playing]
+        let playing = await rig.tools.perform("music.now_playing", [:])
+        XCTAssertEqual(playing["untrusted_title"] as? String, "Song on Spotify")
+        let denied = await rig.tools.perform("music.control", ["action": "play", "uri": "spotify:track:1"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: MusicControlCore.pluginID)
+        let off = await rig.tools.perform("music.control", ["action": "pause"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        XCTAssertEqual(rig.music.ran, ["now_playing on spotify"])
+    }
+
+    func testReminderToolsWorkOnlyWhileEnabled() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let set = await rig.tools.perform("reminders.set", ["text": "Tea", "in_seconds": 60])
+        XCTAssertEqual(set["text"] as? String, "Tea")
+        let denied = await rig.tools.perform("reminders.set", ["text": "Tea"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: RemindersCore.pluginID)
+        let off = await rig.tools.perform("reminders.list", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
     }
 
     func testUnknownToolIsUnsupported() async throws {

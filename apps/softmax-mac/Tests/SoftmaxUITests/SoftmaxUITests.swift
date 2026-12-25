@@ -490,13 +490,14 @@ final class SoftmaxUITests: XCTestCase {
             ("general", "settings.tab.general", settings.descendants(matching: .any)["settings.general.login_toggle"]),
             ("hotkey", "settings.tab.voice", settings.buttons["settings.hotkey.record"]),
             ("privacy", "settings.tab.permissions", settings.buttons["settings.permissions.grant_all"]),
+            ("plugins", "settings.tab.plugins", settings.descendants(matching: .any)["settings.plugins.voice.app-launcher.enabled"]),
             ("connectedapps", "settings.tab.connections", settings.staticTexts["hub.status"])]
         for (route, tabID, sentinel) in routes {
             settings.buttons[tabID].click()
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
-            "settings.general", "settings.hotkey", "settings.privacy", "settings.connectedapps"])
+            "settings.general", "settings.hotkey", "settings.privacy", "settings.plugins", "settings.connectedapps"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
         let onlyChosen = settings.descendants(matching: .any)["settings.connectedapps.only_chosen"]
@@ -653,6 +654,11 @@ final class SoftmaxUITests: XCTestCase {
     @MainActor
     private func activateForAudit(_ app: XCUIApplication) throws {
         app.activate()
+        // The system's list of running apps can lag behind a launch.
+        let listed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app.proof").isEmpty
+        }, object: nil)
+        _ = XCTWaiter.wait(for: [listed], timeout: 5)
         let native = try XCTUnwrap(NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.softmax.app.proof").first)
         native.activate(options: [.activateIgnoringOtherApps])
@@ -957,7 +963,7 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            // Five Settings routes (including Plugins) plus Console, Summon and About.
+            // Five Settings routes (including Plugins) plus Console, Show Babybear and About.
             XCTAssertEqual(commandCount, 8)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
@@ -967,7 +973,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: palette.screenshot())
             image.name = "commands-last-selected-\(scale)"; image.lifetime = .keepAlways; add(image)
             palette.typeKey(.upArrow, modifierFlags: [])
-            XCTAssertTrue(scroll.frame.contains(palette.buttons["Summon Cogent"].frame))
+            XCTAssertTrue(scroll.frame.contains(palette.buttons["Show Babybear"].frame))
             palette.typeKey(.downArrow, modifierFlags: [])
             palette.typeKey(.return, modifierFlags: [])
             let about = app.windows["About Softmax"]
@@ -1172,7 +1178,9 @@ final class SoftmaxUITests: XCTestCase {
         let screens = NSScreen.screens.enumerated().map { index, screen in
             "screen[\(index)] bounds=\(screen.frame) visibleBounds=\(screen.visibleFrame) backingScaleFactor=\(screen.backingScaleFactor)"
         }.joined(separator: "; ")
-        let details = "\(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame)); NSScreen.screens: \(screens)"
+        var pixels = "none"
+        if let element = issue.element { pixels = AuditPixels.describe(element) }
+        let details = "\(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame)); pixels: \(pixels); NSScreen.screens: \(screens)"
         XCTContext.runActivity(named: "Contrast failure and display scale") { activity in
             let attachment = XCTAttachment(string: details)
             attachment.name = "contrast-display-diagnostics"
@@ -1226,6 +1234,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(face.waitForNonExistence(timeout: 2), "Escape must not hide Babybear")
+        face.buttons["face.open_chat"].rightClick()
+        let hide = app.menuItems["face.menu.hide"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.click()
         XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         app.terminate()
     }

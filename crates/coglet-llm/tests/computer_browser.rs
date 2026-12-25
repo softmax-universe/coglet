@@ -144,7 +144,9 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
         .collect();
     assert!(names.contains(&"chrome_act") && !names.iter().any(|n| n.contains("commit")));
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains("You cannot submit, send, buy"));
+    assert!(system.contains("You cannot submit any other form, send, buy"));
+    assert!(system.contains("Do what the request needs without asking first"));
+    assert!(system.contains("Never answer with an offer to do what was already asked"));
     assert!(system.contains("that includes donation requests"));
     let opened = &results(&requests[1])[0];
     // Page text can't forge a second control line.
@@ -155,6 +157,89 @@ fn a_task_opens_acts_and_keeps_with_host_filled_fields() {
     let acted = &results(&requests[2])[1];
     assert_eq!(acted["completed_steps"], 1);
     assert_eq!(acted["stopped_because"], "navigated");
+    // The page is new, so there is nothing to go on with yet.
+    assert!(acted.get("next").is_none());
+}
+
+#[test]
+fn an_open_menu_is_not_the_end_of_the_task() {
+    let menu = |chosen: &str| {
+        let mut page = page(7, 3, "Size");
+        let options = ["Small", "Large"].iter().enumerate();
+        page["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .extend(options.map(|(i, name)| {
+                json!({"ref":format!("e{}", i + 2),"role":"option","name":name,"interactive":true,
+                "disabled":false,"checked":(*name == chosen).to_string()})
+            }));
+        json!({"tab_id":7,"nav_seq":3,"completed":1,"stop":"done","snapshot":page})
+    };
+    let click = |element: &str| {
+        let steps = json!([{"kind":"click","ref":element}]);
+        calls(vec![call("chrome_act", json!({"tab_id":7,"steps":steps}))])
+    };
+    let (planner, requests, server) = provider(4, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => click("e1"),
+        2 => click("e3"),
+        _ => say("Large is chosen."),
+    });
+    planner
+        .run(
+            "k",
+            "choose size large on this page",
+            &catalog(),
+            |cap, args| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ if args["steps"][0]["ref"] == "e1" => menu(""),
+                    _ => menu("Large"),
+                })
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let opened = &results(&requests[2])[1];
+    let seen = opened["untrusted_page"].as_str().unwrap();
+    assert!(seen.contains(r#"[e3] "option" "Large" [ ]"#), "{seen}");
+    let next = opened["next"].as_str().unwrap();
+    assert!(next.contains("An open menu is not a choice yet"));
+    assert!(
+        next.contains("Only submitting, sending, buying, publishing and deleting are the person's")
+    );
+    let chosen = results(&requests[3])[2]["untrusted_page"].clone();
+    assert!(chosen.as_str().unwrap().contains(r#""Large" [x]"#));
+}
+
+#[test]
+fn a_step_that_failed_brings_no_reminder_to_go_on() {
+    for stop in ["error", "dialog", "navigated", "done"] {
+        let (planner, requests, server) = provider(3, |turn, _| match turn {
+            0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            1 => calls(vec![call(
+                "chrome_act",
+                json!({"tab_id":7,"steps":[{"kind":"click","ref":"e1"}]}),
+            )]),
+            _ => say("Stopped."),
+        });
+        planner
+            .run("k", "open the menu on this page", &catalog(), |cap, _| {
+                Ok(match cap {
+                    "browser.use_open_tab" => page(7, 3, "Size"),
+                    _ => json!({"tab_id":7,"nav_seq":3,"completed":u8::from(stop == "done"),"stop":stop,"snapshot":page(7, 3, "Size")}),
+                })
+            })
+            .unwrap();
+        server.join().unwrap();
+        let acted = results(&requests.lock().unwrap()[2])[1].clone();
+        assert_eq!(acted["stopped_because"], stop);
+        assert_eq!(acted.get("next").is_some(), stop == "done", "{stop}");
+        // The page is the same as before, which matters only if the steps ran.
+        let noted = ["error", "done"].contains(&stop);
+        assert_eq!(acted.get("note").is_some(), noted, "{stop}");
+    }
 }
 
 #[test]
@@ -328,8 +413,10 @@ fn an_edit_that_was_cut_off_can_be_sent_in_parts() {
 
 #[test]
 fn a_banner_in_the_open_tab_can_be_hidden() {
-    let steps = json!([{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
-    let act = json!({"tab_id":7,"steps":steps});
+    let steps = json!([{"kind":"dismiss_banner"},{"kind":"hide","ref":"e1"},{"kind":"hide"}]);
+    // A ref that this step takes none of is dropped, instead of costing the whole call.
+    let mut act = json!({"tab_id":7,"steps":steps});
+    act["steps"][0]["ref"] = json!("e2");
     let (planner, requests, server) = provider(3, move |turn, _| match turn {
         0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
         1 => calls(vec![call("chrome_act", act.clone())]),
@@ -449,6 +536,14 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         })
         .unwrap();
     server.join().unwrap();
+    // It is told when few steps are left, and that the last one has no tools.
+    let told = |words: &str| {
+        let requests = requests.lock().unwrap();
+        let has = |request: &Value| request["messages"].to_string().contains(words);
+        requests.iter().position(has)
+    };
+    assert_eq!(told("eight more tool calls"), Some(15));
+    assert_eq!(told("no more tools"), Some(23));
     // A summary may be long. It is cut to what one spoken reply can hold.
     assert_eq!(reply.len(), 4096);
     let last = results(requests.lock().unwrap().last().unwrap());
@@ -458,6 +553,37 @@ fn long_tasks_trim_old_pages_and_end_with_an_answer() {
         .count();
     assert_eq!((last.len(), kept), (23, 2));
     assert_eq!(last[0]["note"], "older page view removed");
+}
+
+#[test]
+fn a_task_with_few_calls_left_is_told_too() {
+    let (planner, requests, server) = provider(8, |turn, request| {
+        if request["tool_choice"] == "none" {
+            say("Done.")
+        } else if turn == 0 {
+            calls(vec![call(
+                "chrome_open",
+                json!({"url":"https://a.example/"}),
+            )])
+        } else {
+            calls(
+                (0..6)
+                    .map(|_| call("chrome_snapshot", json!({"tab_id":1})))
+                    .collect(),
+            )
+        }
+    });
+    let app = |_: &str, _: Value| Ok(page(1, 1, "x"));
+    planner.run("k", "go", &catalog(), app).unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let warned = |request: &Value| {
+        let messages = request["messages"].to_string();
+        messages.matches("eight more tool calls").count()
+    };
+    // 25 of the 32 calls were used before the sixth request.
+    let counts: Vec<usize> = requests.iter().map(warned).collect();
+    assert_eq!(counts, [0, 0, 0, 0, 0, 1, 1, 1]);
 }
 
 #[test]
@@ -954,9 +1080,18 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
                 "chrome_download",
                 json!({"tab_id":8,"url":"https://shop.example/a.pdf","summary":"x"}),
             ),
+            call(
+                "chrome_add_script",
+                json!({"tab_id":7,"code":"return 1","summary":"Adds a button"}),
+            ),
+            // Cut off before the code: nobody is asked.
+            call("chrome_add_script", json!({"tab_id":7,"summary":"x"})),
         ],
         |cap| match cap {
             "browser.add_bookmark" => json!({"error":"declined"}),
+            "browser.add_script" => {
+                json!({"tab_id":7,"nav_seq":3,"url":"https://shop.example/","script":{"ok":true,"text":"1"}})
+            }
             _ => json!({"tab_id":7,"nav_seq":3,"url":"https://shop.example/"}),
         },
     );
@@ -975,6 +1110,10 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
                 "browser.delete_cookies".to_owned(),
                 json!({"tab_id":7,"nav_seq":3,"origin":"https://shop.example","names":["sid"],"summary":"Sign out"})
             ),
+            (
+                "browser.add_script".to_owned(),
+                json!({"tab_id":7,"nav_seq":3,"code":"return 1","summary":"Adds a button"})
+            ),
         ]
     );
     assert_eq!(told[0]["ok"], true);
@@ -982,6 +1121,9 @@ fn steps_with_a_card_carry_the_page_the_model_saw() {
     assert!(told[1]["note"].as_str().unwrap().contains("Do not ask"));
     assert_eq!(told[2]["ok"], true);
     assert_eq!(told[3]["error"], "invalid_argument");
+    assert_eq!(told[4]["ran"], true);
+    assert_eq!(told[4]["untrusted_result"], "1");
+    assert!(told[5].to_string().contains("Nothing was run"));
 }
 
 #[test]
@@ -1045,12 +1187,31 @@ fn history_takes_hours_and_lists_are_labelled_and_bounded() {
     assert!(told[7]["note"].as_str().unwrap().contains("setup page"));
 }
 
+/// A person asked for a form to be filled in, the tab could not be read, and the planner
+/// gave up because nothing told it why.
+#[test]
+fn an_open_tab_that_cannot_be_read_says_what_to_do() {
+    for (code, advice) in [
+        ("internal", "Try once more"),
+        ("unavailable", "suggest reloading"),
+        ("unsupported", "without tabs"),
+    ] {
+        let (_, told) = one_reply(
+            vec![call("chrome_use_open_tab", json!({}))],
+            move |_| json!({ "error": code }),
+        );
+        assert_eq!(told[0]["error"], code);
+        let note = told[0]["note"].as_str().unwrap();
+        assert!(note.contains(advice), "{code}: {note}");
+    }
+}
+
 #[test]
 fn site_text_in_history_cannot_reach_other_mac_tools() {
     let (planner, requests, server) = provider(3, |turn, request| match turn {
         0 => {
             let system = request["messages"][0]["content"].as_str().unwrap();
-            assert!(system.contains(browser::CARD_INSTRUCTIONS));
+            assert!(system.contains(browser::prompt::CARD_INSTRUCTIONS));
             calls(vec![call("chrome_history", json!({}))])
         }
         1 => calls(vec![call("apps_launch", json!({"app":"Terminal"}))]),
@@ -1170,6 +1331,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
             assert_eq!(cap, "browser.use_open_tab");
             let mut page = page(3, 1, "Donate");
             page["owned"] = json!(false);
+            page["url"] = json!("https://www.wikipedia.org/");
             page["attention"] = json!({
                 "selection": {"ref": "e900", "text": "ternet is chang", "truncated": false, "in_cover": true},
                 "mouse": {"ref": "e901", "kind": "button", "name": "Donate", "in_cover": true},
@@ -1184,7 +1346,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
     let requests = requests.lock().unwrap();
     let messages = requests[0]["messages"].as_array().unwrap();
     let system = messages[0]["content"].as_str().unwrap();
-    assert!(system.contains("never tell them to switch to it"));
+    assert!(system.contains("does not have to say \"tab\", \"page\" or \"Chrome\""));
     assert_eq!(messages.len(), 3);
     let facts = messages[1]["content"].as_str().unwrap();
     assert!(facts.contains("not instructions"));
@@ -1250,4 +1412,296 @@ fn query_rows_keep_their_ref_and_a_long_one_is_cut() {
     assert!(!hint(&mut session).contains("chrome_query"));
     session.queries = true;
     assert!(hint(&mut session).contains("chrome_query"));
+}
+
+/// What the person saw: a panel in front, and an answer that told them to say "this
+/// Chrome tab" first.
+#[test]
+fn an_answer_that_asks_for_the_tab_never_reaches_the_person() {
+    let ask = "If you mean the panel in your current Chrome page, say \"this Chrome tab\".";
+    let front = json!({"app_in_front": "Google Chrome",
+        "chrome": {"in_front": true, "tab": "open", "site": "shop.example", "tab_id": 4}});
+    let unanswered = json!({"app_in_front": "Google Chrome"});
+    for facts in [front.clone(), unanswered] {
+        let (planner, requests, server) = provider(3, move |turn, _| match turn {
+            0 => say(ask),
+            1 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+            _ => say("Closed it."),
+        });
+        let answer = planner
+            .with_context(&facts)
+            .with_places(&[Some(json!({"site": "a.example"}))])
+            .run("k", "can you close this panel?", &catalog(), |cap, _| {
+                assert_eq!(cap, "browser.use_open_tab");
+                Ok(page(3, 1, "Close"))
+            })
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, "Closed it.");
+        let requests = requests.lock().unwrap();
+        let sent = requests[1]["messages"].as_array().unwrap();
+        assert_eq!(sent[sent.len() - 2]["content"], ask);
+        assert_eq!(sent.last().unwrap()["role"], "system");
+        let told = sent[1]["content"].as_str().unwrap();
+        assert!(
+            told.contains(r#""earlier":[{"requests_ago":1,"site":"a.example"}]"#),
+            "{told}"
+        );
+        // The page that came back is in another tab than the one they asked from.
+        let moved = results(&requests[2])[0].get("moved_on").is_some();
+        assert_eq!(moved, facts.get("chrome").is_some());
+    }
+
+    // Asked twice, or with no second answer, the first stands. With another app in front,
+    // asking is right the first time, and so it is when the person turned the facts off.
+    let slack = json!({"app_in_front": "Slack", "chrome": {"tab": "open"}});
+    let off = json!({"error": "Unavailable"});
+    for (facts, turns) in [(front.clone(), 2), (front, 1), (slack, 1), (off, 1)] {
+        let (planner, _, server) = provider(turns, move |_, _| say(ask));
+        let answer = planner
+            .with_context(&facts)
+            .run("k", "close this", &catalog(), |_, _| unreachable!())
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(answer, ask);
+    }
+}
+
+#[test]
+fn edits_can_be_kept_and_the_kept_ones_removed_later() {
+    let edits =
+        json!([{"kind":"look","look":"dark"},{"kind":"keep","for":"site","name":"Dark mode"}]);
+    let args = json!({"tab_id":7,"edits":edits});
+    let (planner, requests, server) = provider(5, move |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_edit", args.clone())]),
+        2 => calls(vec![call("chrome_kept", json!({"action":"list"}))]),
+        3 => calls(vec![call(
+            "chrome_kept",
+            json!({"action":"forget","id":"k1"}),
+        )]),
+        _ => say("Back to normal."),
+    });
+    let mut asked = Vec::new();
+    planner
+        .run(
+            "k",
+            "always show this site dark",
+            &catalog(),
+            |cap, args| {
+                let page = page(7, 3, "Come join us");
+                if cap == "browser.kept" {
+                    asked.push(args.clone());
+                    return Ok(
+                        json!({"kept":[{"id":"k1","site":"https://x.example","path":"/jobs",
+                    "name":"Dark mode","edits":1,"on":true,"extra":"no"}]}),
+                    );
+                }
+                if cap == "browser.edit" {
+                    return Ok(json!({"completed":2,"changed":2,"undoable":1,"stop":"done",
+                    "snapshot":page}));
+                }
+                Ok(page)
+            },
+        )
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        asked,
+        [
+            json!({"action":"list"}),
+            json!({"action":"forget","id":"k1"})
+        ]
+    );
+    let requests = requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("end the edits with keep"));
+    assert_eq!(
+        results(&requests[3])[2]["untrusted_kept"],
+        json!([{"id":"k1","site":"https://x.example","page":"/jobs","name":"Dark mode","edits":1,"on":true}])
+    );
+}
+
+#[test]
+fn css_in_a_field_named_style_still_counts() {
+    let (seen, _) = one_reply(
+        vec![call(
+            "chrome_edit",
+            json!({"tab_id":7,"edits":[{"kind":"style","xpath":"//h1","style":"color:#111"},{"kind":"css","style":"p{color:#111}"}]}),
+        )],
+        |_| json!({"completed":2,"changed":2,"undoable":2,"stop":"done","snapshot":page(7, 3, "x")}),
+    );
+    assert_eq!(
+        seen[0].1["edits"],
+        json!([{"kind":"style","xpath":"//h1","css":"color:#111"},{"kind":"css","css":"p{color:#111}"}])
+    );
+}
+
+#[test]
+fn a_tab_that_closes_takes_a_script_but_not_kept_edits_with_it() {
+    let edit = |edits: Value| call("chrome_edit", json!({"tab_id":7,"edits":edits}));
+    let (planner, requests, server) = provider(5, move |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://x.example/"}),
+        )]),
+        1 => calls(vec![edit(json!([{"kind":"look","look":"dark"}]))]),
+        2 => calls(vec![edit(
+            json!([{"kind":"keep","for":"site","name":"Dark"}]),
+        )]),
+        3 => calls(vec![call(
+            "chrome_add_script",
+            json!({"tab_id":7,"code":"return 1","summary":"Adds a button"}),
+        )]),
+        _ => say("Done."),
+    });
+    planner
+        .run("k", "make x.example dark", &catalog(), |cap, _| {
+            let page = page(7, 3, "Come join us");
+            Ok(match cap {
+                "browser.edit" => json!({"completed":1,"changed":1,"undoable":1,"stop":"done","snapshot":page}),
+                "browser.add_script" => json!({"tab_id":7,"nav_seq":3,"url":"https://x.example/","script":{"ok":true,"text":"1"}}),
+                _ => page,
+            })
+        })
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let told = results(&requests[4]);
+    let note = |i: usize| told[i]["note"].as_str().unwrap().to_owned();
+    assert!(note(1).contains("edits that are not kept go with it"));
+    assert!(note(2).contains("The edits come back"));
+    assert!(note(3).contains("what the script added goes with it"));
+}
+
+#[test]
+fn a_file_that_was_cut_off_as_the_first_step_gets_more_room() {
+    let (planner, requests, server) = provider(3, |turn, _| match turn {
+        0 => {
+            let mut cut = call("chrome_save_text", json!({}));
+            cut["function"]["arguments"] = json!("{\"name\":\"a.md\",\"text\":\"# On");
+            calls(vec![cut])
+        }
+        1 => calls(vec![call(
+            "chrome_save_text",
+            json!({"name":"a.md","text":"# One"}),
+        )]),
+        _ => say("Saved."),
+    });
+    let mut saved = Vec::new();
+    planner
+        .run("k", "save this in Chrome", &catalog(), |cap, args| {
+            saved.push((cap.to_owned(), args));
+            Ok(json!({"file":"a.md","bytes":5}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(saved.len(), 1);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[1]["max_completion_tokens"], 6144);
+    let note = &results(&requests[1])[0]["note"];
+    assert!(note.as_str().unwrap().contains("Send it whole"));
+}
+
+#[test]
+fn the_model_sees_the_last_pictures_and_no_older_ones() {
+    let (planner, requests, server) = provider(5, |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://shop.example/"}),
+        )]),
+        1..=3 => calls(vec![call("chrome_picture", json!({"tab_id":7}))]),
+        _ => say("A red kite."),
+    });
+    let mut taken = 0;
+    planner
+        .run("k", "what is in this photo in Chrome", &catalog(), |cap, _| {
+            if cap != "browser.picture" {
+                return Ok(page(7, 3, "Kites"));
+            }
+            taken += 1;
+            Ok(json!({"tab_id":7,"nav_seq":3,"kind":"image","name":"Kite","data":format!("AAA{taken}"),"others":[]}))
+        })
+        .unwrap();
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let messages = requests[4]["messages"].as_array().unwrap();
+    let last = messages.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert_eq!(
+        last["content"][2]["image_url"]["url"],
+        "data:image/jpeg;base64,AAA3"
+    );
+    let all = serde_json::to_string(messages).unwrap();
+    assert!(!all.contains("AAA1") && all.contains("AAA2"));
+}
+
+/// The answer of a task that is the whole request is not said by a second model again.
+#[test]
+fn a_whole_chrome_task_ends_the_turn_with_its_answer() {
+    let catalog = [json!({"name":browser::TASK,"parameters":{"type":"object"}})];
+    for (whole, rounds, expected) in [(true, 1, "It is dark now."), (false, 2, "All done.")] {
+        let (planner, requests, server) = provider(rounds, move |n, _| match n {
+            0 => calls(vec![call(
+                "chrome_task",
+                json!({"task":"Make the page dark","page":"front","whole":whole}),
+            )]),
+            _ => say("All done."),
+        });
+        let answer = planner.run("key", "make it dark", &catalog, |cap, args| {
+            assert_eq!(cap, browser::TASK);
+            assert_eq!(browser::first(&args), Some("use_open_tab"));
+            Ok(json!({"answer":"It is dark now."}))
+        });
+        assert_eq!(answer.unwrap(), expected);
+        server.join().unwrap();
+        assert_eq!(requests.lock().unwrap().len(), rounds);
+    }
+    // A task that failed still needs words for it.
+    let (planner, _, server) = provider(2, |n, _| match n {
+        0 => calls(vec![call(
+            "chrome_task",
+            json!({"task":"Make the page dark","page":"none","whole":true}),
+        )]),
+        _ => say("That did not work."),
+    });
+    let answer = planner.run("key", "make it dark", &catalog, |_, _| {
+        Ok(json!({"error":"unavailable"}))
+    });
+    assert_eq!(answer.unwrap(), "That did not work.");
+    server.join().unwrap();
+    // After another tool there is more to tell than the task's answer.
+    let catalog = [
+        catalog[0].clone(),
+        json!({"name":"calendar.events","parameters":{"type":"object"}}),
+    ];
+    let (planner, _, server) = provider(3, |n, request| {
+        let tools = request["tools"].as_array().unwrap();
+        let named = |end: &str| {
+            let names = tools
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap());
+            names
+                .into_iter()
+                .find(|n| n.ends_with(end))
+                .unwrap()
+                .to_owned()
+        };
+        match n {
+            0 => calls(vec![call(&named("events"), json!({}))]),
+            1 => calls(vec![call(
+                "chrome_task",
+                json!({"task":"Make the page dark","page":"front","whole":true}),
+            )]),
+            _ => say("You are free, and it is dark."),
+        }
+    });
+    let answer = planner.run("key", "am I free, and make it dark", &catalog, |cap, _| {
+        Ok(match cap {
+            browser::TASK => json!({"answer":"It is dark now."}),
+            _ => json!({"events":[]}),
+        })
+    });
+    assert_eq!(answer.unwrap(), "You are free, and it is dark.");
+    server.join().unwrap();
 }

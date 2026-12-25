@@ -187,14 +187,6 @@ func fallTime(_ e: Envelope, from: UInt64, ref: Double, frac: Double = 0.25, nee
     }
     return nil
 }
-/// Start of the first low run of >= `minLowMS` at/after `from`.
-func lowRunStart(_ e: Envelope, from: UInt64, thr: Double, minLowMS: Int) -> UInt64? {
-    var run = 0, start = 0
-    for i in 0..<e.v.count where e.t[i] >= from {
-        if e.v[i] < thr { if run == 0 { start = i }; run += 1; if run >= minLowMS { return e.t[start] } } else { run = 0 }
-    }
-    return nil
-}
 /// Complete high bursts [start, end] (ns) in the envelope, merging dips shorter than `mergeMS`.
 func bursts(_ e: Envelope, from: UInt64, to: UInt64, thr: Double, mergeMS: Int = 20) -> [(UInt64, UInt64)] {
     var out: [(UInt64, UInt64)] = []; var cur: (UInt64, UInt64)?; var low = 0; var lastHigh: UInt64 = 0

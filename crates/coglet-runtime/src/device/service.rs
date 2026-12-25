@@ -8,6 +8,13 @@ impl DeviceHandler {
         service: &mut RuntimeService,
     ) -> Result<()> {
         service.transcript_export = self.inner.transcript_export.clone();
+        if let Some(messages) = self.inner.messages.get() {
+            // A target without grants of its own holds none for messages.
+            let grants = self.effective_grants(coglet).unwrap_or_default();
+            messages.bind(service, &grants)?;
+        } else {
+            service.release_routes()?;
+        }
         if let Some(provider) = self.inner.entry_authorities.get(coglet) {
             #[cfg(feature = "native-engine")]
             service.bind_entry_authority(provider.clone())?;
@@ -177,22 +184,43 @@ impl DeviceHandler {
     ) -> std::result::Result<(), crate::admission::ManifestAdmissionError> {
         let grants = self.effective_grants(coglet)?;
         let profile = self.pin(coglet)?.contract_profile;
+        let mut catalog = self.inner.config.catalog.clone();
+        if let Some(messages) = self.inner.messages.get() {
+            catalog
+                .as_array_mut()
+                .ok_or_else(|| "invalid catalog".to_owned())?
+                .push(messages.catalog_entry(coglet));
+        }
         #[cfg(feature = "native-engine")]
         if let Some(database) = self.inner.databases.get(coglet) {
             database.validate(manifest, &grants, profile)?;
             return crate::admission::admit_manifest_permissions(
-                manifest,
-                &self.inner.config.catalog,
-                &grants,
-                profile,
+                manifest, &catalog, &grants, profile,
             );
         }
-        crate::admission::admit_manifest_typed(
-            manifest,
-            &self.inner.config.catalog,
-            &grants,
-            profile,
-        )
+        crate::admission::admit_manifest_typed(manifest, &catalog, &grants, profile)
+    }
+
+    /// Before recovery, so that it admits and binds with the listed names.
+    pub(crate) fn bind_messages(&self, messages: Arc<crate::CogentMessages>) -> Result<()> {
+        self.inner
+            .messages
+            .set(messages)
+            .map_err(|_| "message router already bound".into())
+    }
+
+    /// One router pass over the opened coglets.
+    pub(crate) fn deliver_messages(&self) {
+        let Some(messages) = self.inner.messages.get() else {
+            return;
+        };
+        if self.require_kill_clear().err().as_deref() == Some("permission_denied") {
+            return;
+        }
+        let Ok(services) = self.inner.services.lock().map(|s| s.clone()) else {
+            return;
+        };
+        messages.deliver(&services, &|service| service.supervised_now());
     }
 
     pub(super) fn open_service(

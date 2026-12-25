@@ -34,7 +34,7 @@ def run(command, **kwargs):
 
 WORK_GRANTS = frozenset({"intent.request", "intent.cancel", "intent.report"})
 INTENT_V2_PIN = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"
-BROWSER_PIN = "61508c9e4ce88f1d3de96d62c1553e0bf0c0649fe84706707d76089369451f9c"
+BROWSER_PIN = "6802ebd7f32f247aaa5bd200b47152b8365e99f79f68bb47b8dd5f64ab39cc7c"
 BROWSER_GRANTS = frozenset({"intent.assign", "intent.complete", "browser.open", "browser.keep", "browser.stopped"})
 
 
@@ -70,7 +70,7 @@ def browser_binding(value):
 def browser_catalogs():
     records = []
     for path, pin in [("spec/catalogs/intent.catalog.v2.json", INTENT_V2_PIN),
-                      ("apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json", BROWSER_PIN)]:
+                      ("spec/catalogs/browser.catalog.v1.json", BROWSER_PIN)]:
         raw = (ROOT / path).read_bytes()
         if digest(raw) != pin:
             raise ValueError("browser catalog artifact mismatch")

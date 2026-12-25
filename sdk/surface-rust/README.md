@@ -12,6 +12,15 @@ caller-authorized, even records excluded from the result. Run the offline
 Ann/Bob/Cy departure example with
 `cargo run --locked -p coglet-surface-rust --example memory_view_projection`.
 
+## Caller-owned reader perspective
+
+`reader_perspective::render(text, reader, &names)` renders explicit `{id}`
+references in caller-owned text from one reader's point of view. It follows the
+Swift, Python and Go renderers' rules and byte limits; its module documentation
+has a two-reader example. It is pure: no recall, storage, authorization or prompt
+injection. Named acceptance:
+`cargo test --locked -p coglet-surface-rust --test reader_perspective`.
+
 ## Explicit caller-owned recall reinforcement
 
 `recall_reinforcement::initialize_recall_reinforcement` creates a detached local

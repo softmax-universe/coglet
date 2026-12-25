@@ -27,7 +27,8 @@ fn group(members: &[(&str, &str)], policy: Value) -> Code {
         .iter()
         .map(|(n, r)| json!({"name": n, "revision": r}))
         .collect();
-    let config = json!({"members": members, "listener": "/boss", "policy": policy});
+    let config =
+        json!({"members": members, "listener": "/boss", "raise_to": "/boss", "policy": policy});
     Code {
         wasm: group_wasm(),
         files: json!({"contract.json": contract(), "group.json": config}),
@@ -178,7 +179,7 @@ fn a_member_that_keeps_failing_is_replaced_then_given_up() {
     host.until(|h| {
         h.outside
             .iter()
-            .any(|(to, kind, _)| to == "/boss" && kind == "group.gave_up")
+            .any(|(to, kind, _)| to == "/boss" && kind == "exception.raised")
     });
     let paths: Vec<_> = host.faults.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(paths, ["/lane/a", "/lane/a", "/lane/a-1", "/lane/a-1"]);
@@ -281,4 +282,64 @@ fn a_stream_stays_on_one_member() {
         answer,
         json!({"id": "q", "result": {"ok": {"items": 1, "content": 100}}})
     );
+}
+
+#[test]
+fn a_group_brings_back_every_coglet_it_guards() {
+    both_ways(|restarts| {
+        let guards = |paths: Value| {
+            let mut code = group(&[("a", "w1")], json!({}));
+            code.files["group.json"]["guards"] = paths;
+            code
+        };
+        let (mut host, id) = lane([
+            ("g1", guards(json!("/desk"))),
+            ("g2", guards(json!(["/desk", "/notes"]))),
+            ("w1", worker("one", json!("poison"))),
+            ("w2", worker("two", json!("job"))),
+        ]);
+        host.restarts = restarts;
+        for path in ["/desk", "/notes"] {
+            let guarded = host.create(path, "w1", Some(&id));
+            host.start(&guarded);
+        }
+        let good = |h: &Host, path: &str| {
+            let guarded = h.state(GROUP)["guarded"].clone();
+            let mut all = guarded.as_object().into_iter().flat_map(|g| g.values());
+            all.any(|m| m["path"] == path && m["good"] == "w1")
+        };
+        // A Group begins when it first hears something.
+        job(&mut host, "0", json!("job"));
+        finish(&mut host, &["0"]);
+        host.until(|h| good(h, "/desk"));
+        assert!(!good(&host, "/notes"));
+        host.set_code(&id, "g2");
+        host.until(|h| good(h, "/notes"));
+
+        let mut ask = |path: &str, id: &str, spec: &str| {
+            let job = json!({"id": id, "spec": spec});
+            host.send("/caller", path, "worker.job", job);
+        };
+        // An event that kills one of them is dropped, and it goes on.
+        ask("/notes", "bad", "poison");
+        ask("/notes", "1", "job");
+        ask("/desk", "2", "job");
+        finish(&mut host, &["1", "2"]);
+        assert_eq!(answer(&host, "1").unwrap()["ok"]["done"], 1);
+        // New code of the other that fails gives way to the code before.
+        let desk = host.create("/desk", "w1", None);
+        host.set_code(&desk, "w2");
+        host.send(
+            "/caller",
+            "/desk",
+            "worker.job",
+            json!({"id": "3", "spec": "job"}),
+        );
+        finish(&mut host, &["3"]);
+        let by = json!({"by": "one", "done": 2, "spec": "job"});
+        assert_eq!(answer(&host, "3").unwrap()["ok"], by);
+        let expected = [("/notes", "w1"), ("/notes", "w1"), ("/desk", "w2")];
+        let expected = expected.map(|(path, code)| (path.to_owned(), code.to_owned()));
+        assert_eq!(host.faults, expected);
+    });
 }

@@ -13,7 +13,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{RecvTimeoutError, SyncSender, sync_channel},
     },
     time::{Duration, Instant, SystemTime},
@@ -33,7 +33,15 @@ const HIDDEN: &str = "[redacted]";
 
 /// Starts entries and hands finished ones to the writer.
 #[derive(Clone)]
-pub struct Logs(SyncSender<Body>);
+pub struct Logs {
+    writer: SyncSender<Message>,
+    open: Arc<Mutex<Vec<Weak<Entry>>>>,
+}
+enum Message {
+    Entry(Body),
+    /// Answered once everything sent before it is written.
+    Written(SyncSender<()>),
+}
 impl Logs {
     pub fn start(root: PathBuf) -> std::io::Result<Self> {
         Self::with(move |body| match body {
@@ -59,17 +67,37 @@ impl Logs {
                         swept = Some(Instant::now());
                     }
                     match entries.recv_timeout(HOUR) {
-                        Ok(body) => run(Some(body)),
+                        Ok(Message::Entry(body)) => run(Some(body)),
+                        Ok(Message::Written(done)) => {
+                            let _ = done.try_send(());
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                 }
             })?;
-        Ok(Self(send))
+        Ok(Self {
+            writer: send,
+            open: Arc::default(),
+        })
+    }
+    /// Writes the requests that are still running, for a hub that is stopping: their
+    /// own threads may outlive it. Waits at most `wait` for the disk.
+    pub fn finish(&self, wait: Duration) {
+        let open = std::mem::take(&mut *self.open.lock().unwrap_or_else(|e| e.into_inner()));
+        for entry in open.iter().filter_map(Weak::upgrade) {
+            entry.hand_over("interrupted");
+        }
+        let (done, written) = sync_channel(1);
+        if self.writer.try_send(Message::Written(done)).is_err()
+            || written.recv_timeout(wait).is_err()
+        {
+            eprintln!("conversation log: the disk is behind; an entry may be lost");
+        }
     }
     pub fn begin(&self, turn: &str) -> TurnLog {
         let log = TurnLog(Arc::new(Entry {
-            logs: self.clone(),
+            writer: self.writer.clone(),
             began: Instant::now(),
             body: Mutex::default(),
         }));
@@ -77,7 +105,11 @@ impl Logs {
         log.set("at", json!(at));
         log.set("turn", json!(turn));
         log.set("hub", json!(env!("CARGO_PKG_VERSION")));
-        log.set("outcome", json!("not_finished"));
+        // Only now, because `finish` may write it from here on.
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|entry| entry.strong_count() > 0);
+        open.push(Arc::downgrade(&log.0));
+        drop(open);
         log
     }
 }
@@ -87,7 +119,7 @@ impl Logs {
 #[derive(Clone)]
 pub struct TurnLog(Arc<Entry>);
 struct Entry {
-    logs: Logs,
+    writer: SyncSender<Message>,
     began: Instant,
     body: Mutex<Body>,
 }
@@ -97,6 +129,9 @@ struct Body {
     steps: Vec<Value>,
     bytes: usize,
     dropped: usize,
+    /// How many steps were kept when one that read private things was dropped.
+    private_from: Option<usize>,
+    handed_over: bool,
 }
 
 impl TurnLog {
@@ -110,10 +145,13 @@ impl TurnLog {
         if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
         }
-        let bytes = step.to_string().len();
+        let bytes = kept_bytes(&step);
         let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         if body.bytes + bytes > LINE {
             body.dropped += 1;
+            if reads_private(&step) && body.private_from.is_none() {
+                body.private_from = Some(body.steps.len());
+            }
         } else {
             body.bytes += bytes;
             body.steps.push(step);
@@ -121,14 +159,32 @@ impl TurnLog {
     }
 }
 
-impl Drop for Entry {
-    fn drop(&mut self) {
-        let mut body = std::mem::take(self.body.get_mut().unwrap_or_else(|e| e.into_inner()));
+impl Entry {
+    /// Sends the entry to the writer, once. `ending` is its outcome if it has none yet.
+    fn hand_over(&self, ending: &str) {
+        let mut held = self.body.lock().unwrap_or_else(|e| e.into_inner());
+        if held.handed_over {
+            return;
+        }
+        let rest = Body {
+            handed_over: true,
+            ..Body::default()
+        };
+        let mut body = std::mem::replace(&mut *held, rest);
+        drop(held);
         let ms = self.began.elapsed().as_millis() as u64;
         body.fields.insert("ms".into(), json!(ms));
-        if self.logs.0.try_send(body).is_err() {
+        body.fields
+            .entry("outcome")
+            .or_insert_with(|| json!(ending));
+        if self.writer.try_send(Message::Entry(body)).is_err() {
             eprintln!("conversation log: the disk is behind; an entry was lost");
         }
+    }
+}
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.hand_over("not_finished");
     }
 }
 
@@ -147,10 +203,12 @@ fn write(root: &Path, body: Body) {
 fn line(body: Body) -> Value {
     let mut fields = body.fields;
     let (mut steps, mut private) = (Vec::new(), false);
-    for mut step in body.steps {
+    for (n, mut step) in body.steps.into_iter().enumerate() {
+        private |= body.private_from.is_some_and(|from| n >= from);
         private |= hide_private(&mut step, private);
         steps.push(clean(step));
     }
+    private |= body.private_from.is_some();
     if private && let Some(reply) = fields.get_mut("reply") {
         *reply = outline(reply);
     }
@@ -213,18 +271,42 @@ fn outline(value: &Value) -> Value {
     }
 }
 
-/// Visits and cookies are asked for one task, and do not outlive it here. Once
-/// a turn has read them (`already`), the model's words can repeat them, so those
-/// are outlined too. Says whether this step read or named any.
-fn hide_private(step: &mut Value, already: bool) -> bool {
+/// About how long a step's line is once `clean` has cut its texts.
+fn kept_bytes(value: &Value) -> usize {
+    match value {
+        Value::Object(fields) => {
+            let sizes = fields
+                .iter()
+                .map(|(name, v)| name.len() + 4 + kept_bytes(v));
+            2 + sizes.sum::<usize>()
+        }
+        Value::Array(items) => 2 + items.iter().map(|v| 1 + kept_bytes(v)).sum::<usize>(),
+        Value::String(text) if text.len() > TEXT => TEXT + 32,
+        other => other.to_string().len(),
+    }
+}
+
+fn reads_private(step: &Value) -> bool {
     const PRIVATE: [&str; 3] = [
         "browser.history",
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    let reads = step["tool"].as_str().is_some_and(|t| PRIVATE.contains(&t));
+    step["tool"]
+        .as_str()
+        .is_some_and(|t| PRIVATE.contains(&t) || coglet_llm::computer::private::TOOLS.contains(&t))
+}
+
+/// Visits, cookies, calendar events and what accounts hold are asked for one task, and do not outlive it here. Once
+/// a turn has read them (`already`), the model's words can repeat them, so those
+/// are outlined too. Says whether this step read or named any.
+fn hide_private(step: &mut Value, already: bool) -> bool {
+    let reads = reads_private(step);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
+        // A task's answer comes from everything that the coglets read, and tools outside
+        // Chrome, such as a new reminder, say back what they were given.
+        (_, true) if repeats(step) => &["args", "result", "text"],
         (_, true) => &["args", "text"],
         _ => &[],
     };
@@ -237,6 +319,13 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
         }
     }
     reads
+}
+
+fn repeats(step: &Value) -> bool {
+    use coglet_llm::computer::browser::TASK;
+    step["tool"]
+        .as_str()
+        .is_some_and(|tool| tool == TASK || !tool.starts_with("browser."))
 }
 
 fn secret_name(name: &str) -> bool {
@@ -295,7 +384,7 @@ fn clean(value: Value) -> Value {
 
 /// Takes out anything shaped like a key or token, and what follows a secret's
 /// name: `password=...`, `"token": "..."`, `Authorization: ...`, "password is ...".
-fn scrub(text: &str) -> String {
+pub(super) fn scrub(text: &str) -> String {
     const SHAPES: [&str; 12] = [
         "sk-",
         "sk_",
@@ -447,6 +536,43 @@ mod tests {
         );
     }
 
+    /// Softmax was quit two seconds after a request, whose own thread was still busy
+    /// when the hub ended, so nothing of it was logged.
+    #[test]
+    fn a_request_that_runs_when_the_hub_stops_is_written_once() {
+        let written = logged(|logs| {
+            let busy = logs.begin("busy");
+            busy.set("heard", json!("what is this"));
+            busy.step("context", json!({}));
+            let ended = logs.begin("ended");
+            ended.set("outcome", json!("done"));
+            drop(ended);
+            logs.finish(Duration::from_secs(5));
+            busy.step("tool", json!({}));
+            busy.set("outcome", json!("done"));
+            logs.finish(Duration::from_secs(5));
+        });
+        assert_eq!(written.len(), 2);
+        let busy = written.iter().find(|l| l["turn"] == "busy").unwrap();
+        assert_eq!(busy["outcome"], "interrupted");
+        assert_eq!(busy["heard"], "what is this");
+        assert_eq!(busy["steps"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_stopping_hub_does_not_wait_for_a_hung_disk() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let logs = Logs::with(move |_| {
+            let _ = held.recv();
+        })
+        .unwrap();
+        let _busy = logs.begin("busy");
+        let began = Instant::now();
+        logs.finish(Duration::from_millis(100));
+        assert!(began.elapsed() < Duration::from_secs(2));
+        drop(release);
+    }
+
     #[test]
     fn a_writer_that_panics_or_hangs_does_not_hold_up_a_turn() {
         let (release, held) = std::sync::mpsc::channel::<()>();
@@ -532,6 +658,42 @@ mod tests {
     }
 
     #[test]
+    fn calendar_events_stay_out_of_everything_after_them() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step(
+                "tool",
+                json!({"tool":"calendar.events","args":{},
+                "result":{"events":[{"untrusted_title":"clinic"}]}}),
+            );
+            log.step(
+                "tool",
+                json!({"tool":"reminders.set","args":{"text":"clinic","in_seconds":60},
+                "result":{"id":1,"text":"clinic"}}),
+            );
+            log.step("model", json!({"text":"Next is the clinic"}));
+            log.set("reply", json!("Next is the clinic"));
+        });
+        assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+    }
+
+    #[test]
+    fn what_an_account_holds_stays_out_of_everything_after_it() {
+        for tool in ["slack.search", "github.notifications", "gmail.search"] {
+            let lines = logged(|logs| {
+                let log = logs.begin("t");
+                log.step(
+                    "tool",
+                    json!({"tool":tool,"args":{"query":"clinic"},"result":{"messages":["clinic"]}}),
+                );
+                log.step("model", json!({"text":"About the clinic"}));
+                log.set("reply", json!("About the clinic"));
+            });
+            assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+        }
+    }
+
+    #[test]
     fn a_day_goes_before_any_of_it_is_older_than_30_days() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
@@ -562,5 +724,47 @@ mod tests {
         });
         assert!(lines[0].to_string().len() < LINE + 4096);
         assert!(lines[0]["steps_dropped"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_dropped_step_still_hides_what_came_of_it() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step("model", json!({"text": "Looking."}));
+            for _ in 0..200 {
+                log.step(
+                    "chrome",
+                    json!({"tool": "browser.extract", "result": "x".repeat(TEXT)}),
+                );
+            }
+            log.step(
+                "chrome",
+                json!({"tool": "browser.history", "result": "y".repeat(TEXT)}),
+            );
+            log.step("model", json!({"text": "You visited secret.example"}));
+            log.set("reply", json!("You visited secret.example"));
+        });
+        let line = lines[0].to_string();
+        assert!(line.contains("Looking."));
+        assert!(
+            !line.contains("secret.example") && !line.contains("yyyy"),
+            "a visit is in the log"
+        );
+    }
+
+    /// Only the start of a long text is kept, so only that counts.
+    #[test]
+    fn long_results_do_not_push_out_later_steps() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            for _ in 0..80 {
+                log.step(
+                    "chrome",
+                    json!({"tool": "browser.extract", "result": "x".repeat(20 * TEXT)}),
+                );
+            }
+        });
+        assert_eq!(lines[0]["steps_dropped"], Value::Null);
+        assert_eq!(lines[0]["steps"].as_array().unwrap().len(), 80);
     }
 }

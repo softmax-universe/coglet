@@ -32,15 +32,21 @@ const asked = [];
 const provider = await site((url, body, response) => {
   asked.push(body.messages);
   const turns = body.messages.filter((m) => m.role === "user").length;
-  response.end(JSON.stringify({ choices: [{ message: { content: `Answer ${turns}` } }] }));
+  response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content: `Answer ${turns}` } }] }));
 });
 /** Whoever arrives at softmax.com is `account`, once they click. */
 let account = "ann";
 const softmax = await site((url, body, response, request) => {
-  if (url.pathname === "/cli-auth") {
-    const back = `${url.searchParams.get("callback")}?code=${account}`;
-    return html(response, `<title>Softmax</title><button onclick="location = '${back}'">Create account</button>`);
+  if (url.pathname === "/adopt") {
+    const [yes, no] = ["code", "error"].map((answer) => {
+      const back = new URL(url.searchParams.get("callback"));
+      back.searchParams.set(answer, account);
+      return back;
+    });
+    const what = url.searchParams.has("name") ? "Adopt" : "Sign in";
+    return html(response, `<title>Softmax</title><a href="${no}">Not yet</a><button onclick="location = '${yes}'">${what}</button>`);
   }
+  if (url.pathname === "/around") return html(response, `<iframe src="${url.search.slice(1)}" width="800" height="600"></iframe>`);
   if (url.pathname.endsWith("/exchange")) return response.end(JSON.stringify({ token: `usr_${body.code}`, expires_at: "" }));
   if (url.pathname.endsWith("/whoami")) return response.end(JSON.stringify({ subject_id: request.headers.authorization.slice(11) }));
   response.writeHead(404).end();
@@ -95,12 +101,12 @@ async function say({ field, bubble }, text, answer) {
   await reads(bubble, answer);
 }
 /** Clicks `button`, and then through softmax.com in the window that opens. */
-async function through(seen, button) {
+async function through(seen, button, answer = "button") {
   const opens = seen.page.waitForEvent("popup");
   await seen.frame.locator(button).click();
   const popup = await opens;
   const closed = popup.waitForEvent("close");
-  await popup.locator("button").click();
+  await popup.locator(answer).click();
   await closed;
 }
 
@@ -134,7 +140,9 @@ async function story(browser) {
   });
   await check("adopting it goes through softmax.com and keeps what was said", async () => {
     account = `ann-${apart}`;
-    await through(seen, "#adopt");
+    await through(seen, "#adopt", "a");
+    await reads(seen.frame.locator("#says"), "Not yet?");
+    await through(seen, "#adopt", "button:text('Adopt')");
     await reads(seen.bubble, "You adopted me!");
     assert.ok(!await seen.frame.locator("#adopt").isVisible());
     await picture(seen, "3-adopted");
@@ -146,7 +154,7 @@ async function story(browser) {
   await check("their account opens the same Cogent in another browser", async () => {
     const other = await browser.newContext(size);
     const there = await visit(other);
-    await through(there, "#have");
+    await through(there, "#have", "button:text('Sign in')");
     await reads(there.bubble, "your own Cogent");
     await say(there, "And here?", "Answer 4");
     await other.close();
@@ -165,12 +173,135 @@ async function story(browser) {
     await second.frame.locator(apart ? "#wake" : "#adopt").waitFor();
     await two.close();
   });
+  await check("without a cookie there is no bear, and all the words can be read", async () => {
+    const lost = await browser.newContext(size);
+    await lost.route("**/v1/connect", (route) => route.fulfill({ json: { state: "nobody" } }));
+    const there = await visit(lost);
+    await there.frame.locator("#wake").click();
+    await reads(there.frame.locator("#says"), "in a tab of my own");
+    const [text, offers] = await Promise.all(["#says", "#offers"].map((each) => there.frame.locator(each).boundingBox()));
+    assert.ok(offers.y >= text.y + text.height, "the buttons are below the text");
+    await picture(there, "4-no-cookie");
+    await lost.close();
+  });
   await check("hidden once, it stays away from the site for this visit", async () => {
     const page = await visit(context);
     await page.frame.locator("#hide").click();
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone");
     await page.page.reload();
     await until(async () => await page.page.locator("iframe").count() === 0, "the frame is gone again");
+  });
+  await check("on the public host's own copy of Softmax's page, holding Option works outside of the frame", async () => {
+    const own = await browser.newContext(size);
+    await own.addInitScript(() => {
+      window.heard = [];
+      // The extension's answer to whether another bear is there: at first there is none.
+      const connect = () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
+        window.softmaxApp = (running) => tell({ running });
+        setTimeout(window.softmaxApp, 0, Boolean(sessionStorage.getItem("app")));
+      } } });
+      Object.defineProperty(window.chrome ??= {}, "runtime", { value: { connect } });
+      window.webkitSpeechRecognition = window.SpeechRecognition = class extends EventTarget {
+        static available = async () => "available";
+        start() { window.heard.push("start"); }
+        stop() { window.heard.push("stop"); }
+        abort() { window.heard.push("abort"); }
+      };
+      Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
+    });
+    // The page's pictures are on softmax.com.
+    await own.route((url) => url.hostname !== "127.0.0.1", (route) => route.abort());
+    const page = await own.newPage();
+    page.on("pageerror", (e) => console.error("page error:", e.message));
+    await page.goto(`${cogora.publicUrl}/runtime/connect.html`);
+    await page.waitForURL("**/runtime/cogent.html");
+    await page.goto(`${cogora.publicUrl}/runtime/home.html`);
+    const frame = page.frameLocator("iframe"), seen = { page, frame, bubble: frame.locator("#bubble"), field: frame.locator("coglet-babybear input") };
+    await frame.locator("#wake").waitFor();
+    assert.ok(!await frame.locator("#hide").isVisible());
+    await picture(seen, "5-own-page");
+    await frame.locator("#wake").click();
+    await reads(seen.bubble, "you can adopt me");
+    const inside = page.frames()[1], heard = () => inside.evaluate(() => window.heard);
+    const leave = () => page.evaluate(() => { document.activeElement.blur(); window.focus(); });
+    await leave();
+    assert.ok(!await inside.evaluate(() => document.hasFocus()), "the keyboard is outside of the frame");
+    await page.keyboard.down("Alt");
+    await until(async () => (await heard()).includes("start"), "it listens");
+    await page.keyboard.up("Alt");
+    await until(async () => (await heard()).includes("stop"), "it stops listening");
+    await picture(seen, "6-own-page-visitor");
+    await frame.locator("#bear").click(); // Closes the field.
+    await leave();
+    await inside.evaluate(() => { window.heard = []; window.softmaxApp(true); });
+    await frame.locator("coglet-babybear input").waitFor();
+    assert.ok(!await inside.evaluate(() => document.hasFocus()), "it does not take the keyboard");
+    assert.ok(!await frame.locator("#bear").isVisible(), "the app has the bear");
+    assert.ok(await frame.locator("#adopt").isVisible());
+await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyboard.up("Alt");
+    assert.deepEqual(await heard(), [], "Option is the app's");
+    await picture(seen, "7-own-page-app");
+    await inside.evaluate(() => sessionStorage.setItem("app", "yes"));
+    await page.reload();
+    await frame.locator("coglet-babybear input").waitFor();
+    assert.ok(!await frame.locator("#bear").isVisible(), "nor after a reload");
+    await say(seen, "Only words", "Answer 1");
+    account = `own-${apart}`;
+    await through(seen, "#have");
+    await reads(seen.bubble, "You adopted me!");
+    const stranger = await own.newPage();
+    await own.clearCookies();
+    await stranger.goto(`${cogora.publicUrl}/runtime/home.html`);
+    await stranger.evaluate(() => sessionStorage.setItem("app", "yes"));
+    await stranger.reload();
+    const words = stranger.frameLocator("iframe");
+    await words.locator("#talk").waitFor();
+    assert.ok(!await words.locator("#wake").isVisible());
+    await picture({ page: stranger }, "8-own-page-app-stranger");
+    await words.locator("#talk").click();
+    await words.locator("coglet-babybear input").waitFor();
+    await stranger.close();
+    await own.close();
+  });
+  await check("the page itself goes to softmax.com and back, with the name, and says how it went", async () => {
+    const own = await browser.newContext(size);
+    await own.route((url) => url.hostname !== "127.0.0.1" && url.hostname !== "localhost", (route) => route.abort());
+    const page = await own.newPage(), visited = [];
+    page.on("framenavigated", (frame) => frame === page.mainFrame() && visited.push(frame.url()));
+    const go = async (how, answer) => {
+      await page.goto(`${cogora.publicUrl}/`);
+      await page.evaluate((how) => import("/runtime/js/adopt.js").then(({ adopt, signIn }) => { how ? adopt(how) : signIn(); }), how);
+      await page.waitForURL("**/adopt?**");
+      const name = new URL(page.url()).searchParams.get("name");
+      visited.length = 0;
+      await page.locator(answer).click();
+      await until(() => visited.some((url) => url.startsWith(`${cogora.publicUrl}/#`)), "it is back");
+      return [name, new URL(visited.find((url) => url.startsWith(`${cogora.publicUrl}/#`))).hash];
+    };
+    const state = () => page.evaluate(() => fetch("/v1/connect").then((r) => r.json()).then((r) => r.state));
+    account = `page-${apart}`;
+    assert.deepEqual(await go({ name: "Zoë O’Bear" }, "a"), ["Zoë O’Bear", "#not-yet"]);
+    assert.notEqual(await state(), "account");
+    assert.deepEqual(await go({ name: "Zoë O’Bear" }, "button"), ["Zoë O’Bear", "#adopted"]);
+    assert.equal(await state(), "account");
+    await own.clearCookies();
+    assert.deepEqual(await go(undefined, "button"), [null, "#welcome-back"]);
+    const wrong = await page.evaluate(() => import("/runtime/js/adopt.js").then(({ adopt }) => adopt({ name: "<b>" })).catch((e) => e.message));
+    assert.match(wrong, /only letters/);
+    await own.close();
+  });
+  await check("another site gets none of that, not even with Softmax's page in a frame", async () => {
+    const other = await browser.newContext(size);
+    await other.route((url) => url.hostname !== "127.0.0.1" && url.hostname !== "localhost", (route) => route.abort());
+    const there = await visit(other);
+    const page = await other.newPage();
+    await page.goto(`http://localhost:${softmax.port}/around?${cogora.publicUrl}/runtime/home.html`);
+    for (const frame of [there.frame, page.frameLocator("iframe").frameLocator("iframe")]) {
+      await frame.locator("#wake").waitFor();
+      assert.ok(await frame.locator("#hide").isVisible());
+      assert.notEqual(await frame.locator("coglet-babybear").getAttribute("on-device"), null, "speech stays on the computer");
+    }
+    await other.close();
   });
   await context.close();
 }

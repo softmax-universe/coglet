@@ -17,6 +17,57 @@ ui.destroy();
 
 `ui.select(nodeId)` selects one node and moves the camera to it (false if there is none), and
 `options.onSelectionChange(nodeIds)` reports each change, so a host can keep the selection in its URL.
+`options.overview: true` is for a host whose reader wants everything at a glance. It opens on the table
+below, and its map shows what is inside groups at every zoom and keeps the whole picture in view as it
+grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar.
+
+## The table
+
+One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
+tree, folded so far that it fits on a page. The row of a folder, or of a folded coglet, adds up everything in it and
+turns to FAULT if anything in it fails. **List** shows all coglets in one order instead; the choice is kept in
+`localStorage`, which the Softmax app empties when it quits.
+
+The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
+arrow keys, `Home` and `End`; `Enter` or a double click takes the first size back. Sizes are kept like that choice.
+
+A column of numbers shows the number, a sparkline of its last bars, or both. **Columns** (or a right click on a
+heading, or `c`) chooses for each one, and **5m**, **1h**, **6h** and **24h** (or `w`) say how far back all of them go;
+the details follow. At first it is an hour, or 5 minutes where the host has no history. Both choices are kept like the others. Without room for everything, the sparklines that nobody
+asked for give way first, then the least important columns. Each row has its own scale; the thin line under the bars
+begins where there are numbers. The sums above the table have the same sparklines.
+
+The history comes from the host if it has one: `options.loadTrends(window)` promises
+`{ step, count, end, now, since, nodes }`, all times in ms, with `count` bars of length `step` up to `end`. `nodes` has by
+node id the growth of the counters below in each bar, and the most `waiting`, `tokensPerMin` and `rssBytes` were, oldest
+first; what is not in there was 0. `since` says from when on anything is known. It is asked again every 10 s to 60 s, only
+with an `update()` and only while the table is shown. Without it, or until it answers, the page has what it saw itself.
+The row of a folder adds up the bars, so for `waiting` and memory it can be more than there ever was at one moment.
+
+A node says
+what it did in `stats`; every field is optional, and a column that no node fills is not shown:
+
+| Field | Meaning | Columns |
+| --- | --- | --- |
+| `at` | when the counters were read, in ms; without it there are no rates | |
+| `steps`, `failed`, `sent` | counters that only grow until the host restarts | STEP/M, FAILED, SENT/M, STEPS |
+| `busySeconds` | time spent in steps, or processor time where there are no `steps` | %BUSY, MS/STEP, TIME+ |
+| `cpuSeconds` | processor time used | %CPU |
+| `tokensIn`, `tokensOut` | model tokens used | TOK/M |
+| `costUsd`, `unpriced` | cost of model calls, and how many calls told none; with those a cost has a `+`, or is `?` | $/M, COST |
+| `waiting`, `tokensPerMin`, `rssBytes` | as of now | WAIT, TOK/M, MEM |
+| `pid`, `owner`, `code` | | PID, OWNER, CODE |
+
+`node.role` says in one line what a coglet is for. It fills the ROLE column and stands below the name in the panel. If it
+is an empty string, both say that no role is stated. `node.note` takes its place in the column, for example with the
+reason of a fault. Without either the column has `subtitle`. Rates cover the last minute of what the page has
+seen, so the host calls `update()` with every reading. A number that no
+host reported stays blank and is never shown as 0.
+
+Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
+arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
+`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
+
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 
 A Rust host can take the files from the `coglet-observability-ui` crate in this directory
@@ -31,8 +82,8 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 - **Click-to-toggle & multi-select flow isolation**: Single-click opens the floating side panel and shows only IN/OUT wires for that node/subtree; clicking the same card again closes the panel. `Shift`/`⌘`/`Ctrl`-click, `Shift`-drag marquee, or `+` peer buttons multi-select `2+` nodes and show only direct wires between them.
 - **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
 - **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data.
-- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move and a full-width, flush-left `Tree View`. Same-scope updates preserve manual offsets; a scope change clears them.
-- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). **Tree View** is a WAI-ARIA `tree` with roving tabindex: `↓/↑` next/previous visible row, `→` expand or enter first child, `←` collapse or go to parent, `Home/End` first/last, `Enter/Space` select. Collapsed branches and focus persist across same-scope updates.
+- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move. Same-scope updates preserve manual offsets; a scope change clears them.
+- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). The table is a WAI-ARIA `treegrid`, or a `grid` as a list, that keeps the focus itself and names the active row; there `←` `→` fold and unfold. Folded branches, sort and focus persist across same-scope updates.
 - **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
 
 ## Live router export adapter
@@ -42,7 +93,10 @@ router `console.json` (see `tools/console/LIVE.md`) to an `ObservabilitySnapshot
 timer or DOM work; the host owns transport/auth and passes its own receipt time. It throws on a stale (> 8 s),
 future, `error`, wrong-version or malformed export so the host clears the view rather than showing old data as
 live. A new producer `session` yields a new `scope`. The hub node carries rolled-up `tok/m`, `CPU` and `RSS`
-(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`. Absent values stay `null` and
+(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`, and `status.pending` as
+`stats.waiting` (WAIT). Where `turn_latency.rolling.submit_to_first_reply_ms` has samples, a coglet also carries its
+p50 and p95 in ms. They cover the router's last retained turns, not the chosen time range; a multi-selection shows the
+largest of each, and devices and the hub have no percentiles. Absent values stay `null` and
 render as `—`, never `0`; metrics show a single honest `now` sample, not invented history.
 
 ```js
@@ -137,7 +191,13 @@ functions `(normalizedNode) => descriptorArray`. Supported descriptors:
 - `{ type: 'pills', title?, items: [value, ...] }`
 - `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
 - `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
+- `{ type: 'metrics', title?, items: [{ name, label?, value, unit?, max?, level?, trend?, note? }, ...] }`:
+  one card per number. `max` adds a bar, `level` (`ok`, `warn` or `bad`) a colour, with a word for the last two, and
+  `trend` (numbers, oldest first) a line.
 - `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
+
+Any of them can have a `source`, a line beside the title for sections that repeat what somebody
+else wrote, such as the coglet itself. A host that passes such data on leaves out `action`.
 
 Values are strings, numbers, or booleans; nested objects/DOM nodes are not
 rendered. Unknown descriptors are ignored. Actions require `onViewAction`;

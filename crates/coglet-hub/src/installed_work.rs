@@ -558,6 +558,9 @@ struct Settings {
     /// target remains primary so its original-peer lifetime is unchanged.
     #[serde(default)]
     additional_targets: Vec<TargetSettings>,
+    #[cfg(feature = "private-ownership-foundation")]
+    #[serde(default)]
+    conversation: Option<conversation::Config>,
 }
 #[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -605,6 +608,8 @@ pub struct Host {
     receivers: Mutex<Option<local_receivers::Inputs>>,
 }
 #[cfg(feature = "private-ownership-foundation")]
+mod conversation;
+#[cfg(feature = "private-ownership-foundation")]
 mod local_receivers;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -615,6 +620,12 @@ impl coglet_runtime::router_service::Composition for Host {
     ) -> Result<Option<Arc<dyn coglet_runtime::router_service::LocalCollaboratorFactory>>, String>
     {
         self.prepare_local_receivers()
+    }
+    #[cfg(feature = "private-ownership-foundation")]
+    fn retained_ingress(&self) -> Option<(String, String, String)> {
+        let prepared = self.prepared.lock().ok()?;
+        let config = prepared.as_ref()?.settings.conversation.as_ref()?;
+        Some(config.retained())
     }
     fn entry_authorities(
         &self,
@@ -643,6 +654,10 @@ impl coglet_runtime::router_service::Composition for Host {
         let store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
         let bindings = settings.targets()?;
+        #[cfg(feature = "private-ownership-foundation")]
+        if let Some(conversation) = &settings.conversation {
+            conversation.check(&bindings)?;
+        }
         let store = Arc::new(Mutex::new(store));
         let mut providers = std::collections::BTreeMap::new();
         let mut targets = Vec::new();
@@ -823,6 +838,14 @@ impl coglet_runtime::router_service::Composition for Host {
                         .map_err(|_| "Work peer invalid")
                 })
                 .collect::<Result<_, _>>()?;
+            #[cfg(feature = "private-ownership-foundation")]
+            let conversation = match settings.conversation {
+                Some(config) => Some(
+                    conversation::Server::start(config, handler.clone(), store.clone(), &remotes)
+                        .await?,
+                ),
+                None => None,
+            };
             let should_dial = settings.peering.drive.is_some();
             let service = Arc::new(
                 crate::peering_service::Service::from_store(store, key.public(), settings.peering)
@@ -855,7 +878,7 @@ impl coglet_runtime::router_service::Composition for Host {
                 let primary = peer;
                 let reason = loop {
                     tokio::select! {
-                        _ = &mut stop => break "Work host stopped",
+                        _ = &mut stop => break STOPPED,
                         _ = &mut dial => {
                             dial_ended = true;
                             break "Work configured peer ended";
@@ -891,11 +914,19 @@ impl coglet_runtime::router_service::Composition for Host {
                     dial.await;
                 }
                 while tasks.join_next().await.is_some() {}
+                #[cfg(feature = "private-ownership-foundation")]
+                if let Some(conversation) = conversation {
+                    conversation
+                        .outlive_work((reason != STOPPED).then_some(reason), &mut stop)
+                        .await;
+                }
                 Err(reason.into())
             }
         })
     }
 }
+/// The one end of the Work loop that the host asked for.
+const STOPPED: &str = "Work host stopped";
 fn send(s: &mut SurfaceSession, now: u64, message: Value) -> crate::Result<()> {
     if s.send(&coglet_runtime::cbor(&message).map_err(refused)?, now) != 0 {
         return Err(Error::Denied);

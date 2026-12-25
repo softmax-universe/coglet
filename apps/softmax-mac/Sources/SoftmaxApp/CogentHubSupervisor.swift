@@ -45,7 +45,8 @@ import SoftmaxCore
                   info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
             let config = Self.hubConfiguration(device: device, face: face,
                 environment: Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser),
-                home: fm.homeDirectoryForCurrentUser, language: VoiceLanguage.preferred()?.tag)
+                home: fm.homeDirectoryForCurrentUser, language: VoiceLanguage.preferred()?.tag,
+                sharesConversation: UserDefaults.standard.bool(forKey: Self.shareConversation))
             let url = root.appendingPathComponent("config.json")
             try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
@@ -153,10 +154,14 @@ import SoftmaxCore
         child = nil; device = nil; face = nil; paired?(nil)
     }
 
+    /// Whether what is said here also goes to the person's cogent on Cogora, and what they said
+    /// to it elsewhere comes here (ADR-0072). Off until they choose it.
+    static let shareConversation = "cogent.shareConversation"
+
     /// Hub configuration. Realtime transcription is provisioned only when the host-only
     /// `token-broker` and a safe `python3` exist; provider keys never enter this file.
     static func hubConfiguration(device: String, face: String, environment: [String: String], home: URL,
-                                 language: String? = nil,
+                                 language: String? = nil, sharesConversation: Bool = false,
                                  isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:),
                                  pathExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String: Any] {
         var brokerCandidates: [String] = []
@@ -173,8 +178,13 @@ import SoftmaxCore
         }
         // The language to transcribe and reply in; without one both are guessed.
         let spoken: [String: Any] = language.map { ["language": $0] } ?? [:]
-        let presence: [String: Any] = ["paired_device": device, "face_coglet": face,
+        var presence: [String: Any] = ["paired_device": device, "face_coglet": face,
             "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]
+        // The same places as in the Console, which signs in with it.
+        if sharesConversation, let tool = ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared",
+                                           home.appendingPathComponent(".local/bin/cloudflared").path].first(where: isExecutable) {
+            presence["cogent"] = ["cloudflared": tool]
+        }
         var config: [String: Any] = ["bind_loopback": true,
             "app_presence": presence.merging(spoken) { current, _ in current }]
         guard let broker = brokerCandidates.first(where: isExecutable),

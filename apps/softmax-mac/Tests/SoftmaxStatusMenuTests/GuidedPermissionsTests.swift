@@ -1,4 +1,5 @@
 import AppKit
+import SoftmaxCore
 import XCTest
 @testable import Softmax
 
@@ -17,5 +18,23 @@ final class GuidedPermissionsTests: XCTestCase {
         XCTAssertNil(flow.step)
         XCTAssertEqual(requests, 0)
         XCTAssertFalse(NSApp.windows.contains { $0.title == "Softmax permissions" && $0.isVisible })
+    }
+
+    @MainActor
+    func testPassedOverPermissionsAreRememberedUntilGranted() async throws {
+        let suite = "GuidedPermissionsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ShellModel(testing: true)
+        model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
+        let flow = GuidedPermissions(defaults: defaults, requestOverride: { _ in })
+        XCTAssertEqual(flow.declined, [])
+        flow.begin(model: model)
+        flow.decline()
+        XCTAssertEqual(flow.declined, [.accessibility, .screenRecording])
+        let next = GuidedPermissions(defaults: defaults)
+        XCTAssertEqual(next.declined, flow.declined, "a relaunch must not ask again")
+        next.forgetDeclined(granted: [.accessibility])
+        XCTAssertEqual(next.declined, [.screenRecording])
     }
 }

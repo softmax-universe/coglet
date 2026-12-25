@@ -18,25 +18,35 @@ const COGLET = 'hub.router';
 const SESSION = 'session-1';
 
 // ---- minimal DOM stub -------------------------------------------------------
+// Focus: elements made by createElement are attached only while they have a parent
+// chain up to a queried root; a detached or disabled element cannot hold focus.
+let focused = null;
+const body = {tag: 'body', dataset: {}, root: true};
+const connected = e => !!e && (e.root || connected(e.parent));
+
 function stubElement(tag = 'div') {
   const attrs = new Map(), classes = new Set(), listeners = {};
+  const adopt = n => { for (const c of n) if (c && typeof c === 'object') c.parent = el; return n; };
   const el = {
-    tag, hidden: false, textContent: '', value: '', disabled: false, open: false, dataset: {}, style: {}, children: [],
+    tag, parent: null, focusCalls: [], hidden: false, textContent: '', value: '', disabled: false, open: false, dataset: {}, style: {}, children: [],
     clientWidth: 1000, clientHeight: 800, listeners,
     classList: {
       toggle: (c, on) => { ((on ?? !classes.has(c)) ? classes.add(c) : classes.delete(c)); },
       add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
     },
-    setAttribute(k, v) { attrs.set(k, String(v)); if (k.startsWith('data-')) el.dataset[k.slice(5)] = String(v); },
+    setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') el.id = String(v); if (k.startsWith('data-')) el.dataset[k.slice(5)] = String(v); },
     getAttribute: k => attrs.get(k) ?? null,
-    replaceChildren(...n) { el.children = [...n]; },
-    append(...n) { el.children.push(...n); },
-    prepend(...n) { el.children.unshift(...n); },
-    remove() {}, click() { el.onclick?.(); }, focus() {}, showModal() {}, close() {},
+    replaceChildren(...n) { for (const c of el.children) c.parent = null; el.children = adopt(n); },
+    append(...n) { el.children.push(...adopt(n)); },
+    prepend(...n) { el.children.unshift(...adopt(n)); },
+    remove() { if (el.parent) el.parent.children = el.parent.children.filter(c => c !== el); el.parent = null; },
+    focus(options) { if (el.disabled || !connected(el)) return; focused = el; el.focusCalls.push(options); },
+    click() { el.onclick?.(); }, showModal() {}, close() {},
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     // draw() looks up its interior svg through the region element it created.
     querySelector: sel => el.children.find(c => c.tag === sel) ?? stubElement(),
-    querySelectorAll: () => [], closest: () => stubElement(),
+    querySelectorAll: sel => { const found = []; if (sel === '[data-node]') walk(el, e => { if (e !== el && e.dataset?.node) found.push(e); }); return found; },
+    closest: sel => { for (let e = el; e; e = e.parent) if (sel === '.region' && e.getAttribute('class') === 'region') return e; return stubElement(); },
     getBoundingClientRect: () => ({left: 0, top: 0}), setPointerCapture() {}, matches: () => false,
   };
   return el;
@@ -49,9 +59,12 @@ function walk(el, fn) { fn(el); for (const c of el.children ?? []) if (c && type
 function install({hash = '#live=tok'} = {}) {
   const els = new Map(), timers = [], fetches = [];
   let now = 0;
-  const byId = id => { if (!els.has(id)) els.set(id, stubElement()); return els.get(id); };
+  const byId = id => { if (!els.has(id)) els.set(id, Object.assign(stubElement(), {root: true})); return els.get(id); };
+  focused = null;
   const defineGlobal = (k, v) => Object.defineProperty(globalThis, k, {value: v, configurable: true, writable: true});
   defineGlobal('document', {
+    body,
+    get activeElement() { return connected(focused) ? focused : body; },
     querySelector: sel => (sel.startsWith('#') ? byId(sel.slice(1)) : stubElement()),
     querySelectorAll: () => [],
     createElement: tag => stubElement(tag),
@@ -300,4 +313,93 @@ test('tailBusy blocks a second concurrent readTail', async () => {
   assert.equal(tailButton(h).disabled, false);
   tailButton(h).onclick(); await h.tick();
   assert.equal(tailRequests(h), 2, 'allowed again once the first settled');
+});
+
+// ---- (7) focus survives redraws ---------------------------------------------
+async function nextPoll(h, over) {
+  await h.fire();
+  h.respond('/live', snapshot(over));
+  await h.tick();
+}
+// The demo topology without one node, which forces the install() path.
+function without(id) {
+  const topology = structuredClone(demo);
+  topology.nodes = topology.nodes.filter(n => n.id !== id);
+  for (const n of topology.nodes) n.children = n.children.filter(c => c !== id);
+  topology.edges = topology.edges.filter(e => e.source !== id && e.target !== id);
+  return topology;
+}
+const viewOf = e => e.closest('.region').dataset.region;
+
+test('a focused map node keeps focus, in the same view, across polls', async () => {
+  const h = await live();
+  const old = h.nodeGroup(COGLET);
+  old.focus();
+  const view = viewOf(old);
+  for (let i = 0; i < 2; i++) await nextPoll(h);
+  const now = document.activeElement;
+  assert.notEqual(now, old, 'the node was redrawn');
+  assert.equal(now.dataset.node, COGLET);
+  assert.equal(viewOf(now), view);
+  assert.deepEqual(now.focusCalls, [{preventScroll: true}]);
+});
+
+test('a focused map node keeps focus when membership or session changes rebuild the views', async () => {
+  for (const over of [{topology: without('hub.verifier')}, {session: 'session-2'}]) {
+    const h = await live();
+    h.nodeGroup(COGLET).focus();
+    await nextPoll(h, over);
+    assert.equal(document.activeElement.dataset.node, COGLET);
+  }
+});
+
+test('a removed map node takes no focus', async () => {
+  const h = await live();
+  h.nodeGroup('hub.verifier').focus();
+  await nextPoll(h, {topology: without('hub.verifier')});
+  assert.equal(document.activeElement, document.body);
+});
+
+test('the focused tail button keeps focus across polls and through a read', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  for (let i = 0; i < 2; i++) await nextPoll(h);
+  assert.equal(document.activeElement, tailButton(h));
+  assert.deepEqual(tailButton(h).focusCalls, [{preventScroll: true}]);
+  tailButton(h).onclick(); await h.tick();
+  await nextPoll(h);
+  assert.equal(document.activeElement, tailButton(h), 'focus held while the read is in flight');
+  assert.equal(tailButton(h).getAttribute('aria-disabled'), 'true');
+  tailButton(h).onclick(); await h.tick();
+  assert.equal(tailRequests(h), 1);
+  h.respond('/tail', tailBody()); await h.tick();
+  assert.equal(document.activeElement, tailButton(h));
+  assert.equal(tailButton(h).getAttribute('aria-disabled'), 'false');
+});
+
+test('a removed tail button takes no focus', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  await nextPoll(h, {tail_enabled: false});
+  assert.equal(document.activeElement, document.body);
+});
+
+test('button focus does not carry over to another node', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  h.nodeGroup('hub.memory').listeners.click[0]({stopPropagation() {}});
+  assert.equal(h.text('detail-title'), 'Memory');
+  assert.equal(document.activeElement, document.body);
+});
+
+test('focus elsewhere is left alone by polls and tail replies', async () => {
+  for (const id of ['fit', 'query']) {
+    const h = await live();
+    tailButton(h).onclick(); await h.tick();
+    h.byId(id).focus();
+    await nextPoll(h);
+    h.respond('/tail', tailBody()); await h.tick();
+    await nextPoll(h, {topology: without('hub.verifier')});
+    assert.equal(document.activeElement, h.byId(id));
+  }
 });

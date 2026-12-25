@@ -1,7 +1,9 @@
 //! Face host and domain worker lifetimes are subordinate to the serve process.
 use super::{
     AppPresenceBackend, Settings,
+    accounts::{self, Accounts},
     bridge::Bridge,
+    cogent::{self, Cogent},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
 };
@@ -14,7 +16,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{OFFER_V5, Source, valid_companion_domain};
+use coglet_proto::conversation::{OFFER_V6, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -37,6 +39,12 @@ const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
 const AFTER_BROWSER: Duration = Duration::from_secs(50);
 /// Less than this is no time to read a card, so none is shown.
 const SHORTEST_CARD: Duration = Duration::from_secs(30);
+/// Left after the coglets' work in Chrome, so that the planner can still answer.
+#[cfg(feature = "chrome-coglets")]
+const TO_ANSWER: Duration = Duration::from_secs(40);
+/// The same, plus time for the coglets to say what they have. They use no tools in it.
+#[cfg(feature = "chrome-coglets")]
+const TO_REPORT: Duration = Duration::from_secs(75);
 
 /// How long to wait for the app to answer one browser call with `left` of the
 /// turn to go. `None` means too little time remains to send it.
@@ -91,6 +99,7 @@ pub struct Runtime {
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    logs: Logs,
 }
 impl Runtime {
     pub async fn start(
@@ -136,21 +145,27 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &OFFER_V5,
+            &OFFER_V6,
         )
         .await?;
         backend.set_handle(face.handle());
-        let bridge = Bridge::new(backend.clone());
+        let accounts = super::secrets::composio().map_err(|_| "secret resolver setup failed")?;
+        let bridge = Bridge::new(backend.clone(), Arc::new(Accounts::new(accounts)));
         let socket = DomainSocket::bind(root, lock).await?;
         let (stop, stopping) = oneshot::channel();
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
+        let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let turn_logs = logs.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
             // after TurnDone see the completed reply, not a delayed JoinSet reap.
-            let history = Arc::new(Mutex::new((0u64, VecDeque::<(String, String)>::new())));
+            let history = Arc::new(Mutex::new((
+                0u64,
+                VecDeque::<((String, String), Option<Value>)>::new(),
+            )));
             let mut turn_gates =
                 std::collections::BTreeMap::<String, Arc<tokio::sync::Mutex<()>>>::new();
             let mut cancellations =
@@ -198,6 +213,7 @@ impl Runtime {
                                 *domain = "computer".into();
                             }
                             let cleaner = cleaner.clone();
+                            let cogent = cogent.clone();
                             let history = history.clone();
                             let epoch = backend.computer_session();
                             let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
@@ -209,6 +225,13 @@ impl Runtime {
                                 };
                                 log.set("route", json!(target));
                                 log.set("app_in_front", json!(foreground_name));
+                                let asked = tokio::time::Instant::now();
+                                let mut looking = tokio::task::JoinSet::new();
+                                if target == "computer" { looking.spawn(screen_context(bridge.clone())); }
+                                // Only the app's own answers are part of the talk with the cogent. In an
+                                // app with a coglet of its own, that one keeps its conversation.
+                                let cogent = cogent.filter(|_| target == "computer");
+                                let catching_up = cogent.clone().map(|c| tokio::task::spawn_blocking(move || c.catch_up()));
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -228,27 +251,30 @@ impl Runtime {
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
-                                let prior: Vec<(String, String)> = {
+                                let (prior, places): (Vec<(String, String)>, Vec<Option<Value>>) = {
                                     let mut h = history.lock().unwrap();
                                     let session = backend.computer_session();
                                     if h.0 != session { h.1.clear(); h.0 = session; }
-                                    h.1.iter().cloned().collect()
+                                    h.1.iter().cloned().unzip()
                                 };
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
-                                let text = if matches!(source, Source::Voice) && cleaner.enabled() {
-                                    let recent = if target == "computer" {
-                                        prior.iter().flat_map(|(user, assistant)| [format!("user: {user}"), format!("assistant: {assistant}")])
-                                            .collect::<Vec<_>>().into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()
-                                    } else { backend.domain_recent_turns(&target) };
-                                    let context = super::cleaner::voice_context(&target, &foreground_name, recent);
+                                let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
+                                // The planner reads raw speech itself. Asking a second model first took
+                                // up to 1.5 s of every request.
+                                else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
+                                else {
+                                    let asked = tokio::time::Instant::now();
+                                    let context = super::cleaner::voice_context(&target, &foreground_name, backend.domain_recent_turns(&target));
                                     let raw = text.clone();
                                     let cancelled = cancelled.clone();
                                     let stopped = stopped.clone();
-                                    tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
-                                        .await.unwrap_or(text)
-                                } else { text };
+                                    let cleaned = tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
+                                        .await.ok().flatten();
+                                    log.step("clean", json!({"took_ms":asked.elapsed().as_millis() as u64,"changed":cleaned.as_ref().is_some_and(|c| *c != text),"fallback":cleaned.is_none()}));
+                                    cleaned.unwrap_or(text)
+                                };
                                 log.set("text", json!(text));
                                 if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!(if *cancelled.borrow() { "cancelled" } else { "stale" }));
@@ -256,11 +282,33 @@ impl Runtime {
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
+                                use coglet_llm::computer::context as facts;
+                                let context = tokio::select! {
+                                    biased;
+                                    _ = async { let _ = cancelled.wait_for(|v| *v).await; } => Value::Null,
+                                    seen = tokio::time::timeout(facts::WAIT, looking.join_next()) => match seen {
+                                        Ok(Some(Ok(context))) => context,
+                                        _ => Value::Null,
+                                    },
+                                };
+                                drop(looking);
+                                let context = if context.is_null() { facts::fallback(&foreground_name, asked.elapsed() > LATE) } else { context };
+                                let place = facts::place(&context);
+                                let (prior, places) = if let (Some(cogent), Some(catching_up)) = (&cogent, catching_up) {
+                                    let left = cogent::WAIT.saturating_sub(asked.elapsed());
+                                    let state = match tokio::time::timeout(left, catching_up).await {
+                                        Ok(Ok(Ok(()))) => "caught_up",
+                                        Ok(Ok(Err(why))) => why,
+                                        _ => "late",
+                                    };
+                                    log.set("cogent", json!(state));
+                                    cogent.joined(prior, places)
+                                } else { (prior, places) };
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -280,10 +328,25 @@ impl Runtime {
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
                                 if let Some((text, reply)) = completed {
+                                    if let Some(cogent) = cogent {
+                                        // An app that starts again may use a turn's id again.
+                                        let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
+                                        cogent.note(id, &text, &reply);
+                                        tokio::spawn(async move {
+                                            let telling = cogent.clone();
+                                            if tokio::task::spawn_blocking(move || telling.tell()).await.is_ok_and(|told| told.is_ok()) { return; }
+                                            // The person may go on in another face, with no turn here to try again.
+                                            tokio::time::sleep(cogent::PAUSE).await;
+                                            let _ = tokio::task::spawn_blocking(move || cogent.tell()).await;
+                                        });
+                                    }
                                     let mut history = history.lock().unwrap();
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
-                                        history.1.push_back((coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply)));
+                                        let said = (coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply));
+                                        history.1.push_back((said, place));
+                                        // Turning it off also forgets where earlier requests were made.
+                                        if facts::turned_off(&context) { for (_, place) in history.1.iter_mut() { *place = None; } }
                                     }
                                 }
                                 drop(_turn_guard);
@@ -349,6 +412,11 @@ impl Runtime {
                                 turn_id
                             });
                         },
+                        Some(FaceInbound::DismissUpdates { domain, ids }) => {
+                            if backend.dismiss_domain_updates(&domain, ids).await.is_err() {
+                                eprintln!("unread update dismissal failed");
+                            }
+                        },
                         Some(FaceInbound::Cancel {turn_id})=>{
                             if let Some(cancel) = cancellations.get(&turn_id) { cancel.send_replace(true); }
                         },
@@ -362,7 +430,13 @@ impl Runtime {
             face,
             stop: Some(stop),
             tasks: vec![domain_task, host],
+            logs: turn_logs,
         })
+    }
+    /// Keeps what is known of the requests that this stop cuts short. Call it first:
+    /// the app that started the hub may already be gone.
+    pub fn log_interrupted(&self) {
+        self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
         if let Some(stop) = self.stop.take() {
@@ -377,6 +451,8 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
+        // Requests that came after `log_interrupted`.
+        self.log_interrupted();
     }
 }
 impl Drop for Runtime {
@@ -422,13 +498,24 @@ struct TurnRequest<'a> {
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
     log: TurnLog,
+    /// The app's answer to `context.now`, or null.
+    context: &'a Value,
+    /// Where the person was for each request in `history`.
+    places: Vec<Option<Value>>,
+    /// Whether `history` can hold exchanges from the person's other faces.
+    shared: bool,
 }
 
-/// What the person is looking at, asked of the app before planning. Any failure
-/// only means a turn without it.
-async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
-    use coglet_llm::computer::context::{CAPABILITY, WAIT};
-    if !catalog.iter().any(|entry| entry["name"] == CAPABILITY) {
+/// Facts that took longer describe a later moment than the one the person asked at.
+const LATE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What the person is looking at. Asked of the app as the request arrives, because
+/// it may then wait for an earlier one while the person moves on. Any failure only
+/// means a turn without it.
+async fn screen_context(bridge: Arc<Bridge>) -> Value {
+    use coglet_llm::computer::context::CAPABILITY;
+    let offered = |entry: &Value| entry["name"] == CAPABILITY;
+    if !bridge.catalog().is_ok_and(|c| c.iter().any(offered)) {
         return Value::Null;
     }
     let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
@@ -436,11 +523,16 @@ async fn screen_context(bridge: &Arc<Bridge>, catalog: &[Value]) -> Value {
         bridge
             .request("computer", call)
             .await?
-            .next_within(WAIT)
+            .next_within(COMPUTER_TURN)
             .await
     };
-    match tokio::time::timeout(WAIT, asked).await {
-        Ok(Ok(value)) if value["kind"] == "tool_result" => value["result"].clone(),
+    // The app answers one call at a time, so an earlier turn's step or card can hold this
+    // up, and then the person may have moved on.
+    match tokio::time::timeout(LATE, asked)
+        .await
+        .unwrap_or(Err(String::new()))
+    {
+        Ok(value) if value["kind"] == "tool_result" => value["result"].clone(),
         _ => Value::Null,
     }
 }
@@ -462,15 +554,18 @@ async fn run_turn(
         history,
         stopped,
         log,
+        context,
+        places,
+        shared,
     } = request;
+    let context = context.clone();
     let mut completed = None;
     if target == "computer" {
-        let catalog = bridge.catalog()?;
+        let (catalog, coglets) = super::chrome::split(bridge.catalog()?);
         let domain_updates = backend
             .recent_and_held_domain_updates()
             .await
             .map_err(|_| "domain updates unavailable")?;
-        let context = screen_context(bridge, &catalog).await;
         let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),
@@ -485,13 +580,83 @@ async fn run_turn(
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let steps = log.clone();
+            #[cfg(feature = "chrome-coglets")]
+            let (coglet_model, coglet_endpoint, coglet_language) =
+                (model.clone(), llm_endpoint.clone(), language.clone());
+            // The same screen facts as the planner gets.
+            #[cfg(feature = "chrome-coglets")]
+            let facts = {
+                use coglet_llm::computer::context;
+                let earlier = context::earlier(&places);
+                context::facts(&context).map(|mut facts| {
+                    if !earlier.is_empty() {
+                        facts["earlier"] = json!(earlier);
+                    }
+                    facts
+                })
+            };
+            // The coglets start before the planner asks for them where that is likely. It takes
+            // about a second of processor time, so not for every request.
+            #[cfg(feature = "chrome-coglets")]
+            let (mut task_done, mut warm) = {
+                use coglet_llm::computer::context::page_in_front;
+                let likely = facts.as_ref().is_some_and(page_in_front);
+                let offered = coglets.as_deref().filter(|_| likely);
+                (false, offered.map(super::chrome::Warm::start))
+            };
+            #[cfg(not(feature = "chrome-coglets"))]
+            let _ = coglets;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
                 .with_domain_updates(domain_updates)
                 .with_context(&context)
+                .with_places(&places)
+                .with_shared_history(shared)
                 .with_language(language)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value));
+            let active = |spare: Duration| {
+                !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
+            };
+            let mut perform = |cap: &str, args: serde_json::Value| {
+                if accounts::reads(cap) {
+                    return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
+                }
+                runtime
+                    .block_on(async {
+                        if !active(Duration::ZERO) {
+                            return Err("turn cancelled".to_owned());
+                        }
+                        let mut call =
+                            json!({"kind":"tool_call","capability":cap,"arguments":args});
+                        let press = cap == super::chrome::PRESS;
+                        let value = if press || coglet_llm::computer::browser::is_browser(cap) {
+                            // The app ties the browser task to its own live turn.
+                            call["turn_id"] = json!(app_turn);
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            let asks = press || coglet_llm::computer::browser::may_ask(cap);
+                            // The app withdraws an unanswered card when the turn ends.
+                            app.browser(browser_wait(asks, left), || async {
+                                let mut reply = bridge.request("computer", call).await?;
+                                reply.next_within(COMPUTER_TURN).await
+                            })
+                            .await?
+                        } else if app.unanswered {
+                            not_sent()
+                        } else {
+                            bridge.request("computer", call).await?.next().await?
+                        };
+                        if value["kind"] != "tool_result" {
+                            return Err("invalid tool reply".to_owned());
+                        }
+                        Ok(value["result"].clone())
+                    })
+                    .map_err(|error| {
+                        log.step("tool_failed", json!({"tool":cap,"error":error}));
+                        "Computer tool failed".to_owned()
+                    })
+            };
             planner
                 .run_while_with_modality(
                     &key,
@@ -499,46 +664,62 @@ async fn run_turn(
                     modality,
                     &history,
                     &catalog,
-                    || !stopped.load(Ordering::Acquire) && std::time::Instant::now() < deadline,
+                    || active(Duration::ZERO),
                     |cap, args| {
-                        runtime
-                            .block_on(async {
-                                if stopped.load(Ordering::Acquire)
-                                    || std::time::Instant::now() >= deadline
-                                {
-                                    return Err("turn cancelled".to_owned());
+                        #[cfg(feature = "chrome-coglets")]
+                        if let (coglet_llm::computer::browser::TASK, Some(offered)) =
+                            (cap, &coglets)
+                        {
+                            use coglet_llm::computer::browser::{MAY_HAVE_ACTED, ONE_TASK, first};
+                            if std::mem::replace(&mut task_done, true) {
+                                return Ok(json!({"error": ONE_TASK}));
+                            }
+                            let warm = warm
+                                .take()
+                                .unwrap_or_else(|| super::chrome::Warm::start(offered));
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            let task = super::chrome::Task {
+                                offered,
+                                model: &coglet_model,
+                                endpoint: &coglet_endpoint,
+                                key: &key,
+                                task: args["task"].as_str().unwrap_or(&text),
+                                words: &text,
+                                spoken: matches!(modality, TurnModality::Voice),
+                                facts: facts.clone(),
+                                language: coglet_language.as_deref(),
+                                left: left.saturating_sub(TO_REPORT),
+                                first: first(&args),
+                                replied: &|reply| log.step("chrome_model", reply),
+                            };
+                            let mut browser = |cap: &str, args: serde_json::Value| {
+                                let called = std::time::Instant::now();
+                                let result = perform(cap, args.clone())?;
+                                let took = called.elapsed().as_millis() as u64;
+                                let mut kept = result.clone();
+                                if cap == "browser.picture" && let Some(data) = kept.get_mut("data") {
+                                    // The model saw it, but it says nothing in a log.
+                                    *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
-                                let mut call =
-                                    json!({"kind":"tool_call","capability":cap,"arguments":args});
-                                let browser = coglet_llm::computer::browser::is_browser(cap);
-                                if browser {
-                                    // The app ties the browser task to its own live turn.
-                                    call["turn_id"] = json!(app_turn);
+                                log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));
+                                Ok(result)
+                            };
+                            return Ok(match task.run(warm, &mut browser, &|| active(TO_ANSWER)) {
+                                Ok(answer) => json!({"answer": answer}),
+                                Err(failed) => {
+                                    log.step("chrome_failed", json!({"error":failed.reason,"may_have_acted":failed.may_have_acted}));
+                                    json!({"error": if failed.may_have_acted {
+                                        MAY_HAVE_ACTED
+                                    } else if active(Duration::ZERO) {
+                                        "unavailable"
+                                    } else {
+                                        "cancelled"
+                                    }})
                                 }
-                                let value = if browser {
-                                    let left = deadline
-                                        .saturating_duration_since(std::time::Instant::now());
-                                    let asks = coglet_llm::computer::browser::may_ask(cap);
-                                    // The app withdraws an unanswered card when the turn ends.
-                                    app.browser(browser_wait(asks, left), || async {
-                                        let mut reply = bridge.request("computer", call).await?;
-                                        reply.next_within(COMPUTER_TURN).await
-                                    })
-                                    .await?
-                                } else if app.unanswered {
-                                    not_sent()
-                                } else {
-                                    bridge.request("computer", call).await?.next().await?
-                                };
-                                if value["kind"] != "tool_result" {
-                                    return Err("invalid tool reply".to_owned());
-                                }
-                                Ok(value["result"].clone())
-                            })
-                            .map_err(|error| {
-                                log.step("tool_failed", json!({"tool":cap,"error":error}));
-                                "Computer tool failed".into()
-                            })
+                            });
+                        }
+                        perform(cap, args)
                     },
                 )
                 .map_err(|error| {
@@ -718,7 +899,7 @@ mod cleaner_cancellation_tests {
                 .await
                 .unwrap()
                 .unwrap(),
-            "private transcript"
+            None
         );
         assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
     }

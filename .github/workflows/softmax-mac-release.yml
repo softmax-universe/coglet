@@ -2,7 +2,7 @@ name: Softmax Mac release
 on:
   push:
     branches: [main]
-    paths: ['apps/softmax-mac/**', '.github/workflows/softmax-mac-release.yml']
+    paths: ['apps/softmax-mac/**', 'spec/catalogs/**', '.github/workflows/softmax-mac-release.yml']
     tags: ['softmax-mac-v*']
   workflow_dispatch:
     inputs:
@@ -14,6 +14,10 @@ on:
         description: 'From main: after the proof passes, tag the next RC and publish it'
         type: boolean
         default: false
+      commit:
+        description: 'cut_rc only: full SHA of a main commit to release (default: newest main)'
+        type: string
+        default: ''
 permissions:
   contents: read
 env:
@@ -26,12 +30,38 @@ concurrency:
   # Cancel superseded PR proofs, never interrupt signing/feed publication.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  select:
+    # A cut ships only a commit that main contains and the full Mac run passed.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check the commit to release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   proof:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.adhoc)
+    needs: select
+    if: >-
+      !cancelled() && (needs.select.result == 'success' || (needs.select.result == 'skipped' && !inputs.commit
+      && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.adhoc))))
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.select.outputs.commit || github.sha }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build universal helpers (production features only)
         run: bash apps/softmax-mac/scripts/prebuild-release-helpers.sh
@@ -55,8 +85,8 @@ jobs:
   cut:
     # GITHUB_TOKEN tag pushes start no workflow, so dispatch the release on the
     # new tag. This job never receives signing material.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc
-    needs: proof
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.proof.result == 'success' }}
+    needs: [select, proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -67,13 +97,14 @@ jobs:
       - name: Tag the proven commit and start its signed release
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.select.outputs.commit }}
         run: |
           set -euo pipefail
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/softmax-mac-v" --jq '.[].ref')
           tag=$(python3 apps/softmax-mac/scripts/release_policy.py next-rc <<<"$refs")
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT"
           gh workflow run softmax-mac-release.yml --ref "$tag" -f adhoc=false
-          echo "Cut $tag from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Cut $tag from $COMMIT" >> "$GITHUB_STEP_SUMMARY"
   release:
     # No PR code ever receives signing material; no implicit ad-hoc fallback.
     if: startsWith(github.ref, 'refs/tags/softmax-mac-v') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.adhoc))
@@ -115,35 +146,10 @@ jobs:
             --notes 'Notarized Developer ID release. See verification.json and the workflow log for checks.' "${args[@]}"
       - name: Advance stable appcast (never RC/beta)
         if: "!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')"
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view softmax-mac-updates >/dev/null 2>&1; then
-            gh release create softmax-mac-updates --target "$GITHUB_SHA" --title 'Softmax Mac updates' --notes 'Stable Sparkle feed; do not delete.' --prerelease
-          fi
-          gh release upload softmax-mac-updates "$RUNNER_TEMP/softmax-output/appcast.xml" --clobber
-          gh release download softmax-mac-updates --pattern appcast.xml --dir "$RUNNER_TEMP/feed-readback"
-          cmp "$RUNNER_TEMP/softmax-output/appcast.xml" "$RUNNER_TEMP/feed-readback/appcast.xml"
+        run: bash apps/softmax-mac/scripts/publish-feed.sh stable "$RUNNER_TEMP/softmax-output/appcast.xml"
       # Opt-in feed for Macs that should follow every build, not just stable ones.
       - name: Advance preview appcast (every release)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view softmax-mac-updates-preview >/dev/null 2>&1; then
-            gh release create softmax-mac-updates-preview --target "$GITHUB_SHA" --title 'Softmax Mac preview updates' --notes 'Opt-in Sparkle feed for release candidates; do not delete.' --prerelease
-          fi
-          # Re-running an older failed release must not move the feed back. Only a
-          # missing asset means there is no feed yet; a failed download stops here.
-          assets="$(gh release view softmax-mac-updates-preview --json assets --jq '.assets[].name')"
-          if grep -qx appcast.xml <<<"$assets"; then
-            gh release download softmax-mac-updates-preview --pattern appcast.xml --dir "$RUNNER_TEMP/preview-current"
-            newest="$(PYTHONPATH=apps/softmax-mac/scripts python3 -c 'import sys; from release_policy import appcast_build as b; print(b(sys.argv[1]) > b(sys.argv[2]))' \
-              "$RUNNER_TEMP/preview-current/appcast.xml" "$RUNNER_TEMP/softmax-output/appcast.xml")"
-            if [[ "$newest" == True ]]; then echo 'The preview feed already offers a newer build.'; exit 0; fi
-          fi
-          gh release upload softmax-mac-updates-preview "$RUNNER_TEMP/softmax-output/appcast.xml" --clobber
-          gh release download softmax-mac-updates-preview --pattern appcast.xml --dir "$RUNNER_TEMP/preview-readback"
-          cmp "$RUNNER_TEMP/softmax-output/appcast.xml" "$RUNNER_TEMP/preview-readback/appcast.xml"
+        run: bash apps/softmax-mac/scripts/publish-feed.sh preview "$RUNNER_TEMP/softmax-output/appcast.xml"
       - uses: actions/upload-artifact@v4
         if: success()
         with:

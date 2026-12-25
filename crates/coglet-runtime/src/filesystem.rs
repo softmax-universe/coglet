@@ -103,17 +103,6 @@ pub(crate) fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
 
 pub(crate) use coglet_fs::reserved_collision;
 
-// A fixed-size reduction permits vectorization without short-circuiting each
-// byte. Every byte is still checked; chunks bound work before early rejection.
-fn valid_hex(text: &str) -> bool {
-    text.len().is_multiple_of(2)
-        && text.as_bytes().chunks(64).all(|chunk| {
-            chunk.iter().fold(0u8, |bad, &b| {
-                bad | u8::from(!((b.wrapping_sub(b'0') <= 9) | (b.wrapping_sub(b'a') <= 5)))
-            }) == 0
-        })
-}
-
 impl Snapshot {
     pub fn new(files: BTreeMap<String, String>) -> Result<Self> {
         for (path, bytes) in &files {
@@ -131,7 +120,7 @@ impl Snapshot {
             {
                 return Err("file/directory collision with reserved host file".into());
             }
-            if !valid_hex(bytes) {
+            if !coglet_types::is_lower_hex_pairs(bytes) {
                 return Err("snapshot requires lowercase even-length hex".into());
             }
             // Regular files cannot be ancestors of other files.
@@ -178,7 +167,7 @@ impl Snapshot {
             return Err("file/directory collision with reserved host file".into());
         }
         if let Some(bytes) = after {
-            if !valid_hex(bytes) {
+            if !coglet_types::is_lower_hex_pairs(bytes) {
                 return Err("snapshot requires lowercase even-length hex".into());
             }
             let mut prefix = path;
@@ -224,6 +213,14 @@ impl Snapshot {
         }
         if path == "/data/inbox.jsonl" {
             next.3 = Default::default();
+        }
+        #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+        if let Some(mut decoded) = self.4.get().cloned()
+            && decoded
+                .host_replace(path, after.map(decode_hex).transpose()?.as_deref())
+                .is_ok()
+        {
+            let _ = next.4.set(decoded);
         }
         Ok(next)
     }
@@ -321,7 +318,15 @@ impl Snapshot {
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
         #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
-        self.4.take();
+        if let Some(mut decoded) = self.4.take() {
+            let mut log = decoded
+                .read(coglet_fs::EVENTS)
+                .map_or(vec![], <[u8]>::to_vec);
+            log.extend_from_slice(line);
+            if decoded.host_replace(coglet_fs::EVENTS, Some(&log)).is_ok() {
+                let _ = self.4.set(decoded);
+            }
+        }
         std::sync::Arc::make_mut(&mut self.0)
             .entry("/logs/events.jsonl".into())
             .or_default()
@@ -404,26 +409,6 @@ mod tests {
         for alias in ["/data/runtime", "/data/runtime/work-clock.json/child"] {
             assert!(Snapshot::new(BTreeMap::from([(alias.into(), String::new())])).is_err());
         }
-    }
-
-    #[test]
-    fn chunked_hex_validation_matches_scalar_at_every_boundary_and_byte() {
-        for len in 0..130 {
-            assert_eq!(valid_hex(&"a".repeat(len)), len % 2 == 0);
-            for pos in 0..len {
-                for byte in 0..=255u8 {
-                    let mut bytes = vec![b'a'; len];
-                    bytes[pos] = byte;
-                    if let Ok(text) = std::str::from_utf8(&bytes) {
-                        let expected = len % 2 == 0
-                            && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-                        assert_eq!(valid_hex(text), expected, "{len}/{pos}/{byte}");
-                    }
-                }
-            }
-        }
-        assert!(!valid_hex("é"));
-        assert!(!valid_hex("🦀"));
     }
 
     #[test]
@@ -518,5 +503,30 @@ mod tests {
             let roundtrip = Snapshot::from_fs(copy.decoded_fs().unwrap().clone()).unwrap();
             assert_eq!(roundtrip, copy);
         }
+    }
+
+    #[cfg(any(feature = "native-engine", feature = "portable-engine"))]
+    #[test]
+    fn host_changes_carry_decoded_files_that_match_a_fresh_decode() {
+        fn check(next: Snapshot) -> Snapshot {
+            let decoded = next.4.get().expect("carried");
+            assert_eq!(decoded.export(), *next.files());
+            let fresh = Snapshot::new(next.files().clone()).unwrap();
+            assert_eq!(next.tree_hash().unwrap(), fresh.tree_hash().unwrap());
+            next
+        }
+        let next = Snapshot::new(BTreeMap::from([
+            ("/code/bin/step.wasm".into(), "0061736d".into()),
+            ("/data/inbox.jsonl".into(), "01".into()),
+        ]))
+        .unwrap();
+        next.tree_hash().unwrap();
+        let next = check(next.with_path("/data/inbox.jsonl", Some("0102")).unwrap());
+        let next = check(next.with_path("/data/new", Some("")).unwrap());
+        let mut next = check(next.with_path("/data/inbox.jsonl", None).unwrap());
+        next.append_host_log(b"one\n");
+        let mut next = check(next);
+        next.append_host_log(b"two\n");
+        check(next);
     }
 }

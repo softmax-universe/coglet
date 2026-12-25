@@ -168,6 +168,9 @@ impl OperatorSocket {
     /// state ownership. Ambiguous probes, live listeners and arbitrary entries
     /// are never replaced. The binding lease also serializes same-process calls.
     pub async fn bind_locked(lock: &StateLock) -> io::Result<Self> {
+        Self::bind_locked_named(lock, "operator.sock").await
+    }
+    pub(crate) async fn bind_locked_named(lock: &StateLock, name: &str) -> io::Result<Self> {
         if lock
             .0
             .bound
@@ -180,7 +183,7 @@ impl OperatorSocket {
             ));
         }
         let lease = BindLease(lock.clone());
-        let path = lock.0.root.join("operator.sock");
+        let path = lock.0.root.join(name);
         match fs::symlink_metadata(&path) {
             Ok(meta) => {
                 // SAFETY: geteuid has no arguments and cannot invalidate Rust memory.
@@ -211,20 +214,23 @@ impl OperatorSocket {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
         }
-        let mut socket = Self::bind(&lock.0.root)?;
+        let mut socket = Self::bind_named(&lock.0.root, name)?;
         socket._lease = Some(lease);
         Ok(socket)
     }
     /// Require an existing private, service-owned directory; do not chmod an
     /// arbitrary caller path, follow a symlink or replace an existing entry.
     pub fn bind(state: &Path) -> io::Result<Self> {
+        Self::bind_named(state, "operator.sock")
+    }
+    fn bind_named(state: &Path, name: &str) -> io::Result<Self> {
         let meta = fs::symlink_metadata(state)?;
         // SAFETY: geteuid has no arguments and cannot invalidate Rust memory.
         let uid = unsafe { libc::geteuid() };
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o777 != 0o700 {
             return Err(denied());
         }
-        let path = state.join("operator.sock");
+        let path = state.join(name);
         match fs::symlink_metadata(&path) {
             Ok(_) => {
                 return Err(io::Error::new(
@@ -273,6 +279,12 @@ impl Drop for OperatorSocket {
 /// One bounded request. Timeout is independent of the client-supplied wait
 /// budget, so an idle/malformed client cannot retain a parser slot indefinitely.
 pub async fn read_request(stream: &mut UnixStream) -> io::Result<Request> {
+    let bytes = read_frame(stream).await?;
+    // Parsing must be called from a driver with bounded connection capacity.
+    Request::parse(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operator request"))
+}
+pub(crate) async fn read_frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let length = stream.read_u32().await? as usize;
         if length == 0 || length > MAX_FRAME {
@@ -283,9 +295,7 @@ pub async fn read_request(stream: &mut UnixStream) -> io::Result<Request> {
         }
         let mut bytes = vec![0; length];
         stream.read_exact(&mut bytes).await?;
-        // Parsing must be called from a driver with bounded connection capacity.
-        Request::parse(&bytes)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operator request"))
+        Ok(bytes)
     })
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "operator frame timeout"))?

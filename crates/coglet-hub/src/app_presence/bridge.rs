@@ -1,5 +1,5 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
-use super::{AppPresenceBackend, MatchRule, socket};
+use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,6 +38,8 @@ fn presence_frame(s: &FacePresenceSnapshot, active_app: &str) -> Value {
     })
 }
 struct Peer {
+    /// The program that registered, so the Console does not list it a second time.
+    pid: Option<i32>,
     generation: u64,
     sender: mpsc::Sender<Value>,
     catalog: Vec<Value>,
@@ -45,14 +47,16 @@ struct Peer {
 }
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
+    accounts: Arc<Accounts>,
     peers: Mutex<BTreeMap<String, Arc<Peer>>>,
     lifecycle: tokio::sync::Mutex<()>,
     next: std::sync::atomic::AtomicU64,
 }
 impl Bridge {
-    pub fn new(backend: Arc<AppPresenceBackend>) -> Arc<Self> {
+    pub fn new(backend: Arc<AppPresenceBackend>, accounts: Arc<Accounts>) -> Arc<Self> {
         Arc::new(Self {
             backend,
+            accounts,
             peers: Mutex::new(BTreeMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
             next: std::sync::atomic::AtomicU64::new(1),
@@ -65,6 +69,19 @@ impl Bridge {
             .get("computer")
             .map(|p| p.catalog.clone())
             .ok_or_else(|| "Computer disconnected".into())
+    }
+    /// Whether the app offers this tool now. It stops as soon as the person switches it off.
+    fn offers(&self, tool: &str) -> bool {
+        self.catalog()
+            .is_ok_and(|catalog| catalog.iter().any(|entry| entry["name"] == tool))
+    }
+    /// Reads an account for the planner. The app never sees the answer. Blocks.
+    pub fn read_account(&self, tool: &str, args: &Value, in_time: bool) -> Value {
+        match (self.offers(tool), in_time) {
+            (false, _) => json!({"error": "switched_off"}),
+            (true, false) => json!({"error": "deadline_exceeded"}),
+            (true, true) => self.accounts.read(tool, args),
+        }
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
@@ -142,9 +159,35 @@ impl Bridge {
             .await
             .map_err(|_| "registration timeout")?
             .map_err(|_| "registration failed")?;
+        // The Console asks what is connected. That registers nothing.
+        if raw == json!({"kind":"cohort"}) {
+            let mut cohort = self.backend.cohort();
+            if let Some(domains) = cohort["domains"].as_array_mut() {
+                let peers = self.peers.lock().unwrap();
+                for domain in domains {
+                    let peer = domain["domain"].as_str().and_then(|name| peers.get(name));
+                    domain["pid"] = json!(peer.and_then(|peer| peer.pid));
+                }
+            }
+            socket::write(&mut stream, &cohort)
+                .await
+                .map_err(|_| "cohort write failed")?;
+            return Ok(());
+        }
+        // Settings asks about an account, or to sign in or out. That registers nothing either.
+        if raw["kind"] == "account" {
+            let accounts = self.accounts.clone();
+            let answer = tokio::task::spawn_blocking(move || accounts.settings(&raw))
+                .await
+                .map_err(|_| "account worker failed")?;
+            socket::write(&mut stream, &answer)
+                .await
+                .map_err(|_| "account write failed")?;
+            return Ok(());
+        }
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register"
-            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len()
+            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len() + 1
             || (reg.domain != "computer" && !reg.catalog.is_empty())
         {
             return Err("invalid registration".into());
@@ -152,7 +195,8 @@ impl Bridge {
         let mut caps = std::collections::BTreeSet::new();
         for cap in &reg.catalog {
             let name = cap["name"].as_str().ok_or("invalid capability")?;
-            if !coglet_llm::computer::CAPABILITIES.contains(&name)
+            // The planner never gets `PRESS`, so it is not one of its capabilities.
+            if !(coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS)
                 || !caps.insert(name)
                 || cap["parameters"]["type"] != "object"
             {
@@ -163,6 +207,7 @@ impl Bridge {
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             sender: tx,
+            pid: stream.peer_cred().ok().and_then(|peer| peer.pid()),
             catalog: reg.catalog,
             pending: Mutex::new(BTreeMap::new()),
         });
@@ -268,3 +313,7 @@ impl Drop for Reply {
         self.peer.pending.lock().unwrap().remove(&self.id);
     }
 }
+
+#[cfg(test)]
+#[path = "bridge_tests.rs"]
+mod tests;

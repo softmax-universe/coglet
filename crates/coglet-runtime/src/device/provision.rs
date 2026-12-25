@@ -135,7 +135,7 @@ impl DynamicTargetPolicy {
         Ok(())
     }
 
-    pub(super) fn synthesize_pin(
+    pub(crate) fn synthesize_pin(
         &self,
         coglet: &str,
         grant_generation: u64,

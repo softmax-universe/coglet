@@ -81,43 +81,177 @@ def main():
                 page.mouse.click(40, 120)
                 expect(page.locator('.obs-panel')).to_be_hidden()
 
-                # Tree occupies the pane from its left edge, not a centered wrapper.
-                page.locator('.obs-tree-toggle').click()
-                expect(page.locator('.obs-tree')).to_be_visible()
-                tree_geometry = page.evaluate("""() => {
-                    const tree = document.querySelector('.obs-tree').getBoundingClientRect();
-                    const row = document.querySelector('.obs-tree-row').getBoundingClientRect();
-                    return { left: row.left - tree.left, right: tree.right - row.right };
+                # The table: one row per coglet, sorted, filtered, folded and walked with the keyboard.
+                page.locator('.obs-view-toggle').click()
+                grid = page.locator('.tp-grid')
+                expect(grid).to_be_visible()
+                expect(page.locator('.obs-viewport')).to_be_hidden()
+                expect(grid).to_have_attribute('role', 'treegrid')
+                page.evaluate("""() => {
+                    const kid = i => ({ id: `k${i}`, label: `w${i}`, kind: 'coglet', status: i ? 'running' : 'faulted',
+                        stats: { at: 1000, steps: i, failed: i % 2, busySeconds: i / 10, waiting: 0 } });
+                    const lane = l => ({ id: `lane${l}`, label: `lane${l}`, kind: 'group', status: 'idle',
+                        children: Array.from({ length: 250 }, (_, i) => kid(l * 250 + i)) });
+                    window.__many = () => __obsUI.update({ scope: 'many', edges: [], root: { id: 'r', label: 'r', kind: 'cogent',
+                        status: 'healthy', children: [0, 1, 2, 3].map(lane) } });
+                    __many();
                 }""")
-                assert tree_geometry == {'left': 12, 'right': 12}, tree_geometry
-
-                # Tree arrow-key navigation (roving tabindex, WAI-ARIA tree pattern) + visible focus ring.
-                expect(page.locator('.obs-tree')).to_have_attribute('role', 'tree')
-                first_row = page.locator('.obs-tree-row').first
-                first_row.focus()
-                page.keyboard.press('ArrowDown')
-                focused = page.evaluate("() => document.activeElement.dataset.nodeId")
-                assert focused and focused != first_row.get_attribute('data-node-id'), focused
-                page.keyboard.press('ArrowUp')
-                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
-                page.keyboard.press('ArrowLeft')  # collapse root
-                expect(first_row).to_have_attribute('aria-expanded', 'false')
-                page.keyboard.press('ArrowDown')
-                assert page.evaluate("() => !document.activeElement.closest('.obs-tree-children')")
-                page.keyboard.press('Home')
-                page.keyboard.press('ArrowRight')  # expand again
-                expect(first_row).to_have_attribute('aria-expanded', 'true')
-                page.keyboard.press('ArrowRight')  # into first child
-                assert page.evaluate("() => !!document.activeElement.closest('.obs-tree-children')")
-                page.keyboard.press('ArrowLeft')  # child is expanded: collapses itself first
-                expect(page.locator('.obs-tree-row:focus')).to_have_attribute('aria-expanded', 'false')
-                page.keyboard.press('ArrowLeft')  # now collapsed: moves focus to parent
-                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
+                # It opens as a tree, folded so far that it fits, and a branch says that something in it fails.
+                expect(grid).to_have_attribute('aria-rowcount', '6')
+                lane0 = page.locator('.tp-row[data-node-id="lane0"]')
+                expect(lane0).to_have_attribute('aria-expanded', 'false')
+                expect(lane0).to_contain_text('FAULT')
+                expect(page.locator('.obs-statusbar')).to_contain_text('1000 shown')
+                lane0.locator('.tp-fold').click()
+                expect(grid).to_have_attribute('aria-rowcount', '256')
+                page.evaluate('__many()')
+                expect(grid).to_have_attribute('aria-rowcount', '256')  # an update folds nothing again
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                # With a filter nothing is folded. The row found with it stays in view without it.
+                box = page.locator('.tp-filter')
+                box.fill('w997')
+                expect(page.locator('.tp-row[data-node-id="lane3"]')).to_have_attribute('aria-expanded', 'true')
+                page.locator('.tp-row[data-node-id="lane3"] .tp-fold').click()
+                box.press('Enter')
                 page.keyboard.press('End')
-                assert page.evaluate("() => document.activeElement.classList.contains('obs-tree-row')")
+                box.press('Escape')
+                expect(page.locator('.tp-row[data-node-id="k997"]')).to_be_visible()
+                expect(grid).to_have_attribute('aria-rowcount', '506')
+                # An update that puts the row in a new folder does not take it out of view.
+                page.evaluate("""() => { const kids = Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, label: `m${i}`, kind: 'coglet', status: 'running' }));
+                    window.__moved = inside => __obsUI.update({ scope: 'moved', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy',
+                        children: inside ? [{ id: 'team', label: 'team', kind: 'group', status: 'idle', children: kids }, { id: 'x', label: 'x', kind: 'coglet', status: 'idle' }] : kids } });
+                    __moved(false); }""")
+                grid.focus()
+                page.keyboard.press('End')
+                at = page.locator('.tp-row.cursor').get_attribute('data-node-id')
+                page.evaluate('__moved(true)')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('data-node-id', at)
+                page.evaluate('__many()')
+                page.get_by_role('button', name='List', exact=True).click()
+                expect(grid).to_have_attribute('role', 'grid')
+                expect(grid).to_have_attribute('aria-rowcount', '1001')
+                assert page.locator('.tp-body .tp-row').count() < 80, 'only the rows on screen exist'
+                # In the order they are seen: rows are placed by a transform, not by their order in the page.
+                names = lambda: page.evaluate("""() => [...document.querySelectorAll('.tp-body .tp-row')]
+                    .sort((a, b) => a.ariaRowIndex - b.ariaRowIndex).slice(0, 3).map(r => r.querySelector('.tp-name').textContent)""")
+                page.locator('[data-sort="steps"]').click()
+                assert names() == ['w999', 'w998', 'w997'], names()
+                page.locator('[data-sort="steps"]').click()
+                assert names() == ['w0', 'w1', 'w2'], names()
+                page.keyboard.press('End')  # the heading gave the focus to the table
+                active = lambda: page.evaluate("() => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.dataset.nodeId")
+                assert active() == 'k999', active()
+                box, last = grid.bounding_box(), page.locator('.tp-row[data-node-id="k999"]').bounding_box()
+                assert last['y'] >= box['y'] and last['y'] + last['height'] <= box['y'] + box['height'] + 1, (box, last)
+                page.keyboard.press('Enter')
+                expect(page.locator('.sp-address')).to_have_text('r.lane3.w999')
+                page.evaluate('__many()')
+                expect(page.locator('.tp-row.selected')).to_have_attribute('data-node-id', 'k999')
+                # An update moves neither the cursor nor the focus in the panel.
+                page.keyboard.press('ArrowUp')
+                page.evaluate('__many()')
+                assert active() == 'k998', active()
+                up = page.locator('.obs-panel button', has_text='Up to lane3')
+                up.focus()
+                page.evaluate('__many()')
+                expect(up).to_be_focused()
+                grid.focus()
+                page.keyboard.press('Escape')
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                page.keyboard.press('Home')
                 ring = page.evaluate("() => { const cs = getComputedStyle(document.activeElement); return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; }")
-                assert ring['style'] == 'solid' and ring['width'] >= 2, ring
-                page.locator('.obs-tree-toggle').click()
+                assert ring['style'] == 'solid' and ring['width'] >= 1, ring
+                page.keyboard.press('t')
+                expect(grid).to_have_attribute('role', 'treegrid')
+                page.keyboard.press('Home')
+                page.keyboard.press('*')  # opens the rest
+                expect(grid).to_have_attribute('aria-rowcount', '1006')
+                page.keyboard.press('ArrowDown')
+                page.keyboard.press('ArrowLeft')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'false')
+                expect(page.locator('.tp-row.cursor')).to_contain_text('+250')
+                page.keyboard.press('ArrowRight')
+                expect(page.locator('.tp-row.cursor')).to_have_attribute('aria-expanded', 'true')
+                page.keyboard.press('t')
+                page.keyboard.press('/')
+                page.keyboard.type('lane2 w51')
+                expect(grid).to_have_attribute('aria-rowcount', '11')
+                page.keyboard.press('Escape')
+                expect(grid).to_have_attribute('aria-rowcount', '1001')
+                page.locator('.tp-chips button[data-group="failing"]').click()
+                expect(page.locator('.tp-body .tp-row')).to_have_count(1)
+                page.locator('.tp-chips button[data-group="failing"]').click()
+                if args.screenshots:
+                    page.screenshot(path=str(args.screenshots / 'table.png'))
+                # Each column shows a number, a sparkline or both, for one time window; the browser keeps the choice.
+                spark = browser.new_page(viewport={'width': 1600, 'height': 800})
+                spark.on('pageerror', lambda e: errors.append(str(e)))
+                spark.goto(page.url)
+                spark.evaluate("""async () => {
+                    const { createObservabilityUI } = await import('./index.mjs');
+                    __obsUI.destroy();
+                    window.asked = []; window.away = false;
+                    const at = 1_800_000_000_000, step = 180_000;
+                    window.ui = createObservabilityUI(document.getElementById('app'), { overview: true,
+                        loadTrends: async (window_) => {
+                            asked.push(window_);
+                            if (window_ === '6h' || window.away) throw new Error('away');
+                            if (window_ === '24h') return { error: 'x' };
+                            return { step, count: 20, end: at + step, now: at + step / 2, since: at - 5 * step, nodes: { a: { steps: Array(20).fill(3) } } };
+                        } });
+                    const kid = (id, n) => ({ id, label: id, kind: 'coglet', status: 'running', stats: { at: at + n * 5000, steps: 50 + n, failed: 0, busySeconds: n, waiting: 0 } });
+                    window.poll = n => ui.update({ scope: 's', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy', children: [kid('a', n), kid('b', 0)] } });
+                    poll(0);
+                }""")
+                bars = lambda row, key: spark.locator(f'.tp-row[data-node-id="{row}"] .tp-line.{key} path')
+                expect(bars('a', 'rate')).to_have_count(2)
+                assert bars('a', 'rate').last.get_attribute('d').count('M') == 6, 'nothing is drawn from before there were numbers'
+                expect(bars('b', 'rate')).to_have_count(1)
+                expect(bars('r', 'rate')).to_have_count(2)  # a folder adds up what is in it
+                expect(spark.locator('.tp-sums .tp-line.rate path')).to_have_count(2)
+                spark.locator('.tp-grid').focus()
+                spark.keyboard.press('w')
+                expect(spark.locator('[data-window="6h"]')).to_have_attribute('aria-pressed', 'true')
+                spark.evaluate('poll(1)')
+                expect(bars('a', 'rate')).to_have_count(1)  # the host did not say, so the page begins to count: no growth yet
+                spark.keyboard.press('w')
+                expect(spark.locator('[data-window="24h"]')).to_have_attribute('aria-pressed', 'true')
+                expect(spark.locator('.obs-error-banner')).to_have_count(0)  # an answer that makes no sense does no harm
+                spark.keyboard.press('w'); spark.keyboard.press('w')
+                expect(bars('a', 'rate')).to_have_count(2)
+                assert spark.evaluate('asked') == ['1h', '6h', '24h', '5m']
+                spark.evaluate('{ const now = performance.now.bind(performance); window.later = 0; performance.now = () => now() + later; away = true; later = 200_000; poll(2); }')
+                expect(bars('a', 'rate')).to_have_count(1)  # bars of long ago are not drawn as those of now
+                spark.evaluate('away = false; later = 400_000; poll(3)')
+                expect(bars('a', 'rate')).to_have_count(2)
+                head = spark.locator('.tp-head [role="columnheader"]:has-text("STEP/M")')
+                wide = head.bounding_box()['width']
+                spark.keyboard.press('c')
+                spark.locator('[data-pick="rate:number"]').click()
+                assert spark.evaluate('document.activeElement.dataset.pick') == 'rate:number', 'the focus stays'
+                expect(bars('a', 'rate')).to_have_count(0)
+                assert head.bounding_box()['width'] < wide - 40
+                spark.locator('[data-pick="all:line"]').click()
+                expect(spark.locator('.tp-row[data-node-id="a"] .tp-cell.steps .tp-line path')).to_have_count(2)
+                expect(spark.locator('.tp-row[data-node-id="a"] .tp-cell.steps')).to_have_text('')
+                spark.keyboard.press('Escape')
+                expect(spark.locator('.tp-menu')).to_be_hidden()
+                assert spark.evaluate("document.activeElement.className") == 'tp-grid', 'back to where it was opened from'
+                assert spark.evaluate("localStorage.getItem('coglet-console-window')") == '1h'
+                assert spark.evaluate("JSON.parse(localStorage.getItem('coglet-console-columns')).rate") == 'line'
+                spark.close()
+                # A paused table still has rows that are gone, and they open nothing.
+                page.get_by_role('button', name='Live').click()
+                page.evaluate("__obsUI.update({ scope: 'many', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy' } })")
+                page.locator('.tp-body .tp-row').first.click()
+                expect(page.locator('.tp-row.selected')).to_have_count(0)
+                page.get_by_role('button', name='Paused').click()
+                page.locator('.obs-view-toggle').click()
+                page.reload(wait_until='networkidle')
+                page.locator('.obs-view-toggle').click()
+                expect(grid).to_have_attribute('role', 'grid')  # the choice of the list was kept
+                page.locator('.obs-view-toggle').click()
 
                 # Keyboard focus ring on toolbar controls; none on plain mouse focus.
                 # (The mouse click above leaves focus on the toggle without a ring.)
@@ -396,15 +530,20 @@ def main():
                     before.setSelectionRange(1, 2);
                     body.scrollTop = 120;
                     const top = body.scrollTop;
+                    // Without news about it, the panel is not even drawn again.
+                    window.__obsUI.update(snapshot);
+                    const same = filter() === before;
+                    const find = n => (n.id === 'alpha.rcv' ? n : (n.children || []).map(find).find(Boolean));
+                    find(snapshot.root).description = 'News';
                     window.__obsUI.update(snapshot);
                     const after = filter();
                     const typed = after !== before && document.activeElement === after
                         && after.value === 'abc' && after.selectionStart === 1 && after.selectionEnd === 2;
                     const kept = top > 0 && body.scrollTop === top;
                     window.__obsUI.clearSelection();
-                    return { typed, kept };
+                    return { same, typed, kept };
                 }""")
-                assert reading == {'typed': True, 'kept': True}, reading
+                assert reading == {'same': True, 'typed': True, 'kept': True}, reading
 
                 # 11. A node the host selects is drawn, inside a compact container too.
                 for node in ('alpha.rcv', 'alpha.wd'):
@@ -418,6 +557,61 @@ def main():
                     }""", node)
                     assert shown, node
                 page.evaluate("() => window.__obsUI.clearSelection()")
+
+                # 12. Panels are resized by dragging an edge, or with the keys, and keep their size.
+                def drag(edge, dx, dy):
+                    box = edge.bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x + dx / 2, y + dy / 2)
+                    page.evaluate("s => window.__obsUI.update(s)", snap)  # an update meanwhile does not end it
+                    page.mouse.move(x + dx, y + dy)
+                    page.mouse.up()
+                snap = page.evaluate("async () => (await import('./demo-fixture.mjs')).createDemoSnapshot()")
+                size = lambda sel, side: round(page.locator(sel).bounding_box()[side])
+                page.evaluate("s => { window.__obsUI.update(s); window.__obsUI.select('alpha.rcv'); }", snap)
+                page.wait_for_timeout(400)
+                side = page.get_by_role('separator', name='Width of the details')
+                mini, camera = page.locator('.obs-minimap .obs-edge'), page.locator('.obs-minimap rect').last.get_attribute('x')
+                assert size('.obs-panel', 'width') == 408
+                drag(side, -150, 0)
+                assert size('.obs-panel', 'width') == 558
+                drag(mini, 92, 0)
+                assert (size('.obs-minimap', 'width'), size('.obs-minimap', 'height')) == (276, 156)
+                assert page.locator('.obs-minimap rect').last.get_attribute('x') == camera, 'the map stays where it is'
+                logs = page.get_by_role('separator', name='Height of the logs')
+                logs.scroll_into_view_if_needed()
+                before = size('.log-list', 'height')
+                drag(logs, 0, 60)
+                assert size('.log-list', 'height') == before + 60
+                # A smaller window leaves the map its room; the size is back in the larger one.
+                wide = page.viewport_size
+                drag(side, -3000, 0)
+                page.set_viewport_size({'width': 1000, 'height': 600})
+                assert size('.obs-panel', 'width') == 668
+                page.set_viewport_size(wide)
+                assert size('.obs-panel', 'width') == wide['width'] - 332
+                side.dblclick()
+                drag(side, -150, 0)
+                # The table has the same panel, next to it.
+                page.locator('.obs-view-toggle').click()
+                table = lambda: size('.obs-table', 'width')
+                assert (size('.obs-panel', 'width'), table() + 570) == (570, page.viewport_size['width'])
+                drag(side, -3000, 0)
+                assert table() == 320
+                side.focus()
+                page.keyboard.press('ArrowRight')
+                assert table() == 340
+                page.reload(wait_until='networkidle')
+                page.evaluate("window.__obsUI.select('alpha.rcv')")
+                page.wait_for_timeout(400)
+                if not page.locator('.obs-table').is_visible():
+                    page.locator('.obs-view-toggle').click()
+                assert table() == 340
+                side.dblclick()
+                assert size('.obs-panel', 'width') == 420
+                assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
 
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')

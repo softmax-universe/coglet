@@ -295,16 +295,15 @@ impl RuntimeService {
                 continue;
             };
             let record = store
-                .record_heads()
-                .get(index)
+                .head(index)
                 .ok_or("missing WAL record for exact database bytes")?;
             if record.get("step").is_none() {
                 continue;
             }
             // Content-address the verbatim record. record_hash is the ABI hash
             // over the unhashed map and is not the blob key.
-            let hash = digest(raw);
-            let hex_text = hex::encode(raw);
+            let hash = digest(&raw);
+            let hex_text = hex::encode(&raw);
             if let Some(existing) = runtime.retained_blobs.get(&hash)
                 && existing != &json!(hex_text)
             {

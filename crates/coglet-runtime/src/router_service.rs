@@ -91,6 +91,9 @@ struct FileConfig {
     /// ADR-0054 opt-in dynamic coglet target provisioning policy; absent = disabled.
     #[serde(default)]
     dynamic_targets: Option<DynamicTargetPolicy>,
+    /// Operator's cogent namespace file (`spec/cogent-namespace.md`); absent = none.
+    #[serde(default)]
+    cogent_namespace: Option<PathBuf>,
 }
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
@@ -104,6 +107,11 @@ pub trait Composition: Send + Sync {
     }
     /// Select original owners before receiver recovery opens any adapter listener.
     fn browser_original(&self) -> Option<(crate::browser_work::BrowserBinding, String)> {
+        None
+    }
+    /// The `(target, source, holder)` whose queued private ingress recovery keeps.
+    /// Every other retained grant is discarded before its target can run.
+    fn retained_ingress(&self) -> Option<(String, String, String)> {
         None
     }
     fn run_connected(
@@ -170,10 +178,34 @@ pub fn run_with_composition_bytes(
         .block_on(run_async_bytes(bytes, composition, None))
 }
 
+/// Opens the durable record of the message router at a path the runtime picks.
+pub type OpenMessageStore = fn(&Path) -> Result<Arc<dyn crate::MessageStore>, String>;
+
+/// Ordinary startup, plus local delivery of the cogent file's messages. This is
+/// its own hook: it needs neither installed Work nor a reachable router hub.
+pub fn run_with_message_router(path: &str, open: OpenMessageStore) -> Result<(), String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(run_hosted(&bytes, None, None, Some(open)))
+}
+
 async fn run_async_bytes(
     bytes: &[u8],
     composition: Option<Arc<dyn Composition>>,
     factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<(), String> {
+    run_hosted(bytes, composition, factory, None).await
+}
+
+async fn run_hosted(
+    bytes: &[u8],
+    composition: Option<Arc<dyn Composition>>,
+    factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+    message_store: Option<OpenMessageStore>,
 ) -> Result<(), String> {
     let started = std::time::Instant::now();
     let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -195,6 +227,29 @@ async fn run_async_bytes(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    // An invalid namespace file stops startup before any state is opened.
+    let mut namespace = None;
+    if let Some(path) = &config.cogent_namespace {
+        let names = crate::cogent_namespace::CogentNamespace::load(path, |coglet| {
+            config.targets.contains_key(coglet)
+        })?;
+        // A message name may not be an operation of any configured extension
+        // catalog, including the one dynamic targets would receive.
+        let dynamic = config.dynamic_targets.as_ref();
+        let dynamic = dynamic.map(|policy| policy.synthesize_pin("coglet:probe", 1, 1));
+        for pin in config.targets.values().chain(&dynamic) {
+            let catalog = pin.extension_catalog()?;
+            if let Some(name) = names
+                .messages()
+                .iter()
+                .find(|name| catalog.is_extension_operation(name))
+            {
+                let error = crate::cogent_namespace::adapter_operation(name);
+                return Err(format!("cogent namespace: {error}"));
+            }
+        }
+        namespace = Some(names);
+    }
     let browser_original = composition
         .as_ref()
         .and_then(|owner| owner.browser_original());
@@ -318,6 +373,14 @@ async fn run_async_bytes(
             config.dynamic_targets,
         )?
     };
+    let routes_messages = match (message_store, namespace) {
+        (Some(open), Some(names)) => {
+            let store = open(&config.authority_path.with_file_name("cogent-router.db"))?;
+            handler.bind_messages(Arc::new(crate::CogentMessages::new(names, store)?))?;
+            true
+        }
+        _ => false,
+    };
     // ADR-0043: validate and bind BOTH producer sockets before recovery can
     // expose an adapter listener; all output gates are already closed.
     let producers = handler.bind_producer_endpoint(tokio::runtime::Handle::current())?;
@@ -328,7 +391,8 @@ async fn run_async_bytes(
         .as_ref()
         .map(|profile| handler.bind_readiness_endpoint(profile))
         .transpose()?;
-    handler.recover_running().await?;
+    let retained = composition.as_ref().and_then(|c| c.retained_ingress());
+    handler.recover_running_retaining(retained).await?;
     let _work_barrier = match config.work_barrier {
         Some(p) => Some(handler.start_work_barrier_endpoint(p).await?),
         None => None,
@@ -337,6 +401,17 @@ async fn run_async_bytes(
     // must not depend on router connectivity.
     producers.start()?;
     let readiness_worker = readiness.map(|endpoint| endpoint.start()).transpose()?;
+    // Local coglets have recovered; the router hub need not be reachable.
+    let message_router = routes_messages.then(|| {
+        let handler = handler.clone();
+        tokio::spawn(async move {
+            loop {
+                let pass = handler.clone();
+                let _ = tokio::task::spawn_blocking(move || pass.deliver_messages()).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+    });
     let mut alpns = vec![ALPN.to_vec()];
     if config.home_peering.is_some() {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
@@ -533,6 +608,9 @@ async fn run_async_bytes(
         };
         tokio::time::sleep(delay).await;
     };
+    if let Some(router) = message_router {
+        router.abort();
+    }
     drop(readiness_worker);
     final_result
 }

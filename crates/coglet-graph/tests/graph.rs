@@ -39,7 +39,7 @@ fn member(path: &str, relay_to: Value, may: &[&str], knows: &[&str]) -> Member {
         knows: list(knows),
     }
 }
-fn pair(may: &[&str], knows: &[&str]) -> Graph {
+fn pair(may: &[&str], knows: &[&str]) -> Graph<coglet_runtime::NativeEngine> {
     Graph::open(vec![
         member("/a", json!({"to": "/b"}), &[], &["/b", OUTSIDE]),
         member("/b", json!({"ask": "sum.add"}), may, knows),
@@ -225,4 +225,37 @@ fn a_timer_fires_while_others_are_busy() {
     let began = Instant::now();
     let active = || began.elapsed() < Duration::from_secs(20);
     assert_eq!(graph.next(&mut Lengths, &active).unwrap().body, "time");
+}
+
+/// Members take turns, but one that only hears that its message arrived goes after the others.
+#[test]
+fn a_receipt_does_not_hold_up_the_work() {
+    struct Notes<'a>(&'a std::cell::Cell<u32>, u32);
+    impl Host for Notes<'_> {
+        fn call(&mut self, _: &str, _: &str, _: Value, reply: Reply) {
+            self.1 = self.0.get();
+            reply.send(Ok(json!(1)));
+        }
+    }
+    // After `/b` it is the turn of `/a`, which has only a receipt.
+    let mut graph = Graph::open(vec![
+        member("/c", json!({"ask": "sum.add"}), &["sum.add"], &["/b"]),
+        member("/b", json!({"to": "/c"}), &[], &["/c", "/a"]),
+        member("/a", json!({"to": "/b"}), &[], &["/b", OUTSIDE]),
+    ])
+    .unwrap();
+    let turns = std::cell::Cell::new(0);
+    let active = || {
+        turns.set(turns.get() + 1);
+        true
+    };
+    let mut host = Notes(&turns, 0);
+    graph.send("/a", "ask", json!({})).unwrap();
+    graph.next(&mut host, &active).unwrap();
+    // Once more, because each member's first turn is for starting.
+    turns.set(0);
+    graph.send("/a", "ask", json!({})).unwrap();
+    graph.next(&mut host, &active).unwrap();
+    // With the receipts in turn it is one more.
+    assert_eq!(host.1, 6);
 }

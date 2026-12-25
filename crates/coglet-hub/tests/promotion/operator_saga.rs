@@ -354,6 +354,9 @@ async fn exercise_lifecycle(
     let target = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", key.public());
     let router = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .secret_key(key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()

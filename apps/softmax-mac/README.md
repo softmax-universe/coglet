@@ -65,6 +65,9 @@ fixture with real Wasm compilation/provenance, not signed hub publication. No de
 coglet or arbitrary code is silently installed by app launch. The product reads
 trusted operator-owned `binding.json` and `runtime.json`; see `tools/README.md` and
 the config schema. Each start opens the existing WAL and never replays failed work.
+The first start after a reboot expires every unfinished action, fires timers due
+within the clock jump, keeps all history and continues
+([ADR-0070](../../docs/adr/0070-mac-runtime-reboot-recovery.md)).
 A new surface ledger is provisioned only by the explicit installer; app startup
 never creates one from missing history. Ledger loss or
 unclean recovery fails closed. **Restart runtime** is the explicit local operator
@@ -151,7 +154,9 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
   Dragging snaps to the nearest left/right visible-screen edge with a 16-point inset.
   Monitor removal rehomes it on the main display. Toggle off also hides the conversation.
-  Summon Cogent remains accessible from the menu bar when the orb is off. It opens one conversation with visual presence, a text draft, and voice controls together.
+  Babybear shows at every launch once onboarding is done, unless the orb is on; switching the orb swaps the two.
+  **Show Babybear** / **Hide Babybear** in the menu bar and the command list bring it back and put it away, and
+  a right-click on Babybear also hides it.
   The conversation's small menu clears the draft or hides the orb. Chat sending
   remains unavailable; runtime speech delivery uses the local ADAPTER above.
   Check for Updates opens the honest Updates placeholder; it does not claim that
@@ -244,31 +249,28 @@ and calls `finishSpeechInput(operation:)` after delivery/failure. `RuntimeSpeech
 begins `FacePlaybackSession` before synthesis, so pressing PTT during generation
 also stops output before capture. A successful played-back completion returns PTT
 to idle without invoking its cancellation hook. Stale operation IDs cannot end
-a newer capture. The older `beginFacePlayback` seam remains for other integrations;
-the production Face route does not call both seams.
+a newer capture.
 
 ## Face host and speech output
 
-Use Summon Cogent for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
+Click Babybear for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
 panel joins all Spaces, remembers its dragged position, and clamps restored bounds
 to a visible screen. Compact Face reduces it to an orb; Expand Face restores the
-280-point panel. Escape cancels unsent capture and speech, stops the simulated demo,
-and hides the panel. While another app has focus, global Escape observation requires
+280-point panel. Escape cancels unsent capture and speech.
+It never hides the panel. While another app has focus, global Escape observation requires
 an existing keyboard-observation grant; no new permission is requested by Face.
-The visible Hide Face and Stop buttons remain available without that grant.
+**Hide Babybear** in the menu bar and in the right-click menu works without that grant.
 
-**Start simulated demo** loops idle/listening/thinking/speaking without capturing or
-playing audio. It is explicitly labelled simulated and stops on real capture.
 The `FaceDriver` seam takes state and expression 0.1 values; the current spec has no
 viseme payload. Reduce Motion removes scale motion and transition interpolation;
 semantic mouth/eye changes remain visible. VoiceOver has a state label and native
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
-`RuntimeSpeechPlayback` stops the demo and feeds mono Float32 PCM through
+`RuntimeSpeechPlayback` feeds mono Float32 PCM through
 `FacePlaybackSession`, using its fresh speech token for every frame and finish.
 The manual `FaceHost.beginSpeech()` seam remains available for external callers.
-Do not also call the older `ShellModel.beginFacePlayback` seam. `FacePlaybackSession` joins this
+`FacePlaybackSession` joins this
 sink to PTT; replacing or stopping output fences old frames/completions. The sink
 finishes only after native played-back callbacks, not after synthesis/scheduling.
 It bounds queued audio to ten seconds, one second per frame and 512 pending
@@ -276,11 +278,8 @@ envelopes; the producer must backpressure rather than drop a failed frame.
 
 `FaceTests` covers each state/expression, invalid inputs/expiry, replacement,
 rendered completion and the local PTT stop path with a fake 4 ms audio stop clock.
-This is **not** a hardware/acoustic latency measurement. `FaceSnapshotTests` compares
-twelve native SwiftUI light/dark renders with reviewed committed PNGs, failing on
-missing baselines. CI uploads `Face-native-snapshots`; intentional baseline updates
-must come from that macOS renderer and be visually reviewed before committing.
-The UI test exercises compact/expand, labelled demo and Escape and attaches a
+This is **not** a hardware/acoustic latency measurement.
+The UI test exercises compact/expand and Escape and attaches a
 native panel screenshot to the `.xcresult` bundle.
 
 ## Real-Mac acceptance checklist (not proven by CI)
@@ -298,7 +297,7 @@ device, binding/mode and observations; do not infer acoustic behavior from fake 
   utterance, no restart while still down, release is harmless.
 - Record a new chord in Settings, relaunch, verify persistence; reset to Right Option.
   Toggle: press/release stays listening; next press stops; autorepeat never toggles.
-- Exercise `beginFacePlayback(stop:)` with actual Face playback: press audibly stops it
+- Press to talk during actual Face playback: it audibly stops
   and runtime observes bargeIn before utterance. Confirm no late playback resumes.
 - Verify voice processing/AEC on speakers and headphones with real acoustic samples;
   check default device changes, sleep/wake, secure-input/tap interruption, and quit
@@ -374,7 +373,7 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 - Fail closed: every `BrowserTrust.release` entry has `teamID: nil, extensionID: nil` until real values
   exist, so no manifest is installed and no connection is accepted. Fill them only from a real store
   listing and `codesign -dv` of the real browser; never guess.
-- No `browser.eval`, no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
+- No `browser.eval` for guests (the planner's `browser.add_script` asks with all of its code, ADR-0073), no file for a page unless the person chose it on the extension's card (`browser.attach_file`, ADR-0075), no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
@@ -441,6 +440,17 @@ only. `speech_caption` (`turn_id`, `chunk`, `text` with `speech_reply`'s limits)
 the first `speech_audio` frame of its chunk. `reply_mode` (`audio` boolean, app to
 router, default true, per connection) makes the router send `speech_reply` alone and
 skip speech synthesis while false. It takes effect at the next chunk.
+
+Version 6 adds the unread updates themselves. Each `presence_update.pending_updates` entry
+may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 bytes);
+`count` can be higher when a frame has no room for all of them. `dismiss_domain_updates`
+(`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
+router answers with a new `presence_update`.
+
+The app in front shows its unread updates as text bubbles above Babybear: the newest three,
+each with a close button, and the rest in a stack that opens on click. Other apps show a dot
+until their icon is clicked. Clicking a bubble opens the app's updates as a reply. An older
+router sends no text, so one bubble gives the number of updates, and closing it only hides it.
 
 Replies are text unless voice is switched on. Clicking Babybear offers two independent
 switches, saved as `voiceReplies` (default off) and `textReplies` (default on). While

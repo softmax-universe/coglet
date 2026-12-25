@@ -600,6 +600,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-face"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-factory"
 version = "0.1.0"
 dependencies = [
@@ -733,6 +745,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-guest-macros",
+ "coglet-memory",
  "coglet-mock",
  "coglet-types",
  "hex",
@@ -770,6 +783,7 @@ dependencies = [
  "coglet-engine-wamr",
  "coglet-fast-loop",
  "coglet-fs",
+ "coglet-graph",
  "coglet-guest-rust",
  "coglet-llm",
  "coglet-memory",
@@ -785,6 +799,7 @@ dependencies = [
  "iroh",
  "iroh-tickets",
  "libc",
+ "mach2",
  "nix",
  "reqwest",
  "rusqlite",
@@ -916,11 +931,15 @@ dependencies = [
  "coglet-engine-wasmtime",
  "coglet-fast-loop",
  "coglet-guest-rust",
+ "coglet-hub",
  "coglet-memory",
+ "coglet-runtime",
  "coglet-transform",
  "coglet-types",
+ "hex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -970,6 +989,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-engine-wasmtime",
+ "coglet-face",
  "coglet-factory-host",
  "coglet-fast-loop",
  "coglet-fs",
@@ -1011,10 +1031,10 @@ dependencies = [
 name = "coglet-seat"
 version = "0.1.0"
 dependencies = [
- "ciborium",
  "coglet-engine",
  "coglet-engine-wasmtime",
  "coglet-fs",
+ "coglet-guest-rust",
  "coglet-types",
  "coglet-wasi",
  "libc",

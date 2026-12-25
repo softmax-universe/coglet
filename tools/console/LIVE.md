@@ -90,6 +90,9 @@ actor/ticket, arbitrary manage method, write, pause, step, start, or patch is ex
 - Reload source or Import JSON switches to offline design. **Follow live** returns to the authorized source.
   Late live/tail replies cannot overwrite newer offline work or another producer session. Imported/synthetic
   observations are never relabeled live. Export retains the ordinary topology/layout format, not authority.
+- A device's surface sources are laid out in eight cells that do not overlap. Up to 32 step over those
+  cells with part of each card visible; beyond that positions repeat (drag or search to reach one).
+  The traffic view shows coglets and all devices' surfaces together, so cards can still overlap there.
 - New identities may rebuild the default regions; stable membership preserves local arrangement between polls.
   There is no historical archive recovery or automatic large-topology layout.
 

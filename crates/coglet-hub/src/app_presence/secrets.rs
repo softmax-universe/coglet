@@ -91,15 +91,7 @@ fn resolver_with_executable(
         executable,
         Vec::new(),
     )?
-    .with_reader(
-        vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            "printf %s \"$(printenv \"$1\")\"".into(),
-            "sh".into(),
-        ],
-        "Softmax Cogent Hub",
-    )?;
+    .with_reader(READER.map(Into::into).to_vec(), "Softmax Cogent Hub")?;
     let store = Arc::new(Mutex::new(store));
     let cache = SecretCache::new(CREDENTIAL_TTL);
     // The fd is consumed only once; the resulting private credential can serve
@@ -123,6 +115,32 @@ fn resolver_with_executable(
             })
     }))
 }
+
+/// The key of the person's Composio project, which holds their sign-ins to other services.
+pub(super) fn composio() -> coglet_llm::Result<SecretResolver> {
+    let secret = BrokerSecret::new("user/composio-softmax-acceptance", "COMPOSIO_API_KEY");
+    let store = TokenBrokerStore::new(
+        BTreeMap::from([("composio".into(), secret)]),
+        Duration::from_secs(10),
+    )?
+    .with_reader(
+        READER.map(Into::into).to_vec(),
+        "Softmax connected accounts",
+    )?;
+    let store = Mutex::new(store);
+    let cache = SecretCache::new(CREDENTIAL_TTL);
+    Ok(Arc::new(move |name| {
+        cache.get_or_fetch(Instant::now, || {
+            store
+                .lock()
+                .map_err(|_| "secret resolver unavailable")?
+                .get(name)
+        })
+    }))
+}
+
+/// Prints the variable that the broker sets.
+const READER: [&str; 4] = ["/bin/sh", "-c", "printf %s \"$(printenv \"$1\")\"", "sh"];
 
 /// Bounded lifetime of the in-memory broker credential shared by TTS and planner.
 const CREDENTIAL_TTL: Duration = Duration::from_secs(15 * 60);

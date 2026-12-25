@@ -8,8 +8,11 @@ enum BuiltInPlugins {
         // `voice.app-launcher` is registered with its implementation by `ShellModel.voiceCommands`.
         AppLauncherCore.descriptor,
         // `voice.screen-sharing` is registered with its implementation by `ShellModel.voiceCommands`.
-        ScreenSharingCore.descriptor
-    ]
+        ScreenSharingCore.descriptor,
+        MusicControlCore.descriptor,
+        RemindersCore.descriptor,
+        CalendarCore.descriptor
+    ] + AccountService.allCases.map(\.descriptor)
 }
 
 struct PluginsSettings: View {
@@ -19,7 +22,20 @@ struct PluginsSettings: View {
 
     var body: some View {
         Section("Built-in") {
-            ForEach(builtIn) { descriptor in row(descriptor, subtitle: descriptor.summary) }
+            ForEach(builtIn) { descriptor in
+                row(descriptor, subtitle: descriptor.summary)
+                if descriptor.id == MusicControlCore.pluginID, model.plugins.isEnabled(descriptor.id) {
+                    MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
+                        model.openPrivacy("Privacy_Automation")
+                    }
+                    SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
+                                      registry: model.appControls, failure: model.appControlFailure)
+                }
+                if let service = AccountService(rawValue: descriptor.id), model.plugins.isEnabled(descriptor.id) {
+                    AccountRow(accounts: model.accounts, service: service, registry: model.appControls,
+                               failure: model.appControlFailure)
+                }
+            }
         }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
@@ -53,7 +69,7 @@ struct PluginsSettings: View {
                 set: { model.plugins.setEnabled($0, id: descriptor.id) }))
                 .labelsHidden().toggleStyle(.switch)
                 .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                    route: "plugins", role: "switch", label: descriptor.name,
+                    route: "plugins", role: "toggle", label: descriptor.name,
                     verbs: ["toggle"], failure: model.appControlFailure)
         }
     }

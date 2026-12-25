@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
-- Supersedes / superseded by: Amends ADR-0049 (companion adapters) and ADR-0057 (Chrome tools for the paired router)
+- Supersedes / superseded by: Amends ADR-0049 (companion adapters) and ADR-0057 (Chrome tools for the paired router). Amended by ADR-0066 (kept edits) and ADR-0073 (approved scripts)
 
 ## Context
 

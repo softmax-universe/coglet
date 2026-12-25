@@ -4,11 +4,17 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+default = ["native-engine"]
+# Members run on WAMR, with their journals in a temporary folder. A host with an engine
+# of its own, such as a browser, leaves this out and uses `Graph::open_with`.
+native-engine = ["coglet-runtime/native-engine", "dep:tempfile"]
+
 [dependencies]
-coglet-runtime = { path = "../coglet-runtime", default-features = false, features = ["native-engine"] }
+coglet-runtime = { path = "../coglet-runtime", default-features = false }
 serde_json = "1"
 hex = "0.4"
-tempfile = "3"
+tempfile = { version = "3", optional = true }
 
 [dev-dependencies]
 coglet-engine = { path = "../coglet-engine" }

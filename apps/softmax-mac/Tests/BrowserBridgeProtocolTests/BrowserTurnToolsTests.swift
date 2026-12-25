@@ -37,6 +37,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         let lostTab = LockedBox(false)
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
+        /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
+        let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
         let attention = LockedBox<[String: BrowserJSON]?>(nil)
         /// `permission_denied` with this text, by operation.
@@ -78,8 +80,12 @@ final class BrowserTurnToolsTests: XCTestCase {
                 }
                 return ["tabs": .array(tabs), "left_out": .int(0), "can_reopen": .int(1), "done": .int(1), "asked": .int(1)]
             case "browser.prepare_commit":
-                return ["origin": .string("https://shop.example"), "target": .string("target"), "action": .string("act"),
+                let script = message["args"]?["step"]?["kind"]?.stringValue == "script" && !oldScripts.value
+                return ["origin": .string("https://shop.example"), "target": .string(script ? "script of 2 lines" : "target"), "action": .string("act"),
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
+            case "browser.commit" where message["args"]?["step"]?["kind"]?.stringValue == "script":
+                return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps"), "extra": .string("x"),
+                        "script": .object(["ok": .bool(true), "text": .string("5 rows"), "extra": .string("x")])]
             case "browser.commit":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
             case "task.join_active", "task.join_earlier":
@@ -94,20 +100,24 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     private var turn: String?
+    private var wholeTasks = true
     private var lamp: [String: Any] { ["url": "https://shop.example/lamps"] }
 
     private var receipt: [String: Any] {
         ["tab_id": 7, "nav_seq": 1, "url": "https://shop.example/receipt.pdf", "summary": "Save the receipt"]
     }
 
+    private let blocked = LockedBox(["https://blocked.example"])
     private func rig(connected: Bool = true, person: Person = Person(false),
-                     allowed: [String] = ["https://shop.example"], allSites: Bool = false) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
+                     allowed: [String] = ["https://shop.example"], allSites: Bool = false,
+                     timeoutNs: UInt64 = 5_000_000_000, fileCardNs: UInt64 = BrowserBridgeAdapter.fileCardNs) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
-            consent: person, requestTimeoutNs: 5_000_000_000)
+            policy: { [blocked] in BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: blocked.value) },
+            consent: person, requestTimeoutNs: timeoutNs, fileCardNs: fileCardNs)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
-        return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn }), adapter, chrome)
+        return (BrowserTurnTools(adapter: { adapter }, currentTurn: { [unowned self] in self.turn },
+                                 wholeTasks: { [unowned self] in self.wholeTasks }), adapter, chrome)
     }
     private func code(_ result: [String: Any]) -> String? { result["error"] as? String }
     private func wait(for chrome: Extension, _ ready: ([String]) -> Bool) async throws {
@@ -484,6 +494,49 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.refused.mutate { $0 = ["task.list_tabs": "tab is not part of this task"] }
         let outdated = await tools.perform("browser.list_tabs", [:], turn: "b")
         XCTAssertEqual(code(outdated), "extension_outdated")
+        chrome.refused.mutate { $0 = ["browser.kept": "tab is not part of this task"] }
+        let kept = await tools.perform("browser.kept", ["action": "list"], turn: "b")
+        XCTAssertEqual(code(kept), "extension_outdated")
+    }
+
+    func testACancelledTurnDoesNotPrint() async throws {
+        let (tools, _, chrome) = await rig()
+        for cancelled in [false, true] {
+            turn = "\(cancelled)"
+            _ = await tools.perform("browser.open", lamp, turn: turn)
+            _ = await tools.perform("browser.print", ["tab_id": 7], turn: turn)
+            if cancelled { tools.turnCancelled() }
+            turn = nil
+            tools.turnChanged()
+            try await wait(for: chrome) { $0.last == "task.end" }
+            XCTAssertEqual(chrome.log.value.contains("kill"), cancelled)
+            chrome.log.mutate { $0 = [] }
+        }
+    }
+
+    func testAVideoAndASavedFileGoToTheExtensionAsHostOperations() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.save_text", ["name": "Notes.md", "text": "# Notes"], turn: "a")
+        _ = await tools.perform("browser.aloud", ["action": "stop"], turn: "a")
+        // Neither shows anything of a page, so the tab in front may still be used.
+        let front = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertNil(code(front))
+        _ = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 150], turn: "a")
+        let path = await tools.perform("browser.save_text", ["name": "a.md", "text": "x", "path": "/tmp"], turn: "a")
+        XCTAssertEqual(code(path), "invalid_argument")
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.save_text", "task.aloud", "task.join_active", "task.media"])
+        XCTAssertEqual(chrome.sent.value.last?["args"]?["value"], .int(150))
+        // The bridge takes whole numbers only, so the planner and the extension send no others.
+        let fraction = await tools.perform("browser.media", ["tab_id": 7, "action": "speed", "value": 1.5], turn: "a")
+        XCTAssertEqual(code(fraction), "invalid_argument")
+        _ = await tools.perform("browser.picture", ["tab_id": 7, "ref": "e4"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.picture"))
+        _ = await tools.perform("browser.watches", ["action": "list"], turn: "a")
+        XCTAssertEqual(chrome.sent.value.last?["operation"], .string("task.watches"))
+        chrome.unknown.mutate { $0 = ["task.media"] }
+        let outdated = await tools.perform("browser.media", ["tab_id": 7, "action": "look"], turn: "a")
+        XCTAssertEqual(code(outdated), "extension_outdated")
     }
 
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
@@ -526,6 +579,11 @@ final class BrowserTurnToolsTests: XCTestCase {
             let refused = await tools.perform("browser.use_open_tab", [:], turn: "a")
             XCTAssertEqual(code(refused), expected)
         }
+        // Chrome's store opens, but no extension can read it.
+        let (opener, _, store) = await rig()
+        store.refused.mutate { $0 = ["browser.open": "disallowed URL"] }
+        let sealed = await opener.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(code(sealed), "not_a_web_page")
         let (tools, _, chrome) = await rig()
         chrome.oldJoin.mutate { $0 = true }
         let outdated = await tools.perform("browser.use_open_tab", [:], turn: "a")
@@ -534,6 +592,99 @@ final class BrowserTurnToolsTests: XCTestCase {
         let (strict, _, _) = await rig(allowed: ["https://other.example"])
         let outside = await strict.perform("browser.use_open_tab", [:], turn: "a")
         XCTAssertNotNil(code(outside))
+    }
+
+    func testPressingAButtonAsksEachTime() async {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        let button: [String: Any] = ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Send the message to Ann"]
+        for count in 1...2 {
+            let pressed = await tools.perform("browser.press", button, turn: "a")
+            XCTAssertNil(code(pressed))
+            let cards = await person.cards
+            XCTAssertEqual(cards.count, count)
+            XCTAssertEqual(cards.last?.summary, "Send the message to Ann")
+        }
+        let commit = chrome.sent.value.last { $0["operation"]?.stringValue == "browser.commit" }
+        XCTAssertEqual(commit?["args"]?["step"], .object(["kind": .string("click"), "ref": .string("e4")]))
+        // The router can't choose another kind of step.
+        let other = button.merging(["step": ["kind": "upload", "ref": "e4", "path": "/etc/passwd"]]) { $1 }
+        let refused = await tools.perform("browser.press", other, turn: "a")
+        XCTAssertEqual(code(refused), "invalid_argument")
+        let task = await tools.perform(BrowserTurnTools.task, ["task": "x"], turn: "a")
+        XCTAssertEqual(code(task), "unsupported")
+        // Turning the setting off counts at once, before the router hears of it.
+        wholeTasks = false
+        let off = await tools.perform("browser.press", button, turn: "a")
+        XCTAssertEqual(code(off), "turned_off")
+        let cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
+    }
+
+    func testAScriptShowsItsCodeEachTimeAndRunsOnlyAfterAYes() async {
+        let person = Person(true)
+        let (tools, adapter, chrome) = await rig(person: person)
+        turn = "a"
+        let code = "// Sorts the list.\nreturn 5 + ' rows';"
+        let script: [String: Any] = ["tab_id": 7, "nav_seq": 1, "code": code, "summary": "Add a sort button"]
+        for count in 1...2 {
+            let ran = await tools.perform("browser.add_script", script, turn: "a")
+            let answer = ran["script"] as? [String: Any]
+            XCTAssertEqual(answer?["ok"] as? Bool, true)
+            XCTAssertEqual(answer?["text"] as? String, "5 rows")
+            XCTAssertEqual(answer?.count, 2)
+            XCTAssertNil(ran["extra"])
+            let cards = await person.cards
+            XCTAssertEqual(cards.count, count)
+            XCTAssertEqual(cards.last?.script, code)
+            XCTAssertEqual(cards.last?.coversTask, false)
+        }
+        let step = BrowserJSON.object(["kind": .string("script"), "code": .string(code)])
+        XCTAssertEqual(chrome.sent.value.last?["args"]?["step"], step)
+        // Nobody is asked about code that the card can't show as it is, or about another step.
+        for (key, value) in [("code", "a\u{202e}b"), ("code", "a\u{200b}b"), ("code", "let \u{3164} = 1"),
+                             ("code", "let row\u{200d}s = 1"), ("code", "let row\u{fe0f}s = 1"), ("code", "let \u{2139}\u{fe0f} = 1"), ("code", "'\u{2764}\u{fe0f}\u{fe0f}'"),
+                             ("code", "1" + String(repeating: "\n", count: 12) + "2"), ("summary", "Sorts\nit"), ("summary", "a\u{202e}b"), ("code", " \n"), ("code", String(repeating: "x", count: 16_385)),
+                             ("summary", " "), ("step", "x"), ("authorization_nonce", "nonce-0123456789abcdef")] {
+            let refused = await tools.perform("browser.add_script", script.merging([key: value]) { $1 }, turn: "a")
+            XCTAssertEqual(self.code(refused), "invalid_argument", key)
+        }
+        // A guest's commit never carries one.
+        do {
+            _ = try await adapter.perform("browser.commit", args: .object(["tab_id": .int(7), "nav_seq": .int(1), "step": step, "summary": .string("x")]), cogletID: "guest")
+            XCTFail("a guest sent a script")
+        } catch {}
+        var cards = await person.cards
+        XCTAssertEqual(cards.count, 2)
+        // An emoji shows, so it may stay.
+        let heart = await tools.perform("browser.add_script", script.merging(["code": "return '\u{2764}\u{fe0f}'"]) { $1 }, turn: "a")
+        XCTAssertNil(self.code(heart))
+        // An extension from before scripts would refuse only after the card.
+        chrome.oldScripts.mutate { $0 = true }
+        let old = await tools.perform("browser.add_script", script, turn: "a")
+        XCTAssertEqual(self.code(old), "extension_outdated")
+        chrome.oldScripts.mutate { $0 = false }
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 3)
+        chrome.refused.mutate { $0 = ["browser.prepare_commit": "adding scripts is turned off in the extension"] }
+        let off = await tools.perform("browser.add_script", script, turn: "a")
+        XCTAssertEqual(self.code(off), "turned_off")
+        cards = await person.cards
+        XCTAssertEqual(cards.count, 3)
+    }
+
+    func testARefusedScriptIsNotAskedForAgain() async {
+        let person = Person(false)
+        let (tools, _, chrome) = await rig(person: person)
+        turn = "a"
+        for _ in 0..<2 {
+            let result = await tools.perform("browser.add_script", ["tab_id": 7, "nav_seq": 1, "code": "1", "summary": "x"], turn: "a")
+            XCTAssertEqual(code(result), "declined")
+        }
+        let cards = await person.cards
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertFalse(chrome.log.value.contains("browser.commit"))
     }
 
     func testAnExtensionThatCannotQueryIsOutdated() async {
@@ -548,12 +699,60 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(old), "extension_outdated")
     }
 
+    /// The extension shows the card, so the app neither asks nor learns which file it was.
+    func testAFileIsChosenOnTheExtensionsCard() async throws {
+        let person = Person(true)
+        let (tools, _, chrome) = await rig(person: person, timeoutNs: 500_000_000, fileCardNs: 10_000_000_000)
+        turn = "a"
+        let file: [String: Any] = ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Your CV"]
+        let given = await tools.perform("browser.attach_file", file, turn: "a")
+        XCTAssertEqual(given["tab_id"] as? Int, 7)
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.attach_file"])
+        let cards = await person.cards
+        XCTAssertTrue(cards.isEmpty)
+        let named = await tools.perform("browser.attach_file", file.merging(["path": "/etc/passwd"]) { $1 }, turn: "a")
+        XCTAssertEqual(code(named), "invalid_argument")
+
+        // It may take the person longer than any other request may take.
+        chrome.silent.mutate { $0 = ["task.attach_file"] }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file", file, turn: "a")) }
+        try await Task.sleep(nanoseconds: 900_000_000)
+        XCTAssertFalse(chrome.log.value.contains("kill"))
+        turn = nil
+        tools.turnChanged()
+        let ended = await waiting.value
+        XCTAssertEqual(ended, "cancelled")
+
+        turn = "b"
+        tools.turnChanged()
+        chrome.silent.mutate { $0 = [] }
+        chrome.refused.mutate { $0 = ["task.attach_file": "the person declined to give a file"] }
+        let declined = await tools.perform("browser.attach_file", file, turn: "b")
+        XCTAssertEqual(code(declined), "declined")
+    }
+
+    func testBlockingASiteEndsTheWaitForAFile() async throws {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        chrome.silent.mutate { $0 = ["task.attach_file"] }
+        let waiting = Task { self.code(await tools.perform("browser.attach_file",
+            ["tab_id": 7, "nav_seq": 1, "ref": "e4", "summary": "Your CV"], turn: "a")) }
+        try await wait(for: chrome) { $0.last == "task.attach_file" }
+        blocked.mutate { $0.append("https://shop.example") }
+        let ended = await waiting.value
+        XCTAssertEqual(ended, "cancelled")
+        try await wait(for: chrome) { $0.contains("kill") }
+    }
+
     func testCatalogOffersNoCommit() {
-        let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
+        let names = BrowserTurnTools.catalog(wholeTasks: false).compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.arrange_tabs", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
-            "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.list_tabs",
-            "browser.open", "browser.query", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
+            "browser.add_bookmark", "browser.add_script", "browser.aloud", "browser.arrange_tabs", "browser.attach_file", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
+            "browser.delete_cookies", "browser.downloads", "browser.edit", "browser.extract", "browser.history", "browser.keep", "browser.kept", "browser.list_tabs",
+            "browser.load_more", "browser.media", "browser.open", "browser.picture", "browser.print", "browser.query", "browser.save_text", "browser.snapshot", "browser.start_download", "browser.use_open_tab",
+            "browser.watch", "browser.watches"
         ])
+        let whole = BrowserTurnTools.catalog(wholeTasks: true).compactMap { $0["name"] as? String }
+        XCTAssertEqual(Set(whole), Set(names).union(["browser.press", "browser.task"]))
     }
 }

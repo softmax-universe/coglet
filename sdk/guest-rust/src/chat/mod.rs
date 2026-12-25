@@ -219,6 +219,11 @@ pub struct ChatConfig {
     pub llm_timeout_us: u64,
     /// Optional logical-time timeout (microseconds) for pending external tool actions.
     pub tool_timeout_us: u64,
+    /// Opt-in trimming of repeated and superseded tool results in the requests
+    /// [`AgentLoop`] stages. `None` (the default) leaves requests unchanged.
+    #[cfg(feature = "trim")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<ToolResultTrim>,
 }
 
 impl ChatConfig {
@@ -237,6 +242,8 @@ impl ChatConfig {
             max_history_messages: 64,
             llm_timeout_us: 0,
             tool_timeout_us: 0,
+            #[cfg(feature = "trim")]
+            trim: None,
         }
     }
 }
@@ -556,4 +563,8 @@ pub fn parse_reply_event(event: &Event) -> Result<ReplyEvent, HostError> {
 }
 
 mod loop_state;
+#[cfg(feature = "trim")]
+mod trim;
 pub use loop_state::{AgentLoop, LoopOutcome, ToolDispatch};
+#[cfg(feature = "trim")]
+pub use trim::ToolResultTrim;

@@ -687,7 +687,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try assertNoVisibleRegistrations(window: "keyboard_shortcuts", tag: "done")
     }
 
-    // MARK: - face (borderless NSPanel; demo / compact dynamic states)
+    // MARK: - face (borderless NSPanel; compact dynamic states)
 
     @MainActor
     func testCatalogCoverageFacePanelStates() throws {
@@ -707,7 +707,9 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(conversation.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
-        app.typeKey(.escape, modifierFlags: [])
+        face.buttons["face.open_chat"].rightClick()
+        XCTAssertTrue(app.menuItems["face.menu.hide"].waitForExistence(timeout: 5))
+        app.menuItems["face.menu.hide"].click()
         XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         try assertNoVisibleRegistrations(window: "face", tag: "hide")
     }
@@ -988,8 +990,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(face.waitForNonExistence(timeout: 2), "Escape must not hide Babybear")
+        XCTAssertFalse(chat.exists)
     }
 
     @MainActor

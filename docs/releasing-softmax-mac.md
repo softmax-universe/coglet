@@ -52,7 +52,8 @@ intentional; do not send private signing material to untrusted self-hosted runne
 - `com.apple.security.device.audio-input`: microphone capture under hardened runtime;
   macOS TCC consent and `NSMicrophoneUsageDescription` are still required.
 - `com.apple.security.device.camera`: camera capture for locally enabled adapters; macOS TCC consent is still required.
-- `com.apple.security.automation.apple-events`: locally enabled automation; macOS AppleEvents consent is still required.
+- `com.apple.security.automation.apple-events`: locally enabled automation, and music control, which is on by default; macOS AppleEvents consent is still required.
+- `com.apple.security.personal-information.calendars`: the Calendar plugin, which is off by default; macOS TCC consent and `NSCalendarsFullAccessUsageDescription` are still required.
 - `com.apple.security.network.client`: outgoing iroh/QUIC relay and peer connections.
 - `com.apple.security.network.server`: incoming iroh peer/QUIC traffic.
 
@@ -228,12 +229,20 @@ file the single specific credential ask described in the task, then use this
 explicit proof mode while leaving production closed.
 
 To release main without pushing a tag by hand, dispatch the same workflow on `main`
-with `cut_rc=true` (leave `adhoc=true`). It runs the proof on that commit, tags it as
-the next RC, then dispatches the signed release on the tag. Nothing is tagged if the
-proof fails. Stable versions still need a tag pushed by a person.
+with `cut_rc=true` (leave `adhoc=true`). It runs the proof on the chosen commit, tags it
+as the next RC, then dispatches the signed release on the tag. `commit` names the main
+commit to release, and defaults to the newest, which usually has no finished Mac run yet.
+The cut refuses a commit that:
+
+- is not on main, or is in an earlier release;
+- has no passing Softmax Mac deep run with all of its Mac jobs. Dispatch
+  `softmax-mac-deep.yml` on `main` to get one; merges to main can continue meanwhile;
+- has different workflow files from main. GitHub does not let the workflow token tag it.
+
+Nothing is tagged if the proof fails. Stable versions still need a tag pushed by a person.
 
 ```sh
-gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true
+gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true -f commit=FULL_SHA
 ```
 
 Portable checks:
@@ -265,23 +274,29 @@ policy in the native app test target. Portable release policy tests do not prove
 Apple notarization or a real installed update.
 
 Stable feed:
-`https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml`
+`https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/stable/appcast.xml`
 
 Every release also carries its immutable appcast pointing to that release's DMG.
-RC/beta tags never replace the stable feed. On a successful stable release, the
-workflow uploads and downloads the dedicated feed asset and byte-compares it.
+RC/beta tags never replace the stable feed. Both feeds are files on the
+`softmax-mac-updates` branch, because GitHub locks a published release's assets.
+`apps/softmax-mac/scripts/publish-feed.sh` commits the signed appcast there, reads it back, byte-compares
+it, and refuses to replace a newer build. If only that step of a release failed, run the
+script by hand with that release's `appcast.xml`. GitHub may serve the old feed for about
+five minutes. Do not delete the branch. RC31 and earlier carry a stable-feed address on a
+release that was never published, so they need one update by hand or the preview feed.
 The feed is public and needs no GitHub credentials in the client. Before the first
 stable release, the stable-feed URL is intentionally unavailable; RC users can
 manually test their release's appcast but are not silently enrolled in a beta feed.
+
 ### Following every build (opt-in preview feed)
 
 Every release, including RCs, also advances the public preview feed at
-`https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml`.
+`https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/preview/appcast.xml`.
 A Mac follows it only after its user opts in with Softmax quit:
 
 ```sh
 defaults write com.softmax.app SUFeedURL -string \
-  'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates-preview/appcast.xml'
+  'https://raw.githubusercontent.com/softmax-universe/coglet/refs/heads/softmax-mac-updates/preview/appcast.xml'
 defaults write com.softmax.app SUEnableAutomaticChecks -bool YES
 defaults write com.softmax.app SUAutomaticallyUpdate -bool YES
 defaults write com.softmax.app SUScheduledCheckInterval -int 3600

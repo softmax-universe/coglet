@@ -225,8 +225,12 @@ fn gateway_origin_legacy_and_staged_refusal_before_upgrade() {
         runtime: r,
     });
     assert!(
-        RuntimeService::validate_gateway_origin(&service.state, &[], service.gateway_origin())
-            .is_err()
+        RuntimeService::validate_gateway_origin(
+            &service.state,
+            std::iter::empty(),
+            service.gateway_origin()
+        )
+        .is_err()
     );
     service.state.runtime.manifest["version"] = json!("0.1");
     let before = bytes(&p);
@@ -258,11 +262,13 @@ fn gateway_origin_empty_segment_disabled_and_historical_schema_controls() {
             final_read_attempts: Default::default(),
         });
     assert!(
-        RuntimeService::validate_gateway_origin(&service.state, &[], Some(&pin(&s)))
+        RuntimeService::validate_gateway_origin(&service.state, std::iter::empty(), Some(&pin(&s)))
             .unwrap_err()
             .contains("completed segments")
     );
-    assert!(RuntimeService::validate_gateway_origin(&service.state, &[], None).is_ok());
+    assert!(
+        RuntimeService::validate_gateway_origin(&service.state, std::iter::empty(), None).is_ok()
+    );
     service.state.completed_segments.clear();
     let saved = serde_json::to_value(&service.state).unwrap();
     assert!(saved.get("gateway_origin").is_none());

@@ -146,7 +146,7 @@ import SoftmaxCore
                 }
                 host.driver.reset()
                 try capture("app-icons", NSSize(width: 220, height: 240), appIcons(host: host, expanded: false))
-                try capture("app-icons-expanded", NSSize(width: 220, height: 240), appIcons(host: host, expanded: true))
+                try capture("app-icons-expanded", NSSize(width: 320, height: 420), appIcons(host: host, expanded: true))
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))
                 try capture("about-large", NSSize(width: 420, height: 420), AboutView().environment(\.softmaxTextScale, 1.6))
@@ -160,22 +160,29 @@ import SoftmaxCore
     private static func appIcons(host: FaceHost, expanded: Bool) -> some View {
         let browser = RunningCompanionApp(bundleID: "com.example.browser", name: "Browser", pid: -1)
         let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "java", pid: -1)
-        let update = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 3)
+        let update = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 5, items: [
+            .init(id: "5", text: "Creeper near the base."),
+            .init(id: "4", text: "I finished the stone wall on the north side. There is enough cobblestone left for the tower, so I can start on that next if you like."),
+            .init(id: "3", text: "Night is falling."),
+            .init(id: "2", text: "Iron smelted."),
+            .init(id: "1", text: "Found a cave.")
+        ])
         let state = DomainUpdateBubblesState()
         // Collapsed also covers an app in front that is reachable only through computer use.
         let notes = RunningCompanionApp(bundleID: "com.example.notes", name: "Notes", pid: -1)
         state.icons = CompanionApps.icons(
-            context: .init(foreground: expanded ? browser : notes, running: [browser, game, notes],
+            context: .init(foreground: expanded ? game : notes, running: [browser, game, notes],
                            domains: ["minecraft"], browserBundleID: browser.bundleID),
             pending: [update])
         if expanded {
-            state.expandedID = "minecraft"
-            state.bubbles = DomainUpdateBubblesLayout.expand([update])
+            let unread = UnreadBubbles(update)
+            state.unread = unread
+            state.bubblesHeight = UnreadBubblesView.naturalHeight(unread)
         }
-        let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubbleCount: state.bubbles.count)
+        let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubblesHeight: state.bubblesHeight)
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
-            DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, onSelectDomain: { _ in })
+            DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, actions: .init())
                 .frame(width: size.width, height: size.height)
             FacePanelView(host: host, hide: {}, resize: {}).frame(width: 120, height: 120)
         }

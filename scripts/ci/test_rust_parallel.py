@@ -39,6 +39,17 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('fetch-depth: 0', checkout)
         self.assertEqual(source.count('uses: actions/checkout@v4'), 1)
 
+    def test_daily_schedule_qualifies_main(self):
+        daily = (ROOT / '.github/workflows/rust-deep-daily.yml').read_text()
+        self.assertIn("\non:\n  schedule:\n    - cron: '23 3 * * *'\npermissions:\n", daily)
+        self.assertEqual(daily.split('\njobs:\n', 1)[1],
+            "  rust-deep:\n"
+            "    if: ${{ github.ref == 'refs/heads/main' }}\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "      actions: read\n"
+            "    uses: ./.github/workflows/rust-deep.yml\n")
+
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
         self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'apple-check-per-crate', 'rust-deep'})
@@ -88,7 +99,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertEqual(run({}, recall='false'), 0)
         for recall in ('', 'bogus', 'TRUE'):
             self.assertNotEqual(run({}, recall=recall), 0)
-        for event in ('merge_group', 'push', 'workflow_call'):
+        for event in ('merge_group', 'push', 'workflow_call', 'schedule'):
             self.assertNotEqual(run({}, event=event, recall='false'), 0)
         for dep in dependencies:
             for result in ('failure', 'cancelled', 'skipped', ''):
@@ -208,6 +219,21 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('bash tools/visualizer/check-native.sh', workflow['rust-visualizer'])
         self.assertIn('name: visualizer-native-proof-', workflow['rust-visualizer'])
         self.assertNotIn('visualizer/check-native.sh', e2e)
+
+    def test_standalone_crates_run_once_in_the_memory_leg(self):
+        workflow = jobs()
+        all_jobs = ''.join(workflow.values())
+        for command in (
+            'cargo test --locked --manifest-path tools/arc-eval/Cargo.toml',
+            'cargo test --locked --manifest-path coglets/browser-work/Cargo.toml',
+            'cargo test --locked --manifest-path surfaces/browser-runtime/core/Cargo.toml',
+            'cargo test --locked --manifest-path coglets/standing-rules/Cargo.toml --test native',
+            'bash coglets/standing-rules/tests/replay.sh',
+            'bash coglets/skills/check.sh',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(all_jobs.count(command), 1)
+                self.assertIn(command, workflow['memory'])
 
     def test_core_builds_production_transform_tools_before_workspace_tests(self):
         core = jobs()['rust-core']

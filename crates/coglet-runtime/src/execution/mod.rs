@@ -5,11 +5,13 @@
 //! delivery, and deterministic runtime transitions without changing this API.
 
 mod checkpoint;
+pub(crate) mod cogent_messages;
 mod hosted;
 pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
 pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
+pub(crate) use inbox_admission::FULL as INBOX_FULL;
 #[cfg(test)]
 mod inbox_admission_tests;
 mod record_history;
@@ -163,6 +165,9 @@ pub(crate) use private_store_tests::publication_seed::{seed_store_history, store
 #[cfg(feature = "native-engine")]
 mod detached;
 
+mod durable_ingress;
+#[cfg(feature = "private-ownership-foundation")]
+pub use durable_ingress::PrivateIngressState;
 #[cfg(feature = "native-engine")]
 mod native_authority;
 #[cfg(feature = "native-engine")]
@@ -249,8 +254,8 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
                 .as_ref()
                 .map_or(0, |s| s.changes.len()),
         );
-        self.store.commit(
-            &serde_json::to_value(intent).map_err(|e| e.to_string())?,
+        self.store.commit_owned(
+            serde_json::to_value(intent).map_err(|e| e.to_string())?,
             None,
         )?;
         self.entered = Some(inputs.clone());
@@ -336,10 +341,17 @@ struct ServiceState {
     clock_anchor: Option<clock::ClockAnchor>,
     #[serde(default)]
     dispatch_order: Vec<String>,
+    /// Listed message names, and `hub.routing` for an owner. Durable so that
+    /// every stop path leaves those actions to the router.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    message_names: std::collections::BTreeSet<String>,
     #[serde(default)]
     dispatches: BTreeMap<String, dispatch::Dispatch>,
     #[serde(default)]
     surface_epochs: BTreeMap<String, u64>,
+    /// Sources whose queued private events outlive session and process.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retained_grants: BTreeMap<String, durable_ingress::RetainedGrant>,
     #[serde(default)]
     staged_boundary: Option<StagedBoundary>,
     /// Local classification of unentered runtime.heard changes by audit ID.
@@ -418,12 +430,14 @@ mod wal_runtime_growth_tests;
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
     pub(crate) task_scope: Option<crate::task_scope::TaskScope>,
+    /// Set by the host that runs a message router; never restored from a WAL.
+    message_grants: Option<std::collections::BTreeSet<String>>,
     #[cfg(feature = "device")]
     pub(crate) transcript_export: crate::transcript_export::Slot,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,
-    pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
+    pending_surface_purges: std::collections::BTreeSet<(String, u64, bool)>,
     // Explicit process-local selection; historical admission rows are not permits.
     active_work_request: Option<String>,
     #[cfg(feature = "native-engine")]

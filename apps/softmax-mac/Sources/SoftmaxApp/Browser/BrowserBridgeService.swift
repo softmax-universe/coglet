@@ -50,6 +50,12 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
             }
         }
     }
+    /// On by default: the router's coglets do whole tasks and may send, buy or delete after a
+    /// card for each time (ADR-0069). Off, its planner uses Chrome and can't do that.
+    public var wholeTasks: Bool {
+        get { lock.withLock { defaults.object(forKey: "browser.wholeTasks") as? Bool ?? true } }
+        set { lock.withLock { defaults.set(newValue, forKey: "browser.wholeTasks") } }
+    }
     /// On by default: a request may say where the person is looking (ADR-0063).
     public var sharesAttention: Bool {
         get { lock.withLock { defaults.object(forKey: "context.enabled") as? Bool ?? true } }
@@ -176,6 +182,18 @@ public final class BrowserBridgeService: ObservableObject {
     /// Bundle ID of each browser as its extension connects, nil as it disconnects.
     var connectedBundleIDChanges: AnyPublisher<String?, Never> {
         $connectedBrowser.dropFirst().map { [trust] in $0.flatMap { trust.entry(for: $0)?.bundleID } }.eraseToAnyPublisher()
+    }
+
+    /// The router learns of a changed `wholeTasks` only from a new catalog.
+    var wholeTasksChanged: (() -> Void)?
+    var wholeTasks: Bool {
+        get { store.wholeTasks }
+        set {
+            guard newValue != store.wholeTasks else { return }
+            objectWillChange.send()
+            store.wholeTasks = newValue
+            wholeTasksChanged?()
+        }
     }
 
     public let adapter: BrowserBridgeAdapter

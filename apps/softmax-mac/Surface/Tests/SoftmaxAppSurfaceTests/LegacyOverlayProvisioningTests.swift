@@ -25,7 +25,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
     }
     private func catalog(legacy: Bool) throws -> String {
         let path = legacy ? surface.appendingPathComponent("Tests/SoftmaxAppSurfaceTests/Fixtures/overlay.rc9.catalog.v1.json")
-            : surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/overlay.catalog.v1.json")
+            : surface.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs/overlay.catalog.v1.json")
         return try String(contentsOf: path, encoding: .utf8)
     }
     private func record(legacy: Bool) throws -> [String: String] {
@@ -69,7 +69,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         }
         let macPins = [AppSurfaceProvisioning.legacyMacOSCatalogPin, AppSurfaceProvisioning.macOSCatalogPin]
         let macJSON = [try fixture("macos.legacy.catalog.v1.json"),
-                       try String(contentsOf: surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/macos.catalog.v1.json"), encoding: .utf8)]
+                       try String(contentsOf: surface.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs/macos.catalog.v1.json"), encoding: .utf8)]
         for (pin, json) in zip(macPins, macJSON) {
             let p = try AppSurfaceProvisioning(configuration: config([["json": json, "sha256": pin]], names: ["macos.apps"]))
             XCTAssertEqual(p.catalog?.pin, pin)
@@ -87,6 +87,30 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         XCTAssertTrue(try AppSurfaceProvisioning(configuration: config([["json": overlayJSON[2], "sha256": overlayPins[2]]], names: ["overlay.image"])).operationNames.contains("overlay.image"))
         XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([["json": macJSON[0], "sha256": macPins[0]]], names: ["macos.open_file"])))
         XCTAssertTrue(try AppSurfaceProvisioning(configuration: config([["json": macJSON[1], "sha256": macPins[1]]], names: ["macos.open_file"])).operationNames.contains("macos.open_file"))
+    }
+
+    func testAppCatalogBeforeThePluginsRouteStillStarts() throws {
+        let old = try fixture("app.v1.catalog.v1.json")
+        let new = try String(contentsOf: surface.appendingPathComponent("catalog.v1.json"), encoding: .utf8)
+        let oldRecord = ["json": old, "sha256": AppSurfaceProvisioning.legacyCatalogPin]
+        let newRecord = ["json": new, "sha256": AppSurfaceProvisioning.catalogPin]
+        let names = ["softmax.app.state", "softmax.app.controls", "softmax.app.invoke"]
+        for record in [oldRecord, newRecord] {
+            let p = try AppSurfaceProvisioning(configuration: config([record], names: names))
+            XCTAssertEqual(p.catalog?.pin, record["sha256"])
+            XCTAssertTrue(p.operationNames.isSuperset(of: names))
+        }
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([oldRecord, newRecord], names: [])))
+
+        // The new route is the only difference between the two.
+        let before = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(old.utf8)) as? [String: Any])
+        var after = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(new.utf8)) as? [String: Any])
+        var rules = try XCTUnwrap(after["rules"] as? [String: Any])
+        var route = try XCTUnwrap(rules["app-settings-route"] as? [String: Any])
+        var items = try XCTUnwrap(route["items"] as? [[String: Any]])
+        XCTAssertEqual(items.popLast()?["value"] as? String, "plugins")
+        route["items"] = items; rules["app-settings-route"] = route; after["rules"] = rules
+        XCTAssertTrue(NSDictionary(dictionary: after).isEqual(to: before))
     }
 
     // Every admitted operation's full transitive schema graph must be equal,
