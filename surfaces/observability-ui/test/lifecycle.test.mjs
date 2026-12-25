@@ -366,6 +366,52 @@ test('with `overview` the console opens as a table, and a new scope drops the ch
   }
 });
 
+test('a connected peer opens alone on the map and in the table; + still adds it', () => {
+  const seen = [];
+  const env = mount({ onSelectionChange: ids => seen.push(ids) });
+  const motion = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  // With reduced motion the camera is there at once.
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const { ui, rootEl } = env;
+    ui.update(createDemoSnapshot());
+    const button = (name, id) => rootEl.querySelector('.obs-panel').querySelectorAll('button')
+      .find(b => b.getAttribute(`data-${name}-peer`) === id);
+    const open = id => button('open', id);
+    const camera = () => rootEl.querySelectorAll('g').map(g => g.getAttribute('transform'))
+      .find(t => t?.includes('scale('));
+
+    ui.select('alpha.rcv');
+    assert.equal(open('alpha.run').localName, 'button');
+    assert.equal(open('alpha.run').getAttribute('type'), 'button');
+    button('add', 'alpha.run').click();
+    assert.deepEqual(seen.at(-1), ['alpha.rcv', 'alpha.run'], '+ adds the peer');
+
+    // From a selection of two, only the peer stays.
+    const before = camera();
+    open('alpha.mgr').click();
+    assert.deepEqual(seen.at(-1), ['alpha.mgr']);
+    assert.notEqual(camera(), before, 'the camera moved to the peer');
+
+    rootEl.querySelector('.obs-view-toggle').click();
+    ui.select('alpha.rcv');
+    open('alpha.run').click();
+    assert.deepEqual(seen.at(-1), ['alpha.run']);
+    const table = rootEl.querySelector('.obs-table');
+    assert.equal(table.hidden, false, 'the table stays');
+    const row = table.querySelector('[data-node-id="alpha.run"]');
+    assert.equal(row.getAttribute('aria-selected'), 'true');
+    const grid = table.querySelector('.tp-grid');
+    assert.equal(grid.getAttribute('aria-activedescendant'), row.id || row.getAttribute('id'), 'the row is revealed');
+    button('add', 'alpha.rcv').click();
+    assert.deepEqual(seen.at(-1), ['alpha.run', 'alpha.rcv'], '+ adds in the table too');
+  } finally {
+    if (motion) Object.defineProperty(globalThis, 'matchMedia', motion); else delete globalThis.matchMedia;
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('destroy() removes the window keydown listener and the root element', () => {
   const env = mount();
   try {

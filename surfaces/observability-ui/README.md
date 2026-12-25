@@ -81,7 +81,8 @@ host reported stays blank and is never shown as 0.
 
 The panel of one selected node shows its `subtitle`, what it says it is doing now, on a line of its own, unless the
 description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the
-log filter. **Connected Peers** lists every node that a wire joins to the selection.
+log filter. **Connected Peers** lists every node that a wire joins to the selection. A peer's address selects only
+that peer and brings it into view (the map moves to it, the table reveals its row); `+` adds it to the selection.
 
 The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
 totals and what is so now, in the table's formats, with no rates and no history. A missing field has no line, and a

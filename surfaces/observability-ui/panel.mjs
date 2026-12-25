@@ -834,7 +834,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!isMulti) state.summary = summary;
     body.append(renderEvents(telemetry), renderLogs(telemetry));
 
-    // Connected peers (+ button adds peer into multi-select)
+    // Connected peers: the address selects only that peer, + adds it into the multi-select
     const peerIds = new Set();
     for (const e of model.edges) {
       if (selectedIds.has(e.source) && !selectedIds.has(e.target)) peerIds.add(e.target);
@@ -848,9 +848,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
         const pn = model.nodes.get(pid);
         if (!pn) continue;
         const row = el('div', { class: 'peer-row' });
+        const openBtn = el('button', { type: 'button', class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, pn.address);
+        openBtn.addEventListener('click', () => callbacks.onFocusAndSelect(pid));
         const addBtn = el('button', { type: 'button', class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+');
         addBtn.addEventListener('click', () => callbacks.onToggleMulti(pid));
-        row.append(el('span', {}, pn.address), addBtn);
+        row.append(openBtn, addBtn);
         list.append(row);
       }
       pSec.append(list);
