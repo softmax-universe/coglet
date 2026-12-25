@@ -284,6 +284,7 @@ function followLive(){
       const snapshot=await response.json();if(generation!==epoch || !liveMode)return;
       tailEnabled=snapshot.tail_enabled===true;
       const d=parseTopology(JSON.stringify(snapshot.topology));
+      const refocus=holdNodeFocus();
       if(liveSession!==snapshot.session){clear();seenEvents.clear();activity.clear();liveSession=snapshot.session;}
       const now=performance.now();
       applyActivity(d.edges,snapshot.events,seenEvents,activity,now);
