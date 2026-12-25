@@ -72,6 +72,7 @@ final class MCPSettingsOwner: ObservableObject {
         let writes = allowManagedWrites
         let reviewedDeployment = deploymentBytes
         let current = UUID(); generation = current
+        let runtimeGeneration = runtime.generation
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if generation == current { busy = false; authentication = nil } }
