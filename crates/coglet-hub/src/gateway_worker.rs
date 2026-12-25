@@ -29,7 +29,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, String>;
+mod intercept;
 mod journal;
+pub use intercept::Settings as InterceptSettings;
 
 // Only read-only acquisition may convert this explicit cancellation into a
 // clean stop. Never convert errors from bind_step, accept or pump: their durable
@@ -112,6 +114,9 @@ pub struct Settings {
     pub max_media_bytes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_media_tokens: Option<u32>,
+    /// Opt-in refusal pipeline ahead of provider dispatch; absent = disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercept: Option<InterceptSettings>,
 }
 impl Settings {
     pub fn resolved_capabilities(&self) -> Result<Vec<String>> {
@@ -273,6 +278,7 @@ struct Pool<'a, S> {
     >,
     kernel: crate::kernel::Kernel,
     boundary: Arc<std::sync::Mutex<Boundary>>,
+    intercept: Option<intercept::Gate>,
 }
 impl<S: SecretStore + Send> Provider for Pool<'_, S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
@@ -283,6 +289,12 @@ impl<S: SecretStore + Send> Provider for Pool<'_, S> {
         call: &Call,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<Completion> {
+        // Before the lease: a refused call reads no secret and sends nothing.
+        if let Some(gate) = &mut self.intercept
+            && let Some(refused) = gate.refusal(call)?
+        {
+            return Ok(refused);
+        }
         let result = self.inner.complete_checked(call, || {
             check()?;
             self.boundary.lock().map_err(|_| "gateway lock")?.check()?;
@@ -543,6 +555,7 @@ pub fn run(
         inner: pool,
         kernel: service.turn_kernel(),
         boundary: boundary.clone(),
+        intercept: None,
     };
     let mut gateway = Gateway::open(
         &ledger_path,
@@ -555,6 +568,14 @@ pub fn run(
         )]),
     )?;
     gateway.set_budget(&s.origin.coglet, s.budget)?;
+    if let Some(settings) = s.intercept {
+        pool.intercept = Some(intercept::Gate::open(
+            &ledger_path,
+            &s.origin.coglet,
+            settings,
+            &gateway.ledger(&s.origin.coglet)?,
+        )?);
+    }
     let inbox = SessionInbox::new(
         session.clone(),
         session.peer(),
