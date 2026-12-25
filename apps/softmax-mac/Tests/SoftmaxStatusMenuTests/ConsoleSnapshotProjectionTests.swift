@@ -169,6 +169,17 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         return own + ((node["children"] as? [[String: Any]]) ?? []).flatMap { ids(in: $0) }
     }
 
+    func testStoppedRuntimeShowsRootAndRuntimeGroupAsStopped() throws {
+        let model = ShellModel(testing: true)
+        XCTAssertEqual(model.runtime.state, .stopped)
+        XCTAssertNil(model.attentionMessage)
+        let root = try XCTUnwrap(try snapshot(model)["root"] as? [String: Any])
+        XCTAssertEqual(root["status"] as? String, "stopped")
+        let groups = try XCTUnwrap(root["children"] as? [[String: Any]])
+        let runtime = try XCTUnwrap(groups.first { $0["id"] as? String == "softmax.runtime" })
+        XCTAssertEqual(runtime["status"] as? String, "stopped")
+    }
+
     func testExceptionsEdgeAppearsOnlyOnRuntimeErrorOrAttention() throws {
         let model = ShellModel(testing: true)
         func edgeIDs() throws -> [String] {
