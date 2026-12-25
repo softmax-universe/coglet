@@ -11,6 +11,11 @@ import { createTable } from './table.mjs';
 
 let instanceSeq = 0;
 
+// Where the browser keeps what the person last chose in the top bar. Paused is never kept.
+const CHOSEN_VIEW = 'coglet-console-view', CHOSEN_STREAMS = 'coglet-console-streams', CHOSEN_LENS = 'coglet-console-lens';
+function kept(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function keep(key, text) { try { localStorage.setItem(key, text); } catch { /* the page may keep nothing */ } }
+
 export function createObservabilityUI(container, options = {}) {
   if (!container) throw new Error('Container element is required');
   const instId = ++instanceSeq;
@@ -162,8 +167,10 @@ export function createObservabilityUI(container, options = {}) {
     table.show(show);
   };
   function showInTable(id) { canvas.selectOnly(id); table.reveal(id); }
-  showTable(options.overview === true);
-  viewBtn.addEventListener('click', () => showTable(!showsTable));
+  // Only the button keeps the view: the page also changes it itself, as for 'Zoom Inside'.
+  const chosenView = kept(CHOSEN_VIEW);
+  showTable(chosenView === 'table' || (chosenView !== 'map' && options.overview === true));
+  viewBtn.addEventListener('click', () => { showTable(!showsTable); keep(CHOSEN_VIEW, showsTable ? 'table' : 'map'); });
   rootEl.append(statusbar);
   // The bar wraps when one row is too narrow for it. The stylesheet starts what is below where the bar ends.
   // A frame later: moving the map while sizes are being reported would make the browser report a resize loop.
@@ -173,11 +180,21 @@ export function createObservabilityUI(container, options = {}) {
   barObserver?.observe(topbar);
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
-  for (const [key, b] of streamBtns) {
-    b.addEventListener('click', () => setPressed(b, canvas.toggleStream(key)));
+  let chosenStreams = null;
+  try { chosenStreams = JSON.parse(kept(CHOSEN_STREAMS)); } catch { /* damaged: the first choices stay */ }
+  for (const [key, , , on] of streamDefs) {
+    const b = streamBtns.get(key), chosen = chosenStreams?.[key];
+    if (typeof chosen === 'boolean' && chosen !== on) setPressed(b, canvas.toggleStream(key));
+    b.addEventListener('click', () => {
+      setPressed(b, canvas.toggleStream(key));
+      const active = canvas.getActiveStreams();
+      keep(CHOSEN_STREAMS, JSON.stringify(Object.fromEntries(streamDefs.map(([k]) => [k, active.has(k)]))));
+    });
   }
-  loadBtn.addEventListener('click', () => { setPressed(loadBtn, true); setPressed(pureBtn, false); canvas.setLoadLens(true); });
-  pureBtn.addEventListener('click', () => { setPressed(pureBtn, true); setPressed(loadBtn, false); canvas.setLoadLens(false); });
+  const setLens = (load) => { setPressed(loadBtn, load); setPressed(pureBtn, !load); canvas.setLoadLens(load); };
+  if (kept(CHOSEN_LENS) === 'pure') setLens(false);
+  loadBtn.addEventListener('click', () => { setLens(true); keep(CHOSEN_LENS, 'load'); });
+  pureBtn.addEventListener('click', () => { setLens(false); keep(CHOSEN_LENS, 'pure'); });
   const find = () => {
     if (!currentModel) return;
     if (showsTable) table.focusFilter(); else panel.openSearch(currentModel);
