@@ -199,6 +199,10 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
     private(set) var isPageReady = false
     private(set) var lastPushed: String?
+    /// The content process died and the page has not been loaded again yet.
+    private var isPageDead = false
+    /// One reload for each `show()`, so a process that dies again at once cannot loop.
+    private var mayReload = true
     private var observation: AnyCancellable?
     /// The coglets outside this app's runtime. Read only while the Console is on screen.
     private let cohortReader = ConsoleCohortReader()
