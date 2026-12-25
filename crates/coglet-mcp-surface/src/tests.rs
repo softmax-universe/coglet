@@ -96,6 +96,9 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
             if fake.mute.load(Ordering::SeqCst) {
                 return hang();
             }
+            if fake.slow.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_secs(1));
+            }
             let hints = json!({"readOnlyHint":true,"destructiveHint":false});
             let tool = |name: &str, schema: Value| json!({"name":name,"inputSchema":schema,"annotations":hints});
             let mut tools: Vec<Value> = ["echo", "post", "peek", "drift"]
