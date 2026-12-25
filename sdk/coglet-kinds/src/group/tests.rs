@@ -130,13 +130,15 @@ fn failed(event: &str, n: usize) -> Fault {
 }
 
 #[test]
-fn code_that_fails_at_one_event_after_the_other_is_taken_back() {
+fn code_that_fails_all_the_time_is_taken_back() {
     let mut state = up();
     state.members.get_mut("a").unwrap().good = Some("old".into());
-    for (n, want) in ["r", "r", "old"].into_iter().enumerate() {
+    // At another event each time.
+    for n in 0..=8 {
+        assert_eq!(state.members["a"].want, "r");
         feed(&mut state, Input::Fault(failed(&format!("e{n}"), n)));
-        assert_eq!(state.members["a"].want, want);
     }
+    assert_eq!(state.members["a"].want, "old");
 }
 
 #[test]

@@ -122,9 +122,6 @@ pub struct Member {
     unanswered: u32,
     /// Last fault: its id, its event and how often that event failed.
     fault: Option<(String, String, usize)>,
-    /// Failures of the code it has since it last proved it.
-    #[serde(default)]
-    code_failures: usize,
     /// What to do with the event of that fault, until the member runs again.
     owed: Option<Owed>,
     /// The code that failed last, and when. A replacement keeps it.
@@ -587,11 +584,6 @@ impl<P: Policy> Group<P> {
             fault.event_id.clone(),
             event_failures,
         ));
-        let before = member.failed.as_ref().map(|(code, _)| code);
-        if before != Some(&fault.revision) || member.proved > 0 {
-            member.code_failures = 0;
-        }
-        member.code_failures += 1;
         member.failures.push(cx.now);
         // Before it was read, nobody knows whether it is one to guard.
         if !guarded || !member.path.is_empty() {
@@ -617,7 +609,6 @@ impl<P: Policy> Group<P> {
             fault: &fault,
             good: member.good.as_deref().filter(|g| *g != fault.revision),
             event_failures,
-            code_failures: member.code_failures,
             failures: &member.failures,
             replacements: &member.replacements,
             now: cx.now,
