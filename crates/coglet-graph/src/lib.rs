@@ -712,9 +712,13 @@ fn open_member<E: Engine>(
             json!(hex::encode(value.to_string())),
         );
     }
+    let (ids, timers) = match member.ready {
+        true => (json!([START]), json!([{"id": START, "at": 0}])),
+        false => (json!([]), json!([])),
+    };
     let setup = json!({"manifest": manifest, "initial_files": files,
-        "initial_effect_ids": {"actions": [], "timers": [], "llm_requests": []},
-        "initial_inbox_wakes": [], "initial_timers": [], "initial_llm_requests": []});
+        "initial_effect_ids": {"actions": [], "timers": ids, "llm_requests": []},
+        "initial_inbox_wakes": [], "initial_timers": timers, "initial_llm_requests": []});
     let catalog = catalog(&capabilities)?;
     let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog.clone())?;
     let engine = engine(member.wasm, &budgets)?;
