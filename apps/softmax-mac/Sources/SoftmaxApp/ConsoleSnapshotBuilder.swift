@@ -24,7 +24,7 @@ enum ConsoleSnapshotBuilder {
 
         // First, because they are what a person opens the Console for.
         let elsewhere = cohort?.projection
-        let root: [String: Any] = [
+        var root: [String: Any] = [
             "id": "softmax",
             "segment": "Softmax",
             "label": "Softmax",
