@@ -596,7 +596,6 @@ impl RuntimeService {
             stopped: false,
             retention_retired_at: None,
         };
-        // Last, so only an otherwise dispatchable call spends an approval.
         self.check_session_taint(session, &dispatch.intent, now)?;
         let mut next = self.state.clone();
         if let Some(work) = browser_work {

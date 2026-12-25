@@ -130,6 +130,7 @@ impl RuntimeService {
         }
     }
 
+    /// Call last, so only an otherwise dispatchable call spends an approval.
     pub(super) fn check_session_taint(
         &mut self,
         session: &crate::SurfaceSession,
