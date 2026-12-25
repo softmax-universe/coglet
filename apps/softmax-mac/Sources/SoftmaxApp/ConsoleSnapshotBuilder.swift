@@ -123,6 +123,15 @@ enum ConsoleSnapshotBuilder {
         ]
     }
 
+    static let attentionTextLimit = 240
+
+    /// One line of at most `attentionTextLimit` characters; nil when there is nothing to say.
+    private static func attentionText(_ message: String?) -> String? {
+        let line = (message ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if line.isEmpty { return nil }
+        return line.count > attentionTextLimit ? String(line.prefix(attentionTextLimit - 1)) + "…" : line
+    }
+
     /// The app's own wires. `active` animates the wire as a flow, so it is true only where current app
     /// state shows something passing: a running runtime, a connection or an enabled surface is not traffic.
     static func edges(runtimeState: RuntimeState, talkState: AppState, overlayVisible: Bool,
