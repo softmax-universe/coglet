@@ -111,7 +111,10 @@ fn run_and_replay(dir: &Path, name: &str, events: &Value) -> Run {
     ]);
     let replay = ok(&["replay", s(&trace_path), "--package", s(&package)]);
     assert_eq!(replay["final_hash"], run["final_hash"]);
-    assert_eq!(replay["state_hashes"].as_array().unwrap().len(), TIMES.len());
+    assert_eq!(
+        replay["state_hashes"].as_array().unwrap().len(),
+        TIMES.len()
+    );
 
     let trace: Value = serde_json::from_slice(&fs::read(&trace_path).unwrap()).unwrap();
     let records = trace["records"].as_array().unwrap();
