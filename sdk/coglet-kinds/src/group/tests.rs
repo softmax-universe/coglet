@@ -283,6 +283,43 @@ fn a_silent_member_is_looked_at() {
     );
 }
 
+#[test]
+fn new_code_gets_its_chance_when_the_code_before_it_fails_for_good() {
+    let mut group = group();
+    group.config.policy.failures = 0;
+    group.config.policy.replacements = 0;
+    let mut state = up();
+    let mut step = |group: &Group<Simple>, input| {
+        let mut cx = Cx::at(SECOND);
+        group.handle(&mut state, input, &mut cx).unwrap();
+        (cx.effects, state.members["a"].status)
+    };
+    // The owner repairs the code. Before the member has it, the old one fails.
+    group.config.members[0].revision = "r2".into();
+    step(&group, message("/b", PONG, json!({"id": BEAT})));
+    let fault = |id: &str, revision: &str| {
+        Input::Fault(Fault {
+            coglet: "a".into(),
+            revision: revision.into(),
+            reason: "?".into(),
+            event_id: id.into(),
+            fault_id: id.into(),
+        })
+    };
+    let (_, status) = step(&group, fault("1", "r"));
+    assert_eq!(status, Status::Starting);
+    step(&group, done("read:a", info("a", "faulted")));
+    let (effects, _) = step(&group, done("start:a", json!({})));
+    let brings = effects.iter().any(|e| {
+        matches!(e, Effect::Call { capability, args, .. }
+            if capability == "coglet.set_code" && args["revision"] == "r2")
+    });
+    assert!(brings, "{effects:?}");
+    // If that fails too, nothing is left to try.
+    let (_, status) = step(&group, fault("2", "r2"));
+    assert_eq!(status, Status::GivenUp);
+}
+
 /// How long after this step the next beat comes, if the step set one.
 fn next_beat(effects: &[Effect]) -> Option<u64> {
     effects.iter().rev().find_map(|e| match e {

@@ -614,9 +614,16 @@ impl<P: Policy> Group<P> {
                 self.take_back(state, |_, r| r.is_with(&name), cx);
             }
             Recovery::GiveUp => {
-                member.status = Status::GivenUp;
                 // Its requests go elsewhere, so new code starts without the event.
                 member.owed = Some(Owed::new(event_id, false));
+                if member.want == member.have {
+                    member.status = Status::GivenUp;
+                } else {
+                    // The owner has brought other code since, which it does not have yet.
+                    member.failures.clear();
+                    member.replacements.clear();
+                    read(&name, member, cx);
+                }
                 self.take_back(state, |_, r| r.is_with(&name), cx);
             }
         }
