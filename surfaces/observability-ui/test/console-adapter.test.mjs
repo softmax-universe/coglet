@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { consoleToSnapshot, fmtBytes, fmtPct } from '../console-adapter.mjs';
 import { fmtRate, normalizeSnapshot } from '../model.mjs';
+import { Rates, rowsOf, tellingColumns } from '../rows.mjs';
 
 const H = 'aa'.repeat(32);
 const D = 'bb'.repeat(32);
