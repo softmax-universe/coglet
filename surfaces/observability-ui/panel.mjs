@@ -786,6 +786,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       // The role says what it is; without one something else has to.
       descEl.textContent = n.description || (role === null ? n.subtitle || n.kind : '');
       descEl.hidden = !descEl.textContent;
+      // Not twice: the line above or the role may say the same.
+      const now = n.subtitle || '';
+      stateEl.textContent = now === descEl.textContent || now === role ? '' : now;
+      stateEl.hidden = !stateEl.textContent;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);
