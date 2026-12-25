@@ -425,3 +425,41 @@ export function peerWires(model, selectedIds) {
   }
   return peers;
 }
+
+// What the map draws from the model.
+
+const statusDotColor = (s) => ({
+  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', paused: 'var(--amber)',
+  error: 'var(--exc-red)', degraded: 'var(--exc-red)', faulted: 'var(--exc-red)', idle: 'var(--cyan)',
+}[s] || 'var(--muted)');
+export const needsAttention = (s) => s === 'attention' || s === 'paused';
+// Stopped is a hollow ring so it differs from unknown by shape, not only colour.
+export const statusDotPaint = (s) => (s === 'stopped'
+  ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
+  : { fill: statusDotColor(s) });
+
+/**
+ * Everything the map is drawn from, as one string: cards with their places before any drag, wires and card
+ * badges. Stats and telemetry are not on the map. Null if it cannot be told, so that the map is drawn.
+ */
+export function drawnKey(m, cardBadges) {
+  try {
+    return JSON.stringify([m.rootId, m.externals, m.substrates, m.worldW, m.worldH,
+      [...m.nodes.values()].map(n => [n.id, n.parentId, n.kind, n.depth, n.label, n.segment, n.address, n.status,
+        n.subtitle, n.load, n.x, n.y, n.w, n.h, !!n._lod2Container, cardBadges?.(n)]),
+      m.edges.map(e => [e.id, e.source, e.target, e.stream, e.label, e.active, e.tier])],
+    (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? `${v}` : v)); // not the same as null on a badge
+  } catch { return null; }
+}
+
+/** The cards a selection rectangle (in world units) takes: those drawn at this zoom, without the ones around another hit. */
+export function marqueeHits(model, { x0, y0, x1, y1 }, t1, t2) {
+  const hits = [];
+  for (const n of model.nodes.values()) {
+    if (n.depth === 0) continue;
+    if (n.depth >= 4 && t2 <= 0.05) continue;
+    if (n.depth >= 2 && n.kind !== 'external' && n.kind !== 'substrate' && t1 <= 0.05) continue;
+    if (n.x <= x1 && n.x + n.w >= x0 && n.y <= y1 && n.y + n.h >= y0) hits.push(n.id);
+  }
+  return new Set(hits.filter(id => !hits.some(other => other !== id && belongsTo(model, other, id))));
+}
