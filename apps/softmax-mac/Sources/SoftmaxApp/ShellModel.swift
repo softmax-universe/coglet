@@ -568,6 +568,7 @@ final class ShellModel: ObservableObject {
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
     private var browserConnectionSubscription: AnyCancellable?
+    private var browserEnabledSubscription: AnyCancellable?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
         // Render the real controls in tests without reading/writing the person's
@@ -588,13 +589,31 @@ final class ShellModel: ObservableObject {
         browserServiceStorage = service
         service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
+            self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+        }
+        // Switching a browser on or off changes the status without a connection change.
+        browserEnabledSubscription = service.$enabled.dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
         }
         return service
     }
     /// Non-initializing read-only browser bridge state for Observability Console.
-    var browserBridgeActive: Bool { browserServiceStorage != nil }
-    var browserBridgeStatusLabel: String { browserServiceStorage != nil ? "initialized" : "idle" }
+    private var browserBridgeState: BrowserSetupState {
+        guard let service = browserServiceStorage else { return .off }
+        let states = BrowserKind.allCases.map { service.setupState($0) }
+        if states.contains(.connected) { return .connected }
+        return states.contains(.waitingForExtension) ? .waitingForExtension : .off
+    }
+    var browserServiceCreated: Bool { browserServiceStorage != nil }
+    var browserBridgeActive: Bool { browserBridgeState == .connected }
+    var browserBridgeStatusLabel: String {
+        switch browserBridgeState {
+        case .off: "off"
+        case .waitingForExtension: "waiting for the extension"
+        case .connected: "connected"
+        }
+    }
     func pairOrResumeBrowsers() { if !testing && !headlessRoomHost { browserService.pairOrResume() } }
     /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
     func killBrowserIfInitialized() { browserServiceStorage?.kill() }
