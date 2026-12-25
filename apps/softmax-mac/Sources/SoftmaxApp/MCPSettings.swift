@@ -246,7 +246,7 @@ final class MCPSettingsOwner: ObservableObject {
     }
 
     /// A start that the person cancelled, or that a Stop or Restart of the runtime cut off, is no failure.
-    func startEnded(_ error: any Error, reason: String, runtimeTurnedOff: Bool) {
+    func startEnded(_ error: any Swift.Error, reason: String, runtimeTurnedOff: Bool) {
         let cancelled: [LAError.Code] = [.userCancel, .appCancel, .systemCancel]
         if runtimeTurnedOff || (error as? LAError).map({ cancelled.contains($0.code) }) == true {
             shutdown()
