@@ -83,6 +83,53 @@ enum ReplyKind {
     Ack,
 }
 
+/// A caller-owned summary of the oldest stored exchanges. Each exchange is one run.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Compaction {
+    version: u64,
+    covered: Vec<(String, String)>,
+    summary: String,
+    /// Logical time from which the provider's warm prefix has expired.
+    cold_at_us: u64,
+}
+
+/// Replaces the covered exchanges in the outgoing `data` with their summary, or
+/// leaves it unchanged. Stored history is never touched.
+fn compact<H: Host>(
+    ctx: &mut Context<'_, H>,
+    exchanges: &[(String, String)],
+    data: &mut Value,
+) -> Result<()> {
+    let Some(bytes) = ctx.read_file_range(COMPACTION_PATH, 0, MAX_COMPACTION_BYTES + 1)? else {
+        return Ok(());
+    };
+    if bytes.len() > MAX_COMPACTION_BYTES {
+        return Ok(());
+    }
+    let Ok(result) = serde_json::from_slice::<Compaction>(&bytes) else {
+        return Ok(());
+    };
+    let cut = result.covered.len();
+    if result.version != 1
+        || ctx.logical_time < result.cold_at_us
+        || cut == 0
+        || cut >= exchanges.len()
+        || exchanges[..cut] != result.covered[..]
+        || result.summary.trim().is_empty()
+        || result.summary.len() > MAX_SUMMARY_BYTES
+    {
+        return Ok(());
+    }
+    let mut compacted = data.clone();
+    compacted["exchanges"] = json!(exchanges[cut..]);
+    compacted["exchange_summary"] = json!(result.summary);
+    if compacted.to_string().len() < data.to_string().len() {
+        *data = compacted;
+    }
+    Ok(())
+}
+
 fn clip(text: &str, limit: usize) -> String {
     // Flatten controls so JSON quoting can at most double the byte count.
     let end = text.floor_char_boundary(text.len().min(limit));
