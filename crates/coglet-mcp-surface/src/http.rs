@@ -230,6 +230,18 @@ impl Server {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_data_lines_of_an_event_are_joined_with_newlines() {
+        let stream = b"data: [1,\r\ndata:2,\ndata: 3]\n\ndata: 1\ndata: 2\n\n";
+        let mut seen = Vec::new();
+        super::events(&stream[..], |data| {
+            seen.push(data.to_owned());
+            Ok(false)
+        })
+        .unwrap();
+        assert_eq!(seen, ["[1,\n2,\n3]", "1\n2"]);
+    }
+
+    #[test]
     fn only_https_urls() {
         assert!(super::allowed("https://mcp.example.com/x"));
         for bad in [
