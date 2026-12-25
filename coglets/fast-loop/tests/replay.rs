@@ -386,6 +386,57 @@ fn compiled_live_routing_pause_receipts_resume_and_escalation() {
 }
 
 #[test]
+fn compiled_guest_run_aligned_compaction_replays_to_the_same_state_hash() {
+    use coglet_fast_loop_reference::USER;
+    let frames: Vec<_> = (1..=4)
+        .map(|seq| {
+            let intent = if seq < 4 {
+                "How is it going?"
+            } else {
+                "Explain the report"
+            };
+            let mut event = ev("user.request", json!({"intent":intent}));
+            event["source"] = json!(USER);
+            event["seq"] = json!(seq);
+            Frame {
+                events: vec![event],
+                append: None,
+                refuse: false,
+            }
+        })
+        .collect();
+    let concierge = |r: &[Recorded]| -> Value {
+        serde_json::from_slice(&r[3].files["/data/concierge.json"]).unwrap()
+    };
+    let user = |r: &[Recorded]| -> Value {
+        serde_json::from_str(concierge(r)["pending"]["data"].as_str().unwrap()).unwrap()
+    };
+    let plain = both(&frames);
+    let history = concierge(&plain)["exchanges"].clone();
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    // The model request is the fourth wake, at logical time 3.
+    for (cold_at_us, applied) in [(3, true), (4, false)] {
+        let result = json!({"version":1,"covered":[history[0],history[1]],
+            "summary":"Asked twice.","cold_at_us":cold_at_us});
+        let files = BTreeMap::from([(
+            "/data/concierge-compaction.json".to_string(),
+            result.to_string().into_bytes(),
+        )]);
+        let r = both_from(&files, &frames);
+        assert_eq!(calls(&r[3], "llm"), 1);
+        assert_eq!(concierge(&r)["exchanges"], history);
+        if applied {
+            assert_eq!(user(&r)["exchanges"], json!([history[2]]));
+            assert_eq!(user(&r)["exchange_summary"], "Asked twice.");
+            assert_ne!(r[3].calls, plain[3].calls);
+        } else {
+            assert_eq!(concierge(&r), concierge(&plain));
+            assert_eq!(r[3].calls, plain[3].calls);
+        }
+    }
+}
+
+#[test]
 fn reference_manifest_passes_frozen_schema() {
     let manifest: Value = serde_json::from_str(include_str!("../manifest.json")).unwrap();
     coglet_types::encode("abi::manifest", &profile(&manifest)).unwrap();
