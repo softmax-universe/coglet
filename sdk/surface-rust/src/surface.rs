@@ -14,75 +14,28 @@
 //! never execute twice. This is deduplication, not exactly-once physical effects.
 
 use crate::backend::{ActionRequest, Backend, BackendHealth, KillFence, Native, Sink, SinkItem};
-use crate::catalog::{Catalog, Direction, LinkCatalog, catalog, required_resources, rule_key};
+use crate::catalog::{Catalog, Direction, LinkCatalog, catalog, rule_key};
 use crate::config::{Config, GrantSpec, check_grants_catalog};
 use crate::error::{ApiError, Code};
 use crate::ids::random_id;
 use crate::speech::{Normalized, SpeechState};
-use crate::store::{EntryState, RETENTION_US, Store, StoreError, WallClock, latch};
+use crate::store::{EntryState, RETENTION_US, Store, StoreError, WallClock};
 use crate::transport::{ControlPeer, MAX_FRAME};
 use coglet_extension_catalog::ContractProfile;
 use serde_json::{Value as Json, json};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod advertise;
+mod kill;
+use kill::KillInner;
+pub use kill::KillSwitch;
 pub use advertise::Advertisement;
 use advertise::advertise;
 
 const MAX_REASON_BYTES: usize = 1024;
-
-struct KillInner {
-    latched: Arc<AtomicBool>,
-    reason: Mutex<String>,
-    backend: Arc<dyn Backend>,
-    dir: PathBuf,
-    persist_failed: AtomicBool,
-    generation: Arc<AtomicU64>,
-}
-
-/// Local, latched off-switch. Cloneable and usable from any thread, including while the
-/// control queue is full or the runtime is hung: it calls the backend's native
-/// [`Backend::stop_all`] directly and never touches the ledger lock or the link. The wire
-/// notification (kill + stopped health) follows on the next core tick. No wire message can
-/// clear it; only [`Surface::reset_kill`] on a disconnected surface can.
-#[derive(Clone)]
-pub struct KillSwitch(Arc<KillInner>);
-
-impl KillSwitch {
-    /// Returns true if this call engaged the latch (false if already latched).
-    pub fn trigger(&self, reason: &str) -> bool {
-        let mut r: String = reason.chars().take(MAX_REASON_BYTES).collect();
-        while r.len() > MAX_REASON_BYTES {
-            r.pop();
-        }
-        if r.is_empty() {
-            r = "local operator kill".into();
-        }
-        let first = !self.0.latched.swap(true, Ordering::SeqCst);
-        if first {
-            *self.0.reason.lock().unwrap_or_else(|e| e.into_inner()) = r;
-        }
-        // Reflex first; persistence is best effort and must not delay native stop.
-        self.0.backend.stop_all();
-        if latch(&self.0.dir).is_err() {
-            self.0.persist_failed.store(true, Ordering::SeqCst);
-        }
-        first
-    }
-    pub fn is_latched(&self) -> bool {
-        self.0.latched.load(Ordering::SeqCst)
-    }
-    fn reason(&self) -> String {
-        self.0
-            .reason
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Phase {
