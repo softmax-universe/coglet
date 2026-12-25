@@ -148,7 +148,7 @@ test('an update writes changed values in place and leaves the rest of the panel 
   assert.equal(drawer.open, true);
 });
 
-test('the list comes and goes with the numbers, and several selected nodes have none', () => {
+test('the list comes and goes with the numbers', () => {
   const h = show(undefined);
   h.render({ waiting: 3 });
   assert.deepEqual(h.lines(), { 'Waiting events': '3' });
@@ -156,8 +156,48 @@ test('the list comes and goes with the numbers, and several selected nodes have 
   h.render(undefined);
   assert.equal(h.body.querySelector('.sp-stats'), null);
   assert.equal(h.says('No metrics reported.'), true);
+});
 
-  const two = modelOf({ waiting: 1 }, { children: [{ id: 'b', label: 'b', stats: { waiting: 2 } }] });
-  h.panel.render(two, new Set(['a', 'b']));
+// ---- Several selected nodes --------------------------------------------------
+
+const twoOf = (first, second, more = {}) => modelOf(first, { ...more, children: [{ id: 'b', label: 'b', stats: second, ...more }] });
+const listsOf = body => (body.querySelector('.sp-stats')?.querySelectorAll('dl') ?? []).map(dl => Object.fromEntries(
+  dl.children.flatMap((c, i) => (i % 2 ? [] : [[c.textContent, dl.children[i + 1].textContent]]))));
+const namesOf = body => (body.querySelector('.sp-stats')?.querySelectorAll('h4') ?? []).map(h => h.textContent);
+
+test('several selected nodes list their numbers apart, and updates write them in place', () => {
+  const h = show(undefined);
+  const both = new Set(['a', 'b']);
+  const render = (first, second) => h.panel.render(twoOf(first, second), both);
+  render({ at: 1000, steps: 5, pid: 7, unpriced: 1, costUsd: 2 }, { at: 1000, pid: 8 });
+  const model = twoOf({}, {});
+  assert.deepEqual(namesOf(h.body), ['a', 'b'].map(id => model.nodes.get(id).address));
+  // What one node lacks has no line there: no 0, and no sum.
+  assert.deepEqual(listsOf(h.body), [
+    { Steps: '5', 'Estimated cost ($)': '2.00+', 'Calls without a price': '1', PID: '7' }, { PID: '8' }]);
+  assert.equal(h.says('No metrics reported.'), false);
+
+  const filter = h.body.querySelector('.log-filter-input');
+  const steps = h.body.querySelector('.sp-stats').querySelector('dd');
+  render({ at: 2000, steps: 6, pid: 7, unpriced: 1, costUsd: 2 }, { at: 2000, pid: 8, waiting: 3 });
+  assert.equal(h.body.querySelector('.sp-stats').querySelector('dd'), steps);
+  assert.equal(steps.textContent, '6');
+  assert.deepEqual(listsOf(h.body)[1], { 'Waiting events': '3', PID: '8' });
+  render({ at: 3000, steps: 6 }, undefined);
+  assert.deepEqual(listsOf(h.body), [{ Steps: '6' }, { Numbers: 'none reported' }]);
+  render(undefined, undefined);
   assert.equal(h.body.querySelector('.sp-stats'), null);
+  assert.equal(h.says('No metrics reported.'), true);
+  render(undefined, { waiting: 4 });
+  assert.deepEqual(listsOf(h.body), [{ Numbers: 'none reported' }, { 'Waiting events': '4' }]);
+  assert.equal(h.says('No metrics reported.'), false);
+  assert.equal(h.body.querySelector('.log-filter-input'), filter);
+});
+
+test('several nodes of a host that sends metrics get no lists', () => {
+  const metrics = [{ key: 'waiting', windows: { '1h': [{ t: 'now', v: 2 }] } }];
+  const h = show(undefined);
+  h.panel.render(twoOf({ waiting: 1 }, { waiting: 2 }, { telemetry: { metrics } }), new Set(['a', 'b']));
+  assert.equal(h.body.querySelector('.sp-stats'), null);
+  assert.ok(h.body.querySelector('.metric-grid'));
 });

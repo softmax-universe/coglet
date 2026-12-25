@@ -191,6 +191,17 @@ function reportedNumbers(node, views) {
   return out;
 }
 
+/**
+ * The lines of each selected node, or none if no node has any, or if there are metrics, which stand for all.
+ * Nodes are not added up: a number stays with the node that reported it.
+ */
+function numberLists(nodes, views) {
+  if (nodes.some(n => n.telemetry.metrics.length)) return [];
+  const lists = nodes.map(n => reportedNumbers(n, views));
+  if (!lists.some(lines => lines.length)) return [];
+  return lists.map(lines => (lines.length ? lines : [['Numbers', 'none reported']]));
+}
+
 /** Puts the lines into the list. Lines that stay keep their elements, so selected text outlasts an update. */
 function writeNumbers(dl, lines) {
   const old = [...dl.children];
@@ -470,24 +481,31 @@ export function createPanel(rootEl, callbacks, options = {}) {
   }
 
   /** The reported numbers, or else Metrics. Nothing says that none were reported where the panel has some. */
-  function renderSummary(telemetry, lines, views) {
-    if (!lines.length) {
+  function renderSummary(nodes, telemetry, lists, views) {
+    if (!lists.length) {
       const section = telemetry.metrics.length || !hasMetricCards(views) ? renderMetrics(telemetry) : null;
-      return { section, dl: null };
+      return { section, dls: [] };
     }
-    const section = el('section', { class: 'sp-section sp-stats' }), dl = el('dl');
-    writeNumbers(dl, lines);
-    section.append(el('h3', {}, 'Reported numbers'), dl);
-    return { section, dl };
+    const section = el('section', { class: 'sp-section sp-stats' });
+    section.append(el('h3', {}, 'Reported numbers'));
+    const dls = lists.map((lines, i) => {
+      const dl = el('dl');
+      writeNumbers(dl, lines);
+      if (nodes.length > 1) section.append(el('h4', {}, nodes[i].address));
+      section.append(dl);
+      return dl;
+    });
+    return { section, dls };
   }
 
   /** Brings only these numbers up to date: drawing all again would drop what is typed or open in the panel. */
-  function updateNumbers(node) {
-    const views = viewDescriptors(options, node, 'inspectorSections'), lines = reportedNumbers(node, views);
-    const { section, dl } = state.summary;
-    if (dl && lines.length) writeNumbers(dl, lines);
-    else if (dl || lines.length) {
-      state.summary = renderSummary(node.telemetry, lines, views);
+  function updateNumbers(nodes) {
+    // Several selected nodes show no host sections, so no cards hold their numbers.
+    const views = nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : [];
+    const lists = numberLists(nodes, views), { section, dls } = state.summary;
+    if (dls.length && lists.length) lists.forEach((lines, i) => writeNumbers(dls[i], lines));
+    else if (dls.length || lists.length) {
+      state.summary = renderSummary(nodes, aggregateTelemetry(nodes), lists, views);
       section.replaceWith(state.summary.section);
     }
   }
@@ -718,7 +736,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
     if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
-      if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).find(Boolean));
+      if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).filter(Boolean));
       return;
     }
     state.content = content;
@@ -828,10 +846,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const telemetry = aggregateTelemetry(selNodes);
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
-    const numbers = isMulti ? [] : reportedNumbers(selNodes[0], views);
-    const summary = renderSummary(telemetry, numbers, views);
-    if (summary.section) body.append(summary.section);
-    if (!isMulti) state.summary = summary;
+    state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
+    if (state.summary.section) body.append(state.summary.section);
     body.append(renderEvents(telemetry), renderLogs(telemetry));
 
     // Connected peers: the address selects only that peer, + adds it into the multi-select

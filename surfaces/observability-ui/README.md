@@ -89,7 +89,11 @@ totals and what is so now, in the table's formats, with no rates and no history.
 cost keeps its `+` or `?`. A node with `telemetry.metrics`, or with `metrics` cards in `inspectorSections`, has no
 such list, so that no number is there twice. With either list or cards, the panel does not say that no metrics
 were reported. An `update()` that changes only these values writes them in place, so what is typed or open in the
-panel stays. A selection of several nodes does not list them.
+panel stays.
+
+A selection of several nodes lists them for each node under its address, and adds none up. A node without any says
+`none reported`. If a selected node has `telemetry.metrics`, the panel shows Metrics and no lists. It shows no
+`inspectorSections` then, so nodes with `metrics` cards are listed too.
 
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. STATE sorts by
 severity: ERROR and FAULT, then check, `?`, paused, run and ok, idle, stop. Keys:
