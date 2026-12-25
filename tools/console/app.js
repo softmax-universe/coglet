@@ -214,18 +214,23 @@ function install(d,source) {
   clear();data=d;index=new Map(d.nodes.map(n=>[n.id,n]));$('#title').textContent=d.title ?? 'Topology workspace';$('#source').textContent=source;
   d.layout.regions.forEach(r=>addRegion({...r}));links();fit();status(`${d.nodes.length} objects · ${d.edges.length} synthetic edges · click to inspect`);
 }
-// The source places a device's surfaces by their order, so a new one can be sent
-// to where a surviving card stays. Give it another of the device's places.
-function placeSurfaces(d,before) {
-  // Devices only: the traffic view shares their cells and may overlap.
-  for(const owner of d.nodes.filter(n=>n.kind==='device')) {
-    const surfaces=d.nodes.filter(n=>n.kind==='surface' && owner.children.includes(n.id));
-    const sent=surfaces.filter(n=>!before.has(n.id)).map(n=>[n,[n,...surfaces].map(s=>s.position)]);
-    const taken=surfaces.filter(n=>before.has(n.id)).map(n=>before.get(n.id).position);
-    for(const [n,places] of sent) {
-      n.position=places.find(p=>!taken.some(t=>Math.abs(t.x-p.x)<172 && Math.abs(t.y-p.y)<88))
-        ?? places.find(p=>!taken.some(t=>t.x===p.x && t.y===p.y)) ?? n.position;
-      n.position={...n.position};
+// Which node holds each node. Assemblies only collect nodes held elsewhere; the
+// traffic view shares their places and may overlap.
+const holders=d=>new Map(d.nodes.filter(n=>n.kind!=='assembly').flatMap(n=>n.children.map(id=>[id,n.id])));
+// A surviving node keeps its place while the same node holds it. The source places
+// nodes by their order, so it can send a new or re-homed one to where such a card
+// stays. Give that one another of the places sent for its holder.
+function placeNodes(d,before) {
+  const was=holders(data),now=holders(d),source=new Map(d.nodes.map(n=>[n.id,n.position]));
+  const stays=n=>before.has(n.id) && was.get(n.id)===now.get(n.id);
+  for(const n of d.nodes)if(stays(n))n.position=before.get(n.id).position;
+  for(const holder of d.nodes.filter(n=>n.kind!=='assembly')) {
+    const held=d.nodes.filter(n=>holder.children.includes(n.id));
+    const taken=held.filter(stays).map(n=>n.position);
+    for(const n of held.filter(n=>!stays(n))) {
+      const places=[n,...held.filter(s=>s.kind===n.kind)].map(s=>source.get(s.id));
+      n.position={...(places.find(p=>!taken.some(t=>Math.abs(t.x-p.x)<172 && Math.abs(t.y-p.y)<88))
+        ?? places.find(p=>!taken.some(t=>t.x===p.x && t.y===p.y)) ?? source.get(n.id))};
       taken.push(n.position);
     }
   }
@@ -234,8 +239,7 @@ function placeSurfaces(d,before) {
 // state of vanished nodes are dropped; zoom, pan and moved positions stay.
 function update(d) {
   const before=index,changed=before.size!==d.nodes.length || d.nodes.some(n=>!before.has(n.id));
-  placeSurfaces(d,before);
-  for(const n of d.nodes)n.position=before.get(n.id)?.position ?? n.position;
+  placeNodes(d,before);
   data=d;index=new Map(d.nodes.map(n=>[n.id,n]));
   for(const r of regions.filter(r=>!index.has(r.node))) {
     r.element.remove();regions=regions.filter(q=>q!==r);

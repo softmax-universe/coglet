@@ -588,3 +588,58 @@ test('the traffic view does not move a new surface onto another of its device', 
   assert.equal(h.nodeGroup(b).getAttribute('transform'), 'translate(450 300)');
   assert.equal(h.nodeGroup(c).getAttribute('transform'), 'translate(240 300)');
 });
+
+// The demo topology with surfaces placed per device by order, as live.py places them.
+function withOwned(owned) {
+  const topology = without('mac.io');
+  topology.nodes = topology.nodes.filter(n => n.id !== 'hub.io');
+  for (const n of topology.nodes) n.children = n.children.filter(c => c !== 'hub.io');
+  topology.edges = topology.edges.filter(e => e.source !== 'hub.io' && e.target !== 'hub.io');
+  for (const [device, ids] of Object.entries(owned)) ids.forEach((id, i) => {
+    topology.nodes.push({id, kind: 'surface', label: id.slice(0, 12), children: [], position: {x: 450 - 210 * i, y: 300}});
+    topology.nodes.find(n => n.id === device).children.push(id);
+  });
+  return {topology};
+}
+
+test('a surface that moves to another device does not hide a card there', async () => {
+  const [a, b] = ['b', 'c'].map(x => 'surface:' + x.repeat(64));
+  const h = await live(withOwned({hub: [a], mac: [b]}));
+  openInterior(h, 'hub');
+  const at = id => h.nodeGroup(id).getAttribute('transform');
+  assert.equal(at(a), 'translate(450 300)');
+  await nextPoll(h, withOwned({hub: [a, b]}));
+  assert.equal(at(a), 'translate(450 300)');
+  assert.equal(at(b), 'translate(240 300)');
+});
+
+test('a re-homed surface takes its new device\'s place, not its old one', async () => {
+  const [a, b] = ['b', 'c'].map(x => 'surface:' + x.repeat(64));
+  const h = await live(withOwned({mac: [a, b]}));
+  openInterior(h, 'mac');
+  assert.equal(h.nodeGroup(b).getAttribute('transform'), 'translate(240 300)');
+  await nextPoll(h, withOwned({mac: [a], hub: [b]}));
+  openInterior(h, 'hub');
+  assert.equal(h.nodeGroup(b).getAttribute('transform'), 'translate(450 300)');
+});
+
+test('a new coglet does not land on a surviving one when the source reorders them', async () => {
+  const places = [{x: 30, y: 45}, {x: 240, y: 45}];
+  const runtime = (...ids) => {
+    const topology = without('phone.voice');
+    topology.nodes = topology.nodes.filter(n => n.id !== 'phone.avatar');
+    topology.edges = topology.edges.filter(e => e.source !== 'phone.avatar' && e.target !== 'phone.avatar');
+    const host = topology.nodes.find(n => n.id === 'phone.runtime');
+    host.children = [...ids];
+    ids.forEach((id, i) => topology.nodes.push({id, kind: 'coglet', label: id, children: [], position: {...places[i]}}));
+    return {topology};
+  };
+  const h = await live(runtime('late.b'));
+  openInterior(h, 'phone');
+  openInterior(h, 'phone.runtime');
+  const at = id => h.nodeGroup(id).getAttribute('transform');
+  const kept = at('late.b');
+  await nextPoll(h, runtime('late.a', 'late.b'));
+  assert.equal(at('late.b'), kept);
+  assert.equal(at('late.a'), 'translate(240 45)');
+});

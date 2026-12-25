@@ -95,7 +95,8 @@ actor/ticket, arbitrary manage method, write, pause, step, start, or patch is ex
   The traffic view shows coglets and all devices' surfaces together, so cards can still overlap there.
 - Within one producer session, a changed node set is applied in place. Open views, moved positions, zoom, pan,
   the search query, the inspector and captured log tails stay for the nodes that remain; those of vanished
-  nodes are dropped. A new surface whose cell a remaining card covers takes another of its device's cells.
+  nodes are dropped. A surface or coglet that moves to another device is placed there as a new one. A new
+  node whose place a remaining card covers takes another of the places the source sent for its device or runtime.
   A new default view opens only for a new node. A new session, a failed poll and leaving
   live mode clear the workspace. There is no historical archive recovery or automatic large-topology layout.
 
