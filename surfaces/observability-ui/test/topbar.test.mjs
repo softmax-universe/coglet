@@ -450,3 +450,17 @@ test('zoom readout shows a percentage after update()', withUi(({ ui, rootEl }) =
   ui.update(createDemoSnapshot());
   assert.match(readout.textContent, /^\d+%$/);
 }));
+
+test('the host is told when Live drops a node that was selected while paused', () => {
+  const told = [];
+  const { ui, rootEl, restore } = mount({ onSelectionChange: ids => told.push(ids) });
+  try {
+    ui.update(snap('idle'));
+    pressLive(rootEl);
+    ui.update(snap('idle', { kids: ['a'] }));
+    assert.equal(ui.select('b'), true, 'still on the held map');
+    assert.deepEqual(told, [['b']]);
+    pressLive(rootEl);
+    assert.deepEqual(told, [['b'], []]);
+  } finally { ui.destroy(); restore(); }
+});
