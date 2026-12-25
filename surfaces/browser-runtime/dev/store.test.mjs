@@ -19,10 +19,10 @@ const { call } = cogora, home = `/user/${USER}/connect`, NAMES = ["visitor", "ad
 
 const said = [], log = console.log;
 /** Stores them as the command does, and keeps what it prints. */
-const again = async (only) => {
+const again = async (only, { chat = "chat-model", at = home, through = call } = {}) => {
   said.length = 0;
   console.log = (line) => said.push(line);
-  try { return await storeConnect(call, home, "chat-model", "chat-model", only); } finally { console.log = log; }
+  try { return await storeConnect(through, at, chat, "chat-model", only); } finally { console.log = log; }
 };
 const read = async (name) => {
   const { status, body } = await call("GET", `/v1/coglets${home}/${name}`);
@@ -62,7 +62,7 @@ try {
   ]) {
     await patch("adopted", change);
     for (const only of ["adopted", undefined]) {
-      await assert.rejects(again(only), (e) => e.message.includes(`no limit on chat.step in ${where}. Nothing was stored`));
+      await assert.rejects(again(only), (e) => e.message.includes(`no limit on chat.step in ${where}, `));
       assert.deepEqual(await code(), { visitor: older, adopted: older, face: older }, "nothing is stored, not even another one");
       assert.deepEqual(said, []);
     }
@@ -75,19 +75,32 @@ try {
     if (method === "PATCH") await patch("adopted", { revision: fresh.face.revision });
     return call(method, path, sent);
   };
-  await assert.rejects(storeConnect(slow, home, "chat-model", "chat-model", "adopted"), /409/);
+  await assert.rejects(again("adopted", { through: slow }), /409/);
   assert.equal((await read("adopted")).revision, fresh.face.revision, "what somebody else stores in the meantime stays");
   await patch("adopted", older);
+
+  // It was not there when it looked.
+  const blind = (method, path, sent) => method === "GET" && path.includes("/coglets/") ? { status: 404 } : call(method, path, sent);
+  await assert.rejects(again("adopted", { through: blind }), /409/);
+  assert.deepEqual((await code()).adopted, older);
 
   await again();
   assert.deepEqual(await code(), fresh);
   assert.equal(said.length, 3);
   await assert.rejects(again("nobody"), /no template 'nobody'/);
 
+  for (const only of ["adopted", undefined]) {
+    await assert.rejects(again(only, { chat: "chat-modle" }), /no adapter 'chat-modle'.*Nothing was stored/);
+    assert.deepEqual(await code(), fresh, "none loses an adapter");
+  }
+  const at = `/user/${USER}/other`;
+  assert.deepEqual(await again("visitor", { chat: "chat-modle", at }), ["chat-modle"]);
+  assert.deepEqual(said, [`${at}/visitor is not there. It is made new.`]);
+
   const command = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("store.mjs", import.meta.url)), ...args], {
     encoding: "utf8", env: { ...process.env, COGORA_URL: "http://127.0.0.1:1", COGORA_TOKEN: "none" },
   });
-  for (const args of [["connect", home, "--only", "nobody"], ["cogent", home, "--only", "adopted"], ["connect", "--only", "adopted"]]) {
+  for (const args of [["connect", home, "--only", "nobody"], ["cogent", home, "--only", "adopted"], ["connect", "--only", "adopted"], ["connect", home, "adopted"]]) {
     const { status, stderr } = command(...args);
     assert.equal(status, 2, stderr);
     assert.match(stderr, /--only visitor\|adopted\|face/);

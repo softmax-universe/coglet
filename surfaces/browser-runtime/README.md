@@ -258,7 +258,8 @@ Cogents are made from:
 With `--only adopted` (or `visitor`, or `face`) it stores one of the three. Those that are
 there already get new code and adapters, but keep their limits. So it refuses to store
 anything if one of them would use an adapter without a limit, for all together or for each,
-and first prints the old revision and how to put it back.
+or one that is not registered. It first prints the old revision and how to put it back. Keep
+that: a second run prints the new one.
 
 ## The playground
 

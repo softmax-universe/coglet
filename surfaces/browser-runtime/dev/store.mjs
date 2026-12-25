@@ -12,7 +12,8 @@
 // CHAT_ADAPTER, or else to `connect-chat`. For a Primer an adopted Cogent uses the one in
 // STEP_ADAPTER, or else `chat-model`, which has to offer `chat.step`. The limits in it hold when they are stored
 // for the first time. After that, change them in Cogora. It writes nothing if one that is
-// there would use an adapter without a limit, and prints how to put back what it replaces.
+// there would use an adapter without a limit, or one that is not registered, and first prints
+// what it makes new and how to put back what it replaces. Keep that.
 // `--only` stores one of the three: visitor, adopted or face.
 //
 // COGORA_TOKEN needs the scope `manage`. CF_ACCESS_CLIENT_ID and
@@ -105,24 +106,29 @@ export async function storeConnect(call, path, adapter, steps, only) {
   };
   const chosen = TEMPLATES.filter((name) => !only || name === only);
   if (!chosen.length) throw new Error(`there is no template '${only}'`);
-  // What is there keeps its limits, and a missing one is no limit. So look at all of them first.
-  const there = {}, back = [];
+  // What is there keeps its limits, and a missing one is no limit. An adapter that is not
+  // registered would be taken from it, and from every Cogent that is opened until it is stored
+  // right, for good: they follow a new revision, not new adapters. So look at all of them first.
+  const there = {}, plan = [];
   for (const name of chosen) {
     const at = `${path}/${name}`, done = caring(call, at), known = await registered(done);
     const { status, body } = await done("GET", `/v1/coglets${at}`, undefined, 404);
-    if (status === 404) continue;
+    if (status === 404) {
+      plan.push(`${at} is not there. It is made new.`);
+      continue;
+    }
+    const refuse = (why) => { throw new Error(`${why}. Nothing was stored.`); };
     for (const [what, id] of Object.entries(templates[name][0].adapter_bindings)) {
+      if (!known.has(id)) refuse(`there is no adapter '${id}', which ${at} needs for ${what}`);
       const open = Object.entries({ limits: body.limits, "management.limits": body.management?.limits })
         .filter(([, limits]) => !limits?.[what]).map(([where]) => where);
-      if (known.has(id) && open.length) {
-        throw new Error(`${at} has no limit on ${what} in ${open.join(" and ")}. Nothing was stored. Set it in Cogora first.`);
-      }
+      if (open.length) refuse(`${at} has no limit on ${what} in ${open.join(" and ")}, set it in Cogora first`);
     }
     there[name] = body.revision;
     const { revision, adapter_bindings = {} } = body;
-    back.push(`${at} was at revision ${revision}. To put that back: PATCH /v1/coglets${at} ${JSON.stringify({ revision, adapter_bindings })}`);
+    plan.push(`${at} was at revision ${revision}. To put that back: PATCH /v1/coglets${at} ${JSON.stringify({ revision, adapter_bindings })}`);
   }
-  for (const line of back) console.log(line);
+  for (const line of plan) console.log(line);
   const missing = new Set();
   // One that came in the meantime has no revision "", so it stays as it is.
   for (const name of chosen) {
@@ -132,10 +138,10 @@ export async function storeConnect(call, path, adapter, steps, only) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { values: { only }, positionals: [name, path] } = parseArgs({ allowPositionals: true, options: { only: { type: "string" } } });
+  const { values: { only }, positionals: [name, path, ...more] } = parseArgs({ allowPositionals: true, options: { only: { type: "string" } } });
   const { COGORA_URL, COGORA_TOKEN, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET, CHAT_ADAPTER, STEP_ADAPTER } = process.env;
   const connect = name === "connect";
-  if (!(connect || Object.hasOwn(demos, name ?? "")) || !path || !COGORA_URL || !COGORA_TOKEN
+  if (!(connect || Object.hasOwn(demos, name ?? "")) || !path || more.length || !COGORA_URL || !COGORA_TOKEN
     || (only !== undefined && !(connect && TEMPLATES.includes(only)))) {
     console.error(`COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs ${Object.keys(demos).join("|")}|connect PATH [--only ${TEMPLATES.join("|")}]`);
     process.exit(2);
