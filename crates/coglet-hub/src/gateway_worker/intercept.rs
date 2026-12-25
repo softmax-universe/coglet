@@ -13,7 +13,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 pub struct Settings {
     /// Ceiling on spend, in the gateway ledger's micro-units. Each dispatch is
     /// charged its full route ceiling. A restart starts from this value less
-    /// the ledger's recorded spend.
+    /// the ledger's recorded spend and open reservations.
     pub budget: u64,
     /// Record refusals as `would_deny` and let the call proceed.
     #[serde(default)]
@@ -58,14 +58,15 @@ impl Gate {
     ) -> Result<Self, String> {
         let trace = Trace::open(path).map_err(|_| "gateway intercept storage")?;
         let mut pipeline = Pipeline::with_parts(trace, Arc::new(SystemClock::new()), 1_000);
-        let spent = u64::try_from(ledger.spent).map_err(|_| "gateway intercept ledger")?;
+        let exposure = u64::try_from(ledger.spent.saturating_add(ledger.reserved))
+            .map_err(|_| "gateway intercept ledger")?;
         let mode = if settings.observe {
             InterceptMode::Observe
         } else {
             InterceptMode::Enforce
         };
         pipeline.push_with_mode(
-            BudgetInterceptor::new([(coglet.to_owned(), settings.budget.saturating_sub(spent))]),
+            BudgetInterceptor::new([(coglet.to_owned(), settings.budget.saturating_sub(exposure))]),
             mode,
         )?;
         Ok(Self(pipeline))

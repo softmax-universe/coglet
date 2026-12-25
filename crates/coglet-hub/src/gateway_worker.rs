@@ -409,7 +409,13 @@ fn pin_policy(path: &Path, s: &Settings, hub: iroh::EndpointId) -> Result<()> {
     if s.actor == format!("hub:{hub}") {
         return Err("gateway requires a dedicated non-router sender".into());
     }
-    let policy = serde_json::to_vec(&json!({"version":1,"hub":hub.to_string(),"settings":s}))
+    // The intercept only refuses within this pinned policy, so an operator can
+    // add it to an existing ledger and move it from observe to enforce.
+    let mut pinned_settings = s.clone();
+    pinned_settings.intercept = None;
+    let policy = serde_json::to_vec(
+        &json!({"version":1,"hub":hub.to_string(),"settings":pinned_settings}),
+    )
         .map_err(|_| "gateway policy encoding")?;
     let existed = path.try_exists().map_err(|_| "gateway policy storage")?;
     let mut sql = rusqlite::Connection::open(path).map_err(|_| "gateway policy storage")?;
@@ -824,6 +830,12 @@ mod tests {
             let changed: Settings = serde_json::from_value(invalid).unwrap();
             assert!(pin_policy(&path, &changed, hub).is_err(), "{field}");
         }
+        let mut opted_in = s.clone();
+        opted_in.intercept = Some(InterceptSettings {
+            budget: 1,
+            observe: true,
+        });
+        pin_policy(&path, &opted_in, hub).unwrap();
         let mut changed = s.clone();
         changed.origin.contract_profile = coglet_runtime::ContractProfile::Surface02;
         assert!(pin_policy(&path, &changed, hub).is_err());
