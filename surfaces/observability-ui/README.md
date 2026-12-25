@@ -93,7 +93,8 @@ router `console.json` (see `tools/console/LIVE.md`) to an `ObservabilitySnapshot
 timer or DOM work; the host owns transport/auth and passes its own receipt time. It throws on a stale (> 8 s),
 future, `error`, wrong-version or malformed export so the host clears the view rather than showing old data as
 live. A new producer `session` yields a new `scope`. The hub node carries rolled-up `tok/m`, `CPU` and `RSS`
-(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`. Absent values stay `null` and
+(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`, and `status.pending` as
+`stats.waiting` (WAIT). Absent values stay `null` and
 render as `—`, never `0`; metrics show a single honest `now` sample, not invented history.
 
 ```js
