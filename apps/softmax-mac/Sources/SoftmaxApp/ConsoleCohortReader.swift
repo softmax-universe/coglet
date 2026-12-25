@@ -187,7 +187,7 @@ final class ConsoleCohortReader {
             // It also fails without a network. Only an answer that asks for a sign-in means that one is missing.
             return Outcome(state: await asksForSignIn() ? .signedOut : .failed)
         }
-        do { return Outcome(state: .loaded, coglets: try await coglets(token), token: token) }
+        do { return try await loaded(token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
         catch { return Outcome(state: .failed, token: token) }
     }
