@@ -342,6 +342,80 @@ test('wheel camera application is rAF-coalesced: three wheel events then one flu
 }));
 
 // ---------------------------------------------------------------------------
+// (1b) Trackpad pinch (WebKit gesture events)
+// ---------------------------------------------------------------------------
+
+test('pinch zooms by the scale since gesturestart around the pointer, with preventDefault', withCanvas(({ canvas, viewport, env, worldRoot }) => {
+  viewport.rect = { left: 100, top: 50, width: 1200, height: 800 };
+  canvas.setModel(freshModel(), true);
+  const c0 = canvas.getCamera();
+  const at = { clientX: 400, clientY: 250 }, mx = 300, my = 200;
+  assert.equal(viewport.dispatch('gesturestart', { ...at, scale: 1 }).defaultPrevented, true);
+  assert.deepEqual(canvas.getCamera(), c0);
+  for (const scale of [1.2, 1.5, 0.8]) { // not compounded from one event to the next
+    assert.equal(viewport.dispatch('gesturechange', { ...at, scale }).defaultPrevented, true);
+    const c = canvas.getCamera();
+    near(c.z, c0.z * scale);
+    near((mx - c.x) / c.z, (mx - c0.x) / c0.z);
+    near((my - c.y) / c.z, (my - c0.y) / c0.z);
+  }
+  env.flushRaf();
+  const c1 = canvas.getCamera();
+  assert.equal(worldRoot.getAttribute('transform'), `translate(${c1.x.toFixed(2)} ${c1.y.toFixed(2)}) scale(${c1.z.toFixed(4)})`);
+  assert.equal(viewport.dispatch('gestureend', { ...at, scale: 0.8 }).defaultPrevented, true);
+  assert.deepEqual(canvas.getCamera(), c1);
+  viewport.dispatch('gesturestart', { ...at, scale: 1 }); // the next pinch starts from here
+  viewport.dispatch('gesturechange', { ...at, scale: 2 });
+  near(canvas.getCamera().z, c1.z * 2);
+}));
+
+test('pinch zoom stays within [0.14, 5.5]', withCanvas(({ canvas, viewport }) => {
+  canvas.setModel(freshModel(), true);
+  viewport.dispatch('gesturestart', { clientX: 10, clientY: 10, scale: 1 });
+  viewport.dispatch('gesturechange', { clientX: 10, clientY: 10, scale: 1000 });
+  assert.equal(canvas.getCamera().z, 5.5);
+  viewport.dispatch('gesturechange', { clientX: 10, clientY: 10, scale: 0.0001 });
+  assert.equal(canvas.getCamera().z, 0.14);
+}));
+
+test('a wheel event during a pinch does not zoom again; it zooms after gestureend or a press', withCanvas(({ canvas, viewport }) => {
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  const wheel = () => viewport.dispatch('wheel', { clientX: 5, clientY: 5, deltaY: -50, ctrlKey: true });
+  const zooms = () => { const z = canvas.getCamera().z; wheel(); return canvas.getCamera().z > z; };
+  viewport.dispatch('gesturestart', { clientX: 5, clientY: 5, scale: 1 });
+  viewport.dispatch('gesturechange', { clientX: 5, clientY: 5, scale: 1.1 });
+  const c = canvas.getCamera();
+  assert.equal(wheel().defaultPrevented, true);
+  assert.deepEqual(canvas.getCamera(), c);
+  viewport.dispatch('gestureend', { clientX: 5, clientY: 5, scale: 1.1 });
+  assert.ok(zooms());
+  viewport.dispatch('gesturestart', { clientX: 5, clientY: 5, scale: 1 }); // its end never comes
+  viewport.dispatch('pointerdown', ptr({ target: svg }));
+  assert.ok(zooms());
+}));
+
+test('pinch ends a pan and a running zoom animation, and does nothing without a model', withCanvas(({ canvas, viewport, env }) => {
+  let ev = viewport.dispatch('gesturestart', { clientX: 5, clientY: 5, scale: 1 });
+  assert.equal(ev.defaultPrevented, false);
+  canvas.setModel(freshModel(), true);
+  canvas.zoomToNode('beta');
+  const svg = viewport.children[0];
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 0, clientY: 0 }));
+  viewport.dispatch('gesturestart', { clientX: 5, clientY: 5, scale: 1 });
+  viewport.dispatch('gesturechange', { clientX: 5, clientY: 5, scale: 1.5 });
+  const c = canvas.getCamera();
+  viewport.dispatch('pointermove', ptr({ target: svg, buttons: 1, clientX: 80, clientY: 80 }));
+  env.advance(1000);
+  env.flushRaf(1000);
+  assert.deepEqual(canvas.getCamera(), c);
+  canvas.clear();
+  ev = viewport.dispatch('gesturechange', { clientX: 5, clientY: 5, scale: 2 });
+  assert.equal(ev.defaultPrevented, false);
+  assert.deepEqual(canvas.getCamera(), c);
+}));
+
+// ---------------------------------------------------------------------------
 // (2) onZoomChange
 // ---------------------------------------------------------------------------
 

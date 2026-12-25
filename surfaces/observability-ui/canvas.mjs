@@ -175,6 +175,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   const offsets = new Map();
   let nodeRaf = 0, pendingMove = null, drag = null;
   let mapPointer = null; // the pointer that holds the small map
+  let pinchZ = null; // the zoom at the start of a running pinch gesture
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -735,31 +736,49 @@ export function createCanvas(rootEl, instId, callbacks) {
     for (const lb of refs.loadBars) lb.style.display = show ? '' : 'none';
   }
 
-  // Pointer pan, cursor-anchored wheel zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
+  // Pointer pan, cursor-anchored wheel and pinch zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
   // Pointer capture is deferred until a 4px drag so clicks/dblclicks/Shift-clicks reach node cards.
   let suppressClick = false;
-  const onWheel = (e) => {
-    if (!model) return;
-    e.preventDefault();
+  /** Zooms to `z`, within the limits, keeping the point under the pointer in place. */
+  function zoomAtPointer(e, z) {
     markInteracting();
     const mx = e.clientX - vp.left, my = e.clientY - vp.top;
-    const factor = Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022);
-    const nextZ = clamp(cam.z * factor, 0.14, 5.5);
+    const nextZ = clamp(z, 0.14, 5.5);
     const ratio = nextZ / cam.z;
     cam.x = mx - (mx - cam.x) * ratio;
     cam.y = my - (my - cam.y) * ratio;
     cam.z = nextZ;
     scheduleCameraFrame();
+  }
+  const onWheel = (e) => {
+    if (!model) return;
+    e.preventDefault();
+    if (pinchZ !== null) return; // the gesture already zooms
+    zoomAtPointer(e, cam.z * Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022));
+  };
+  // WebKit on macOS reports a trackpad pinch as gesture events, not as ctrl+wheel.
+  // `scale` counts from the start of the gesture.
+  const onGesture = (e) => {
+    if (!model) return;
+    e.preventDefault();
+    if (e.type === 'gesturestart') {
+      cancelDrag(); // a pan would undo the zoom
+      if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+      pinchZ = cam.z;
+    } else if (e.type === 'gestureend') pinchZ = null;
+    else if (pinchZ !== null && e.scale > 0) zoomAtPointer(e, pinchZ * e.scale);
   };
   function cancelDrag() {
     if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
     pendingMove = null;
+    pinchZ = null;
     if (drag?.captured && viewport.hasPointerCapture?.(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
     drag = null;
     viewport.classList.remove('panning', 'marqueeing');
     marqueeEl.style.display = 'none';
   }
   const onPointerDown = (e) => {
+    pinchZ = null; // should a gestureend ever be lost, a press gives the wheel back
     if (e.button !== 0 || !model || drag) return;
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
     const nodeId = e.target.closest?.('.node-box')?.dataset.nodeId;
@@ -883,6 +902,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   viewport.addEventListener('wheel', onWheel, { passive: false });
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) viewport.addEventListener(type, onGesture, { passive: false });
   viewport.addEventListener('pointerdown', onPointerDown);
   viewport.addEventListener('pointermove', onPointerMove);
   viewport.addEventListener('pointerup', onPointerUp);
