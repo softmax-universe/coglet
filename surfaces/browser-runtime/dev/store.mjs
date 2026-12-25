@@ -70,23 +70,24 @@ export async function store(call, path, { wasm, files = {}, adapter_bindings = {
 }
 
 const DAY = 86_400;
-/** What strangers may use: `all` of them together a day, and `each`. `steps` is the same for
- *  `chat.step`, which a Cogent uses only for its owner's Primer. */
-const share = (cogents, all, each, steps) => ({
-  limits: { "chat.complete": { max: all, per_s: DAY }, ...(steps && { "chat.step": { max: steps.all, per_s: DAY } }) },
-  management: {
-    actions: ["coglet.read"], max_coglets: cogents, // `read` is only there because one has to be.
-    limits: {
-      "chat.complete": { max: each, per_s: DAY }, "router.send": { max: 10 * each, per_s: DAY },
-      ...(steps && { "chat.step": { max: steps.each, per_s: DAY } }),
-    },
-  },
-});
+/** What strangers may use in a day: `all` of them together, and `each`. */
+const share = (cogents, all, each) => {
+  const daily = (most) => Object.fromEntries(Object.entries(most).map(([what, max]) => [what, { max, per_s: DAY }]));
+  return {
+    limits: daily(all),
+    // `read` is only there because one has to be.
+    management: { actions: ["coglet.read"], max_coglets: cogents, limits: daily(each) },
+  };
+};
 /** Store the templates of Cogora's `--connect-templates PATH`. `steps` is an adapter with `chat.step`. */
 export async function storeConnect(call, path, adapter, steps) {
   const bound = (name, also) => ({ ...demos[name], adapter_bindings: { "chat.complete": adapter, ...also } });
-  const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500, 200, 40));
-  await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000, 200, 40, { all: 2000, each: 400 }));
+  const missing = await store(call, `${path}/visitor`, bound("visitor"), share(500,
+    { "chat.complete": 200 }, { "chat.complete": 40, "router.send": 400 }));
+  // It uses `chat.step` only for its owner's Primer, and a `router.send` for each answer to that.
+  await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000,
+    { "chat.complete": 200, "chat.step": 600, "router.send": 1200 },
+    { "chat.complete": 40, "chat.step": 200, "router.send": 400 }));
   await store(call, `${path}/face`, { ...demos.babybear, adapter_bindings: {} });
   return missing;
 }
