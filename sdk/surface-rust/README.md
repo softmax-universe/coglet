@@ -1,7 +1,20 @@
 # coglet-surface-rust
 
-Reference Rust SDK core for the Coglet surface protocol (spec-v0, protocol 0.1).
+Reference Rust SDK core for the Coglet surface protocol (spec-v0, protocols 0.1 and 0.2).
 Not published. Transport adapters live in `src/transport.rs`; this crate is the core.
+
+## Surface 0.2, extension catalog and runtime PID
+
+Set `Config::versions` to `["0.2"]` or `["0.1", "0.2"]`. A supervisor may add a
+product catalog with `Config::extension_catalog`, loaded through
+`TrustedExtensionCatalog::from_pinned_bytes_with_profile(raw, sha256,
+ContractProfile::Surface02)`. Its operations are advertised only when the
+runtime selects 0.2 and exactly one coglet is bound. A backend emits catalog
+events with `Native::Extension`. Actions whose output schema rejects `{}` are
+withheld, because `Sink::complete` carries no result.
+
+`Config::runtime_pid` makes `SocketConnection::connect` check the kernel-reported
+peer PID before `hello`. Other transports ignore it.
 
 ## Caller-owned memory presentation
 

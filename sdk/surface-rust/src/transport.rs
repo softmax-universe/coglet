@@ -17,6 +17,10 @@ pub trait ControlPeer {
     fn receive(&mut self, bytes: &[u8], now: u64) -> Result<Vec<Vec<u8>>, String>;
     fn tick(&mut self, now: u64) -> Result<Vec<Vec<u8>>, String>;
     fn disconnect(&mut self, now: u64) -> Result<(), String>;
+    /// Supervisor-pinned runtime PID, checked by `SocketConnection::connect`.
+    fn runtime_pid(&self) -> Option<u32> {
+        None
+    }
 }
 
 fn valid_size(n: usize) -> io::Result<()> {
@@ -362,6 +366,68 @@ fn runtime_uid(stream: &UnixStream) -> io::Result<u32> {
     }
 }
 
+/// PID of the process that owns the other end, from the kernel.
+#[cfg(unix)]
+fn peer_pid(stream: &UnixStream) -> io::Result<u32> {
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    ))]
+    {
+        use std::os::fd::AsRawFd;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let (level, name, mut value) = (
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            libc::ucred {
+                pid: 0,
+                uid: 0,
+                gid: 0,
+            },
+        );
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let (level, name, mut value) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0 as libc::pid_t);
+        let size = std::mem::size_of_val(&value) as libc::socklen_t;
+        let mut len = size;
+        // SAFETY: value is live writable storage of exactly len bytes.
+        let rc = unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                level,
+                name,
+                (&raw mut value).cast(),
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let pid = value.pid;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let pid = value;
+        u32::try_from(pid)
+            .ok()
+            .filter(|pid| len == size && *pid != 0)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad peer pid"))
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    )))]
+    {
+        let _ = stream;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "peer pid unavailable",
+        ))
+    }
+}
+
 #[cfg(unix)]
 impl<P: ControlPeer> SocketConnection<P> {
     /// The supervisor-configured runtime UID is not inferred from hello. Core
@@ -372,11 +438,17 @@ impl<P: ControlPeer> SocketConnection<P> {
         mut peer: P,
         now: u64,
     ) -> Result<Self, String> {
+        let runtime_pid = peer.runtime_pid();
         let result = (|| {
             private_socket(path)?;
             let stream = UnixStream::connect(path).map_err(|e| e.to_string())?;
             if runtime_uid(&stream).map_err(|e| e.to_string())? != configured_runtime_uid {
                 return Err("unauthenticated: runtime UID mismatch".into());
+            }
+            if let Some(pid) = runtime_pid
+                && peer_pid(&stream).map_err(|e| e.to_string())? != pid
+            {
+                return Err("unauthenticated: runtime PID mismatch".into());
             }
             // Recheck filesystem permissions after connect as defense in depth.
             // Same-UID hostile processes are explicitly outside this boundary.

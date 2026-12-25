@@ -473,6 +473,8 @@ impl SpeechState {
     /// Normalize one native observation. Pure bookkeeping; the core applies delivery gating.
     pub fn normalize(&mut self, n: Native) -> Normalized {
         match n {
+            // Delivered by the core before speech normalization.
+            Native::Extension { .. } => self.discard("not a speech observation"),
             Native::SpeechStart {
                 utterance,
                 position_ms,

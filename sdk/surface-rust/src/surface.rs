@@ -15,7 +15,7 @@
 
 use crate::backend::{ActionRequest, Backend, BackendHealth, KillFence, Native, Sink, SinkItem};
 use crate::catalog::{
-    Catalog, Direction, UNQUALIFIED, catalog, required_resources, rule_key, schema_uri,
+    Catalog, Direction, LinkCatalog, UNQUALIFIED, catalog, required_resources, rule_key, schema_uri,
 };
 use crate::config::{Config, GrantSpec, check_grants_catalog};
 use crate::error::{ApiError, Code};
@@ -23,6 +23,7 @@ use crate::ids::random_id;
 use crate::speech::{Normalized, SpeechState};
 use crate::store::{EntryState, RETENTION_US, Store, StoreError, WallClock, latch};
 use crate::transport::{ControlPeer, MAX_FRAME};
+use coglet_extension_catalog::ContractProfile;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -41,14 +42,49 @@ pub struct Advertisement {
     pub withheld: Vec<(String, &'static str)>,
 }
 
-fn advertise(cat: &Catalog, backend: &dyn Backend) -> Advertisement {
+fn advertise(cat: LinkCatalog<'_>, backend: &dyn Backend, sole_owner: bool) -> Advertisement {
     let declared = backend.operations();
     let mut adv = Advertisement::default();
     let session_ok =
         declared.contains("speech.session_open") && !backend.session_routes().is_empty();
     let mut by_entry: BTreeMap<String, [Vec<String>; 3]> = BTreeMap::new();
+    // Per advertised operation: schema URI and the resources it makes exclusive.
+    let mut bound: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
     for name in &declared {
-        let Some(op) = cat.op(name) else {
+        if let Some((extension, direction)) = cat.extension_op(name) {
+            let (slot, wire) = match direction {
+                Direction::Event => (0, "event"),
+                Direction::Read => (1, "read"),
+                _ => (2, "action"),
+            };
+            // Extension operations are single-owner; the runtime refuses them
+            // on a link bound to more than one coglet.
+            if !sole_owner {
+                adv.withheld
+                    .push((name.clone(), "extension needs exactly one bound coglet"));
+                continue;
+            }
+            // `Sink::complete` carries no result, so the outcome result is `{}`.
+            if direction == Direction::Action
+                && extension.check(name, wire, true, &json!({})).is_err()
+            {
+                adv.withheld
+                    .push((name.clone(), "action output needs a result"));
+                continue;
+            }
+            let Ok((entry, uri)) = extension.binding(name, wire) else {
+                adv.withheld
+                    .push((name.clone(), "invalid extension binding"));
+                continue;
+            };
+            let resources = extension.resources(name);
+            let resources = resources.iter().map(|r| (*r).to_owned()).collect();
+            bound.insert(name.clone(), (uri, resources));
+            by_entry.entry(entry).or_default()[slot].push(name.clone());
+            adv.operations.insert(name.clone());
+            continue;
+        }
+        let Some(op) = cat.core.op(name) else {
             adv.withheld
                 .push((name.clone(), "not in the pinned catalog"));
             continue;
@@ -81,6 +117,16 @@ fn advertise(cat: &Catalog, backend: &dyn Backend) -> Advertisement {
             Direction::Read => 1,
             _ => 2,
         };
+        let (rule, resources) = if op.direction == Direction::Read {
+            (op.output.as_deref().unwrap_or(&op.input), Vec::new())
+        } else {
+            let resources = required_resources(name);
+            (
+                op.input.as_str(),
+                resources.iter().map(|s| (*s).to_owned()).collect(),
+            )
+        };
+        bound.insert(name.clone(), (schema_uri(rule), resources));
         by_entry.entry(entry.clone()).or_default()[slot].push(name.clone());
         if op.direction == Direction::FixtureEventAction {
             by_entry.entry(entry.clone()).or_default()[0].push(name.clone());
@@ -91,16 +137,9 @@ fn advertise(cat: &Catalog, backend: &dyn Backend) -> Advertisement {
         let mut exclusive = BTreeSet::new();
         let mut schemas = serde_json::Map::new();
         for n in events.iter().chain(&reads).chain(&actions) {
-            let op = cat.op(n).expect("checked above");
-            let rule = if op.direction == Direction::Read {
-                op.output.as_deref().unwrap_or(&op.input)
-            } else {
-                &op.input
-            };
-            schemas.insert(n.clone(), json!(schema_uri(rule)));
-            if op.direction != Direction::Read {
-                exclusive.extend(required_resources(n).iter().map(|s| (*s).to_owned()));
-            }
+            let (uri, resources) = &bound[n];
+            schemas.insert(n.clone(), json!(uri));
+            exclusive.extend(resources.iter().cloned());
         }
         adv.resources.extend(exclusive.iter().cloned());
         adv.entries.push(json!({
@@ -213,6 +252,10 @@ pub struct Surface {
     logical: u64,
     diag: Diagnostics,
     session_mode: Option<String>,
+    /// Negotiated wire minor; `Surface01` until `hello_reply`.
+    wire: ContractProfile,
+    /// A 0.2 offer was answered with 0.1: extension operations are withheld.
+    downgraded: bool,
 }
 
 fn st<'a>(j: &'a Json, k: &str) -> &'a str {
@@ -261,7 +304,14 @@ impl Surface {
         cat: &'static Catalog,
     ) -> Result<Self, String> {
         cfg.validate_catalog(cat)?;
-        let adv = advertise(cat, backend.as_ref());
+        let adv = advertise(
+            LinkCatalog {
+                core: cat,
+                extension: cfg.extension_catalog.as_ref(),
+            },
+            backend.as_ref(),
+            cfg.bound_coglets.len() == 1,
+        );
         let store = Store::open_with_clock(state_dir, &cfg.surface, wall).map_err(serr)?;
         let kill = KillSwitch(Arc::new(KillInner {
             latched: Arc::new(AtomicBool::new(store.latched())),
@@ -283,8 +333,9 @@ impl Surface {
                 continue;
             }
             // Restore closed stream/session tombstones so IDs stay unusable after restart.
+            // 0.2 is a superset: it reads envelopes retained from either minor.
             let msg = coglet_types::decode_typed::<Json>(
-                &rule_key("surface:surface-message"),
+                ContractProfile::Surface02.rule(&rule_key("surface:surface-message")),
                 &e.envelope,
             )
             .map_err(|x| format!("internal: ledger envelope undecodable: {x}"))?;
@@ -325,10 +376,12 @@ impl Surface {
             pending: BTreeMap::new(),
             diag: Diagnostics::default(),
             session_mode,
+            wire: ContractProfile::Surface01,
+            downgraded: false,
         };
         // Fail early on configs that cannot yield a valid snapshot after restriction.
         let (eff, _) = me.restrict(&me.operator_grants.clone(), None);
-        check_grants_catalog(&eff, None, &me.cfg.bound_coglets, me.cat).map_err(|e| e.message)?;
+        me.check_specs(&eff, None).map_err(|e| e.message)?;
         Ok(me)
     }
 
@@ -387,7 +440,7 @@ impl Surface {
         specs: Vec<GrantSpec>,
     ) -> Result<Vec<Vec<u8>>, ApiError> {
         self.check_clock(now).map_err(ApiError::internal)?;
-        check_grants_catalog(&specs, Some(now), &self.cfg.bound_coglets, self.cat)?;
+        self.check_specs(&specs, Some(now))?;
         let mut out = Vec::new();
         self.operator_grants = specs;
         if self.phase == Phase::Active {
@@ -425,6 +478,50 @@ impl Surface {
 
     // ------------------------------------------------------------ helpers
 
+    fn check_specs(&self, specs: &[GrantSpec], now: Option<u64>) -> Result<(), ApiError> {
+        check_grants_catalog(
+            specs,
+            now,
+            &self.cfg.bound_coglets,
+            self.cat,
+            self.cfg.ceiling(),
+            self.cfg.extension_catalog.as_ref(),
+        )
+    }
+
+    /// The operations this link may use.
+    fn link(&self) -> LinkCatalog<'_> {
+        LinkCatalog {
+            core: self.cat,
+            extension: self
+                .cfg
+                .extension_catalog
+                .as_ref()
+                .filter(|_| !self.downgraded),
+        }
+    }
+
+    fn select_wire(&mut self, wire: ContractProfile) {
+        self.wire = wire;
+        self.downgraded = self.cfg.ceiling() == ContractProfile::Surface02
+            && wire == ContractProfile::Surface01
+            && self.phase != Phase::AwaitReply;
+    }
+
+    fn readvertise(&mut self) {
+        self.adv = advertise(
+            self.link(),
+            self.backend.as_ref(),
+            self.cfg.bound_coglets.len() == 1,
+        );
+    }
+
+    fn message_rule(&self) -> String {
+        self.wire
+            .rule(&rule_key("surface:surface-message"))
+            .to_owned()
+    }
+
     fn check_persistence(&self) -> Result<(), String> {
         if self.kill.0.persist_failed.load(Ordering::SeqCst) {
             Err("unavailable: kill latch persistence failed; stopped, repair storage and reopen before operator reset".into())
@@ -443,7 +540,7 @@ impl Surface {
     }
 
     fn enc(&self, msg: &Json) -> Result<Vec<u8>, String> {
-        let bytes = crate::codec::encode(&rule_key("surface:surface-message"), msg)
+        let bytes = crate::codec::encode(&self.message_rule(), msg)
             .map_err(|e| format!("internal: outbound message invalid: {e}"))?;
         if bytes.is_empty() || bytes.len() > MAX_FRAME {
             return Err("resource_exhausted: outbound frame exceeds 1 MiB".into());
@@ -655,7 +752,7 @@ impl Surface {
                 json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "error": e.to_json()})
             };
             if ok {
-                self.cat
+                self.link()
                     .validate_output(&p.op, &json!({}))
                     .map_err(|e| format!("internal: {e}"))?;
             }
@@ -714,15 +811,15 @@ impl Surface {
             .iter()
             .find(|g| g.coglet == coglet && g.expires > now && g.operations.iter().any(|o| o == op))
             .ok_or_else(|| ApiError::denied("operation not granted to coglet"))?;
-        match self.cat.op(op) {
-            Some(o)
-                if matches!(
-                    o.direction,
-                    Direction::Action | Direction::FixtureEventAction
-                ) => {}
-            _ => return Err(ApiError::invalid("operation is not an action")),
+        let link = self.link();
+        if !matches!(
+            link.direction(op),
+            Some(Direction::Action | Direction::FixtureEventAction)
+        ) {
+            return Err(ApiError::invalid("operation is not an action"));
         }
-        if let Some(r) = required_resources(op)
+        if let Some(r) = link
+            .resources(op)
             .iter()
             .find(|r| !grant.resources.iter().any(|x| x == *r))
         {
@@ -730,8 +827,7 @@ impl Surface {
                 "resource {r} not owned by coglet"
             )));
         }
-        self.cat
-            .validate_input(op, args)
+        link.validate_input(op, args)
             .map_err(|e| ApiError::invalid(format!("arguments rejected: {e}")))?;
         if now >= deadline {
             return Err(ApiError::new(
@@ -776,6 +872,22 @@ impl Surface {
                 id,
                 corr,
                 Some(&ApiError::denied("coglet is not bound to this surface")),
+            ));
+            return Ok(());
+        }
+        // A downgraded link neither runs nor replays an extension action; the
+        // ledger entry stays for a later 0.2 link.
+        let full = LinkCatalog {
+            core: self.cat,
+            extension: self.cfg.extension_catalog.as_ref(),
+        };
+        if self.downgraded && full.extension_op(op).is_some() {
+            out.push(Self::accept_msg(
+                id,
+                corr,
+                Some(&ApiError::denied(
+                    "extension unavailable at negotiated 0.1",
+                )),
             ));
             return Ok(());
         }
@@ -890,17 +1002,22 @@ impl Surface {
             if un(body, "grant_epoch") != self.grants.epoch {
                 return Err(ApiError::denied("stale or unknown grant epoch"));
             }
-            if !self.grants.entries.iter().any(|g| {
+            let link = self.link();
+            let need = link.resources(op);
+            let Some(grant) = self.grants.entries.iter().find(|g| {
                 g.coglet == coglet && g.expires > now && g.operations.iter().any(|o| o == op)
-            }) {
+            }) else {
                 return Err(ApiError::denied("operation not granted to coglet"));
+            };
+            if link.direction(op) != Some(Direction::Read) {
+                return Err(ApiError::invalid("operation is not a read"));
             }
-            match self.cat.op(op) {
-                Some(o) if o.direction == Direction::Read => {}
-                _ => return Err(ApiError::invalid("operation is not a read")),
+            if link.extension_op(op).is_some()
+                && !need.iter().all(|r| grant.resources.iter().any(|x| x == r))
+            {
+                return Err(ApiError::denied("resource not owned by coglet"));
             }
-            self.cat
-                .validate_input(op, args)
+            link.validate_input(op, args)
                 .map_err(|e| ApiError::invalid(format!("arguments rejected: {e}")))?;
             let deadline = un(body, "deadline");
             if now >= deadline {
@@ -913,8 +1030,7 @@ impl Surface {
                 return Err(ApiError::invalid("deadline more than 60 s ahead"));
             }
             let snap = self.backend.read(op, args, now)?;
-            self.cat
-                .validate_output(op, &snap.value)
+            link.validate_output(op, &snap.value)
                 .map_err(|e| ApiError::internal(format!("backend read violates schema: {e}")))?;
             Ok(snap)
         })();
@@ -959,16 +1075,25 @@ impl Surface {
         owner: Option<&str>,
         out: &mut Vec<Json>,
     ) -> Result<(), String> {
-        let need = required_resources(kind);
+        let link = self.link();
+        let Ok(selected) = link.validate_event(kind, &payload) else {
+            self.diag.events_suppressed += 1;
+            return Ok(());
+        };
+        let mut need = link.resources(kind);
+        if let Some(read) = selected {
+            need.extend(link.resources(read));
+        }
         let has_recipient = self.phase == Phase::Active
             && !self.kill.is_latched()
             && self.grants.entries.iter().any(|g| {
                 owner.is_none_or(|o| o == g.coglet)
                     && g.expires > now
                     && g.operations.iter().any(|o| o == kind)
+                    && selected.is_none_or(|read| g.operations.iter().any(|o| o == read))
                     && need.iter().all(|r| g.resources.iter().any(|x| x == r))
             });
-        if !has_recipient || self.cat.validate_input(kind, &payload).is_err() {
+        if !has_recipient {
             self.diag.events_suppressed += 1;
             return Ok(());
         }
@@ -1131,6 +1256,20 @@ impl Surface {
                     owner,
                     session,
                 } => {
+                    if let Native::Extension { kind, payload } = observation {
+                        // Not tied to mic capture: the grant check in
+                        // `deliver` is the authority.
+                        let declared = self
+                            .link()
+                            .extension_op(&kind)
+                            .is_some_and(|(_, d)| d == Direction::Event);
+                        if declared {
+                            self.deliver(now, &kind, payload, owner.as_deref(), out)?;
+                        } else {
+                            self.diag.native_discarded += 1;
+                        }
+                        continue;
+                    }
                     let authorized = owner.as_ref().is_some_and(|o| {
                         self.grants
                             .entries
@@ -1184,6 +1323,7 @@ impl Surface {
 
     fn negotiate(&mut self, now: u64, out: &mut Vec<Json>) -> Result<(), String> {
         self.phase = Phase::Active;
+        self.readvertise();
         self.kill_applied = false;
         self.last_health = now;
         out.push(json!({"type": "capabilities", "body": {
@@ -1218,6 +1358,8 @@ impl ControlPeer for Surface {
             return Err(serr(e));
         }
         self.phase = Phase::AwaitReply;
+        self.select_wire(ContractProfile::Surface01);
+        self.readvertise();
         self.last_rx = self.now;
         self.grants.entries.clear();
         self.refresh_sink();
@@ -1237,7 +1379,8 @@ impl ControlPeer for Surface {
         if bytes.is_empty() || bytes.len() > MAX_FRAME {
             return Err("invalid_argument: frame size".into());
         }
-        let msg: Json = coglet_types::decode_typed(&rule_key("surface:surface-message"), bytes)
+        // `hello_reply` and `error` are identical in both minors.
+        let msg: Json = coglet_types::decode_typed(&self.message_rule(), bytes)
             .map_err(|e| format!("invalid_argument: {e}"))?;
         let (ty, body) = (st(&msg, "type"), &msg["body"]);
         let mut out = Vec::new();
@@ -1250,6 +1393,14 @@ impl ControlPeer for Surface {
                 if !self.cfg.versions.iter().any(|x| x == v) {
                     return Err("unsupported_version: selection not in offer".into());
                 }
+                let wire = if v == "0.2" {
+                    ContractProfile::Surface02
+                } else {
+                    ContractProfile::Surface01
+                };
+                // Leave AwaitReply first so a 0.1 answer counts as a downgrade.
+                self.phase = Phase::Active;
+                self.select_wire(wire);
                 self.negotiate(now, &mut out)?;
             }
             (Phase::AwaitReply, "error") | (Phase::Active, "error") => {
@@ -1286,6 +1437,10 @@ impl ControlPeer for Surface {
         let mut out = Vec::new();
         self.service(now, &mut out)?;
         self.encode_all(out)
+    }
+
+    fn runtime_pid(&self) -> Option<u32> {
+        self.cfg.runtime_pid
     }
 
     fn disconnect(&mut self, now: u64) -> Result<(), String> {

@@ -115,6 +115,12 @@ pub enum Native {
     SessionEnded {
         session: String,
     },
+    /// Event declared by the pinned extension catalog. The core delivers it only
+    /// on a 0.2 link, to a coglet granted the operation, after schema checks.
+    Extension {
+        kind: String,
+        payload: Json,
+    },
 }
 
 #[derive(Debug)]

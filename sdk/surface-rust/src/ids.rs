@@ -33,6 +33,12 @@ pub fn is_capability_name(s: &str) -> bool {
     matches!((it.next(), it.next(), it.next()), (Some(a), Some(b), None) if is_component(a) && is_component(b))
 }
 
+/// Surface 0.2 `s02-capability-name` (`spec/messages/surface02.cddl`): the 0.1
+/// grammar, plus exactly `softmax.app.<component>`.
+pub fn is_capability_name_s02(s: &str) -> bool {
+    is_capability_name(s) || s.strip_prefix("softmax.app.").is_some_and(is_component)
+}
+
 /// Fresh collision-resistant 128-bit id from the OS CSPRNG.
 ///
 /// Uses the `getrandom` crate (Linux `getrandom(2)`, Darwin `getentropy(2)`),
@@ -88,6 +94,20 @@ mod tests {
         assert!(!is_capability_name("speech.stop.x"));
         assert!(!is_capability_name("Speech.stop"));
         assert!(!is_capability_name("speech."));
+        assert!(is_capability_name_s02("speech.stop"));
+        assert!(is_capability_name_s02("softmax.app.view_changed"));
+        assert!(!is_capability_name("softmax.app.view_changed"));
+        for bad in [
+            "softmax.app.",
+            "softmax.app.view.changed",
+            "softmax.other.x",
+            "other.app.x",
+            "softmax.app.View",
+            "speech.stop.x",
+        ] {
+            assert!(!is_capability_name_s02(bad), "{bad}");
+        }
+        assert!(!is_capability_name_s02(&format!("softmax.app.{}", "a".repeat(33))));
         assert_eq!(unhex(&hex(b"\x00\xffz")).unwrap(), b"\x00\xffz");
         assert!(unhex("abc").is_none());
     }
