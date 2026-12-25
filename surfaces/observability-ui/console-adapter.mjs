@@ -112,7 +112,7 @@ export function consoleToSnapshot(raw, opts = {}) {
     if (typeof t.coglet !== 'string' || !COGLET.test(t.coglet) || seen.has(t.coglet)) throw new Error('Invalid target identity');
     if (typeof t.device !== 'string' || !ID64.test(t.device) || typeof t.connected !== 'boolean') throw new Error('Invalid target binding');
     seen.add(t.coglet);
-    const node = targetNode(t);
+    const node = targetNode(t, raw.published_at * 1000);
     let dev = devices.get(t.device);
     if (!dev) {
       dev = {
