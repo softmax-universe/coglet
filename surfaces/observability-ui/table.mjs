@@ -258,7 +258,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     drawMenu();
   }
 
-  function sortBy(key, down) { view.sort = key; view.down = down; arrange(); }
+  function sortBy(key, down) {
+    view.sort = key; view.down = down;
+    keep(CHOSEN_SORT, `${key} ${down ? 'down' : 'up'}`);
+    arrange();
+  }
   function drawShape() {
     treeBtn.setAttribute('aria-pressed', String(view.tree));
     listBtn.setAttribute('aria-pressed', String(!view.tree));
