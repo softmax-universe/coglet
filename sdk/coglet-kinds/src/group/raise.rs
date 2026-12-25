@@ -41,6 +41,9 @@ impl Raised {
     pub(super) fn bytes(&self) -> usize {
         super::bytes(&self.body) + self.answer.as_ref().map_or(0, super::bytes)
     }
+    fn is_about_a_request(&self) -> bool {
+        matches!(self.source, Source::Below { job: Some(_), .. })
+    }
     fn is_open(&self) -> bool {
         self.answer.is_none()
     }
@@ -220,7 +223,10 @@ impl<P: Policy> Group<P> {
                     return;
                 };
                 if what == Do::GiveUp {
-                    return member.left = true;
+                    member.left = true;
+                    // Nobody starts a member that was given up.
+                    member.rests = member.status == Status::GivenUp;
+                    return;
                 }
                 member.failures.clear();
                 member.replacements.clear();
@@ -284,8 +290,10 @@ impl<P: Policy> Group<P> {
             .map(|(name, m)| (name, (m.path.clone(), m.reason.clone())))
             .collect();
         let ours = |path: &String, coglet: &String| {
+            let mut guarded = state.guarded.values();
             let mut members = state.members.values();
-            self.config.guards.contains(path) || members.any(|m| m.coglet == *coglet)
+            members.any(|m| m.coglet == *coglet)
+                || (guarded.any(|m| m.coglet == *coglet) && self.config.guards.contains(path))
         };
         let over = |r: &Raised| match &r.source {
             Source::Own { name } => !lost.contains_key(name),
@@ -322,7 +330,8 @@ impl<P: Policy> Group<P> {
             raised.sent = Some((to.clone(), cx.now));
             let mut body = raised.body.clone();
             body["id"] = id.as_str().into();
-            if body["caller"] == to.as_str() {
+            // What a coglet below says of others is not taken for a job of `to`.
+            if raised.is_about_a_request() && body["caller"] == to.as_str() {
                 body.as_object_mut().expect("read above").remove("caller");
             }
             cx.send(to, "exception.raised", body);
