@@ -605,6 +605,7 @@ final class ShellModel: ObservableObject {
         if states.contains(.connected) { return .connected }
         return states.contains(.waitingForExtension) ? .waitingForExtension : .off
     }
+    var browserServiceCreated: Bool { browserServiceStorage != nil }
     var browserBridgeActive: Bool { browserBridgeState == .connected }
     var browserBridgeStatusLabel: String {
         switch browserBridgeState {
