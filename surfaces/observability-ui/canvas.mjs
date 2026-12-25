@@ -7,7 +7,7 @@
  */
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
-import { STREAM_COLORS, belongsTo, edgeMatchesSelection, fmtRate } from './model.mjs';
+import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken } from './model.mjs';
 import { resizeEdge } from './panel.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -27,7 +27,6 @@ const statusDotColor = (s) => ({
   error: 'var(--exc-red)', degraded: 'var(--exc-red)', faulted: 'var(--exc-red)', idle: 'var(--cyan)',
 }[s] || 'var(--muted)');
 const needsAttention = (s) => s === 'attention' || s === 'paused';
-const isBroken = (s) => s === 'error' || s === 'degraded' || s === 'faulted';
 // Stopped is a hollow ring so it differs from unknown by shape, not only colour.
 const statusDotPaint = (s) => (s === 'stopped'
   ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
@@ -533,12 +532,13 @@ export function createCanvas(rootEl, instId, callbacks) {
     const labelsLayer = sEl('g');
     worldRoot.append(nodesLayer, wiresLayer, labelsLayer);
 
+    const failed = failedInside(model), failedText = id => `${failed.get(id)} failed inside`;
     const bindBox = (g, n) => {
       g.classList.add('node-box', 'obs-selectable');
       g.dataset.nodeId = n.id;
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
-      g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}`);
+      g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}${failed.has(n.id) ? `, ${failedText(n.id)}` : ''}`);
       refs.nodeGroups.set(n.id, g);
       g.addEventListener('keydown', e => {
         if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -570,11 +570,13 @@ export function createCanvas(rootEl, instId, callbacks) {
       const fill = isRoot ? 'var(--plate-root)' : n.kind === 'group' ? 'var(--plate-group)'
         : n.kind === 'external' || n.kind === 'substrate' ? 'var(--plate-ext)'
         : n.depth >= 4 ? 'var(--plate-sub)' : 'var(--plate-cog)';
-      const stroke = needsAttention(n.status) ? 'var(--card-stroke-attn)' : isBroken(n.status) ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
+      // A failure inside outranks the card's own amber border; its dot keeps its own status.
+      const amber = needsAttention(n.status) && !failed.has(n.id);
+      const stroke = amber ? 'var(--card-stroke-attn)' : isBroken(n.status) || failed.has(n.id) ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
       const frame = sEl('rect', {
         class: 'frame', width: n.w, height: n.h, rx: isRoot ? 10 : n.depth >= 4 ? 4 : 7,
         fill, stroke, 'stroke-width': isRoot ? 1.4 : 1.1,
-        ...(needsAttention(n.status) ? { 'stroke-dasharray': '6 4' } : {}),
+        ...(amber ? { 'stroke-dasharray': '6 4' } : {}),
       });
       g.append(frame);
       /** One line of card text, at most `max` units wide. */
@@ -677,6 +679,12 @@ export function createCanvas(rootEl, instId, callbacks) {
     for (const id of model.externals) drawNode(id, nodesLayer);
     for (const id of model.substrates) drawNode(id, nodesLayer);
     fitCardTexts(texts); // now that the cards are in the document and can be measured
+    for (const id of failed.keys()) {
+      const frame = refs.nodeGroups.get(id).firstChild; // its tooltip may hold cut texts already
+      let tip = frame.firstChild;
+      if (!tip) frame.append(tip = sEl('title'));
+      tip.textContent = [tip.textContent, failedText(id)].filter(Boolean).join('\n');
+    }
 
     // Draw typed wires
     for (const edge of model.edges) {
