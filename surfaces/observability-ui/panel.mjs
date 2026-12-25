@@ -899,7 +899,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       body.append(listSection(`Connected Peers (${peers.size})`, [...peers.keys()].filter(pid => model.nodes.has(pid)).map(pid => [
         buttonEl({ class: 'peer-open', 'data-open-peer': pid, 'data-focus': `open:${pid}`, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
         buttonEl({ class: 'btn-outline', 'data-add-peer': pid, 'data-focus': `add:${pid}`, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
-      ])));
+        wireLines(peers.get(pid)),
+      ]), ' connected-peers'));
     }
   }
 
