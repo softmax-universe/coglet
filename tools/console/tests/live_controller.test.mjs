@@ -335,6 +335,7 @@ test('a focused map node keeps focus, in the same view, across polls', async () 
   const h = await live();
   const old = h.nodeGroup(COGLET);
   old.focus();
+  const view = viewOf(old);
   for (let i = 0; i < 2; i++) await nextPoll(h);
   const now = document.activeElement;
   assert.notEqual(now, old, 'the node was redrawn');
