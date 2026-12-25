@@ -547,3 +547,90 @@ test('interactive graph: hover reports the point, null gap hides crosshair, leav
   assert.equal(cross.getAttribute('display'), 'none');
   assert.equal(rVal.textContent, '10');
 });
+
+// ---- Failed inside ----------------------------------------------------------
+
+const { normalizeSnapshot } = await import('../model.mjs');
+
+/** A panel over a real model: the root holds `children`, and the root is what is selected. */
+function failedPanel(children) {
+  const h = makePanel([]);
+  const model = normalizeSnapshot({ scope: 'test', root: { id: 'top', label: 'Top', status: 'healthy', children } });
+  const select = (...ids) => h.panel.render(model, new Set(ids.length ? ids : ['top']));
+  const section = () => h.root.querySelector('.failed-inside');
+  const entries = () => section().querySelectorAll('button')
+    .map(b => b.children.filter(c => c.localName === 'span').map(c => c.textContent));
+  return { ...h, model, select, section, entries };
+}
+const child = (id, status, over = {}) => ({ id, label: id, status, ...over });
+
+test('Failed inside lists every failed descendant with its address and reported reason', () => {
+  const h = failedPanel([
+    child('group', 'healthy', { children: [
+      child('a', 'error', { note: 'exit 1', subtitle: 'stopped' }),
+      child('b', 'faulted', { subtitle: 'lost its lease' }),
+    ] }),
+    child('c', 'degraded'),
+    child('d', 'healthy', { note: 'fine' }),
+  ]);
+  h.select();
+  assert.equal(h.section().querySelector('h3').textContent, 'Failed inside (3)');
+  assert.deepEqual(h.entries(), [
+    ['Top.group.a', 'exit 1'], ['Top.group.b', 'lost its lease'], ['Top.c'],
+  ]);
+  assert.equal(h.root.querySelector('.sp-body').children[0], h.section());
+  assert.equal(h.section().querySelector('.obs-empty'), null);
+  h.section().querySelectorAll('button')[1].click();
+  assert.deepEqual(h.calls.focus, ['b']);
+});
+
+test('Failed inside is absent with nothing failed below, on a multi-selection and on other tabs', () => {
+  const h = failedPanel([child('a', 'error'), child('b', 'healthy')]);
+  h.select('a'); // its own failure is not inside it
+  assert.equal(h.section(), null);
+  h.select('b');
+  assert.equal(h.section(), null);
+  h.select('top', 'b');
+  assert.equal(h.section(), null);
+  h.select();
+  assert.ok(h.section());
+  h.root.querySelectorAll('button').find(b => b.dataset.tab === 'patches').click();
+  assert.equal(h.section(), null);
+});
+
+test('a long Failed inside list is capped and says how many more there are', () => {
+  const h = failedPanel(Array.from({ length: 11 }, (_, i) => child(`n${i}`, 'error')));
+  h.select();
+  assert.equal(h.entries().length, 8);
+  assert.equal(h.section().querySelector('h3').textContent, 'Failed inside (11)');
+  assert.equal(h.section().querySelector('.obs-empty').textContent, '3 more not listed');
+  h.model.nodes.get('n10').status = 'healthy'; // one that is not listed
+  h.select();
+  assert.equal(h.section().querySelector('.obs-empty').textContent, '2 more not listed');
+});
+
+test('Failed inside follows a descendant\'s status and reason, and unchanged updates leave it alone', () => {
+  const h = failedPanel([child('group', 'healthy', { children: [child('a', 'healthy', { subtitle: 'idle' })] })]);
+  const a = h.model.nodes.get('a');
+  h.select();
+  assert.equal(h.section(), null);
+  a.status = 'error';
+  h.select();
+  assert.deepEqual(h.entries(), [['Top.group.a', 'idle']]);
+  const drawn = h.section();
+  h.select();
+  assert.equal(h.section(), drawn);
+  a.status = 'faulted';
+  h.select();
+  assert.notEqual(h.section(), drawn);
+  a.note = 'out of memory';
+  h.select();
+  assert.deepEqual(h.entries(), [['Top.group.a', 'out of memory']]);
+  a.note = null;
+  a.subtitle = 'restarting';
+  h.select();
+  assert.deepEqual(h.entries(), [['Top.group.a', 'restarting']]);
+  a.status = 'healthy';
+  h.select();
+  assert.equal(h.section(), null);
+});
