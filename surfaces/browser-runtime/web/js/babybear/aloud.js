@@ -10,7 +10,7 @@ const ASK_AGAIN = 600_000, REST = 120_000;
 const MOST = 400, MOST_FIRST = 120;
 /** Pieces of one text that are asked for at once, with the one that is heard. */
 const AHEAD = 2;
-/** Milliseconds that the sound may take to begin, and to go on. It begins within half a
+/** Milliseconds of silence until the sound has to begin, and to go on. It begins within half a
  *  second as a rule, and whoever waits hears nothing until the browser's voice takes over. */
 const BEGINS = 3000, PATIENCE = 5000;
 /** Seconds of sound that are put into one buffer at least, and what the first one waits. */
@@ -25,8 +25,10 @@ let context, refused, users = 0; // `refused` is a rate at which none may start 
 
 /** Asks Cogora whether it speaks for this person. Until then it does not. */
 export async function offer() {
+  if (resting) return;
   due = performance.now() + ASK_AGAIN;
   const answer = await fetch(SPEAK, { credentials: "include" }).catch(() => {});
+  if (resting) return; // It failed meanwhile, and that counts more.
   if (!answer || answer.status >= 500) due = performance.now() + REST;
   else offered = answer.status === 204 && "AudioContext" in globalThis;
 }
@@ -151,9 +153,11 @@ export function utter({ heard, fails }) {
     if (--users === 0) context?.suspend();
   };
   /** When all of it was heard. A sound that the browser holds never ends. */
-  const end = () => last && Promise.race([last.ended, wait(1000 * Math.max(0, next - context.currentTime) + 3000)]);
+  const end = () => last && Promise.race([last.ended, wait(left() + 3000)]);
+  /** Milliseconds of sound that are still to be heard. */
+  const left = () => 1000 * Math.max(0, next - (context?.currentTime ?? 0));
   async function ask(words) {
-    const response = await Promise.race([post(SPEAK, { text: words }, gone.signal), late(BEGINS)]);
+    const response = await post(SPEAK, { text: words }, gone.signal);
     if (!response.ok) throw Object.assign(new Error(`Cogora answered ${response.status}`), { status: response.status });
     return response;
   }
@@ -193,7 +197,7 @@ export function utter({ heard, fails }) {
     let bytes = new Uint8Array();
     for (let done = false; !done;) {
       let value;
-      ({ done, value } = await Promise.race([sound.read(), late(PATIENCE)]));
+      ({ done, value } = await Promise.race([sound.read(), late(left() + PATIENCE)]));
       if (over) return;
       if (value) {
         const both = new Uint8Array(bytes.length + value.length);
@@ -212,7 +216,7 @@ export function utter({ heard, fails }) {
         while (!parts.length && !over && !(whole && taken >= text.length)) await new Promise((resolve) => { news = resolve; });
         if (over) return;
         if (!parts.length) break;
-        await play(await parts[0].sound);
+        await play(await Promise.race([parts[0].sound, late(left() + BEGINS)]));
         if (over) return;
         parts.shift();
         take();

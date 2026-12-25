@@ -313,7 +313,7 @@ class Babybear extends HTMLElement {
       hold = undefined;
       clearTimeout(timer);
       if (!listening || this.#listening !== listening) return;
-      if (listening.cancel() && !slipped) this.#bubble.textContent = `I stopped listening, because ${why}.`;
+      if (listening.cancel() && !slipped && this.#meanwhile === undefined) this.#bubble.textContent = `I stopped listening, because ${why}.`;
     };
     addEventListener("keydown", (event) => {
       if (event.key !== "Alt" || event.ctrlKey || event.metaKey || event.shiftKey) {
