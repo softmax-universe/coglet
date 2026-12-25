@@ -34,7 +34,17 @@ pub struct Tty(Mutex<()>);
 
 impl Approver for Tty {
     fn approve(&self, r: &Request, expired: &dyn Fn() -> bool) -> bool {
-        let _one_at_a_time = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        // Waiting behind another prompt still honours this request's expiry.
+        let _one_at_a_time = loop {
+            match self.0.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) if expired() => return false,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        };
         let (Ok(mut tty), Ok(id)) = (
             std::fs::OpenOptions::new()
                 .read(true)
