@@ -148,12 +148,12 @@ impl SurfaceSession {
             .lock()
             .map_err(|_| "runtime service poisoned")?
             .catalog
-            .echo_fixture
+            .is_echo_fixture()
         {
             return Err("echo fixture requires an explicitly trusted fixture service".into());
         }
         let mut session = Self::with_service(binding, service)?;
-        std::sync::Arc::make_mut(&mut session.catalog).echo_fixture = true;
+        std::sync::Arc::make_mut(&mut session.catalog).set_echo_fixture(true);
         Ok(session)
     }
     /// A live endpoint's epoch high-water mark belongs to the durable runtime,
@@ -231,7 +231,7 @@ impl SurfaceSession {
             session.epoch = guard.surface_epoch(session.surface());
         }
         // A normal adapter constructor must not inherit fixture admission.
-        std::sync::Arc::make_mut(&mut session.catalog).echo_fixture = false;
+        std::sync::Arc::make_mut(&mut session.catalog).set_echo_fixture(false);
         session.service = Some(service);
         Ok(session)
     }

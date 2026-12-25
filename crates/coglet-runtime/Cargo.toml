@@ -42,6 +42,7 @@ coglet-engine = { path = "../coglet-engine", optional = true }
 coglet-engine-wamr = { path = "../coglet-engine-wamr", optional = true }
 coglet-engine-wasmtime = { path = "../coglet-engine-wasmtime", optional = true }
 coglet-fs = { path = "../coglet-fs" }
+coglet-extension-catalog = { path = "../coglet-extension-catalog" }
 coglet-wasi = { path = "../coglet-wasi", optional = true }
 libc = "0.2"
 coglet-types = { path = "../coglet-types" }

@@ -7,6 +7,7 @@ description = "Coglet surface SDK core for spec-v0 (protocol 0.1): durable ledge
 
 [dependencies]
 coglet-decision-core = { path = "../decision-core" }
+coglet-extension-catalog = { path = "../../crates/coglet-extension-catalog" }
 coglet-types = { path = "../../crates/coglet-types" }
 serde = { version = "1", features = ["derive"] }
 # Retain exact schema scalars without interpreting serde's private number marker.

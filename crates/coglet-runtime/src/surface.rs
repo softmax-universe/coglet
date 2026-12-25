@@ -886,9 +886,9 @@ impl SurfaceSession {
             {
                 // Keep provisioned identity in the service; this link sees
                 // only built-ins, with no extension names in any direction.
-                let echo = self.catalog.echo_fixture;
+                let echo = self.catalog.is_echo_fixture();
                 let mut builtin = crate::TrustedExtensionCatalog::without_artifact(selected);
-                builtin.echo_fixture = echo;
+                builtin.set_echo_fixture(echo);
                 self.withheld = Some(std::mem::replace(
                     &mut self.catalog,
                     std::sync::Arc::new(builtin),
