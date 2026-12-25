@@ -196,6 +196,37 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertFalse(try edgeIDs().contains("e.rt.exc"))
     }
 
+    func testRootSaysWhyItNeedsAttention() throws {
+        let model = ShellModel(testing: true)
+        let fixed = "Local Softmax macOS companion Cogent runtime and surface adapters."
+        func root() throws -> [String: Any] {
+            try XCTUnwrap(try snapshot(model)["root"] as? [String: Any])
+        }
+        func assertQuiet() throws {
+            let quiet = try root()
+            XCTAssertNil(quiet["note"])
+            XCTAssertEqual(quiet["description"] as? String, fixed)
+        }
+        try assertQuiet()
+
+        model.message = "Launch at login: not permitted"
+        let said = try root()
+        XCTAssertEqual(said["status"] as? String, "attention")
+        XCTAssertEqual(said["note"] as? String, "Launch at login: not permitted")
+        XCTAssertEqual(said["description"] as? String, "Launch at login: not permitted · " + fixed)
+
+        let limit = ConsoleSnapshotBuilder.attentionTextLimit
+        model.message = "first\n\n" + String(repeating: "x", count: limit * 2)
+        let clipped = try XCTUnwrap(try root()["note"] as? String)
+        XCTAssertEqual(clipped.count, limit)
+        XCTAssertTrue(clipped.hasPrefix("first x"))
+        XCTAssertTrue(clipped.hasSuffix("…"))
+        XCTAssertEqual(try root()["description"] as? String, clipped + " · " + fixed)
+
+        model.message = nil
+        try assertQuiet()
+    }
+
     func testEveryEdgeEndpointResolvesToAKnownNodeOrGroup() throws {
         let model = ShellModel(testing: true)
         model.message = "Test attention" // include the conditional exceptions edge

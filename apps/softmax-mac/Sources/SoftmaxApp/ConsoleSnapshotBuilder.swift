@@ -24,7 +24,7 @@ enum ConsoleSnapshotBuilder {
 
         // First, because they are what a person opens the Console for.
         let elsewhere = cohort?.projection
-        let root: [String: Any] = [
+        var root: [String: Any] = [
             "id": "softmax",
             "segment": "Softmax",
             "label": "Softmax",
@@ -54,6 +54,12 @@ enum ConsoleSnapshotBuilder {
                 ] as [String: Any],
             ],
         ]
+
+        // The status alone says only that something is wrong: ROLE column and details panel say what.
+        if let reason = attentionText(model.attentionMessage) {
+            root["note"] = reason
+            root["description"] = [reason, root["description"] as? String].compactMap { $0 }.joined(separator: " · ")
+        }
 
         let externals: [[String: Any]] = [
             [
@@ -115,6 +121,15 @@ enum ConsoleSnapshotBuilder {
             "substrates": substrates,
             "edges": edges,
         ]
+    }
+
+    static let attentionTextLimit = 240
+
+    /// One line of at most `attentionTextLimit` characters; nil when there is nothing to say.
+    private static func attentionText(_ message: String?) -> String? {
+        let line = (message ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if line.isEmpty { return nil }
+        return line.count > attentionTextLimit ? String(line.prefix(attentionTextLimit - 1)) + "…" : line
     }
 
     /// The app's own wires. `active` animates the wire as a flow, so it is true only where current app
