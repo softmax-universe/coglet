@@ -54,7 +54,9 @@ struct ConsoleCohort: Equatable, Sendable {
     }
     enum Cloud: Equatable, Sendable { case loading, noTool, signedOut, signingIn, failed, loaded }
 
-    /// Nil while the hub on this Mac does not answer.
+    /// Whether this Mac was read since the Console opened.
+    var macRead = false
+    /// Nil until it is read, and while the hub on this Mac does not answer.
     var hub: Hub?
     var programs: [Program] = []
     var cloud: Cloud = .loading
