@@ -197,8 +197,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private(set) var window: NSWindow?
     private var webView: WKWebView?
     /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
-    private var isPageReady = false
-    private var lastPushed: String?
+    private(set) var isPageReady = false
+    private(set) var lastPushed: String?
     private var observation: AnyCancellable?
     /// The coglets outside this app's runtime. Read only while the Console is on screen.
     private let cohortReader = ConsoleCohortReader()
