@@ -60,7 +60,13 @@ supervisor, the coglet that manages it, keeps the job open and goes on when
 - Repeat it with the same `id` until the answer comes, and send `exception.withdrawn`
   if the cause is gone. Closing the job ends its exceptions, too. An `id` stands for one
   question: take a new one for the next, also for another job.
-- A Group answers by its policy (`Policy::handle`) or raises it further to `raise_to`,
+- A Group asks its policy (`Policy::handle`) about each exception that is about a job,
+  and answers now or later, or raises it further. `Simple` answers `retry` after the
+  pauses in `retries_us`, such as `{"outage": [300000000, 900000000]}` for two tries
+  after 5 and 15 minutes, counted for each job and kind. With a `retry_at` it waits at
+  least until then, but raises one that is more than a day away. `permission` and `access`
+  always go up. Without `retries_us` everything does.
+- What the policy does not answer goes to `raise_to`,
   with the job under the name its own caller gave it, and that caller in `caller`
   unless the job came from `raise_to`. It repeats that about every ten minutes, so whoever
   gets it may forget one that has not come for an hour.

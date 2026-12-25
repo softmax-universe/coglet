@@ -21,6 +21,9 @@ pub(super) struct Raised {
     answer: Option<Value>,
     /// To whom it went last, and when.
     sent: Option<(String, u64)>,
+    /// The answer of the policy, and when to give it. It stays here afterwards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ours: Option<(u64, Value)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,7 +42,12 @@ enum Source {
 
 impl Raised {
     pub(super) fn bytes(&self) -> usize {
-        super::bytes(&self.body) + self.answer.as_ref().map_or(0, super::bytes)
+        super::bytes(&self.body)
+            + self.answer.as_ref().map_or(0, super::bytes)
+            + self
+                .ours
+                .as_ref()
+                .map_or(0, |(_, answer)| super::bytes(answer))
     }
     fn is_about_a_request(&self) -> bool {
         matches!(self.source, Source::Below { job: Some(_), .. })
@@ -74,6 +82,12 @@ pub(super) fn waiting(state: &State) -> BTreeSet<u64> {
         _ => None,
     });
     jobs.collect()
+}
+
+/// When the next answer of the policy is to be given.
+pub(super) fn next_answer(state: &State) -> Option<u64> {
+    let open = state.raised.values().filter(|r| r.is_open());
+    open.filter_map(|r| Some(r.ours.as_ref()?.0)).min()
 }
 
 fn refuse(cx: &mut Cx, to: &str, id: &str, code: &str, why: &str) {
@@ -173,7 +187,11 @@ impl<P: Policy> Group<P> {
                 if job == Some(*of) && *coglet != m.from_id)
         });
         let earlier: Vec<_> = earlier
-            .map(|(key, r)| (key.clone(), r.asks(&body), r.is_open()))
+            // The policy decides anew each time, or tries would never be used up.
+            .map(|(key, r)| {
+                let same = r.asks(&body) && (r.is_open() || r.ours.is_none());
+                (key.clone(), same, r.is_open())
+            })
             .collect();
         let same = earlier.iter().find(|(_, same, _)| *same);
         if let Some(raised) = same.and_then(|(key, ..)| state.raised.get_mut(key)) {
@@ -187,17 +205,52 @@ impl<P: Policy> Group<P> {
         for (key, ..) in earlier.iter().filter(|(.., open)| *open) {
             self.withdraw(state, key, cx);
         }
-        if let Some(handling) = self.config.policy.handle(&body) {
-            let result = json!(Outcome::Ok(handling));
-            return answer(cx, &m.from, id, &result);
-        }
-        if self.config.raise_to.is_none() {
+        let request = job.and_then(|job| state.requests.get(&job));
+        let ours = request.and_then(|request| {
+            let before = request.handled.get(&read.kind).copied().unwrap_or(0);
+            let (at, handling) = self.config.policy.handle(&read, before, cx.now)?;
+            Some((at, json!(Outcome::Ok(handling))))
+        });
+        if ours.is_none() && self.config.raise_to.is_none() {
             return refuse(cx, &m.from, id, "unavailable", "nobody to ask");
         }
         if state.bytes() + super::bytes(&body) > self.config.max_bytes {
             return refuse(cx, &m.from, id, "resource_exhausted", "too much is open");
         }
-        raise(state, body, source);
+        let request = job.and_then(|job| state.requests.get_mut(&job));
+        if let Some(request) = request.filter(|_| ours.is_some()) {
+            *request.handled.entry(read.kind).or_default() += 1;
+        }
+        raise(state, body, source, ours);
+    }
+
+    /// Gives an answer to the coglet that raised it, if it still has use for it.
+    fn give(state: &mut State, id: &str, result: &Value, cx: &mut Cx) {
+        let Some(Source::Below {
+            path,
+            coglet,
+            id: theirs,
+            job,
+        }) = state.raised.get(id).map(|r| r.source.clone())
+        else {
+            return;
+        };
+        // One that lost the job has none, and another one that takes over asks again.
+        let has = job.is_none_or(|job| has(state, &coglet, job));
+        match state.raised.get_mut(id) {
+            Some(raised) if job.is_some() && result.get("ok").is_some() => {
+                raised.answer = Some(result.clone());
+            }
+            _ => drop(state.raised.remove(id)),
+        }
+        if !has {
+            return;
+        }
+        // Its time to do the job goes on from here.
+        if let Some(request) = job.and_then(|job| state.requests.get_mut(&job)) {
+            request.given_at = cx.now;
+        }
+        answer(cx, &path, &theirs, result);
     }
 
     /// The answer to an exception of this group from whoever it was sent to.
@@ -235,33 +288,7 @@ impl<P: Policy> Group<P> {
                 member.status = Status::Starting;
                 read(&name, member, cx);
             }
-            (
-                Source::Below {
-                    path,
-                    coglet,
-                    id: theirs,
-                    job,
-                },
-                decided,
-            ) => {
-                // One that lost the job has no use for it, and another one that takes
-                // over asks again.
-                let has = job.is_none_or(|job| has(state, &coglet, job));
-                match state.raised.get_mut(id) {
-                    Some(raised) if job.is_some() && decided.is_some() => {
-                        raised.answer = Some(result.clone());
-                    }
-                    _ => drop(state.raised.remove(id)),
-                }
-                if !has {
-                    return;
-                }
-                // Its time to do the job goes on from here.
-                if let Some(request) = job.and_then(|job| state.requests.get_mut(&job)) {
-                    request.given_at = cx.now;
-                }
-                answer(cx, &path, &theirs, result);
-            }
+            (Source::Below { .. }, _) => Self::give(state, id, result, cx),
         }
     }
 
@@ -304,6 +331,14 @@ impl<P: Policy> Group<P> {
         for id in over.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
             self.withdraw(state, &id, cx);
         }
+        let due = state.raised.iter().filter(|(_, r)| r.is_open());
+        let due = due.filter_map(|(id, r)| {
+            let (at, result) = r.ours.as_ref()?;
+            (*at <= cx.now).then(|| (id.clone(), result.clone()))
+        });
+        for (id, result) in due.collect::<Vec<_>>() {
+            Self::give(state, &id, &result, cx);
+        }
         let Some(to) = &self.config.raise_to else {
             return self.nobody(state, cx);
         };
@@ -315,13 +350,13 @@ impl<P: Policy> Group<P> {
         for (name, (path, reason)) in lost {
             let message = format!("It keeps failing and was given up. The last time: {reason}");
             let body = json!({"about": {"coglet": path}, "kind": "fault", "message": message});
-            raise(state, body, Source::Own { name });
+            raise(state, body, Source::Own { name }, None);
         }
         for (id, raised) in &mut state.raised {
             let last = raised.sent.as_ref();
             let elsewhere = last.filter(|(at, _)| at != to);
             let due = last.is_none_or(|(_, at)| cx.now >= at + REPEAT) || elsewhere.is_some();
-            if !due || !raised.is_open() {
+            if !due || !raised.is_open() || raised.ours.is_some() {
                 continue;
             }
             if let Some((old, _)) = elsewhere {
@@ -340,7 +375,10 @@ impl<P: Policy> Group<P> {
 
     /// The configuration no longer says whom to ask.
     fn nobody(&self, state: &mut State, cx: &mut Cx) {
-        let open = state.raised.iter().filter(|(_, r)| r.is_open());
+        let open = state
+            .raised
+            .iter()
+            .filter(|(_, r)| r.is_open() && r.ours.is_none());
         for id in open.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
             if let Source::Below { path, id, .. } = &state.raised[&id].source {
                 refuse(cx, path, id, "unavailable", "nobody to ask");
@@ -350,7 +388,7 @@ impl<P: Policy> Group<P> {
     }
 }
 
-fn raise(state: &mut State, body: Value, source: Source) {
+fn raise(state: &mut State, body: Value, source: Source, ours: Option<(u64, Value)>) {
     let id = format!("x{}", state.next);
     state.next += 1;
     let raised = Raised {
@@ -358,6 +396,7 @@ fn raise(state: &mut State, body: Value, source: Source) {
         source,
         answer: None,
         sent: None,
+        ours,
     };
     state.raised.insert(id, raised);
 }

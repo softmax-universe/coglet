@@ -12,7 +12,7 @@
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
 //! with the live coglet and the trial.
 use crate::contract::{
-    CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Role, Score,
+    CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Raised, Role, Score,
 };
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
 use crate::group::{Status, Trouble, Wanted};
@@ -244,8 +244,8 @@ impl<P: Policy> Policy for Split<P> {
     fn counts(&self, member: &str) -> bool {
         member == LIVE
     }
-    fn handle(&self, exception: &Value) -> Option<Handling> {
-        self.inner.handle(exception)
+    fn handle(&self, exception: &Raised, before: usize, now: u64) -> Option<(u64, Handling)> {
+        self.inner.handle(exception, before, now)
     }
     fn patience(&self) -> u64 {
         self.inner.patience()

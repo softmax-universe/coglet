@@ -11,7 +11,7 @@
 //! group brings it back by the same policy, so neither of the two is a single point
 //! of failure. It never replaces a guarded coglet, which would lose its address, and
 //! it leaves one alone that somebody stopped.
-use crate::contract::{CONTRACT_PATH, Contract, Declared, EXCEPTION, Failure, Role};
+use crate::contract::{self, CONTRACT_PATH, Contract, Declared, EXCEPTION, Failure, Role};
 use crate::manage::Fault;
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
@@ -168,6 +168,9 @@ struct Request {
     /// Attempts the policy does not count.
     #[serde(default)]
     free: u32,
+    /// How many exceptions of a kind the policy has answered.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    handled: BTreeMap<contract::Trouble, usize>,
     given_at: u64,
 }
 
@@ -488,6 +491,7 @@ impl<P: Policy> Group<P> {
                     member: None,
                     attempts: 0,
                     free: 0,
+                    handled: BTreeMap::new(),
                     given_at: 0,
                 };
                 state.requests.insert(state.next, request);
@@ -902,8 +906,10 @@ impl<P: Policy> Group<P> {
         let given = given.map(|(_, r)| r).filter(|r| r.member.is_some());
         let patience = self.config.policy.patience().saturating_add(1);
         let late = given.map(|r| r.given_at.saturating_add(patience)).min();
-        let late = late.map_or(u64::MAX, |at| at.saturating_sub(now));
-        idle.unwrap_or(busy.saturating_mul(10)).min(late).max(busy)
+        // So is an answer that was put off given on one.
+        let next = late.into_iter().chain(raise::next_answer(state)).min();
+        let next = next.map_or(u64::MAX, |at| at.saturating_sub(now));
+        idle.unwrap_or(busy.saturating_mul(10)).min(next).max(busy)
     }
 
     fn beat(&self, state: &mut State, cx: &mut Cx) {
