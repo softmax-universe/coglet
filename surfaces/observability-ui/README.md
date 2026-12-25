@@ -21,6 +21,12 @@ ui.destroy();
 below, and its map shows what is inside groups at every zoom and keeps the whole picture in view as it
 grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar.
 
+## Find
+
+On the map, **Find** (`/`) lists up to 20 coglets and groups that match, and says how many match when there are more,
+or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one (the first until you move it), and typing
+marks the first again.
+
 ## Live and Paused
 
 The **Live** button in the top bar holds the view still. While it says **Paused**, the map, the details and the table
