@@ -323,6 +323,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             handleOperatorMessage(message, origin: origin, replyHandler: replyHandler)
         case ConsoleCohortReader.handlerName:
             handleCohortMessage(message, origin: origin, replyHandler: replyHandler)
+        case ConsoleLayoutStore.handlerName:
+            handleLayoutMessage(message, origin: origin, replyHandler: replyHandler)
         default:
             replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
         }
