@@ -59,6 +59,28 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     // re-validated natively; the page never learns why a request was refused.
     const bridge = window.webkit?.messageHandlers?.softmaxOperator;
     const cohort = window.webkit?.messageHandlers?.softmaxCohort;
+    // The page's storage is gone when Softmax quits, so the host keeps the layout choices: they are
+    // put back before the UI reads them, and each change is passed on. The host picks what it keeps.
+    const layout = window.webkit?.messageHandlers?.softmaxLayout;
+    if (layout) {
+      try {
+        const kept = await layout.postMessage({ kind: 'load' });
+        for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);
+      } catch { /* the UI then starts with its first choices */ }
+      const { setItem, removeItem } = Storage.prototype;
+      const save = (store, key, value) => {
+        if (store === localStorage) layout.postMessage({ kind: 'save', key, value }).catch(() => {});
+      };
+      // On the prototype: a property set on `localStorage` itself would be stored as an item.
+      Storage.prototype.setItem = function (key, value) {
+        setItem.call(this, key, value);
+        save(this, String(key), String(value));
+      };
+      Storage.prototype.removeItem = function (key) {
+        removeItem.call(this, key);
+        save(this, String(key), null);
+      };
+    }
     const post = async (message) => {
       let result;
       try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
@@ -226,6 +248,10 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private let model: ShellModel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
+    /// Where the layout choices and the window frame are kept. Set before the first `show()`; a
+    /// testing shell keeps neither.
+    lazy var layoutStore: ConsoleLayoutStore = ConsoleLayoutStore(defaults: self.model.testing ? nil : UserDefaults.standard)
+    lazy var frameAutosaveName: String? = self.model.testing ? nil : "softmax.console"
     private var webView: WKWebView?
     /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
     private(set) var isPageReady = false
@@ -297,6 +323,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             handleOperatorMessage(message, origin: origin, replyHandler: replyHandler)
         case ConsoleCohortReader.handlerName:
             handleCohortMessage(message, origin: origin, replyHandler: replyHandler)
+        case ConsoleLayoutStore.handlerName:
+            handleLayoutMessage(message, origin: origin, replyHandler: replyHandler)
         default:
             replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
         }
@@ -426,6 +454,20 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         replyHandler("ok", nil)
     }
 
+    /// Answered also while hidden: the page asks for its choices as it loads.
+    private func handleLayoutMessage(_ message: WKScriptMessage, origin: WKSecurityOrigin,
+                                     replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        guard let reply = layoutStore.handle(message.body) else {
+            replyHandler(nil, ConsoleOperatorFailure.malformed.rawValue)
+            return
+        }
+        replyHandler(reply, nil)
+    }
+
     func show() {
         let win = ensureWindow()
         SoftmaxWindowExclusionRegistry.shared.register(win)
@@ -457,6 +499,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
                                                               name: ConsoleOperatorBridge.handlerName)
         config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
                                                               name: ConsoleCohortReader.handlerName)
+        config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleLayoutStore.handlerName)
 
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         wv.navigationDelegate = self
@@ -476,7 +520,12 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         win.backgroundColor = NSColor(red: 0.031, green: 0.051, blue: 0.067, alpha: 1.0)
         win.contentView = wv
         win.delegate = self
-        win.center()
+        if let name = frameAutosaveName {
+            if !win.setFrameUsingName(name) { win.center() }
+            win.setFrameAutosaveName(name)
+        } else {
+            win.center()
+        }
 
         self.webView = wv
         self.window = win
