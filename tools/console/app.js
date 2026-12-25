@@ -41,6 +41,7 @@ function inspect(node) {
   selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
   $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
+  const tailFocused=document.activeElement?.id==='read-tail';
   const fields=$('#details');fields.replaceChildren();
   const owner=data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id));
   const captured=liveMode?liveLogs.get(node.id):null;
