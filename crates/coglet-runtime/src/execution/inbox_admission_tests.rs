@@ -492,7 +492,7 @@ fn socket_retry_at_capacity_runs_the_step_that_makes_room() {
 }
 
 /// Stage rows of `size` payload bytes until one is refused.
-fn stage_until_refused(state: &mut ServiceState, next: &mut u64, size: usize) -> usize {
+fn stage_until_refused(state: &mut ServiceState, next: &mut u64, now: u64, size: usize) -> usize {
     let first = *next;
     loop {
         assert!(*next - first < 400, "inbox never filled");
