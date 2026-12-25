@@ -56,7 +56,7 @@ enum ConsoleSnapshotBuilder {
         ]
 
         // The status alone says only that something is wrong: ROLE column and details panel say what.
-        if let reason = attentionText(model.attentionMessage) {
+        if let reason = oneLine(model.attentionMessage) {
             root["note"] = reason
             root["description"] = [reason, root["description"] as? String].compactMap { $0 }.joined(separator: " · ")
         }
@@ -74,7 +74,9 @@ enum ConsoleSnapshotBuilder {
         ]
 
         // The connection object outlives its link, so its state decides, not its existence.
-        let hub = hubNode(model.hubConnection?.state)
+        // Both reasons are fixed texts of their owners (at most with a startup stage name), so no
+        // token, key or path can reach the page. An owner that starts to quote an error must not be shown.
+        let hub = hubNode(model.hubConnection?.state, errorMessage: model.hubConnection?.errorMessage)
         let substrates: [[String: Any]] = [
             [
                 "id": "sub.hub",
@@ -83,7 +85,7 @@ enum ConsoleSnapshotBuilder {
                 "kind": "substrate",
                 "status": hub.status,
                 "subtitle": hub.subtitle,
-                "description": "Managed Coglet router & peering hub connection.",
+                "description": hub.description,
             ],
             [
                 "id": "sub.macos",
@@ -126,7 +128,7 @@ enum ConsoleSnapshotBuilder {
     static let attentionTextLimit = 240
 
     /// One line of at most `attentionTextLimit` characters; nil when there is nothing to say.
-    private static func attentionText(_ message: String?) -> String? {
+    private static func oneLine(_ message: String?) -> String? {
         let line = (message ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if line.isEmpty { return nil }
         return line.count > attentionTextLimit ? String(line.prefix(attentionTextLimit - 1)) + "…" : line
@@ -251,6 +253,7 @@ enum ConsoleSnapshotBuilder {
     private static func buildSurfaceChildren(model: ShellModel) -> [[String: Any]] {
         let screen = screenNode(captureEnabled: model.screenCaptureEnabled,
                                 permission: model.settingsConsent.screenRecording)
+        let mcpReason = oneLine(model.mcpSettings.status)
         return [
             [
                 "id": "surface.face",
@@ -294,8 +297,8 @@ enum ConsoleSnapshotBuilder {
                 "label": "MCP Host",
                 "kind": "coglet",
                 "status": model.mcpSettings.enabled ? "healthy" : "idle",
-                "subtitle": model.mcpSettings.enabled ? "enabled" : "disabled",
-                "description": "Sandboxed SoftmaxMCPHost adapter.",
+                "subtitle": mcpReason ?? (model.mcpSettings.enabled ? "enabled" : "disabled"),
+                "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
             ],
         ]
     }
@@ -313,14 +316,24 @@ enum ConsoleSnapshotBuilder {
         ]
     }
 
-    /// `nil` means the app has no hub connection object at all.
-    private static func hubNode(_ state: HubConnectionState?) -> (status: String, subtitle: String) {
+    /// The details panel shows only the description, so it has to carry the reason too.
+    private static func describe(_ what: String, reason: String?) -> String {
+        [reason, what].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// A `nil` state means the app has no hub connection object at all.
+    private static func hubNode(_ state: HubConnectionState?, errorMessage: String?)
+        -> (status: String, subtitle: String, description: String) {
+        let node: (status: String, word: String)
         switch state {
-        case .connected: return ("healthy", "connected")
-        case .connecting: return ("idle", "connecting")
-        case .offline: return ("idle", "offline")
-        case nil: return ("idle", "not started")
+        case .connected: node = ("healthy", "connected")
+        case .connecting: node = ("idle", "connecting")
+        case .offline: node = ("idle", "offline")
+        case nil: node = ("idle", "not started")
         }
+        let reason = oneLine(errorMessage)
+        return (node.status, oneLine([node.word, reason].compactMap { $0 }.joined(separator: " · ")) ?? node.word,
+                describe("Managed Coglet router & peering hub connection.", reason: reason))
     }
 
     /// Only a voice turn in progress is `running`.
