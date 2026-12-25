@@ -714,20 +714,14 @@ export function createCanvas(rootEl, instId, callbacks) {
     scheduleCameraFrame();
   }
   // Camera moves of the keyboard. Each returns false if there is no map to move.
-  function zoomBy(factor) {
+  function keyMove(move) {
     if (!model) return false;
     if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    zoomAtPointer({ clientX: vp.left + vp.width / 2, clientY: vp.top + vp.height / 2 }, cam.z * factor);
+    move();
     return true;
   }
-  function panBy(dx, dy) {
-    if (!model) return false;
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    markInteracting();
-    cam.x += dx; cam.y += dy;
-    scheduleCameraFrame();
-    return true;
-  }
+  const zoomBy = factor => keyMove(() => zoomAtPointer({ clientX: vp.left + vp.width / 2, clientY: vp.top + vp.height / 2 }, cam.z * factor));
+  const panBy = (dx, dy) => keyMove(() => { markInteracting(); cam.x += dx; cam.y += dy; scheduleCameraFrame(); });
   const onWheel = (e) => {
     if (!model) return;
     e.preventDefault();
