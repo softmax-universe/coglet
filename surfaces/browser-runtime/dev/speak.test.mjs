@@ -32,7 +32,8 @@ const model = createServer(async (request, response) => {
 }).listen(0, "127.0.0.1");
 await once(model, "listening");
 
-/** The voice: half a second of a tone for each text, in ten pieces. */
+/** The voice: half a second of a tone for each text, in ten pieces. `later` changes it for
+ *  the texts after the first one. */
 const RATE = 24_000, spoken = [];
 let voice = { status: 200, slow: 0, breaks: false };
 const mouth = createServer(async (request, response) => {
@@ -40,11 +41,13 @@ const mouth = createServer(async (request, response) => {
   for await (const part of request) body += part;
   const about = { ...JSON.parse(body), key: request.headers.authorization, at: performance.now(), ended: false };
   spoken.push(about);
-  const { status, slow, breaks } = voice;
+  const { status, slow, breaks, silent, begins = 0, pieces = 10 } = { ...voice, ...(spoken.length > 1 && voice.later) };
   response.on("close", () => { about.ended = true; });
+  if (silent) return;
   if (status !== 200) return response.writeHead(status).end();
+  await wait(begins);
   response.writeHead(200, { "content-type": `audio/pcm;rate=${voice.rate ?? RATE}` });
-  for (let n = 0; n < 10; n++) {
+  for (let n = 0; n < pieces; n++) {
     const piece = Buffer.alloc(RATE / 10);
     for (let i = 0; i < piece.length / 2; i++) piece.writeInt16LE(9000 * Math.sin(2 * Math.PI * 440 * (n * piece.length / 2 + i) / RATE), 2 * i);
     if (breaks && n === 3) return response.destroy();
@@ -245,6 +248,72 @@ await check("somebody who only ever held Option hears the answer, at whatever ra
     await page.close();
   }
 });
+await check("nobody waits long for a voice that takes the text and says nothing", async () => {
+  const page = await open();
+  voice.silent = true;
+  await page.ask("Count");
+  await until(() => spoken.length, "it is asked");
+  const began = performance.now();
+  await until(async () => (await page.get("system")).length, "the browser speaks");
+  const ms = performance.now() - began;
+  assert.ok(ms < 4500, `it took ${ms} ms`);
+  assert.deepEqual(await page.get("system"), ["Done."]);
+  await page.close();
+});
+await check("an answer that comes while somebody holds Option and says nothing stays", async () => {
+  const page = await open();
+  let on;
+  const more = new Promise((resolve) => { on = resolve; });
+  answers = async (say) => { say("One. "); await more; say("Two."); };
+  await page.ask("Count"); await page.says("One.");
+  await page.keyboard.down("Alt"); await page.looks("listening");
+  on();
+  await page.says("One. Two."); // The page has it, and somebody still holds the key.
+  await page.keyboard.up("Alt");
+  await page.looks("idle");
+  await page.says("One. Two.");
+  const next = new Promise((resolve) => { on = resolve; });
+  answers = async (say) => { say("Three. "); await next; say("Four."); };
+  await page.ask("Go on"); await page.says("Three.");
+  await page.keyboard.down("Alt"); await page.looks("listening");
+  on();
+  await page.says("Three. Four.");
+  await page.keyboard.press("a"); // Option was not meant for the bear.
+  await page.looks("idle");
+  await page.says("Three. Four.");
+  await page.keyboard.up("Alt");
+  await page.close();
+});
+await check("a later sentence may take as long as the one before is heard", async () => {
+  const page = await open();
+  Object.assign(voice, { pieces: 80, later: { pieces: 10, begins: 3500 } });
+  answers = async (say) => { say("One. "); await wait(200); say("Two."); };
+  await page.ask("Count"); await page.looks("speaking");
+  await page.looks("idle");
+  assert.deepEqual(spoken.map(({ input }) => input), ["One.", "Two."]);
+  assert.deepEqual(await page.get("system"), []);
+  const seconds = (await page.get("heard")).reduce((all, { seconds }) => all + seconds, 0);
+  assert.ok(Math.abs(seconds - 4.5) < 0.01, `${seconds} s are heard`);
+  await page.close();
+});
+await check("a voice that fails is left alone, even if Cogora says meanwhile that it speaks", async () => {
+  const page = await open(), system = (n) => until(async () => (await page.get("system")).length === n, `the browser speaks, ${n}`);
+  voice.status = 500;
+  await page.ask("One"); await system(1); await page.looks("idle");
+  await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
+  await page.route("**/v1/runtimes/speak", async (route) => {
+    if (route.request().method() === "GET") await wait(1000);
+    await route.continue();
+  });
+  await page.ask("Two"); await system(2); await page.looks("idle");
+  await until(() => page.offers.length === 2, "Cogora says that it speaks");
+  assert.equal(page.offers[1], 204);
+  await wait(100);
+  const before = spoken.length;
+  await page.ask("Three"); await system(3);
+  assert.equal(spoken.length, before);
+  await page.close();
+});
 await check("the browser's voice takes over where Cogora's fails", async () => {
   for (const [how, wanted] of [[{ status: 500 }, "One. Two."], [{ status: 401 }, "One. Two."], [{ breaks: true }, "One. Two."]]) {
     const page = await open();
@@ -259,6 +328,18 @@ await check("the browser's voice takes over where Cogora's fails", async () => {
       const before = spoken.length;
       await page.ask("Again"); await until(async () => (await page.get("system")).length === 2, "it speaks again");
       assert.equal(spoken.length, before);
+      // Two minutes later the first answer already has Cogora's voice again.
+      if (how.status === 500) {
+        Object.assign(voice, { status: 200 });
+        await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
+        let on;
+        const more = new Promise((resolve) => { on = resolve; });
+        answers = async (say) => { say("One. "); await more; say("Two."); };
+        await page.ask("And now");
+        await until(async () => (await page.get("heard")).length, "Cogora speaks again, before the answer is whole");
+        on(); await page.says("One. Two."); await page.looks("idle");
+        assert.equal((await page.get("system")).length, 2);
+      }
     }
     await page.close();
   }
