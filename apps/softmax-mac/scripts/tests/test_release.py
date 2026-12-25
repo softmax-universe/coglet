@@ -353,7 +353,13 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertNotIn('setFeedURL', updater)
         self.assertNotIn('SUFeedURL', updater)
         workflow = (app.parents[1] / '.github/workflows/softmax-mac-release.yml').read_text()
-        self.assertIn("!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')", workflow)
+        self.assertIn("!contains(inputs.tag, '-rc') && !contains(inputs.tag, '-beta')", workflow)
+        # The signing keys: only in the job whose environment GitHub gives to main alone.
+        before, release_job = workflow.split('\n  release:\n')
+        self.assertIn('    environment: softmax-mac-release\n', release_job)
+        self.assertNotIn('secrets.', before)
+        self.assertNotIn('    tags:', before)
+        self.assertIn("run-name: ${{ inputs.tag && format('Release {0}', inputs.tag)", before)
         stable, preview = (workflow.index(f'publish-feed.sh {channel} ') for channel in ('stable', 'preview'))
         # A preview failure must never keep a stable release from its feed.
         self.assertLess(stable, preview)
@@ -419,6 +425,38 @@ class ReleasePolicyTests(unittest.TestCase):
                                     ({'actor': 'app[bot]', 'recent': 'softmax-mac-v0.0.1-rc2'}, 'one release in 24 hours'),
                                     ({'runs': ''}, 'no passing full Mac run'),
                                     ({'passed': jobs.replace('macos-snapshots ', '')}, 'no passing full Mac run')):
+                with self.subTest(refused):
+                    code, out, err = check(**refused)
+                    self.assertEqual((code, out), (1, ''))
+                    self.assertIn(reason, err)
+
+    def test_only_a_release_tag_on_main_may_be_signed(self):
+        with tempfile.TemporaryDirectory() as d:
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *args],
+                                      cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+            git('init', '-q', '-b', 'main')
+            git('commit', '-q', '--allow-empty', '-m', 'one')
+            tagged = git('rev-parse', 'HEAD')
+            git('tag', 'softmax-mac-v0.0.1-rc2')
+            git('tag', 'v1.0.0')
+            git('commit', '-q', '--allow-empty', '-m', 'two')
+            main = git('rev-parse', 'HEAD')
+            git('checkout', '-q', '-b', 'side')
+            git('commit', '-q', '--allow-empty', '-m', 'three')
+            git('tag', 'softmax-mac-v0.0.1-rc3')
+
+            def check(tag='softmax-mac-v0.0.1-rc2', actor='someone'):
+                done = subprocess.run(['bash', SCRIPTS/'check-release-tag.sh', tag, main], cwd=d,
+                                      env={**os.environ, 'ACTOR': actor}, capture_output=True, text=True)
+                return done.returncode, done.stdout, done.stderr
+
+            self.assertEqual(check()[:2], (0, f'commit={tagged}\n'))
+            self.assertEqual(check(actor='github-actions[bot]')[0], 0)  # the cut
+            for refused, reason in (({'tag': 'v1.0.0'}, 'expected softmax-mac-v'),
+                                    ({'tag': 'softmax-mac-v0.0.1-rc4'}, 'no such tag'),
+                                    ({'tag': 'softmax-mac-v0.0.1-rc3'}, 'not on main'),
+                                    ({'actor': 'app[bot]'}, 'only release with cut_rc')):
                 with self.subTest(refused):
                     code, out, err = check(**refused)
                     self.assertEqual((code, out), (1, ''))
