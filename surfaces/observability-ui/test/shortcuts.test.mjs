@@ -173,7 +173,7 @@ function installDom() {
   };
   const saved = {};
   // Count animation-frame requests: canvas.fitWholePicture(true) schedules one when a model is loaded.
-  const raf = { calls: 0 };
+  const raf = { calls: 0, queue: [] };
   const globals = {
     window: win,
     document: doc,
