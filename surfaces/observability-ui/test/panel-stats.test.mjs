@@ -66,6 +66,7 @@ function show(stats, more, options) {
   const says = text => body.textContent.includes(text);
   return { root, body, panel, render, lines, says };
 }
+const LOGGED = { telemetry: { logs: [{ ts: 't', ageMin: 0, level: 'INFO', source: 's', msg: 'm', fields: '' }] } };
 const EVERY = {
   at: 1000, steps: 1234, failed: 0, sent: 7, busySeconds: 75.5, cpuSeconds: 3, waiting: 2, tokensIn: 1500, tokensOut: 20,
   tokensPerMin: 40, costUsd: 0.25, unpriced: 0, rssBytes: 5 * 1024 ** 2, pid: 4321, owner: '<b>ann</b>', code: '0123456789ab',
@@ -123,8 +124,9 @@ test('a host that sends metrics gets no second list', () => {
 });
 
 test('an update writes changed values in place and leaves the rest of the panel alone', () => {
-  const h = show({ at: 1000, steps: 5 }, {}, { onSendEvent() {}, allowFreeformEvents: true });
+  const h = show({ at: 1000, steps: 5 }, LOGGED, { onSendEvent() {}, allowFreeformEvents: true });
   const filter = h.body.querySelector('.log-filter-input');
+  assert.ok(filter);
   const drawer = h.root.querySelector('.send-event');
   const steps = h.body.querySelector('dd');
   drawer.open = true;
@@ -168,7 +170,7 @@ const namesOf = body => (body.querySelector('.sp-stats')?.querySelectorAll('h4')
 test('several selected nodes list their numbers apart, and updates write them in place', () => {
   const h = show(undefined);
   const both = new Set(['a', 'b']);
-  const render = (first, second) => h.panel.render(twoOf(first, second), both);
+  const render = (first, second) => h.panel.render(twoOf(first, second, LOGGED), both);
   render({ at: 1000, steps: 5, pid: 7, unpriced: 1, costUsd: 2 }, { at: 1000, pid: 8 });
   const model = twoOf({}, {});
   assert.deepEqual(namesOf(h.body), ['a', 'b'].map(id => model.nodes.get(id).address));
@@ -178,6 +180,7 @@ test('several selected nodes list their numbers apart, and updates write them in
   assert.equal(h.says('No metrics reported.'), false);
 
   const filter = h.body.querySelector('.log-filter-input');
+  assert.ok(filter);
   const steps = h.body.querySelector('.sp-stats').querySelector('dd');
   render({ at: 2000, steps: 6, pid: 7, unpriced: 1, costUsd: 2 }, { at: 2000, pid: 8, waiting: 3 });
   assert.equal(h.body.querySelector('.sp-stats').querySelector('dd'), steps);

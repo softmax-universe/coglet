@@ -58,6 +58,7 @@ async function dispatchHost(options, key, button, invoke) {
 const dispatchKey = (kind, node, id = '') => JSON.stringify([kind, node.address, id]);
 const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
 const SCALED = ['ms', '%', 'B'];
+const RANGE_MINUTES = { '5m': 5, '1h': 60, '6h': 360, '24h': 1440 };
 const within = (node, root) => {
   while (node && node !== root) node = node.parentNode;
   return !!root && node === root;
@@ -513,6 +514,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function renderEvents(telemetry) {
     const sec = el('section', { class: 'sp-section' });
     const head = el('div', { class: 'sp-section-head' });
+    if (!telemetry.events.length) {
+      head.append(el('h3', {}, 'Events (0)'));
+      sec.append(head, el('div', { class: 'obs-empty' }, 'No events reported.'));
+      return sec;
+    }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
     for (const [k, lbl] of filters) {
@@ -520,7 +526,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       b.addEventListener('click', () => { state.eventFilter = k; rerender(); });
       pills.append(b);
     }
-    const rangeMaxMin = { '5m': 5, '1h': 60, '6h': 360, '24h': 1440 }[state.timeRange] ?? 60;
+    const rangeMaxMin = RANGE_MINUTES[state.timeRange] ?? 60;
     const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
       || (state.eventFilter === 'signal' && (e.kind === 'signal' || e.kind === 'policy' || e.kind === 'lifecycle'))
       || e.kind === state.eventFilter));
@@ -545,6 +551,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function renderLogs(telemetry) {
     const sec = el('section', { class: 'sp-section' });
     sec.append(el('div', { class: 'sp-section-head' }, '').appendChild(el('h3', {}, 'Logs')).parentNode);
+    if (!telemetry.logs.length) {
+      sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.'));
+      return sec;
+    }
     const row = el('div', { class: 'log-filter-row' });
     const inp = el('input', { type: 'search', class: 'log-filter-input', placeholder: 'Filter logs…', value: state.logQuery });
     const warnBtn = el('button', { type: 'button', class: `btn-outline${state.logWarnOnly ? ' active' : ''}` }, 'WARN only');
@@ -785,7 +795,14 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     if (!selNodes.length) { aside.hidden = true; return; }
 
-    toolbar.hidden = state.tab !== 'overview';
+    const telemetry = aggregateTelemetry(selNodes);
+    // A control that can change nothing is not shown. The ranges only differ in events older than the shortest
+    // one and no older than the longest.
+    const measured = telemetry.metrics.length > 0;
+    modeGroup.hidden = !measured;
+    rangeGroup.hidden = !measured && !telemetry.events.some(e =>
+      e.ageMin > RANGE_MINUTES[TIME_RANGES[0]] && e.ageMin <= RANGE_MINUTES[TIME_RANGES.at(-1)]);
+    toolbar.hidden = state.tab !== 'overview' || rangeGroup.hidden;
     tabs.forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)); b.tabIndex = b.dataset.tab === state.tab ? 0 : -1; b.classList.toggle('active', b.dataset.tab === state.tab); });
     actionsEl.replaceChildren();
     body.replaceChildren();
@@ -843,7 +860,6 @@ export function createPanel(rootEl, callbacks, options = {}) {
       if (state.tab === 'overview') body.append(sec);
     }
 
-    const telemetry = aggregateTelemetry(selNodes);
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);

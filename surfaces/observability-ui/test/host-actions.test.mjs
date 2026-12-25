@@ -479,6 +479,7 @@ test('a changed subtitle is shown and keeps the event draft, the memory query an
   h.drawer.open = true;
   h.type.value = 'pong';
   h.payload.value = '{"a":1}';
+  h.redraw({ telemetry: { ...EMPTY_TELEMETRY, logs: [{ ts: 't', ageMin: 0, level: 'INFO', source: 's', msg: 'm', fields: '' }] } }); // without logs there is no filter
   filter().value = 'timeout';
   filter().dispatch('input');
   h.redraw({ subtitle: 'connecting' });

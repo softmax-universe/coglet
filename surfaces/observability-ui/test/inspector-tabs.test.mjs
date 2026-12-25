@@ -596,7 +596,7 @@ test('tab reset: changing the model scope resets to Overview', () => {
 });
 
 test('tab: toolbar is hidden outside Overview', () => {
-  const h = setup([makeNode(1)]);
+  const h = setup([makeNode(1, { metrics: [{ key: 'a', shortLabel: 'A', unit: '', windows: {} }] })]);
   const toolbar = h.root.querySelector('.telemetry-bar');
   h.select('n1');
   assert.equal(toolbar.hidden, false);

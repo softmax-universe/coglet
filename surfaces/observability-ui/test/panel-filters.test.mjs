@@ -207,7 +207,7 @@ test('events: range cut-off and kind filter AND together', () => {
   assert.deepEqual(eventTypes(h), ['old-exc', 'new-exc']);
 });
 
-test('events: empty result shows "No matching events." with a zero count', () => {
+test('events: a filter with no result says "No matching events.", a node without events "No events reported."', () => {
   const h = setup({ events: [ev('sig', 'signal', 1)] });
   h.pill('Patches').click();
   assert.equal(eventsHeader(h), 'Events (0)');
@@ -215,7 +215,9 @@ test('events: empty result shows "No matching events." with a zero count', () =>
   assert.equal(h.section('Events').querySelector('.obs-empty').textContent, 'No matching events.');
 
   const none = setup({ events: [] });
-  assert.equal(none.section('Events').querySelector('.obs-empty').textContent, 'No matching events.');
+  assert.equal(none.section('Events').querySelector('.obs-empty').textContent, 'No events reported.');
+  assert.equal(eventsHeader(none), 'Events (0)');
+  assert.equal(none.section('Events').querySelector('button'), null, 'no filter pills');
 });
 
 test('events: unknown ev.kind renders badge class "signal" but keeps its label', () => {
@@ -302,7 +304,7 @@ test('logs: WARN only and text filter AND together', () => {
   assert.equal(logRows(h).length, 0);
 });
 
-test('logs: empty state shows "No matching logs."', () => {
+test('logs: a filter with no result says "No matching logs.", a node without logs "No logs reported."', () => {
   const h = setup({ logs: sampleLogs });
   typeLog(h, 'nothing-matches-this');
   assert.equal(logRows(h).length, 0);
@@ -311,11 +313,14 @@ test('logs: empty state shows "No matching logs."', () => {
   assert.equal(logsEmpty(h), null);
 
   const none = setup({ logs: [] });
-  assert.equal(logsEmpty(none).textContent, 'No matching logs.');
+  assert.equal(logsEmpty(none).textContent, 'No logs reported.');
+  assert.equal(logInput(none), null);
+  assert.equal(none.button('WARN only'), undefined);
+  assert.equal(none.section('Logs').querySelector('.obs-edge'), null, 'nothing to resize');
 });
 
 test('logs: state.logQuery and WARN-only survive a rerender (input value restored)', () => {
-  const h = setup({ logs: sampleLogs });
+  const h = setup({ logs: sampleLogs, events: allKinds });
   h.button('WARN only').click();
   typeLog(h, 'worker');
   h.rerender();
@@ -448,4 +453,60 @@ test('metrics: time-range button click re-slices windows (cards, header and grap
   assert.equal(readout(h).children[1].textContent, 'No samples');
   rangeBtn(h, '5m').click();
   assert.equal(readout(h).children[1].textContent, '20');
+});
+
+// ---- Controls that can change nothing ----------------------------------------
+
+const toolbar = h => h.root.querySelector('.telemetry-bar');
+// The switch and the range: whether each can be seen.
+const shown = h => [modeBtn(h, 'graph'), rangeBtn(h, '1h')].map(b => !toolbar(h).hidden && !b.parentNode.hidden);
+const bring = (h, telemetry) => {
+  const node = h.model.nodes.get('n1');
+  h.model.nodes.set('n1', { ...node, telemetry: { ...node.telemetry, ...telemetry } });
+  h.rerender();
+};
+
+test('controls: nothing reported, or only events that every range treats alike, leaves no metric controls', () => {
+  for (const events of [[], [ev('now', 'signal', 0)], [ev('edge', 'signal', 5)], [ev('past', 'signal', 1441)]]) {
+    const h = setup({ events });
+    assert.deepEqual(shown(h), [false, false]);
+    assert.equal(toolbar(h).hidden, true);
+  }
+});
+
+test('controls: an older event shows the time range only, metrics show both', () => {
+  for (const age of [6, 1440]) assert.deepEqual(shown(setup({ events: [ev('old', 'signal', age)] })), [false, true]);
+  assert.deepEqual(shown(setup({ metrics: [metric('a', { '1h': [1, 2] })] })), [true, true]);
+});
+
+test('controls: an update that brings data shows them, with the filter text kept and the window of the host', () => {
+  const h = setup({ logs: [lg('INFO', 'router', 'started ok')] });
+  typeLog(h, 'started');
+  h.panel.setTimeRange('5m'); // the table's window, set while no range is shown
+  bring(h, { events: [ev('old', 'signal', 30), ev('new', 'signal', 1)] });
+  assert.deepEqual(shown(h), [false, true]);
+  assert.ok(rangeBtn(h, '5m').classList.contains('active'));
+  assert.deepEqual(eventTypes(h), ['new']);
+  assert.ok(h.pill('All'));
+  assert.equal(logInput(h).value, 'started');
+  bring(h, { metrics: [metric('a', { '5m': [1, 2] })] });
+  assert.deepEqual(shown(h), [true, true]);
+  bring(h, { metrics: [], events: [] });
+  assert.deepEqual(shown(h), [false, false]);
+});
+
+test('controls: an update that brings data leaves the focus and the caret in the log filter', () => {
+  const h = setup({ logs: [lg('INFO', 'router', 'started ok')] });
+  typeLog(h, 'started');
+  const body = h.root.querySelector('.sp-body');
+  const before = Object.assign(logInput(h), { selectionStart: 2, selectionEnd: 4 });
+  body.getRootNode = () => ({ activeElement: before });
+  let range;
+  const make = document.createElement;
+  document.createElement = tag => Object.assign(make(tag), { setSelectionRange: (...a) => { range = a; } });
+  try { bring(h, { events: [ev('old', 'signal', 30)] }); } finally { document.createElement = make; }
+  assert.notEqual(logInput(h), before);
+  assert.equal(logInput(h).focused, true);
+  assert.deepEqual(range, [2, 4]);
+  assert.equal(logInput(h).value, 'started');
 });
