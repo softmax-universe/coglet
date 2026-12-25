@@ -206,12 +206,12 @@ final class ConsoleCohortReader {
             catch CloudError.refused { return Outcome(state: .refused) }
             catch { return Outcome(state: .failed, token: known) }
         }
-        guard let tool = cloudflared() else { return Outcome(state: .noTool) }
+        guard let tool else { return Outcome(state: .noTool) }
         // Prints the token of an earlier sign-in, or fails. It never opens a browser.
-        let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10, keepOutput: true) }
+        let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10) }
         guard let token = printed.flatMap(token(printed:)) else {
             // It also fails without a network. Only an answer that asks for a sign-in means that one is missing.
-            return Outcome(state: await asksForSignIn() ? .signedOut : .failed)
+            return Outcome(state: await signInIsMissing() ? .signedOut : .failed)
         }
         do { return try await loaded(token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
