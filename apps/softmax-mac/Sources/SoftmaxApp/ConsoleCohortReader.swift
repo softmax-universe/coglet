@@ -74,9 +74,12 @@ final class ConsoleCohortReader {
         switch outcome.state {
         case .loaded:
             next.cloudCoglets = outcome.coglets
+            next.cloudHasMore = outcome.hasMore
             next.cloudReadAt = Date().timeIntervalSince1970 * 1000
         case .failed: break
-        default: next.cloudCoglets = []
+        default:
+            next.cloudCoglets = []
+            next.cloudHasMore = false
         }
         cohort = next
     }
