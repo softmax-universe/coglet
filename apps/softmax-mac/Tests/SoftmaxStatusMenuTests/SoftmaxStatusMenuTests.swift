@@ -132,6 +132,24 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertNotNil(obj["edges"] as? [[String: Any]])
     }
 
+    @MainActor
+    func testConsoleSnapshotShowsBrowserBridgeIdleWithoutAConnection() throws {
+        let model = ShellModel(testing: true)
+        XCTAssertNil(model.browserService.connectedBrowser)
+        XCTAssertFalse(model.browserBridgeActive)
+        let jsonText = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any])
+        var nodes = [try XCTUnwrap(obj["root"] as? [String: Any])]
+        var browser: [String: Any]?
+        while let node = nodes.popLast() {
+            if node["id"] as? String == "surface.browser" { browser = node }
+            nodes += node["children"] as? [[String: Any]] ?? []
+        }
+        let node = try XCTUnwrap(browser)
+        XCTAssertEqual(node["status"] as? String, "idle")
+        XCTAssertEqual(node["subtitle"] as? String, "off")
+    }
+
     // MARK: Console operator bridge (Send Event / Join LLM Session)
 
     private let operatorAuthority = ConsoleOperatorAuthority(nodes: [
