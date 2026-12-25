@@ -11,7 +11,9 @@
 //! [`Optimizer`] keeps the books, and a [`Promotion`] decides. Restarts and
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
 //! with the live coglet and the trial.
-use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, JUDGE, Outcome, Role, Score};
+use crate::contract::{
+    CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Role, Score,
+};
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
 use crate::group::{Status, Trouble, Wanted};
 use crate::step::{Coglet, Cx, Input, Message, ReadCode, SECOND, code_json};
@@ -42,10 +44,12 @@ pub struct Config<P> {
     /// Who hears notices from the child, and every change of the live code.
     #[serde(default)]
     pub listener: Option<String>,
+    /// The next one and the two after `in_place` mean the same as for a group.
+    #[serde(default)]
+    pub raise_to: Option<String>,
     /// Whether to try code in place. Unset, the contract decides.
     #[serde(default)]
     pub in_place: Option<bool>,
-    /// The next two mean the same as for a group.
     #[serde(default = "group::a_minute")]
     pub heartbeat_us: u64,
     #[serde(default = "group::a_mebibyte")]
@@ -240,6 +244,9 @@ impl<P: Policy> Policy for Split<P> {
     fn counts(&self, member: &str) -> bool {
         member == LIVE
     }
+    fn handle(&self, exception: &Value) -> Option<Handling> {
+        self.inner.handle(exception)
+    }
     fn patience(&self) -> u64 {
         self.inner.patience()
     }
@@ -367,6 +374,7 @@ impl<P: Promotion> Optimizer<P> {
             config: GroupConfig {
                 members,
                 listener: self.config.listener.clone(),
+                raise_to: self.config.raise_to.clone(),
                 heartbeat_us: self.config.heartbeat_us,
                 idle_heartbeat_us: Some(self.config.heartbeat_us),
                 max_bytes: self.config.max_bytes,

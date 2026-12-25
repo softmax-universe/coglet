@@ -2,7 +2,7 @@
 //! that keeps the contract can replace the code behind a running coglet.
 //!
 //! * [`contract`]: the six leaf contracts (Router, Interface, Worker, Store, Judge,
-//!   Aggregator).
+//!   Aggregator), and the exceptions that any of them may raise to its supervisor.
 //! * [`step`]: the base every coglet here is written against: saved state, one
 //!   input at a time, and effects that commit together with the state.
 //! * [`panel`]: what a coglet shows of itself to people and agents who look at it.

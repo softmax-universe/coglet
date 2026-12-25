@@ -11,8 +11,8 @@
 //! group brings it back by the same policy, so neither of the two is a single point
 //! of failure. It never replaces a guarded coglet, which would lose its address, and
 //! it leaves one alone that somebody stopped.
-use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, Role};
-use crate::manage::{Fault, Info, Manage};
+use crate::contract::{CONTRACT_PATH, Contract, Declared, EXCEPTION, Failure, Role};
+use crate::manage::Fault;
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -21,6 +21,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod guard;
 use guard::{GUARDED, find, guard, one_or_many};
+mod host;
+use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
+mod raise;
+use raise::Raised;
 mod policy;
 pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
@@ -34,9 +38,15 @@ const LOOK: &str = "look:";
 #[serde(deny_unknown_fields)]
 pub struct Config<P> {
     pub members: Vec<Wanted>,
-    /// Who hears notices from members and reports of members given up.
+    /// Who hears notices from members.
     #[serde(default)]
     pub listener: Option<String>,
+    /// Who gets exceptions that the policy does not handle, and those of the group
+    /// itself: a member it gave up, or a guarded coglet it cannot bring back. Members
+    /// and guarded coglets raise theirs to the group. Without it they hear that there is
+    /// nobody to ask.
+    #[serde(default)]
+    pub raise_to: Option<String>,
     /// How often members are asked whether they still take steps.
     #[serde(default = "a_minute")]
     pub heartbeat_us: u64,
@@ -111,6 +121,15 @@ pub struct Member {
     /// Only of a guarded coglet: somebody stopped it, so it is not asked anything.
     #[serde(default)]
     stopped: bool,
+    /// Only of a guarded coglet: it fails more often than the policy allows.
+    #[serde(default)]
+    helpless: bool,
+    /// Whoever was asked said to leave it as it is.
+    #[serde(default)]
+    left: bool,
+    /// Why it failed last.
+    #[serde(default)]
+    reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,6 +188,9 @@ pub struct State {
     /// Stream items whose member has no address yet, as (kind, body).
     items: Vec<(String, Value)>,
     next: u64,
+    /// Exceptions of members and of the group itself, by the id they are raised under.
+    #[serde(default)]
+    raised: BTreeMap<String, Raised>,
     /// Revisions that failed or were refused; not installed again.
     pub rejected: BTreeSet<String>,
     /// Coglets that are no longer members, until the host has stopped them.
@@ -209,7 +231,10 @@ impl State {
     }
     fn bytes(&self) -> usize {
         let items = self.items.iter().map(|(_, body)| bytes(body));
-        self.requests.values().map(Request::bytes).sum::<usize>() + items.sum::<usize>()
+        let raised = self.raised.values().map(Raised::bytes);
+        self.requests.values().map(Request::bytes).sum::<usize>()
+            + items.sum::<usize>()
+            + raised.sum::<usize>()
     }
 }
 
@@ -267,7 +292,9 @@ impl<P: Policy> Group<P> {
                 failure,
             } => {
                 cx.log(format!("{kind} to {to} not delivered: {}", failure.message));
+                // An exception is repeated until it is handled.
                 let member = state.members.iter().find(|(_, m)| m.path == to);
+                let member = member.filter(|_| EXCEPTION.role(&kind).is_none());
                 if let Some(name) = member.map(|(name, _)| name.clone()) {
                     self.look(state, &name, cx);
                     if self.contract.role(&kind) == Some(Role::Feed) {
@@ -280,6 +307,7 @@ impl<P: Policy> Group<P> {
                 }
             }
         }
+        self.escalate(state, cx);
         self.hand_out(state, cx);
         // Work or trouble that came between two idle beats.
         let wait = self.pace(state, cx.now);
@@ -361,14 +389,18 @@ impl<P: Policy> Group<P> {
                 // It answers no requests of this group, so living has to prove its
                 // code. The first pong can still be from the code before, and what
                 // code it has is not known before it was read.
-                if !member.have.is_empty() {
+                if !member.have.is_empty() && member.status != Status::GivenUp {
                     member.proved += 1;
                 }
                 if member.proved > self.config.policy.proof() {
                     member.good = Some(member.have.clone());
+                    member.helpless = false;
                 }
                 return;
             }
+        }
+        if EXCEPTION.role(&m.kind).is_some() {
+            return self.exception(state, m, cx);
         }
         // A guarded coglet may ask for work like any other caller.
         let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
@@ -490,9 +522,13 @@ impl<P: Policy> Group<P> {
             }
         }
         let streams = self.contract.messages.iter().any(|(_, r)| *r == Role::Feed);
+        let waiting = raise::waiting(&state.raised);
         let mut load: BTreeMap<&str, usize> = BTreeMap::new();
-        for (name, _) in state.requests.values().filter_map(|r| r.member.as_ref()) {
-            *load.entry(name).or_default() += 1;
+        // One that waits for a decision keeps nobody busy.
+        for (_, r) in state.requests.iter().filter(|(k, _)| !waiting.contains(k)) {
+            if let Some((name, _)) = &r.member {
+                *load.entry(name).or_default() += 1;
+            }
         }
         let mut candidates: Vec<_> = state
             .members
@@ -598,6 +634,7 @@ impl<P: Policy> Group<P> {
         ));
         member.failures.push(cx.now);
         member.failed = Some((fault.revision.clone(), cx.now));
+        member.reason = fault.reason.chars().take(500).collect();
         let excess = member.failures.len().saturating_sub(32);
         member.failures.drain(..excess);
         member.have.clone_from(&fault.revision);
@@ -624,6 +661,7 @@ impl<P: Policy> Group<P> {
         match recovery {
             Recovery::Replace | Recovery::GiveUp if guarded => {
                 // There is no other one to turn to. Try once every heartbeat.
+                member.helpless = true;
                 member.owed = Some(Owed::new(event_id, false));
             }
             Recovery::RollBack => {
@@ -662,10 +700,6 @@ impl<P: Policy> Group<P> {
                 member.status = Status::GivenUp;
                 // Its requests go elsewhere, so new code starts without the event.
                 member.owed = Some(Owed::new(event_id, false));
-                if let Some(listener) = &self.config.listener {
-                    let body = serde_json::json!({"id": name, "reason": fault.reason});
-                    cx.send(listener, "group.gave_up", body);
-                }
                 self.take_back(state, |_, r| r.is_with(&name), cx);
             }
         }
@@ -716,6 +750,7 @@ impl<P: Policy> Group<P> {
                     member.path = info.path;
                     member.stopped = info.state == "stopped";
                     if member.stopped {
+                        member.helpless = false;
                         member.unanswered = 0;
                     }
                     member.status = Status::Starting;
@@ -837,7 +872,9 @@ impl<P: Policy> Group<P> {
             return busy;
         }
         // A request that takes too long is taken back on a beat.
-        let given = state.requests.values().filter(|r| r.member.is_some());
+        let waiting = raise::waiting(&state.raised);
+        let given = state.requests.iter().filter(|(k, _)| !waiting.contains(k));
+        let given = given.map(|(_, r)| r).filter(|r| r.member.is_some());
         let patience = self.config.policy.patience().saturating_add(1);
         let late = given.map(|r| r.given_at.saturating_add(patience)).min();
         let late = late.map_or(u64::MAX, |at| at.saturating_sub(now));
@@ -850,7 +887,10 @@ impl<P: Policy> Group<P> {
         }
         let patience = self.config.policy.patience();
         let now = cx.now;
-        let late = |_, r: &Request| r.member.is_some() && now - r.given_at > patience;
+        let waiting = raise::waiting(&state.raised);
+        let late = |key, r: &Request| {
+            r.member.is_some() && now - r.given_at > patience && !waiting.contains(&key)
+        };
         self.take_back(state, late, cx);
         let mut stuck = Vec::new();
         let ping = |path: &str, cx: &mut Cx| cx.send(path, PING, serde_json::json!({"id": BEAT}));
@@ -897,98 +937,6 @@ fn next_beat(state: &mut State, wait: u64, cx: &mut Cx) {
 
 fn bytes(body: &Value) -> usize {
     body.to_string().len()
-}
-
-fn tag(step: &str, name: &str, about: &str) -> String {
-    serde_json::json!([step, name, about]).to_string()
-}
-
-fn settle(member: &mut Member, event_id: &str) {
-    if let Some(owed) = member.owed.as_mut().filter(|o| o.event_id == event_id) {
-        owed.settled = true;
-    }
-}
-
-/// Stops a coglet that is no longer a member; every beat repeats it until done.
-fn stop(stopping: &mut BTreeSet<String>, coglet: String, cx: &mut Cx) {
-    if !coglet.is_empty() {
-        let request = Manage::Stop {
-            coglet: coglet.clone(),
-        };
-        cx.manage(tag("stop", "", &coglet), request);
-        stopping.insert(coglet);
-    }
-}
-
-fn info(v: &Value) -> Option<Info> {
-    serde_json::from_value(v.clone()).ok()
-}
-
-/// The host will never accept this code, so trying again is pointless.
-fn refused(f: &Failure) -> bool {
-    matches!(
-        f.code.as_str(),
-        "invalid_argument" | "not_found" | "permission_denied"
-    )
-}
-
-fn retry(name: &str, member: &mut Member, cx: &mut Cx) {
-    if member.status == Status::Up {
-        member.status = Status::Starting;
-    }
-    let wait = SECOND << member.tries.min(6);
-    member.tries += 1;
-    cx.timer(format!("{LOOK}{name}"), wait.min(MAX_BACKOFF));
-}
-
-fn create(name: &str, member: &Member, cx: &mut Cx) {
-    cx.manage(
-        tag("create", name, ""),
-        Manage::Create {
-            name: member.host_name.clone(),
-            revision: member.want.clone(),
-        },
-    );
-}
-
-/// Everything a stopped member needs to run again: the code it should have, a
-/// decision about the event that failed, and a start. The host does them in order.
-fn resume(name: &str, member: &Member, cx: &mut Cx) {
-    let coglet = member.coglet.clone();
-    if member.have != member.want {
-        set_code(name, member, cx);
-    }
-    if let Some(owed) = member.owed.clone().filter(|o| !o.settled) {
-        let (coglet, event_id) = (coglet.clone(), owed.event_id);
-        let tag = tag("keep", name, &event_id);
-        let request = if owed.keep {
-            Manage::Redeliver { coglet, event_id }
-        } else {
-            Manage::Drop { coglet, event_id }
-        };
-        cx.manage(tag, request);
-    }
-    cx.manage(tag("start", name, ""), Manage::Start { coglet });
-}
-
-fn read(name: &str, member: &Member, cx: &mut Cx) {
-    cx.manage(
-        tag("read", name, ""),
-        Manage::Read {
-            coglet: member.coglet.clone(),
-        },
-    );
-}
-
-fn set_code(name: &str, member: &Member, cx: &mut Cx) {
-    cx.manage(
-        tag("code", name, &member.want),
-        Manage::SetCode {
-            coglet: member.coglet.clone(),
-            revision: member.want.clone(),
-            expected: member.have.clone(),
-        },
-    );
 }
 
 #[cfg(test)]

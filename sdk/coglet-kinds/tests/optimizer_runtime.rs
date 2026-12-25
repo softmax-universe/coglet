@@ -27,7 +27,7 @@ fn worker(reply: &str, crash_on: &str) -> Code {
     code(worker_wasm(), "worker", "worker.json", behaviour)
 }
 fn config(child: &str, judge: Option<&str>) -> Value {
-    json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss",
+    json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss", "raise_to": "/boss",
         "policy": {"samples": 3, "share": 500, "slowdown": 100_000}})
 }
 fn optimizer(child: &str, judge: Option<&str>) -> Code {
@@ -180,7 +180,7 @@ fn a_proposal_can_heal_code_that_was_given_up() {
         "worker.job",
         json!({"id": "x", "spec": "job"}),
     );
-    host.until(|h| h.outside.iter().any(|m| m.1 == "group.gave_up"));
+    host.until(|h| h.outside.iter().any(|m| m.1 == "exception.raised"));
     propose(&mut host, "w2");
     // The request that was lost waits for the live coglet; new ones need not.
     assert_eq!(jobs(&mut host, "a", 3, "job")[2]["ok"]["by"], "two");
