@@ -551,7 +551,7 @@ fn measure_capacity(committed_target: usize) {
     let materialized =
         |state: &ServiceState| crate::cbor_size(&serde_json::to_value(state).unwrap()).unwrap();
 
-    let large = stage_until_refused(&mut service.state, &mut next, ROW);
+    let large = stage_until_refused(&mut service.state, &mut next, 10, ROW);
     let large_bytes = materialized(&service.state);
     // Small rows take up what is left, so the step runs at the admission edge.
     let small = stage_until_refused(&mut service.state, &mut next, 1);
