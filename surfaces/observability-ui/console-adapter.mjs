@@ -50,7 +50,7 @@ function singleSample(key, label, shortLabel, unit, color, v) {
   return { key, label, shortLabel, unit, color, windows: { '5m': w, '1h': w, '6h': w, '24h': w } };
 }
 
-function targetNode(t) {
+function targetNode(t, at) {
   const tokens = num(t.usage?.tokens_per_min);
   const st = t.status && typeof t.status === 'object' ? t.status : null;
   const events = (Array.isArray(t.events) ? t.events : []).slice(0, 64).map((e, i) => ({
