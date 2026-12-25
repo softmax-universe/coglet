@@ -309,7 +309,7 @@ final class ConsoleCohortReader {
         deadline.schedule(deadline: .now() + .seconds(seconds))
         deadline.setEventHandler { if process.isRunning { process.terminate() } }
         deadline.resume()
-        let data = keepOutput ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         deadline.cancel()
         return process.terminationStatus == 0 ? data : nil
