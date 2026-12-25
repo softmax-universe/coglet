@@ -706,7 +706,9 @@ test('pointerdown on the minimap centers the camera on the clicked world point a
   minimapCard.dispatch('pointerdown', ptr({ clientX: 900 + 75, clientY: 600 + 25 }));
   assert.equal(env.raf.pending.size, 1, 'camera frame scheduled');
   env.flushRaf();
-  const wx = (75 / 300) * model.worldW, wy = (25 / 100) * model.worldH;
+  // The map is drawn `meet`: one scale, centred, so this card has a margin on two sides.
+  const s = Math.min(300 / model.worldW, 100 / model.worldH);
+  const wx = (75 - (300 - model.worldW * s) / 2) / s, wy = (25 - (100 - model.worldH * s) / 2) / s;
   const c = canvas.getCamera();
   assert.equal(c.z, z0, 'zoom unchanged');
   near(c.x, 1200 / 2 - wx * c.z);
@@ -720,6 +722,97 @@ test('pointerdown on the minimap centers the camera on the clicked world point a
   const before = canvas.getCamera();
   minimapCard.dispatch('pointerdown', ptr({ clientX: 950, clientY: 650 }));
   assert.deepEqual(canvas.getCamera(), before);
+}));
+
+/** Where the small map draws the middle of a node, as a pointer position: the svg's viewBox,
+ *  `xMidYMid meet`, in the card. */
+function onMap(ctx, node) {
+  const [, , w, h] = ctx.minimapSvg.getAttribute('viewBox').split(' ').map(Number);
+  const card = ctx.minimapCard, r = card.rect, edge = card.clientLeft || 0; // the border is not drawn on
+  const width = r.width - 2 * edge, height = r.height - 2 * edge, s = Math.min(width / w, height / h);
+  return {
+    clientX: r.left + edge + (width - w * s) / 2 + (node.x + node.w / 2) * s,
+    clientY: r.top + edge + (height - h * s) / 2 + (node.y + node.h / 2) * s,
+  };
+}
+
+function assertCentered(canvas, node) {
+  const c = canvas.getCamera();
+  near(c.x + (node.x + node.w / 2) * c.z, 1200 / 2, 1e-6);
+  near(c.y + (node.y + node.h / 2) * c.z, 800 / 2, 1e-6);
+}
+
+for (const [shape, size] of [['wider', { width: 600, height: 60 }], ['taller', { width: 120, height: 600 }]]) {
+  test(`minimap, card ${shape} than the world: a click on a drawn node centres it, and a drag follows`, withCanvas((ctx) => {
+    const { canvas, minimapCard, env } = ctx;
+    const model = freshModel();
+    canvas.setModel(model, true);
+    minimapCard.rect = { left: 40, top: 500, ...size };
+    Object.assign(minimapCard, { clientLeft: 1, clientTop: 1, clientWidth: size.width - 2, clientHeight: size.height - 2 });
+    const ratio = size.width / size.height / (model.worldW / model.worldH);
+    assert.ok(shape === 'wider' ? ratio > 1.2 : ratio < 0.8, 'the shapes differ');
+    const [a, b, c] = ['alpha', 'beta', 'alpha.ctrl'].map(id => model.nodes.get(id));
+
+    minimapCard.dispatch('pointerdown', ptr(onMap(ctx, a)));
+    env.flushRaf();
+    assertCentered(canvas, a);
+    assert.ok(minimapCard.hasPointerCapture(1), 'the drag keeps the pointer');
+
+    minimapCard.dispatch('pointermove', ptr({ pointerId: 2, ...onMap(ctx, c) }));
+    env.flushRaf();
+    assertCentered(canvas, a); // another pointer does not steer
+    for (const node of [b, c]) {
+      minimapCard.dispatch('pointermove', ptr(onMap(ctx, node)));
+      env.flushRaf();
+      assertCentered(canvas, node);
+    }
+
+    minimapCard.dispatch('pointerup', ptr(onMap(ctx, c)));
+    assert.ok(!minimapCard.hasPointerCapture(1));
+    minimapCard.dispatch('pointermove', ptr(onMap(ctx, b)));
+    env.flushRaf();
+    assertCentered(canvas, c);
+  }));
+}
+
+test('minimap drag ends on pointercancel; other buttons and the resize edge leave the camera alone', withCanvas((ctx) => {
+  const { canvas, minimapCard, env } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  minimapCard.rect = { left: 0, top: 0, width: 300, height: 100 };
+  const a = model.nodes.get('alpha'), b = model.nodes.get('beta');
+  const start = canvas.getCamera();
+
+  minimapCard.dispatch('pointerdown', ptr({ button: 2, ...onMap(ctx, a) }));
+  const edge = minimapCard.children[1]; // the resize edge
+  edge.focus = () => {};
+  edge.dispatch('pointerdown', ptr(onMap(ctx, a)));
+  minimapCard.dispatch('pointermove', ptr(onMap(ctx, b)));
+  env.flushRaf();
+  assert.deepEqual(canvas.getCamera(), start);
+  assert.ok(!minimapCard.hasPointerCapture(1));
+
+  minimapCard.dispatch('pointerdown', ptr(onMap(ctx, a)));
+  minimapCard.dispatch('pointercancel', ptr(onMap(ctx, a)));
+  minimapCard.dispatch('pointermove', ptr(onMap(ctx, b)));
+  env.flushRaf();
+  assertCentered(canvas, a);
+}));
+
+test('minimap click stops a running zoom animation', withCanvas((ctx) => {
+  const { canvas, minimapCard, env } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  minimapCard.rect = { left: 0, top: 0, width: 300, height: 100 };
+  const a = model.nodes.get('alpha');
+
+  canvas.zoomToNode('beta');
+  assert.equal(env.raf.pending.size, 1, 'animation pending');
+  minimapCard.dispatch('pointerdown', ptr(onMap(ctx, a)));
+  env.advance(1000);
+  env.flushRaf(1000);
+  env.flushRaf(1000);
+  assertCentered(canvas, a);
 }));
 
 // ---------------------------------------------------------------------------

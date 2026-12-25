@@ -549,7 +549,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .obs-minimap {
   position: absolute; left: 12px; bottom: 38px; width: min(var(--minimap, 184px), 100% - 24px); aspect-ratio: 184 / 104; max-height: calc(100% - 180px); z-index: 25;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; overflow: hidden;
-  box-shadow: 0 8px 22px var(--shadow-minimap); cursor: crosshair;
+  box-shadow: 0 8px 22px var(--shadow-minimap); cursor: crosshair; touch-action: none;
 }
 .obs-minimap svg { width: 100%; height: 100%; display: block; }
 

@@ -103,6 +103,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
   const offsets = new Map();
   let nodeRaf = 0, pendingMove = null, drag = null;
+  let mapPointer = null; // the pointer that holds the small map
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -710,16 +711,40 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (suppressClick) { e.stopPropagation(); suppressClick = false; }
   }, true);
 
-  minimapCard.addEventListener('pointerdown', (e) => {
-    if (!model) return;
+  // The small map draws the world `xMidYMid meet` inside the card's border: one scale for both axes,
+  // with a margin on two sides where the shapes differ.
+  function centerFromMap(e) {
     const r = minimapCard.getBoundingClientRect();
-    const wx = ((e.clientX - r.left) / Math.max(1, r.width)) * model.worldW;
-    const wy = ((e.clientY - r.top) / Math.max(1, r.height)) * model.worldH;
+    const width = Math.max(1, minimapCard.clientWidth || r.width);
+    const height = Math.max(1, minimapCard.clientHeight || r.height);
+    const s = Math.min(width / model.worldW, height / model.worldH);
+    const wx = (e.clientX - r.left - (minimapCard.clientLeft || 0) - (width - model.worldW * s) / 2) / s;
+    const wy = (e.clientY - r.top - (minimapCard.clientTop || 0) - (height - model.worldH * s) / 2) / s;
     showsWhole = false;
     cam.x = vp.width / 2 - wx * cam.z;
     cam.y = vp.height / 2 - wy * cam.z;
+    markInteracting();
     scheduleCameraFrame();
+  }
+  function endMapDrag() {
+    const pointerId = mapPointer;
+    mapPointer = null;
+    if (pointerId !== null && minimapCard.hasPointerCapture?.(pointerId)) minimapCard.releasePointerCapture(pointerId);
+  }
+  minimapCard.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !model || mapPointer !== null) return;
+    e.preventDefault(); // a drag selects no text
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    mapPointer = e.pointerId;
+    minimapCard.setPointerCapture?.(mapPointer);
+    centerFromMap(e);
   });
+  minimapCard.addEventListener('pointermove', (e) => {
+    if (e.pointerId === mapPointer && model) centerFromMap(e);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    minimapCard.addEventListener(type, (e) => { if (e.pointerId === mapPointer) endMapDrag(); });
+  }
 
   viewport.addEventListener('wheel', onWheel, { passive: false });
   viewport.addEventListener('pointerdown', onPointerDown);
@@ -774,7 +799,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     /** A hidden canvas keeps the selection and draws nothing. */
     setShown(on) {
       if (on === shown) return;
-      cancelDrag();
+      cancelDrag(); endMapDrag();
       shown = on;
       if (!on || !model) return;
       if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
@@ -799,7 +824,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     getCamera: () => ({ ...cam }),
     resetLayout,
     clear() {
-      cancelDrag(); offsets.clear(); resetBtn.hidden = true;
+      cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
       model = null; undrawn = null;
       selectedIds.clear();
@@ -812,7 +837,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       minimapRect = null;
     },
     destroy() {
-      cancelDrag();
+      cancelDrag(); endMapDrag();
       if (rafId) cancelAnimationFrame(rafId);
       if (animRafId) cancelAnimationFrame(animRafId);
       if (interactTimer) clearTimeout(interactTimer);
