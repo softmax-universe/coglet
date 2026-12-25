@@ -151,6 +151,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let manifest = manifest(ctx)?;
     let instructions = ctx.read_file("/code/instructions.md")?.unwrap_or_default();
     let instructions = String::from_utf8_lossy(&instructions);
+    let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         match event.kind.as_str() {
@@ -268,13 +269,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 keep(ctx, &talk)?;
             }
             "runtime.inbox" => {
-                let talk: Talk = read(ctx)?;
+                // The first event finds the outcomes of all. Many can come at once, and a step
+                // may move only so many bytes.
+                if std::mem::replace(&mut inbox_read, true) {
+                    continue;
+                }
+                let mut talk: Talk = read(ctx)?;
                 let mut wanted = primer::waiting(ctx)?;
-                wanted.extend(talk.waiting.into_iter().map(|w| w.id));
+                wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
+                let mut answers = Vec::new();
                 for outcome in inbox::news(ctx, &wanted)? {
                     if !primer::came_back(ctx, &manifest, &outcome, event)? {
-                        came_back(ctx, &manifest, &outcome, event)?;
+                        answers.extend(came_back(&mut talk, &outcome));
                     }
+                }
+                if !answers.is_empty() {
+                    keep(ctx, &talk)?;
+                }
+                for (to, number, body) in answers {
+                    reply(ctx, &manifest, &to, number, body, event)?;
                 }
             }
             _ => {}
@@ -283,17 +296,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     Ok(())
 }
 
-/// What became of an action, if the conversation waits for it.
-fn came_back<H: Host>(
-    ctx: &mut Context<'_, H>,
-    manifest: &Value,
-    outcome: &Value,
-    cause: &Event,
-) -> Result<(), HostError> {
-    let mut talk: Talk = read(ctx)?;
-    let Some(at) = talk.waiting.iter().position(|w| outcome["id"] == *w.id) else {
-        return Ok(());
-    };
+/// What became of an action, if the conversation waits for it: whom to answer, and what.
+fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
+    let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
     let body = match answer(outcome) {
         Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
@@ -314,9 +319,7 @@ fn came_back<H: Host>(
         },
         Err(why) => json!({"trouble": why}),
     };
-    keep(ctx, &talk)?;
-    reply(ctx, manifest, &asked.from, asked.number, body, cause)?;
-    Ok(())
+    Some((asked.from, asked.number, body))
 }
 
 /// Adds what was said in another face. False if all of it was known.
