@@ -40,3 +40,27 @@ pub fn catalog() -> Result<coglet_surface_rust::TrustedExtensionCatalog, String>
         coglet_surface_rust::ContractProfile::Surface02,
     )
 }
+
+/// The adapter's surface configuration: protocol 0.2, the pinned catalog and one
+/// owner. Writes stay subject to per-invocation approval despite the grant.
+pub fn surface_config(
+    surface: &str,
+    coglet: &str,
+    expires_us: u64,
+) -> Result<coglet_surface_rust::Config, String> {
+    let mut config = coglet_surface_rust::Config::new(surface);
+    config.bound_coglets = vec![coglet.to_owned()];
+    config.versions = vec!["0.2".into()];
+    config.extension_catalog = Some(catalog()?);
+    config.grants = vec![coglet_surface_rust::GrantSpec {
+        coglet: coglet.to_owned(),
+        operations: READ_OPERATIONS
+            .iter()
+            .chain([&WRITE_OPERATION])
+            .map(|o| (*o).to_owned())
+            .collect(),
+        resources: Vec::new(),
+        expires: expires_us,
+    }];
+    Ok(config)
+}

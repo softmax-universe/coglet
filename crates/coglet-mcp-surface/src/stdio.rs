@@ -49,8 +49,6 @@ impl Server {
         let mut child = spawn
             .spawn()
             .map_err(broken)?;
-        //
-            .spawn()
         let (mut stdin, stdout) = (child.stdin.take(), child.stdout.take());
         let (input, lines) = channel::<Vec<u8>>();
         let (messages, output) = sync_channel(64);
