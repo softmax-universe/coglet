@@ -20,6 +20,7 @@ const OPEN_ROWS = 40; // a tree opens as far as it fits in about this many rows
 const DEEPEST = 10; // levels below this one are not moved in further, so that the names stay readable
 const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
 const CHOSEN_WINDOW = 'coglet-console-window', CHOSEN_MODES = 'coglet-console-columns';
+const CHOSEN_SORT = 'coglet-console-sort'; // the column's key and `up` or `down`, with a space between
 const WINDOW_NAMES = { '5m': '5 minutes', '1h': 'hour', '6h': '6 hours', '24h': '24 hours' };
 const MODE_NAMES = { number: 'Number', line: 'Line', both: 'Both' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -37,6 +38,11 @@ function keptModes() {
   let modes = null;
   try { modes = JSON.parse(kept(CHOSEN_MODES)); } catch { /* not ours */ }
   return Object.fromEntries(COLUMNS.filter(c => c.line && MODES.includes(modes?.[c.key])).map(c => [c.key, modes[c.key]]));
+}
+function keptSort() {
+  const [key, order, ...more] = (kept(CHOSEN_SORT) ?? '').split(' ');
+  const ours = !more.length && (order === 'up' || order === 'down') && COLUMNS.some(c => c.key === key);
+  return ours ? { sort: key, down: order === 'down' } : { sort: 'busy', down: true };
 }
 /** How often a host is asked for its history: a few times per bar. */
 /** How long a host's answer is drawn if no other comes, in ms: its bars would soon tell of another time. */
@@ -109,7 +115,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { sort: 'busy', down: true, tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const view = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
@@ -252,7 +258,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     drawMenu();
   }
 
-  function sortBy(key, down) { view.sort = key; view.down = down; arrange(); }
+  function sortBy(key, down) {
+    view.sort = key; view.down = down;
+    keep(CHOSEN_SORT, `${key} ${down ? 'down' : 'up'}`);
+    arrange();
+  }
   function drawShape() {
     treeBtn.setAttribute('aria-pressed', String(view.tree));
     listBtn.setAttribute('aria-pressed', String(!view.tree));

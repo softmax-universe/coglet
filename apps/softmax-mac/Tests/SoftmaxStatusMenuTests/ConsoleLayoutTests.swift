@@ -47,12 +47,18 @@ final class ConsoleLayoutTests: XCTestCase {
         first.show()
         defer { first.window?.close() }
         let firstPage = try XCTUnwrap(first.window?.contentView as? WKWebView)
-        try await waitUntil("first page") { first.isPageReady }
+        // The headings are there once the first snapshot is.
+        try await waitUntil("first page") { first.isPageReady && first.lastPushed != nil }
 
         _ = try await firstPage.evaluateJavaScript(
             "[...document.querySelectorAll('.tp-shape button')].find(b => b.textContent === 'List').click(); true")
         try await waitUntil("choice saved") {
             first.layoutStore.values["coglet-console-table"] == "list"
+        }
+        _ = try await firstPage.evaluateJavaScript(
+            "document.querySelector('.tp-head [data-sort=\"word\"]').click(); true")
+        try await waitUntil("sort saved") {
+            first.layoutStore.values["coglet-console-sort"] == "word up"
         }
         let screen = try XCTUnwrap(NSScreen.main).visibleFrame
         first.window?.setFrame(NSRect(x: screen.minX + 20, y: screen.minY + 20, width: 800, height: 580), display: true)
@@ -64,11 +70,14 @@ final class ConsoleLayoutTests: XCTestCase {
         defer { second.window?.close() }
         XCTAssertEqual(second.window?.frame, frame)
         let secondPage = try XCTUnwrap(second.window?.contentView as? WKWebView)
-        try await waitUntil("second page") { second.isPageReady }
-        // The table read the choice as it was created.
+        try await waitUntil("second page") { second.isPageReady && second.lastPushed != nil }
+        // The table read the choices as it was created.
         let pressed = try await secondPage.evaluateJavaScript(
             "[...document.querySelectorAll('.tp-shape button')].find(b => b.textContent === 'List').getAttribute('aria-pressed')")
         XCTAssertEqual(pressed as? String, "true")
+        let sorted = try await secondPage.evaluateJavaScript(
+            "document.querySelector('.tp-head [data-sort=\"word\"]').parentElement.getAttribute('aria-sort')")
+        XCTAssertEqual(sorted as? String, "ascending")
     }
 
     private func makeController(_ defaults: UserDefaults, frameName: String) -> ConsoleWindowController {

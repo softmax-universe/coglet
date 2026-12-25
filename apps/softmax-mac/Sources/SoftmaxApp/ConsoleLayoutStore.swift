@@ -6,10 +6,10 @@ import Foundation
 struct ConsoleLayoutStore {
     static let handlerName = "softmaxLayout"
     static let defaultsKey = "consoleLayout"
-    /// What `@coglet/observability-ui` writes to `localStorage`: tree or list, the sparklines' time
-    /// window, what the columns show, and the sizes of the details, the logs and the small map.
+    /// What `@coglet/observability-ui` writes to `localStorage`: tree or list, the sort, the sparklines'
+    /// time window, what the columns show, and the sizes of the details, the logs and the small map.
     static let keys: Set<String> = [
-        "coglet-console-table", "coglet-console-window", "coglet-console-columns",
+        "coglet-console-table", "coglet-console-sort", "coglet-console-window", "coglet-console-columns",
         "coglet-console--side", "coglet-console--logs", "coglet-console--minimap",
     ]
     static let maxValueBytes = 512
