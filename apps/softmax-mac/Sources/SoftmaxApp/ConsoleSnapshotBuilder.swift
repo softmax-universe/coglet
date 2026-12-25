@@ -220,6 +220,12 @@ enum ConsoleSnapshotBuilder {
                 ] as [String: Any],
             ]
 
+            // The fault is the runtime's, so each failed coglet carries the runtime's reason.
+            if coglet.status == .error, let reason {
+                node["note"] = reason
+                node["description"] = describe("Installed coglet \(baseId) (version \(coglet.version)).", reason: reason)
+            }
+
             let observedCaps = Array(Set(ownedActions.map(\.capability))).sorted()
             if !observedCaps.isEmpty {
                 node["ioContract"] = [
