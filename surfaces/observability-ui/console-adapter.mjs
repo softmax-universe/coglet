@@ -89,7 +89,10 @@ function targetNode(t, at) {
     load: tokens === null ? null : { tokensPerMin: tokens, runsPerMin: null, maxTokens: Math.max(35000, tokens), maxRuns: 60 },
     stats: waiting === null ? null : { at, waiting },
     telemetry: {
-      metrics: [singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens)],
+      metrics: [
+        singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens),
+        ...latencyMetrics(t.turn_latency),
+      ],
       events,
       logs: [],
     },
