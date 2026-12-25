@@ -1,0 +1,312 @@
+import Foundation
+import SoftmaxCore
+import SoftmaxRuntime
+
+/// Projects live read-only `ShellModel` + `RuntimeHost` state into a valid
+/// `@coglet/observability-ui` `ObservabilitySnapshot` JSON payload.
+/// Never fabricates metrics or triggers lazy subsystem initialization.
+@MainActor
+enum ConsoleSnapshotBuilder {
+    /// Live snapshot scope; embeds the runtime generation so queries can be bound to it.
+    static func scope(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
+
+    static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
+                      inspection: ConsoleInspectionAuthority = .none,
+                      patches: [String: [ConsolePatchRecord]] = [:],
+                      cohort: ConsoleCohort? = nil) -> [String: Any] {
+        let runtime = model.runtime
+        let runtimeStatus = mapRuntimeState(runtime.state)
+        let scope = Self.scope(model: model)
+
+        let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
+                                                   state: runtime.state, errorMessage: runtime.errorMessage)
+        let surfaceChildren = buildSurfaceChildren(model: model)
+
+        // First, because they are what a person opens the Console for.
+        let elsewhere = cohort?.projection
+        let root: [String: Any] = [
+            "id": "softmax",
+            "segment": "Softmax",
+            "label": "Softmax",
+            "kind": "cogent",
+            "status": model.attentionMessage != nil ? "attention" : runtimeStatus,
+            "subtitle": elsewhere?.summary
+                ?? "runtime \(runtime.state.rawValue) · gen \(runtime.generation) · \(runtime.coglets.count) coglets",
+            "description": "Local Softmax macOS companion Cogent runtime and surface adapters.",
+            "children": (elsewhere?.groups ?? []) + [
+                [
+                    "id": "softmax.runtime",
+                    "segment": "Runtime",
+                    "label": "Runtime",
+                    "kind": "group",
+                    "status": runtimeStatus,
+                    "subtitle": runtime.errorMessage ?? "cogletd · \(runtime.state.rawValue)",
+                    "children": runtimeChildren,
+                ] as [String: Any],
+                [
+                    "id": "softmax.surfaces",
+                    "segment": "Surfaces",
+                    "label": "Surfaces",
+                    "kind": "group",
+                    "status": "healthy",
+                    "subtitle": "Local macOS surface adapters",
+                    "children": surfaceChildren,
+                ] as [String: Any],
+            ],
+        ]
+
+        let externals: [[String: Any]] = [
+            [
+                "id": "ext.operator",
+                "segment": "Operator",
+                "label": "Operator & Menu Bar",
+                "kind": "external",
+                "status": "healthy",
+                "subtitle": "voice · hotkey · commands",
+                "description": "Human operator interacting via Menu Bar, Push-to-Talk, and Command Palette.",
+            ]
+        ]
+
+        let hubConnected = model.hubConnection != nil
+        let substrates: [[String: Any]] = [
+            [
+                "id": "sub.hub",
+                "segment": "CogletHub",
+                "label": "Coglet Hub",
+                "kind": "substrate",
+                "status": hubConnected ? "healthy" : "idle",
+                "subtitle": hubConnected ? "connected" : "offline",
+                "description": "Managed Coglet router & peering hub connection.",
+            ],
+            [
+                "id": "sub.macos",
+                "segment": "MacOS",
+                "label": "macOS Host",
+                "kind": "substrate",
+                "status": model.permissions.canUseGlobalPushToTalk ? "healthy" : "attention",
+                "subtitle": "mic:\(model.permissions.microphone.rawValue) · key:\(model.permissions.inputMonitoring.rawValue)",
+                "description": "Local macOS audio, accessibility, and screen permissions.",
+            ],
+        ]
+
+        let isRunning = runtime.state == .running
+        var edges = Self.edges(runtimeState: runtime.state, talkState: model.talkState,
+                               overlayVisible: model.overlayVisible,
+                               needsAttention: model.attentionMessage != nil)
+
+        edges += elsewhere?.edges ?? []
+
+        var annotatedRoot = root
+        if !inspection.nodes.isEmpty {
+            annotatedRoot = ConsoleInspectionBridge.annotate(root: annotatedRoot, authority: inspection, patches: patches)
+        }
+        if !authority.nodes.isEmpty {
+            annotatedRoot = ConsoleOperatorBridge.annotate(root: annotatedRoot, authority: authority)
+        }
+
+        return [
+            "scope": scope,
+            "brand": "Softmax",
+            "live": isRunning,
+            "cloudSignIn": cohort?.cloud == .signedOut,
+            "root": annotatedRoot,
+            "externals": externals,
+            "substrates": substrates,
+            "edges": edges,
+        ]
+    }
+
+    /// The app's own wires. `active` animates the wire as a flow, so it is true only where current app
+    /// state shows something passing: a running runtime, a connection or an enabled surface is not traffic.
+    static func edges(runtimeState: RuntimeState, talkState: AppState, overlayVisible: Bool,
+                      needsAttention: Bool) -> [[String: Any]] {
+        var edges: [[String: Any]] = [
+            edge("e.op.face", "ext.operator", "surface.face", "data", "voice.utterance", active: talkState == .listening, tier: 0),
+            edge("e.face.rt", "surface.face", "softmax.runtime", "data", "surface.event", active: false, tier: 0),
+            edge("e.rt.face", "softmax.runtime", "surface.face", "data", "speech.speak", active: talkState == .speaking, tier: 1),
+            edge("e.rt.browser", "softmax.runtime", "surface.browser", "data", "browser.action", active: false, tier: 1),
+            edge("e.rt.screen", "softmax.runtime", "surface.screen", "data", "screen.read", active: false, tier: 1),
+            edge("e.rt.overlay", "softmax.runtime", "surface.overlay", "data", "overlay.render", active: overlayVisible, tier: 1),
+            edge("e.rt.mcp", "softmax.runtime", "surface.mcp", "data", "mcp.call", active: false, tier: 1),
+            edge("e.rt.hub", "softmax.runtime", "sub.hub", "data", "hub.events", active: false, tier: 0),
+            edge("e.hub.policy", "sub.hub", "softmax.runtime", "policy", "hub.grants", active: false, tier: 0),
+            edge("e.surf.mac", "softmax.surfaces", "sub.macos", "data", "os.ipc", active: false, tier: 0),
+        ]
+        if runtimeState == .error || needsAttention {
+            edges.append(edge("e.rt.exc", "softmax.runtime", "ext.operator", "exceptions", "exception.runtime_attention", active: true, tier: 0))
+        }
+        return edges
+    }
+
+    static func jsonString(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
+                           inspection: ConsoleInspectionAuthority = .none,
+                           patches: [String: [ConsolePatchRecord]] = [:],
+                           cohort: ConsoleCohort? = nil) -> String? {
+        let payload = build(model: model, authority: authority, inspection: inspection, patches: patches, cohort: cohort)
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return text
+    }
+
+    static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
+                                     state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        if coglets.isEmpty {
+            return [[
+                "id": "coglet.host",
+                "segment": "Host",
+                "label": "Runtime Host",
+                "kind": "coglet",
+                "status": mapRuntimeState(state),
+                "subtitle": errorMessage ?? "state: \(state.rawValue)",
+                "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
+            ]]
+        }
+
+        var seenIds = Set<String>()
+        return coglets.enumerated().map { index, coglet in
+            let rawId = coglet.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseId = rawId.isEmpty ? "unnamed-\(index)" : rawId
+            var nodeId = "coglet.\(baseId)"
+            var suffix = 2
+            while seenIds.contains(nodeId) {
+                nodeId = "coglet.\(baseId)-\(suffix)"
+                suffix += 1
+            }
+            seenIds.insert(nodeId)
+
+            let shortLabel = shortCogletName(baseId)
+            let ownedActions = actions.filter { $0.owner == coglet.id }
+            let events: [[String: Any]] = ownedActions.suffix(20).reversed().map { act in
+                [
+                    "ts": "epoch \(act.epoch)",
+                    // Actions carry no observation time, so no age is claimed; array order is newest first.
+                    "ageMin": 0.0,
+                    "kind": "signal",
+                    "type": act.capability,
+                    "source": "Softmax.Runtime.\(shortLabel)",
+                    "summary": act.text ?? "Observed \(act.capability) action",
+                    "payload": "id=\(act.id) · final=\(act.final)",
+                ]
+            }
+
+            var node: [String: Any] = [
+                "id": nodeId,
+                "segment": sanitizeSegment(shortLabel),
+                "label": shortLabel,
+                "kind": "coglet",
+                "status": mapRuntimeState(coglet.status),
+                "subtitle": "v\(coglet.version) · \(coglet.status.rawValue)",
+                "description": "Installed coglet \(baseId) (version \(coglet.version)).",
+                "telemetry": [
+                    "metrics": [] as [[String: Any]],
+                    "events": events,
+                    "logs": [] as [[String: Any]],
+                ] as [String: Any],
+            ]
+
+            let observedCaps = Array(Set(ownedActions.map(\.capability))).sorted()
+            if !observedCaps.isEmpty {
+                node["ioContract"] = [
+                    "envelope": "Surface 0.2 CBOR · observed actions",
+                    "requests": [] as [[String: Any]],
+                    "responses": observedCaps.map { cap in
+                        [
+                            "name": cap,
+                            "to": "Softmax.Surfaces",
+                            "schema": "{ capability: \"\(cap)\", epoch: u64 }",
+                        ]
+                    },
+                    "alarms": [] as [[String: Any]],
+                ] as [String: Any]
+            }
+            return node
+        }
+    }
+
+    private static func buildSurfaceChildren(model: ShellModel) -> [[String: Any]] {
+        [
+            [
+                "id": "surface.face",
+                "segment": "Face",
+                "label": "Face & Voice",
+                "kind": "coglet",
+                "status": model.talkState == .error ? "error" : (model.talkState == .idle ? "healthy" : "running"),
+                "subtitle": "\(model.activeVoiceRoute.rawValue) · \(model.talkState.rawValue)",
+                "description": "Voice capture, playback, and Babybear expression surface.",
+            ],
+            [
+                "id": "surface.browser",
+                "segment": "Browser",
+                "label": "Browser Bridge",
+                "kind": "coglet",
+                "status": model.browserBridgeActive ? "running" : "idle",
+                "subtitle": model.browserBridgeStatusLabel,
+                "description": "Authenticated browser extension surface bridge.",
+            ],
+            [
+                "id": "surface.screen",
+                "segment": "Screen",
+                "label": "Screen Awareness",
+                "kind": "coglet",
+                "status": model.settingsConsent.screenRecording == "granted" ? "healthy" : "idle",
+                "subtitle": "permission: \(model.settingsConsent.screenRecording)",
+                "description": "Opt-in screen perception surface with Softmax window exclusion.",
+            ],
+            [
+                "id": "surface.overlay",
+                "segment": "Overlay",
+                "label": "Visual Overlay",
+                "kind": "coglet",
+                "status": model.overlayVisible ? "running" : "idle",
+                "subtitle": model.overlayVisible ? "visible" : "hidden",
+                "description": "Isolated sketch/figure overlay surface.",
+            ],
+            [
+                "id": "surface.mcp",
+                "segment": "MCP",
+                "label": "MCP Host",
+                "kind": "coglet",
+                "status": model.mcpSettings.enabled ? "healthy" : "idle",
+                "subtitle": model.mcpSettings.enabled ? "enabled" : "disabled",
+                "description": "Sandboxed SoftmaxMCPHost adapter.",
+            ],
+        ]
+    }
+
+    private static func edge(_ id: String, _ source: String, _ target: String, _ stream: String,
+                             _ label: String, active: Bool, tier: Int) -> [String: Any] {
+        [
+            "id": id,
+            "source": source,
+            "target": target,
+            "stream": stream,
+            "label": label,
+            "active": active,
+            "tier": tier,
+        ]
+    }
+
+    private static func mapRuntimeState(_ state: RuntimeState) -> String {
+        switch state {
+        case .running: return "running"
+        case .stopped: return "idle"
+        case .error: return "error"
+        }
+    }
+
+    private static func shortCogletName(_ id: String) -> String {
+        if id.hasPrefix("coglet:"), id.count > 19 {
+            return String(id.dropFirst(7).prefix(12))
+        }
+        return id
+    }
+
+    private static func sanitizeSegment(_ raw: String) -> String {
+        let cleaned = raw.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "_" }
+        let str = String(String.UnicodeScalarView(cleaned))
+        return str.isEmpty ? "Coglet" : str
+    }
+}
