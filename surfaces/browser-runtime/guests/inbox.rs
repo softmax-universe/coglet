@@ -63,7 +63,7 @@ pub fn news<H: Host>(ctx: &mut Context<'_, H>, wanted: &[String]) -> Result<Vec<
             break;
         }
         // Reading a row as JSON costs far more than looking for an id in it.
-        if wanted.iter().any(|id| has(line, id.as_bytes())) {
+        if has(line, wanted) {
             let outcome = row(line)["event"]["payload"].take();
             if wanted.iter().any(|id| outcome["id"] == **id) {
                 found.push(outcome);
@@ -85,8 +85,15 @@ fn row(line: &[u8]) -> Value {
     serde_json::from_slice(line).unwrap_or_default()
 }
 
-fn has(line: &[u8], id: &[u8]) -> bool {
-    !id.is_empty() && line.windows(id.len()).any(|part| part == id)
+/// Goes through the row once, however many are wanted.
+fn has(line: &[u8], wanted: &[String]) -> bool {
+    const ID: &[u8] = br#""id":""#;
+    let mut ids = line.windows(ID.len()).enumerate();
+    !wanted.is_empty()
+        && ids.any(|(at, part)| {
+            let value = &line[at + ID.len()..];
+            part == ID && wanted.iter().any(|id| value.starts_with(id.as_bytes()))
+        })
 }
 
 fn read<H: Host>(ctx: &mut Context<'_, H>, start: u64) -> Result<Vec<u8>, HostError> {
