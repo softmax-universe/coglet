@@ -55,6 +55,12 @@ enum ConsoleSnapshotBuilder {
             ],
         ]
 
+        // The status alone says only that something is wrong: ROLE column and details panel say what.
+        if let reason = attentionText(model.attentionMessage) {
+            root["note"] = reason
+            root["description"] = [reason, root["description"] as? String].compactMap { $0 }.joined(separator: " · ")
+        }
+
         let externals: [[String: Any]] = [
             [
                 "id": "ext.operator",
