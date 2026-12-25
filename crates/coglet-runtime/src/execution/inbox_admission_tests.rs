@@ -328,28 +328,9 @@ fn oversized_step_output_aborts_deterministically_at_capacity() {
 
 /// Stage hub rows until not even a tiny one is admitted.
 pub(super) fn fill(state: &mut ServiceState, now: u64) {
-    let mut n = 0;
+    let mut next = 0;
     for size in [60 * 1024, 1] {
-        loop {
-            let mut row = event(n);
-            row["payload"]["text"] = json!("x".repeat(size));
-            n += 1;
-            assert!(n < 400, "inbox never filled");
-            match RuntimeService::stage_inbox(
-                state,
-                row,
-                now,
-                "hub.inbox",
-                &format!("hub:{}", "1".repeat(64)),
-                &json!(format!("{n:032x}")),
-            ) {
-                Ok(()) => {}
-                Err(error) => {
-                    assert!(error.contains("resource_exhausted"), "{error}");
-                    break;
-                }
-            }
-        }
+        stage_until_refused(state, &mut next, now, size);
     }
 }
 
