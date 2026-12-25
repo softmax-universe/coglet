@@ -56,7 +56,8 @@ pub struct Config<P> {
     /// code of the guarded coglet and a member somebody stopped are noticed on a beat,
     /// too. A group that has to notice these sooner, or whose requests should not wait
     /// so long for a silent member, may want this as short as `heartbeat_us`. Ten times
-    /// that if left out; a smaller value counts as `heartbeat_us`.
+    /// that if left out; a smaller value counts as `heartbeat_us`. With more than an hour
+    /// an exception can be forgotten above before it is repeated.
     #[serde(default)]
     pub idle_heartbeat_us: Option<u64>,
     /// Open requests are saved, and read back on every wake. Beyond this many
@@ -640,8 +641,8 @@ impl<P: Policy> Group<P> {
         ));
         member.failures.push(cx.now);
         member.failed = Some((fault.revision.clone(), cx.now));
-        // Whoever said to leave it did not know this code.
-        member.left &= member.have == fault.revision;
+        // It ran again since somebody said to leave it.
+        member.left = false;
         member.reason = fault.reason.chars().take(500).collect();
         let excess = member.failures.len().saturating_sub(32);
         member.failures.drain(..excess);

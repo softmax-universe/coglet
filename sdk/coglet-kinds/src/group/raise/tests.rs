@@ -375,6 +375,12 @@ fn an_exception_moves_when_somebody_else_is_to_get_it() {
     // Whoever gave the job needs no word on whose it is.
     assert_eq!(moved[1].2.get("caller"), None);
     assert_eq!(lane.gate(&id, &yes()), []);
+    // A coglet that has no job cannot speak of one of the receiver.
+    let forged = json!({"id": "e2", "about": {"job": "7"}, "caller": "/me",
+        "kind": "question", "message": "which?"});
+    let up = lane.say("b", "/b", "exception.raised", forged);
+    assert_eq!(up[0].2["caller"], "/me");
+    lane.say("b", "/b", "exception.withdrawn", json!({"id": "e2"}));
     lane.group.config.raise_to = None;
     let ended = lane.feed(Input::Timer(BEAT.into()));
     let expected = [("/a", "exception.handled"), ("/me", "exception.withdrawn")];
@@ -410,5 +416,16 @@ fn a_guarded_coglet_is_left_alone_until_something_changes() {
         event_id: "e2".into(),
         fault_id: "f2".into(),
     }));
+    assert_eq!(kinds(&again), [("/gate", "exception.raised")]);
+    // Left once more, it fails after somebody started it with the same code.
+    lane.gate(again[0].2["id"].as_str().unwrap(), &leave);
+    let fault = Fault {
+        coglet: "desk".into(),
+        revision: "r2".into(),
+        reason: "still".into(),
+        event_id: "e3".into(),
+        fault_id: "f3".into(),
+    };
+    let again = lane.feed(Input::Fault(fault));
     assert_eq!(kinds(&again), [("/gate", "exception.raised")]);
 }
