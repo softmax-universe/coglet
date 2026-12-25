@@ -86,7 +86,7 @@ export async function storeConnect(call, path, adapter, steps) {
     { "chat.complete": 200 }, { "chat.complete": 40, "router.send": 400 }));
   // It uses `chat.step` only for its owner's Primer, and a `router.send` for each answer to that.
   await store(call, `${path}/adopted`, bound("cogent", { "chat.step": steps }), share(5000,
-    { "chat.complete": 200, "chat.step": 600, "router.send": 1200 },
+    { "chat.complete": 200, "chat.step": 600, "router.send": 3000 },
     { "chat.complete": 40, "chat.step": 200, "router.send": 400 }));
   await store(call, `${path}/face`, { ...demos.babybear, adapter_bindings: {} });
   return missing;
