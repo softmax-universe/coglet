@@ -37,6 +37,9 @@ pub(crate) struct Request {
     /// that a late answer of an earlier one ends nothing, also if it comes back there.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) moves: u32,
+    /// Its member got stuck on it and needed somebody's help. That is its result.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) helped: bool,
     /// Path and id of the member it was taken from, which may still work on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) had: Option<(String, String)>,
@@ -193,6 +196,22 @@ impl<P: Policy> Group<P> {
         }
     }
 
+    /// Tells a member now, and not when somebody else gets them, which requests were taken
+    /// from it: nobody else may be there to get them.
+    pub(crate) fn let_go(&self, state: &mut State, name: &str, cx: &mut Cx) {
+        let Some(member) = state.members.get(name) else {
+            return;
+        };
+        let its = |r: &&mut Request| r.had.as_ref().is_some_and(|(_, id)| *id == member.coglet);
+        let taken = state.requests.iter_mut().filter(|(_, r)| its(r));
+        for (key, request) in taken {
+            request.had = None;
+            if matches!(member.status, Status::Up | Status::Starting) {
+                self.cancel(&request.name(*key), &member.path, true, cx);
+            }
+        }
+    }
+
     /// Has a member end a request that is no longer its own.
     pub(super) fn cancel(&self, id: &str, path: &str, moved: bool, cx: &mut Cx) {
         if let Some((kind, body)) = self.contract.cancel(id, moved) {
@@ -216,7 +235,7 @@ impl<P: Policy> Group<P> {
             let Some((_, code)) = r.member.as_ref().filter(|(n, _)| n == name) else {
                 continue;
             };
-            if have.as_ref() == Some(code) {
+            if have.as_ref() == Some(code) && !r.helped {
                 state.served.push(Served {
                     code: code.clone(),
                     given_at: r.given_at,
@@ -250,7 +269,8 @@ impl<P: Policy> Group<P> {
                 request.heard = false;
                 request.repeats = 0;
                 request.had = member.map(|m| (m.path.clone(), m.coglet.clone()));
-                if member.is_none_or(|m| m.have == code) {
+                let counted = std::mem::take(&mut request.helped);
+                if !counted && member.is_none_or(|m| m.have == code) {
                     served.push(Served {
                         code,
                         given_at: request.given_at,

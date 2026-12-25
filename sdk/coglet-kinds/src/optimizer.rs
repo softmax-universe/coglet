@@ -11,6 +11,8 @@
 //! So it is stopped only once it has heard what was taken from it.
 //! Its answers are real ones: when it answers with an error, that is the answer. Only
 //! `unavailable` says that nobody there could do it, so the live code gets that request.
+//! So does it when the trial says that it is stuck. If the live code says so, somebody
+//! has to help, and the request counts as a failure at once like those of the trial.
 //!
 //! [`Optimizer`] keeps the books, and a [`Promotion`] decides. Restarts and
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
@@ -35,6 +37,8 @@ pub const CONFIG_PATH: &str = "/code/optimizer.json";
 const LIVE: &str = "live";
 /// Id of the question whether a trial that is over has heard everything.
 const HEARD: &str = "heard";
+/// How often to ask that.
+const PINGS: u32 = 5;
 const MAX_WAITING: usize = 16;
 /// Answers a judge may owe a score before further ones are not sent to it.
 const MAX_UNSCORED: usize = 64;
@@ -343,6 +347,9 @@ struct Trial {
     /// When it was last asked whether it has heard everything, once it has nothing left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     asked: Option<u64>,
+    /// How often it was asked. One that never answers can't hold up the next trial.
+    #[serde(default)]
+    pings: u32,
     /// It has, also what was taken from it, so it can be stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     heard: bool,
@@ -588,19 +595,24 @@ impl<P: Promotion> Optimizer<P> {
                         .and_then(|m| m.failed.as_ref())
                         .is_some_and(|(code, at)| code == revision && *at >= t.since));
             if t.stage == Stage::Draining {
-                let name = t.beside.as_deref().unwrap_or_default();
+                let name = &t.beside.clone().unwrap_or_default();
+                self.group(state).let_go(&mut state.group, name, cx);
+                let member = state.group.members.get(name);
                 // The live coglet may have given that code up. This one goes on with it.
                 let over = member.is_none_or(|m| m.status == Status::GivenUp);
                 let busy = self.group(state).is_busy(&state.group, name, cx.now);
                 let path = member.map(|m| m.path.clone()).unwrap_or_default();
                 let every = self.config.heartbeat_us;
-                if over || (!busy && (t.heard || path.is_empty())) {
+                let waited = |at: u64| cx.now.saturating_sub(at) >= every;
+                let deaf = t.pings >= PINGS && t.asked.is_some_and(waited);
+                if over || (!busy && (t.heard || deaf || path.is_empty())) {
                     state.trial = None;
                 } else if let Some(t) = &mut state.trial {
                     if busy {
-                        (t.asked, t.heard) = (None, false);
-                    } else if t.asked.is_none_or(|at| cx.now.saturating_sub(at) >= every) {
+                        (t.asked, t.pings, t.heard) = (None, 0, false);
+                    } else if t.asked.is_none_or(waited) {
                         t.asked = Some(cx.now);
+                        t.pings += 1;
                         cx.send(&path, PING, json!({"id": HEARD}));
                     }
                 }
@@ -665,6 +677,7 @@ impl<P: Promotion> Optimizer<P> {
             live: Tally::default(),
             trial: Tally::default(),
             asked: None,
+            pings: 0,
             heard: false,
         });
         if already {

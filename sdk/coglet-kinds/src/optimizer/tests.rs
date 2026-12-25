@@ -10,6 +10,8 @@ struct Sim {
     state: State,
     now: u64,
     faults: u64,
+    /// Whether nobody answers whether it is there.
+    deaf: bool,
     sent: Vec<(String, String, Value)>,
 }
 impl Sim {
@@ -21,6 +23,7 @@ impl Sim {
             state: State::default(),
             now: SECOND,
             faults: 0,
+            deaf: false,
             sent: Vec::new(),
         };
         sim.feed(Input::Timer("nothing".into()));
@@ -36,7 +39,7 @@ impl Sim {
             for effect in cx.effects {
                 match effect {
                     Effect::Send(s) => {
-                        if s.kind == PING {
+                        if s.kind == PING && !self.deaf {
                             inputs.push_back(Input::Message(Message {
                                 from: s.to.clone(),
                                 from_id: s.to.trim_start_matches('/').into(),
@@ -292,6 +295,97 @@ fn what_nobody_in_a_trial_could_do_goes_to_the_live_code() {
     let done = sim.sent.iter().filter(|m| m.1 == "worker.done");
     assert_eq!(done.map(|m| m.2["id"].clone()).collect::<Vec<_>>(), ["2"]);
     assert_eq!(sim.state.trial.as_ref().unwrap().trial.count, 2);
+}
+
+#[test]
+fn a_request_that_gets_stuck_counts_once_as_a_failure() {
+    let policy = json!({"share": 1000, "recovery": {"retries_us": {"stuck": [0]}}});
+    let mut sim = Sim::new(&WORKER, "w1", policy);
+    sim.optimizer.config.raise_to = Some("/above".into());
+    sim.propose("w2");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{trial}");
+    let count = |sim: &Sim| {
+        let t = sim.state.trial.as_ref().unwrap();
+        [t.live, t.trial].map(|tally| (tally.count, tally.score))
+    };
+    let stuck = |sim: &mut Sim, member: &str, id: &str, kind: &str| {
+        let job = sim.sent.iter().rev();
+        let mut job = job.filter(|m| m.0 == member && m.1 == "worker.job");
+        let job = job.next().unwrap().2["id"].clone();
+        let body = json!({"id": id, "about": {"job": job}, "kind": kind, "message": id});
+        sim.message(member, "exception.raised", body);
+    };
+    sim.ask("1");
+    stuck(&mut sim, &trial, "a", "question");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0); 2], 0));
+    // The live code gets it, and nobody is asked.
+    stuck(&mut sim, &trial, "b", "stuck");
+    assert_eq!((count(&sim), sim.count("/live")), ([(0, 0), (1, 0)], 1));
+    let last = sim.sent.iter().rev().find(|m| m.0 == trial);
+    assert_eq!(last.unwrap().1, "worker.cancel");
+    // The policy has it try again before anybody has to help.
+    stuck(&mut sim, "/live", "c", "stuck");
+    assert_eq!(count(&sim), [(0, 0), (1, 0)]);
+    stuck(&mut sim, "/live", "d", "stuck");
+    stuck(&mut sim, "/live", "e", "stuck");
+    assert_eq!(count(&sim), [(1, 0), (1, 0)]);
+    sim.answer("/live");
+    assert_eq!(count(&sim), [(1, 0), (1, 0)]);
+    sim.ask("2");
+    sim.answer(&trial);
+    assert_eq!(count(&sim), [(1, 0), (2, 1000)]);
+}
+
+#[test]
+fn a_trial_ends_also_if_the_live_code_can_take_nothing_from_it() {
+    for unavailable in [false, true] {
+        let policy = json!({"share": 1000, "samples": 1, "margin": 1});
+        let mut sim = Sim::new(&WORKER, "missing", policy);
+        sim.propose("w2");
+        sim.propose("w3");
+        let beside = |sim: &Sim| sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+        let trial = beside(&sim);
+        sim.ask("1");
+        if unavailable {
+            let path = format!("/{trial}");
+            let last = sim.sent.iter().rev().find(|m| m.0 == path).unwrap();
+            let failure = json!({"code": "unavailable", "message": "", "retryable": false});
+            let body = json!({"id": last.2["id"], "result": {"error": failure}});
+            sim.message(&path, "worker.done", body);
+            // Nobody else can do it either.
+            assert_eq!(sim.count("/me"), 1);
+        } else {
+            sim.fault(&trial, "w2", "event");
+        }
+        sim.feed(Input::Timer("nothing".into()));
+        assert_eq!(sim.verdicts(), [("w2", false)]);
+        assert_ne!(beside(&sim), trial, "the next one began");
+    }
+}
+
+#[test]
+fn a_trial_that_never_answers_holds_up_no_other() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
+    sim.propose("w2");
+    sim.propose("w3");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    sim.deaf = true;
+    sim.fault(&trial, "w2", "event");
+    let every = sim.optimizer.config.heartbeat_us;
+    for n in 1..=PINGS {
+        assert_eq!(
+            sim.state.trial.as_ref().unwrap().beside.as_ref(),
+            Some(&trial),
+            "{n}"
+        );
+        sim.now += every;
+        sim.feed(Input::Timer("nothing".into()));
+    }
+    assert_ne!(
+        sim.state.trial.as_ref().unwrap().beside.as_ref(),
+        Some(&trial)
+    );
 }
 
 #[test]

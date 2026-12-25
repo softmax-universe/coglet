@@ -192,7 +192,7 @@ pub struct State {
     pub(crate) served: Vec<Served>,
 }
 
-/// A request a member answered or lost.
+/// A request a member answered, lost, or got stuck on.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Served {
     /// The code it had when it got the request. If that changed since, an answer
@@ -246,15 +246,19 @@ impl<P: Policy> Group<P> {
         let waiting = raise::waiting(state);
         let late = |at: u64| now.saturating_sub(at) > self.config.policy.patience();
         let mut its = state.requests.iter().filter(|(_, r)| r.is_with(name));
-        // It has yet to hear that one was taken from it.
-        let path = state.members.get(name).map(|m| m.path.as_str());
-        let had = |r: &Request| {
-            r.had
-                .as_ref()
-                .is_some_and(|(p, _)| Some(p.as_str()) == path)
-        };
         its.any(|(key, r)| !waiting.contains(key) || !late(r.given_at))
-            || state.requests.values().any(had)
+    }
+
+    /// Whether what this member can't do is no answer yet, as there is another one that
+    /// counts and may do it.
+    fn is_open_to_others(&self, state: &State, name: &str) -> bool {
+        let counts = |name: &str| self.config.policy.counts(name);
+        let may = |m: &Member| match m.status {
+            Status::GivenUp => false,
+            Status::Creating => !state.rejected.contains(&m.want),
+            _ => true,
+        };
+        !counts(name) && state.members.iter().any(|(n, m)| counts(n) && may(m))
     }
 
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
@@ -411,6 +415,9 @@ impl<P: Policy> Group<P> {
             return self.exception(state, m, cx);
         }
         // A guarded coglet may ask for work like any other caller.
+        let from = |(_, x): &(&String, &Member)| x.path == m.from;
+        let from = state.members.iter().find(from);
+        let others_may = from.is_some_and(|(name, _)| self.is_open_to_others(state, name));
         let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
         if m.kind == PONG {
             if let Some((_, member)) = member {
@@ -439,7 +446,7 @@ impl<P: Policy> Group<P> {
             };
             // Nobody there could do it, which this member does not decide.
             let nobody = m.body["result"]["error"]["code"] == "unavailable";
-            if role == Some(Role::Close) && nobody && !self.config.policy.counts(name) {
+            if role == Some(Role::Close) && nobody && others_may {
                 let name = name.clone();
                 return self.take_back(state, |k, r| k == key && r.is_with(&name), cx);
             }
@@ -458,12 +465,14 @@ impl<P: Policy> Group<P> {
                 }
                 let code = request.member.map(|(_, code)| code);
                 if let Some(code) = code.filter(|code| *code == member.have) {
-                    state.served.push(Served {
-                        code,
-                        given_at: request.given_at,
-                        request: request.body,
-                        answer,
-                    });
+                    if !request.helped {
+                        state.served.push(Served {
+                            code,
+                            given_at: request.given_at,
+                            request: request.body,
+                            answer,
+                        });
+                    }
                     member.proved += 1;
                     if member.proved >= self.config.policy.proof() {
                         member.good = Some(member.have.clone());
@@ -505,6 +514,7 @@ impl<P: Policy> Group<P> {
                     repeats: 0,
                     told: false,
                     moves: 0,
+                    helped: false,
                     had: None,
                 };
                 state.requests.insert(state.next, request);
@@ -548,10 +558,11 @@ impl<P: Policy> Group<P> {
             [Some(&m.have), Some(&m.want), failed].contains(&Some(&fault.revision))
         };
         let others = state.members.values().filter(same);
-        let mut others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
+        let others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
         let known = match others.contains(&fault.revision) {
             true => None,
-            false => others.pop(),
+            // Not what the host has refused, or this would never end.
+            false => others.into_iter().find(|g| !state.rejected.contains(g)),
         };
         let member = find(&name, &mut state.members, &mut state.guarded);
         let member = member.expect("found or added above");
