@@ -157,6 +157,7 @@ final class ConsoleCohortReader {
     private struct Outcome: Sendable {
         var state: ConsoleCohort.Cloud
         var coglets: [ConsoleCohort.CloudCoglet] = []
+        var hasMore = false
         var token: String?
     }
     private enum CloudError: Error { case signedOut, failed }
