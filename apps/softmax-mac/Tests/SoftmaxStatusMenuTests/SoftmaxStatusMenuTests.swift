@@ -271,6 +271,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(inspectParsed(legacy), .failure(.malformed))
     }
 
+    @MainActor
     func testRuntimeGenerationKeepsTheScopeAndRetiresTheQueryBinding() async throws {
         let model = ShellModel(testing: true)
         func snapshot() throws -> (scope: String, binding: String) {
