@@ -23,9 +23,10 @@ grows until the person moves the camera. `options.toolbar` is an element of the 
 
 ## Find
 
-On the map, **Find** (`/`) lists up to 20 coglets and groups that match, and says how many match when there are more,
-or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one (the first until you move it), and typing
-marks the first again.
+On the map, **Find** (`/`, `⌘K` or `⌘F`, with `Ctrl` for `⌘` elsewhere) lists up to 20 coglets and groups that match,
+and says how many match when there are more, or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one
+(the first until you move it), and typing marks the first again. `Esc` closes it and keeps the selection. In the table
+the same keys go to the filter.
 
 ## Live and Paused
 

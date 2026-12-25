@@ -3,8 +3,9 @@ import test from 'node:test';
 import { createDemoSnapshot } from '../demo-fixture.mjs';
 
 // Pins the window-level keyboard shortcuts wired in index.mjs (onKeyDown):
-//   f/F fit, '/' and Cmd/Ctrl+K open search, Escape closes search + clears selection,
-//   f/F and '/' with Ctrl/Meta/Alt are left to the browser,
+//   f/F fit, '/', Cmd/Ctrl+K and Cmd/Ctrl+F find, Escape closes search, or else clears the selection,
+//   '/' with Ctrl/Meta/Alt and f/F with Alt, Cmd+Ctrl or Shift+Cmd/Ctrl are left to the browser,
+//   f/F does nothing while the Find dialog is open,
 //   and all but Escape are ignored while typing in an input/textarea or on a select.
 // The DOM stub below is a copy of the installDom()/Stub* pattern from lifecycle.test.mjs.
 
@@ -95,6 +96,7 @@ class StubElement extends StubNode {
     else if (k === 'hidden') this.hidden = true;
   }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
   hasPointerCapture() { return false; }
   setPointerCapture() {}
   releasePointerCapture() {}
@@ -236,15 +238,21 @@ test("'f' and 'F' preventDefault and fit the whole picture", () => {
   });
 });
 
-test("'f', 'F' and '/' with ctrl, meta or alt are left to the browser", () => {
+test("'/' with ctrl, meta or alt and other chords with 'f' are left to the browser", () => {
   withUi((env) => {
     const before = env.raf.calls;
-    const chords = [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { ctrlKey: true, metaKey: true }];
-    for (const init of chords) {
-      for (const key of ['f', 'F', '/']) {
-        const e = env.press(key, init);
-        assert.equal(e.defaultPrevented, false, `${key} ${JSON.stringify(init)} not prevented`);
-      }
+    const both = { ctrlKey: true, metaKey: true };
+    const chords = [
+      ...[{ ctrlKey: true }, { metaKey: true }, { altKey: true }, both].map(init => ['/', init]),
+      ...[
+        { altKey: true }, both,
+        { metaKey: true, altKey: true }, { ctrlKey: true, altKey: true },
+        { metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true },
+      ].flatMap(init => [['f', init], ['F', init]]),
+    ];
+    for (const [key, init] of chords) {
+      const e = env.press(key, init);
+      assert.equal(e.defaultPrevented, false, `${key} ${JSON.stringify(init)} not prevented`);
     }
     assert.equal(env.raf.calls, before, 'no fit animation');
     assert.equal(env.dlg.open, false, 'search stays closed');
@@ -281,6 +289,52 @@ test('ctrl+k, meta+k (and uppercase K) preventDefault and open search', () => {
   }
 });
 
+test('ctrl+f and meta+f (and uppercase F) preventDefault and open search, without a fit', () => {
+  for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+    for (const key of ['f', 'F']) {
+      withUi((env) => {
+        const before = env.raf.calls;
+        const e = env.press(key, init);
+        assert.equal(e.defaultPrevented, true, `${JSON.stringify(init)} ${key}`);
+        assert.equal(env.dlg.open, true, `${JSON.stringify(init)} ${key} opens search`);
+        assert.equal(env.raf.calls, before, 'no fit animation');
+      });
+    }
+  }
+});
+
+test('in the table, ctrl/meta+k and ctrl/meta+f focus the filter and not the dialog', () => {
+  withUi((env) => {
+    env.rootEl.querySelector('.obs-view-toggle').click();
+    const filter = env.rootEl.querySelector('.tp-filter');
+    let focused = 0;
+    filter.focus = () => { focused++; };
+    filter.select = () => {};
+    for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+      for (const key of ['k', 'f']) {
+        const before = focused;
+        const e = env.press(key, init);
+        assert.equal(e.defaultPrevented, true, `${JSON.stringify(init)} ${key}`);
+        assert.equal(focused, before + 1, `${JSON.stringify(init)} ${key} focuses the filter`);
+      }
+    }
+    assert.equal(env.dlg.open, false);
+  });
+});
+
+test("'f' and 'F' on a result row of the Find dialog leave the map alone", () => {
+  withUi((env) => {
+    env.press('/');
+    const row = env.dlg.querySelector('.obs-search-item');
+    for (const key of ['f', 'F']) {
+      const before = env.raf.calls;
+      env.press(key, {}, row);
+      assert.equal(env.raf.calls, before, `${key} does not fit`);
+      assert.equal(env.dlg.open, true);
+    }
+  });
+});
+
 test("a bare 'k' (no modifier) does nothing", () => {
   withUi((env) => {
     const e = env.press('k');
@@ -291,7 +345,7 @@ test("a bare 'k' (no modifier) does nothing", () => {
 
 test("'/' and ctrl/meta+k preventDefault but do not open search before update() supplies a model", () => {
   withUi((env) => {
-    for (const [key, init] of [['/', {}], ['k', { ctrlKey: true }], ['k', { metaKey: true }]]) {
+    for (const [key, init] of [['/', {}], ['k', { ctrlKey: true }], ['k', { metaKey: true }], ['f', { ctrlKey: true }], ['f', { metaKey: true }]]) {
       const e = env.press(key, init);
       assert.equal(e.defaultPrevented, true, `${key} ${JSON.stringify(init)} prevented`);
       assert.equal(env.dlg.open, false, `${key} ${JSON.stringify(init)} cannot open without a model`);
@@ -312,7 +366,7 @@ test("an <input>, <textarea> or <select> target ignores '/', 'f' and ctrl+k (no 
   withUi((env) => {
     for (const target of [new StubInputElement(), new StubTextAreaElement(), new StubElement('select')]) {
       const before = env.raf.calls;
-      for (const [key, init] of [['/', {}], ['f', {}], ['F', {}], ['k', { ctrlKey: true }], ['k', { metaKey: true }]]) {
+      for (const [key, init] of [['/', {}], ['f', {}], ['F', {}], ['k', { ctrlKey: true }], ['k', { metaKey: true }], ['f', { ctrlKey: true }], ['f', { metaKey: true }]]) {
         const e = env.press(key, init, target);
         assert.equal(e.defaultPrevented, false, `${target.localName}: ${key} ${JSON.stringify(init)} not prevented`);
       }
@@ -338,17 +392,20 @@ test('Escape on an input/textarea/select closes search but keeps the selection',
   }
 });
 
-test('Escape on a non-input target closes search and clears the selection', () => {
+test('Escape on a result row only closes search; the next Escape clears the selection', () => {
   withUi((env) => {
     select(env);
     assert.equal(env.panelEl.hidden, false);
     env.press('/');
     assert.equal(env.dlg.open, true);
 
-    const e = env.press('Escape');
+    const e = env.press('Escape', {}, env.dlg.querySelector('.obs-search-item'));
     assert.equal(env.dlg.open, false, 'search closed');
-    assert.equal(env.panelEl.hidden, true, 'selection cleared, panel hidden');
+    assert.equal(env.panelEl.hidden, false, 'selection kept');
     assert.equal(e.defaultPrevented, false);
+
+    env.press('Escape');
+    assert.equal(env.panelEl.hidden, true, 'selection cleared, panel hidden');
   });
 });
 

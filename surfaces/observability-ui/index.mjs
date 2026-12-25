@@ -200,10 +200,18 @@ export function createObservabilityUI(container, options = {}) {
       return;
     }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (plain && (e.key === 'f' || e.key === 'F') && !showsTable) { e.preventDefault(); canvas.fitWholePicture(true); }
-    else if ((plain && e.key === '/') || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+    const key = e.key.toLowerCase();
+    // ⌘F and Ctrl+F find as ⌘K does. With Shift, Alt, or ⌘ and Ctrl together (full screen) F stays the browser's.
+    const findChord = ((e.metaKey || e.ctrlKey) && key === 'k')
+      || (key === 'f' && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey);
+    // The Find dialog is modal: its keys are not for the map behind it.
+    const finding = panel.searchOpen();
+    if (plain && key === 'f' && !showsTable && !finding) { e.preventDefault(); canvas.fitWholePicture(true); }
+    else if ((plain && e.key === '/') || findChord) {
       e.preventDefault(); find();
-    } else if (e.key === 'Escape') { panel.closeSearch(); canvas.clearSelection(); }
+    } else if (e.key === 'Escape') {
+      if (finding) panel.closeSearch(); else canvas.clearSelection();
+    }
   };
   window.addEventListener('keydown', onKeyDown);
 
