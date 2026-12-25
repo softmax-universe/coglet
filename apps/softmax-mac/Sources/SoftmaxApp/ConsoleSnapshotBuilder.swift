@@ -87,15 +87,8 @@ enum ConsoleSnapshotBuilder {
                 "subtitle": hub.subtitle,
                 "description": hub.description,
             ],
-            [
-                "id": "sub.macos",
-                "segment": "MacOS",
-                "label": "macOS Host",
-                "kind": "substrate",
-                "status": model.permissions.canUseGlobalPushToTalk ? "healthy" : "attention",
-                "subtitle": "mic:\(model.permissions.microphone.rawValue) · key:\(model.permissions.inputMonitoring.rawValue)",
-                "description": "Local macOS audio, accessibility, and screen permissions.",
-            ],
+            hostNode(permissions: model.permissions, accessibility: model.settingsConsent.accessibility,
+                     screenRecording: model.settingsConsent.screenRecording),
         ]
 
         let isRunning = runtime.state == .running
@@ -242,6 +235,40 @@ enum ConsoleSnapshotBuilder {
             }
             return node
         }
+    }
+
+    /// The status follows push-to-talk alone; Accessibility and Screen Recording are only information.
+    static func hostNode(permissions: PermissionSnapshot, accessibility: String,
+                         screenRecording: String) -> [String: Any] {
+        func readable(_ permission: GuidedPermission, _ status: PermissionStatus) -> String {
+            "\(permission.title): \(status.displayLabel)"
+        }
+        let pushToTalk: [(GuidedPermission, PermissionStatus)] = [
+            (.microphone, permissions.microphone), (.inputMonitoring, permissions.inputMonitoring),
+        ]
+        let information = [
+            readable(.accessibility, PermissionStatus(rawValue: accessibility) ?? .unknown),
+            readable(.screenRecording, PermissionStatus(rawValue: screenRecording) ?? .unknown),
+        ].joined(separator: " · ")
+        var node: [String: Any] = [
+            "id": "sub.macos",
+            "segment": "MacOS",
+            "label": "macOS Host",
+            "kind": "substrate",
+            "status": permissions.canUseGlobalPushToTalk ? "healthy" : "attention",
+            "subtitle": pushToTalk.map { readable($0.0, $0.1) }.joined(separator: " · "),
+            "description": information,
+        ]
+        let missing = pushToTalk.filter { $0.1 != .granted }.map { $0.0.title }
+        if !missing.isEmpty {
+            // Names first: a narrow ROLE column cuts the end of the sentence.
+            let pronoun = missing.count == 1 ? "it" : "them"
+            let reason = "Missing \(missing.joined(separator: " and ")): push-to-talk does not work without "
+                + "\(pronoun); grant \(pronoun) in System Settings > Privacy & Security."
+            node["note"] = reason
+            node["description"] = "\(reason) \(information)"
+        }
+        return node
     }
 
     /// Capture needs both the app's opt-in and the macOS permission; neither implies the other.

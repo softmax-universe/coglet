@@ -76,6 +76,42 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         try assertHub(model, "idle", "offline")
     }
 
+    func testHostNodeNamesEachMissingPushToTalkPermission() {
+        let onlyMicrophone = "Missing Microphone: push-to-talk does not work without it; "
+            + "grant it in System Settings > Privacy & Security."
+        let onlyInput = "Missing Input Monitoring: push-to-talk does not work without it; "
+            + "grant it in System Settings > Privacy & Security."
+        let both = "Missing Microphone and Input Monitoring: push-to-talk does not work without them; "
+            + "grant them in System Settings > Privacy & Security."
+        let cases: [(PermissionStatus, PermissionStatus, String?, String)] = [
+            (.denied, .granted, onlyMicrophone, "Microphone: Denied · Input Monitoring: Granted"),
+            (.granted, .notGranted, onlyInput, "Microphone: Granted · Input Monitoring: Not granted"),
+            (.notDetermined, .notGranted, both, "Microphone: Not asked yet · Input Monitoring: Not granted"),
+            (.granted, .granted, nil, "Microphone: Granted · Input Monitoring: Granted"),
+        ]
+        let information = "Accessibility: Not granted · Screen Recording: Unknown"
+        for (microphone, input, reason, subtitle) in cases {
+            let node = ConsoleSnapshotBuilder.hostNode(
+                permissions: .init(microphone: microphone, inputMonitoring: input),
+                accessibility: "notGranted", screenRecording: "unknown")
+            // Accessibility and Screen Recording are missing throughout and never change the status.
+            XCTAssertEqual(node["status"] as? String, reason == nil ? "healthy" : "attention", subtitle)
+            XCTAssertEqual(node["subtitle"] as? String, subtitle)
+            XCTAssertEqual(node["note"] as? String, reason, subtitle)
+            XCTAssertEqual(node["description"] as? String,
+                           reason.map { "\($0) \(information)" } ?? information, subtitle)
+        }
+    }
+
+    func testHostNodeInTheSnapshotFollowsTheModel() throws {
+        let model = ShellModel(testing: true)
+        model.permissions = .init(microphone: .granted, inputMonitoring: .notGranted)
+        let substrates = try XCTUnwrap(ConsoleSnapshotBuilder.build(model: model)["substrates"] as? [[String: Any]])
+        let host = try XCTUnwrap(substrates.first { $0["id"] as? String == "sub.macos" })
+        XCTAssertEqual(host["subtitle"] as? String, "Microphone: Granted · Input Monitoring: Not granted")
+        XCTAssertNotNil(host["note"])
+    }
+
     func testHubNodeSaysWhyItIsNotConnected() throws {
         let link = StatusHubLink()
         link.refusesConnect = true
