@@ -137,6 +137,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     func testConsoleSnapshotShowsBrowserBridgeIdleWithoutAConnection() throws {
         let model = ShellModel(testing: true)
         XCTAssertNil(model.browserService.connectedBrowser)
+        XCTAssertTrue(model.browserServiceCreated)
         XCTAssertFalse(model.browserBridgeActive)
         let jsonText = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any])
