@@ -471,6 +471,31 @@ test('redraw with a new event keeps the open drawer, the draft, the pending send
   assert.equal(h.send.disabled, false);
 });
 
+test('a changed subtitle is shown and keeps the event draft, the memory query and the log filter', () => {
+  const h = mountLive({ onSendEvent() {}, onQueryMemories: async () => [] }, 'ping', 'pong');
+  const state = () => h.root.querySelector('.sp-state').textContent;
+  const tab = key => h.root.querySelectorAll('button').find(b => b.dataset.tab === key).click();
+  const filter = () => h.root.querySelector('.log-filter-input');
+  h.drawer.open = true;
+  h.type.value = 'pong';
+  h.payload.value = '{"a":1}';
+  filter().value = 'timeout';
+  filter().dispatch('input');
+  h.redraw({ subtitle: 'connecting' });
+  assert.equal(state(), 'connecting');
+  assert.equal(h.current(), h.drawer);
+  assert.deepEqual([h.drawer.open, h.type.value, h.payload.value], [true, 'pong', '{"a":1}']);
+  assert.equal(filter().getAttribute('value'), 'timeout');
+  tab('memories');
+  const query = () => h.root.querySelector('.memories-panel').querySelector('input');
+  const field = query();
+  field.value = 'deploys';
+  h.redraw({ subtitle: 'offline' });
+  assert.equal(state(), 'offline');
+  assert.equal(query(), field);
+  assert.equal(field.value, 'deploys');
+});
+
 test('a send that ends after the contract has gone leaves Send disabled', async () => {
   const gate = deferred();
   const h = mountLive({ onSendEvent: () => gate.promise }, 'ping');

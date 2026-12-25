@@ -574,6 +574,8 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .sp-role { margin: 4px 0 6px; font-size: 13px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
 .sp-role.unstated { color: var(--muted); font-style: italic; }
 .sp-sub { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
+/* An error message or a path can be one long word. */
+.sp-state { overflow-wrap: anywhere; }
 .sp-actions { max-height: 180px; overflow-y: auto; flex-shrink: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .sp-actions button { font-size: 11px; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--line-hi); color: var(--ink); }
 .sp-actions button:hover { border-color: var(--mint); color: var(--mint); }

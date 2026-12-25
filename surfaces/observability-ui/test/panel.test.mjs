@@ -166,6 +166,49 @@ test('the panel says below the name what the coglet is for, or that nobody state
   assert.deepEqual(shown({ description: '', subtitle: 'pid 7' }), [null, 'pid 7']);
 });
 
+const lineOf = (h, sel) => { const e = h.root.querySelector(sel); return e.hidden ? null : e.textContent; };
+const headOf = h => ['.sp-role', '.sp-sub', '.sp-state'].map(sel => lineOf(h, sel));
+
+test('the panel shows the subtitle on its own line besides the description and the role, once', () => {
+  const shown = (over) => {
+    const h = makePanel([makeNode(1, over)]);
+    h.panel.render(h.model, new Set(['n1']));
+    return headOf(h);
+  };
+  assert.deepEqual(shown({ subtitle: 'offline' }), [null, 'desc 1', 'offline']);
+  assert.deepEqual(shown({ role: 'Fixes tests', description: '', subtitle: 'last seen running' }),
+    ['Fixes tests', null, 'last seen running']);
+  assert.deepEqual(shown({ role: 'Fixes tests', subtitle: 'connecting' }), ['Fixes tests', 'desc 1', 'connecting']);
+  assert.deepEqual(shown({ subtitle: 'desc 1' }), [null, 'desc 1', null]);
+  assert.deepEqual(shown({ role: 'Voice', subtitle: 'Voice' }), ['Voice', 'desc 1', null]);
+  assert.deepEqual(shown({ description: '', subtitle: 'pid 7' }), [null, 'pid 7', null]);
+  assert.deepEqual(shown({ subtitle: '' }), [null, 'desc 1', null]);
+});
+
+test('the subtitle line follows updates and selections', () => {
+  const h = makePanel([makeNode(1, { subtitle: 'connecting' }), makeNode(2)]);
+  const select = (...ids) => h.panel.render(h.model, new Set(ids));
+  select('n1');
+  assert.equal(lineOf(h, '.sp-state'), 'connecting');
+  h.model.nodes.get('n1').subtitle = 'offline';
+  select('n1');
+  assert.equal(lineOf(h, '.sp-state'), 'offline');
+  select('n1', 'n2');
+  assert.equal(lineOf(h, '.sp-state'), null);
+  select('n2');
+  assert.equal(lineOf(h, '.sp-state'), null);
+});
+
+test('Connected Peers lists every peer that it counts', () => {
+  const h = makePanel(Array.from({ length: 13 }, (_, i) => makeNode(i + 1)));
+  h.model.edges = Array.from({ length: 12 }, (_, i) => (i % 2
+    ? { source: 'n1', target: `n${i + 2}` } : { source: `n${i + 2}`, target: 'n1' }));
+  h.panel.render(h.model, new Set(['n1']));
+  assert.ok(h.root.textContent.includes('Connected Peers (12)'));
+  assert.deepEqual(h.root.querySelectorAll('.peer-row').map(row => row.children[0].textContent),
+    Array.from({ length: 12 }, (_, i) => `root.coglet${i + 2}`));
+});
+
 test('search matches address, label and description case-insensitively', () => {
   const h = makePanel([
     makeNode(1, { address: 'Alpha.Router', label: 'Dispatcher', description: 'routes things' }),

@@ -303,9 +303,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
   const titleEl = el('h2');
   const roleEl = el('p', { class: 'sp-role' });
   const descEl = el('p', { class: 'sp-sub' });
+  // What the node says it is doing now: its `subtitle`.
+  const stateEl = el('p', { class: 'sp-sub sp-state' });
   const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, roleEl, descEl, statusEl, actionsEl);
+  header.append(eyebrow, titleEl, roleEl, descEl, stateEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
@@ -784,6 +786,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       // The role says what it is; without one something else has to.
       descEl.textContent = n.description || (role === null ? n.subtitle || n.kind : '');
       descEl.hidden = !descEl.textContent;
+      // Not twice: the line above or the role may say the same.
+      const now = n.subtitle || '';
+      stateEl.textContent = now === descEl.textContent || now === role ? '' : now;
+      stateEl.hidden = !stateEl.textContent;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);
@@ -804,6 +810,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       roleEl.hidden = true;
       descEl.hidden = false;
       descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
+      stateEl.hidden = true;
+      stateEl.textContent = '';
       const sec = el('section', { class: 'sp-section' });
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
@@ -836,7 +844,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pSec = el('section', { class: 'sp-section' });
       pSec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Connected Peers (${peerIds.size})`)).parentNode);
       const list = el('div', { class: 'peer-list' });
-      for (const pid of [...peerIds].slice(0, 8)) {
+      for (const pid of peerIds) {
         const pn = model.nodes.get(pid);
         if (!pn) continue;
         const row = el('div', { class: 'peer-row' });
