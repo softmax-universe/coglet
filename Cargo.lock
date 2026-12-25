@@ -600,6 +600,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-extension-catalog"
+version = "0.1.0"
+dependencies = [
+ "coglet-types",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "coglet-face"
 version = "0.1.0"
 dependencies = [
@@ -989,6 +1000,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-engine-wasmtime",
+ "coglet-extension-catalog",
  "coglet-face",
  "coglet-factory-host",
  "coglet-fast-loop",
@@ -1075,6 +1087,7 @@ name = "coglet-surface-rust"
 version = "0.1.0"
 dependencies = [
  "coglet-decision-core",
+ "coglet-extension-catalog",
  "coglet-memory",
  "coglet-types",
  "getrandom 0.4.3",
