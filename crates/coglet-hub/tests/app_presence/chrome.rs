@@ -559,12 +559,13 @@ async fn chrome_request_times() {
         println!("{name}: {} ms", entry["ms"]);
         for step in entry["steps"].as_array().unwrap() {
             let text = |key: &str| step[key].as_str().unwrap_or("");
+            let took = step["took_ms"].as_u64();
+            let took = took.map_or_else(String::new, |ms| format!("took {ms} ms"));
             println!(
-                "  at {:>5} ms  {} {}  took {} ms",
+                "  at {:>5} ms  {} {}  {took}",
                 step["at_ms"],
                 text("step"),
-                text("tool"),
-                step["took_ms"]
+                text("tool")
             );
         }
     }
