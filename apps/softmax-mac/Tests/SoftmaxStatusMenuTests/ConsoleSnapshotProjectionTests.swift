@@ -40,7 +40,7 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         let stopped = project([], state: .stopped)
         XCTAssertEqual(stopped.count, 1)
         XCTAssertEqual(stopped[0]["id"] as? String, "coglet.host")
-        XCTAssertEqual(stopped[0]["status"] as? String, "idle")
+        XCTAssertEqual(stopped[0]["status"] as? String, "stopped")
         XCTAssertEqual(stopped[0]["subtitle"] as? String, "state: stopped")
         XCTAssertNil(stopped[0]["telemetry"])
         let failed = project([], actions: [action(owner: "x")], state: .error, error: "helper exited")
@@ -95,7 +95,7 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
     func testNodeFieldsReflectCogletStatusAndVersion() {
         let nodes = project([coglet("a", version: "2.1", status: .stopped), coglet("b", status: .error)])
         XCTAssertEqual(nodes[0]["kind"] as? String, "coglet")
-        XCTAssertEqual(nodes[0]["status"] as? String, "idle")
+        XCTAssertEqual(nodes[0]["status"] as? String, "stopped")
         XCTAssertEqual(nodes[0]["subtitle"] as? String, "v2.1 · stopped")
         XCTAssertEqual(nodes[1]["status"] as? String, "error")
         XCTAssertNil(nodes[0]["ioContract"], "no actions: no ioContract")
@@ -167,6 +167,17 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
     private func ids(in node: [String: Any]) -> [String] {
         let own = (node["id"] as? String).map { [$0] } ?? []
         return own + ((node["children"] as? [[String: Any]]) ?? []).flatMap { ids(in: $0) }
+    }
+
+    func testStoppedRuntimeShowsRootAndRuntimeGroupAsStopped() throws {
+        let model = ShellModel(testing: true)
+        XCTAssertEqual(model.runtime.state, .stopped)
+        XCTAssertNil(model.attentionMessage)
+        let root = try XCTUnwrap(try snapshot(model)["root"] as? [String: Any])
+        XCTAssertEqual(root["status"] as? String, "stopped")
+        let groups = try XCTUnwrap(root["children"] as? [[String: Any]])
+        let runtime = try XCTUnwrap(groups.first { $0["id"] as? String == "softmax.runtime" })
+        XCTAssertEqual(runtime["status"] as? String, "stopped")
     }
 
     func testExceptionsEdgeAppearsOnlyOnRuntimeErrorOrAttention() throws {

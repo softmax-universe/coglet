@@ -292,7 +292,7 @@ enum ConsoleSnapshotBuilder {
     private static func mapRuntimeState(_ state: RuntimeState) -> String {
         switch state {
         case .running: return "running"
-        case .stopped: return "idle"
+        case .stopped: return "stopped"
         case .error: return "error"
         }
     }
