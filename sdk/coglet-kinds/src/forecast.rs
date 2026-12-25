@@ -4,10 +4,10 @@
 //! the one that came true. One record and one score serve every coglet that predicts,
 //! whether it guesses the answer to a question, the cost of a job or if a change helps.
 //!
-//! **Surprise** is `-log2` of the chance that the outcome was given, in bits: 0 for what
-//! was certain, 1 for a coin toss, about 7 for one in a hundred. Its mean is a proper
-//! score: nobody does better on average than by saying what they believe. Whoever is
-//! vague pays with more surprise than somebody who knows, so vagueness is no way out.
+//! **Surprise** is `-log2` of the chance that the outcome was given, in bits: near 0 for
+//! what was certain, 1 for a coin toss, about 7 for one in a hundred. Its mean is a proper
+//! score: nobody does better on average than by saying what they believe, but for the
+//! little that [`DOUBT`] shifts near certainty. Whoever is vague pays with more surprise than somebody who knows, so vagueness is no way out.
 //!
 //! **Surprise says where to look and is no reward.** A coglet paid for little surprise
 //! learns to do dull things, and one paid for much of it learns to guess badly. And a
@@ -23,7 +23,8 @@ use std::collections::BTreeMap;
 /// Most outcomes of a forecast.
 pub const MAX_OUTCOMES: usize = 64;
 /// The share of every forecast that is spread evenly over all outcomes. Nothing is
-/// ever impossible, so one miss costs a lot and not everything.
+/// ever impossible, so one miss costs a lot and not everything. So being certain and
+/// right costs a hundredth of a bit as well.
 pub const DOUBT: f64 = 0.01;
 
 /// Who expects what, about what, and since when.
@@ -83,6 +84,11 @@ fn total(weights: &BTreeMap<String, f64>) -> Result<f64, String> {
     Ok(sum)
 }
 
+/// A chance with doubt mixed in. `even` is the chance if nothing were known.
+fn doubted(chance: f64, even: f64) -> f64 {
+    (1.0 - DOUBT) * chance + DOUBT * even
+}
+
 impl Forecast {
     /// `weights` has every outcome there can be, also those nobody expects. Where people
     /// answer in their own words, one of them is `other`. They need not add up to 1.
@@ -93,8 +99,8 @@ impl Forecast {
         weights: BTreeMap<String, f64>,
     ) -> Result<Self, String> {
         let sum = total(&weights)?;
-        let even = DOUBT / weights.len() as f64;
-        let doubted = |w: f64| (1.0 - DOUBT) * w / sum + even;
+        let even = 1.0 / weights.len() as f64;
+        let doubted = |w: f64| doubted(w / sum, even);
         let chances = weights.into_iter().map(|(o, w)| (o, doubted(w))).collect();
         Ok(Self {
             by: by.into(),
@@ -135,11 +141,16 @@ impl Forecast {
     }
 }
 
-/// How well one forecaster has done on one kind of question.
+/// How well one forecaster has done on one kind of question. It keeps a count for every
+/// outcome that came, so the outcomes are a fixed set and no names made up each time.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tally {
     pub settled: u64,
+    /// How often something came that the forecast didn't have. No score shows these, so
+    /// look at this number beside them.
+    #[serde(default)]
+    pub missed: u64,
     /// The surprise of all of them together, what the forecasts expected of it, and how
     /// much that varies.
     bits: f64,
@@ -152,12 +163,19 @@ pub struct Tally {
 
 impl Tally {
     /// Counts one more and returns its surprise. An outcome that the forecast doesn't
-    /// have changes nothing. Settle each forecast once, in the order the outcomes came.
+    /// have only counts as missed. Settle each forecast once, in the order the outcomes
+    /// came.
     pub fn settle(&mut self, forecast: &Forecast, outcome: &str) -> Option<f64> {
-        let bits = forecast.surprise(outcome)?;
+        let Some(bits) = forecast.surprise(outcome) else {
+            self.missed += 1;
+            return None;
+        };
         let seen = |o: &str| self.counts.get(o).copied().unwrap_or(0) as f64 + 0.5;
         let all: f64 = forecast.chances.keys().map(|o| seen(o)).sum();
-        self.counting -= (seen(outcome) / all).log2();
+        // With the same doubt as every forecast, or nobody could keep up with it where
+        // the answer is always the same.
+        let even = 1.0 / forecast.chances.len() as f64;
+        self.counting -= doubted(seen(outcome) / all, even).log2();
         self.settled += 1;
         self.bits += bits;
         self.expected += forecast.expected();
@@ -172,15 +190,19 @@ impl Tally {
     }
 
     /// How much of the surprise the forecaster saves against somebody who only counts:
-    /// 1 if it always knew, 0 if counting does as well, below 0 if counting does better.
+    /// near 1 if it always knew, 0 if counting does as well, below 0 if counting does
+    /// better. Where the answer is nearly always the same, counting knows it too, and even
+    /// the best forecaster comes out near 0.
     pub fn skill(&self) -> Option<f64> {
         (self.settled > 0 && self.counting > 0.0).then(|| 1.0 - self.bits / self.counting)
     }
 
     /// How far the surprise is above what the forecasts expected, in standard deviations.
     /// Above 3 the world is not what the forecaster takes it for, and somebody should
-    /// look. Far below 0 it knows more than it dares to say. It means little for less
-    /// than some twenty forecasts.
+    /// look. Far below 0 it knows more than it dares to say, or it was certain and right a
+    /// thousand times. It means little for less than some twenty forecasts. A forecast that
+    /// gives all outcomes the same chance adds nothing to it, as each surprises the same,
+    /// so there is none if all were like that. [`Tally::skill`] shows those.
     pub fn drift(&self) -> Option<f64> {
         let sd = self.variance.sqrt();
         (sd > 1e-9).then(|| (self.bits - self.expected) / sd)
@@ -188,7 +210,8 @@ impl Tally {
 }
 
 /// Fixed outcomes for a number above 0: each bucket ends at twice the end of the one
-/// before. The first has all that is less, and the last all that is more.
+/// before. The first has all that is less, and the last all that is more. A bucket is named
+/// by its number, so start a new [`Tally`] when `first` or `ends` change.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Buckets {
@@ -216,14 +239,14 @@ impl Buckets {
         format!("{n:02}")
     }
 
-    /// The bucket a number is in. What is no number has none.
-    pub fn of(&self, value: f64) -> Option<String> {
-        self.usable().ok()?;
+    /// The bucket a number is in.
+    pub fn of(&self, value: f64) -> Result<String, String> {
+        self.usable()?;
         if value.is_nan() {
-            return None;
+            return Err("only a number is in a bucket".into());
         }
         let n = (0..self.ends).find(|n| value < self.end(*n));
-        Some(Self::name(n.unwrap_or(self.ends)))
+        Ok(Self::name(n.unwrap_or(self.ends)))
     }
 
     /// Weights for [`Forecast::new`], of a number whose logarithm (`ln`) is normal with
@@ -347,9 +370,22 @@ mod tests {
         assert!(tally.skill().unwrap() > 0.8);
         let before = tally.clone();
         assert_eq!(tally.settle(&yes(0.5), "maybe"), None);
-        assert_eq!(tally, before);
+        assert_eq!((tally.settled, tally.missed), (100, 1));
+        assert_eq!(
+            (tally.mean(), tally.skill()),
+            (before.mean(), before.skill())
+        );
         let saved = serde_json::to_string(&tally).unwrap();
         assert_eq!(serde_json::from_str::<Tally>(&saved).unwrap(), tally);
+    }
+
+    #[test]
+    fn being_certain_and_right_is_never_worse_than_counting() {
+        let mut tally = Tally::default();
+        for _ in 0..20_000 {
+            tally.settle(&yes(1.0), "yes").unwrap();
+        }
+        assert!(tally.skill().unwrap() > 0.0);
     }
 
     #[test]
@@ -380,6 +416,10 @@ mod tests {
             assert!(new(bad).is_err());
         }
         assert_eq!(new([3.0, 1.0]).unwrap(), new([0.75, 0.25]).unwrap());
+        // Weights as small as numbers get still make chances that can be read back.
+        let tiny = new([5e-324, 5e-324]).unwrap();
+        let saved = serde_json::to_string(&tiny).unwrap();
+        assert_eq!(serde_json::from_str::<Forecast>(&saved).unwrap(), tiny);
     }
 
     #[test]
@@ -392,9 +432,9 @@ mod tests {
         assert_eq!((of(0.0), of(0.24)), ("00".into(), "00".into()));
         assert_eq!((of(0.25), of(1.0)), ("01".into(), "03".into()));
         assert_eq!((of(32.0), of(1e9)), ("08".into(), "08".into()));
-        assert_eq!(dollars.of(f64::NAN), None);
+        assert!(dollars.of(f64::NAN).is_err());
         for (first, ends) in [(0.0, 3), (f64::NAN, 3), (1.0, 0), (1.0, 64)] {
-            assert_eq!(Buckets { first, ends }.of(1.0), None);
+            assert!(Buckets { first, ends }.of(1.0).is_err());
         }
     }
 

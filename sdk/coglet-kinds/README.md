@@ -62,7 +62,8 @@ let expects = Forecast::new("answers@3", "ask 17", cx.now, weights)?;
 let bits = state.tally.settle(&expects, "yes");
 ```
 
-`bits` is the surprise: 0 for what was certain, 1 for a coin toss. `Tally::skill` says
+`bits` is the surprise: near 0 for what was certain, 1 for a coin toss, and nothing if the
+forecast didn't have that outcome, which counts in `Tally::missed`. `Tally::skill` says
 whether the coglet knows more than somebody who only counts the outcomes, and
 `Tally::drift` whether it is surprised more than it should be. Use surprise to decide
 where to look. Don't pay anybody for it, see [`src/forecast.rs`](src/forecast.rs).
