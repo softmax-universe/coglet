@@ -59,7 +59,8 @@ function walk(el, fn) { fn(el); for (const c of el.children ?? []) if (c && type
 function install({hash = '#live=tok'} = {}) {
   const els = new Map(), timers = [], fetches = [];
   let now = 0;
-  const byId = id => { if (!els.has(id)) els.set(id, stubElement()); return els.get(id); };
+  const byId = id => { if (!els.has(id)) els.set(id, Object.assign(stubElement(), {root: true})); return els.get(id); };
+  focused = null;
   const defineGlobal = (k, v) => Object.defineProperty(globalThis, k, {value: v, configurable: true, writable: true});
   defineGlobal('document', {
     querySelector: sel => (sel.startsWith('#') ? byId(sel.slice(1)) : stubElement()),
