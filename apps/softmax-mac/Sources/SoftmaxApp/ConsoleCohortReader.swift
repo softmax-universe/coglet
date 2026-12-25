@@ -280,7 +280,7 @@ final class ConsoleCohortReader {
         return text
     }
 
-    private func tool() -> String? { toolPath ?? Self.cloudflared() }
+    private func cloudflaredPath() -> String? { toolPath ?? Self.cloudflared() }
 
     private nonisolated static func cloudflared() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cloudflared").path
