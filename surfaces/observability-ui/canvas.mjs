@@ -648,6 +648,8 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
     if (!drag.moved) {
+      // Released outside before it became a drag, so no pointerup came: no update ends it now.
+      if (e.buttons === 0) { cancelDrag(); return; }
       if (Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       drag.captured = true;
@@ -703,9 +705,16 @@ export function createCanvas(rootEl, instId, callbacks) {
       }
       const picked = new Set(hits.filter(id => !hits.some(other => other !== id && belongsTo(model, other, id))));
       if (picked.size) { selectedIds = picked; syncSelection(); }
+    } else if (!prev.moved && prev.redrawn && prev.nodeId) {
+      // An update replaced the pressed card, so the browser's click reaches no card: select it here.
+      if (e.type !== 'pointercancel' && e.target.closest?.('.node-box')?.dataset.nodeId === prev.nodeId) {
+        if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(prev.nodeId);
+        else selectSingle(prev.nodeId);
+      }
     } else if (!prev.moved && (e.target === svg || e.target === viewport)) {
       clearSelection();
     }
+    if (prev.fitOwed && showsWhole) fitWholePicture(false);
   };
   viewport.addEventListener('click', (e) => {
     if (suppressClick) { e.stopPropagation(); suppressClick = false; }
@@ -769,7 +778,9 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function drawModel(nextModel, refit, before = model) {
     const keepFocusId = refit ? undefined : focusedNodeId();
-    cancelDrag();
+    // A gesture goes on over an update of the same scope, unless the card it moves is gone.
+    if (refit || (drag?.mode === 'node' && !nextModel.nodes.has(drag.nodeId))) cancelDrag();
+    else if (drag) drag.redrawn = true;
     refreshViewportRect();
     defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
@@ -779,8 +790,15 @@ export function createCanvas(rootEl, instId, callbacks) {
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
     buildScene(nextModel);
-    if (refit || (callbacks.overview && grown && showsWhole)) fitWholePicture(false);
-    else applyCamera();
+    const outgrown = callbacks.overview && grown && showsWhole;
+    // An overview does not move under a gesture: it catches up on release.
+    if (refit || (outgrown && !drag?.moved)) fitWholePicture(false);
+    else {
+      if (outgrown) drag.fitOwed = true;
+      applyCamera();
+    }
+    // A press that has not moved yet pans from where the camera is now.
+    if (drag && !drag.moved) { drag.cx = cam.x; drag.cy = cam.y; }
     // After the camera pass, so LOD and culling visibility are already settled.
     if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
   }

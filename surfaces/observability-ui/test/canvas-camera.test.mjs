@@ -924,6 +924,34 @@ test('an overview refits a picture that grew until the person moves the camera, 
   assert.deepEqual(canvas.getCamera(), moved, 'a camera the person moved stays');
 }, { overview: true }));
 
+test('an overview that grows during a Shift-drag refits on release, not under the rectangle', withCanvas(({ canvas, viewport }) => {
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  const first = canvas.getCamera();
+  viewport.dispatch('pointerdown', ptr({ target: svg, shiftKey: true, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target: svg, clientX: 50, clientY: 50 }));
+  canvas.setModel(wider(), false);
+  assert.deepEqual(canvas.getCamera(), first);
+  viewport.dispatch('pointerup', ptr({ target: svg, clientX: 50, clientY: 50 }));
+  const after = canvas.getCamera();
+  assert.notDeepEqual(after, first);
+  canvas.fitWholePicture();
+  assert.deepEqual(canvas.getCamera(), after);
+}, { overview: true }));
+
+test('a press that an overview refits under pans from the new camera', withCanvas(({ canvas, viewport, env }) => {
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 0, clientY: 0 }));
+  canvas.setModel(wider(), false);
+  const fitted = canvas.getCamera();
+  viewport.dispatch('pointermove', ptr({ target: svg, clientX: 30, clientY: 20 }));
+  env.flushRaf();
+  viewport.dispatch('pointerup', ptr({ target: svg, clientX: 30, clientY: 20 }));
+  assert.equal(canvas.getCamera().x, fitted.x + 30);
+  assert.equal(canvas.getCamera().y, fitted.y + 20);
+}, { overview: true }));
+
 test('without overview an update never moves the camera', withCanvas(({ canvas }) => {
   canvas.setModel(freshModel(), true);
   const c = canvas.getCamera();

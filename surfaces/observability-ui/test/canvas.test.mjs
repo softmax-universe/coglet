@@ -447,6 +447,190 @@ test('resetLayout restores default positions and hides the Reset button; the but
 }));
 
 // ---------------------------------------------------------------------------
+// Updates during a gesture
+// ---------------------------------------------------------------------------
+
+/** The demo picture without one node, its subtree and their wires. */
+function modelWithout(id) {
+  const raw = createDemoSnapshot();
+  const gone = new Set();
+  const collect = n => { gone.add(n.id); (n.children || []).forEach(collect); };
+  const prune = n => {
+    for (const c of n.children || []) if (c.id === id) collect(c); else prune(c);
+    if (n.children) n.children = n.children.filter(c => c.id !== id);
+  };
+  prune(raw.root);
+  raw.edges = raw.edges.filter(e => !gone.has(e.source) && !gone.has(e.target));
+  const model = normalizeSnapshot(raw);
+  assert.ok(gone.size && !model.nodes.has(id));
+  return model;
+}
+
+function press(ctx, target, x, y, extra) {
+  ctx.viewport.dispatch('pointerdown', ptr({ target, clientX: x, clientY: y, ...extra }));
+}
+function moveTo(ctx, x, y) {
+  ctx.viewport.dispatch('pointermove', ptr({ target: ctx.viewport, clientX: x, clientY: y }));
+}
+function release(ctx, target, x, y, extra) {
+  ctx.viewport.dispatch('pointerup', ptr({ target, clientX: x, clientY: y, ...extra }));
+}
+
+test('a pan goes on over a same-scope update', withCanvas((ctx) => {
+  const { canvas, viewport, env } = ctx;
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  const cam0 = canvas.getCamera();
+
+  press(ctx, svg, 10, 10);
+  moveTo(ctx, 40, 30);
+  canvas.setModel(freshModel(), false);
+  assert.ok(viewport.captured.has(1) && viewport.classList.contains('panning'));
+  moveTo(ctx, 70, 60);
+  env.flushRaf();
+  release(ctx, svg, 70, 60);
+
+  assert.equal(canvas.getCamera().x, cam0.x + 60);
+  assert.equal(canvas.getCamera().y, cam0.y + 50);
+  assert.equal(viewport.captured.size, 0);
+  assert.ok(!viewport.classList.contains('panning'));
+}));
+
+test('a Shift-drag selection goes on over a same-scope update', withCanvas((ctx) => {
+  const { canvas, viewport, marquee, lastSel } = ctx;
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+
+  press(ctx, svg, 0, 0, { shiftKey: true });
+  moveTo(ctx, 600, 400);
+  canvas.setModel(freshModel(), false);
+  assert.equal(marquee.style.display, 'block');
+  moveTo(ctx, 1200, 800);
+  release(ctx, svg, 1200, 800);
+
+  assert.equal(marquee.style.display, 'none');
+  assert.ok(lastSel().size >= 2, `selected ${[...lastSel()]}`);
+}));
+
+for (const flushed of [true, false]) {
+  test(`a card drag goes on over a same-scope update and moves the card once (move ${flushed ? 'drawn' : 'waiting for its frame'})`, withCanvas((ctx) => {
+    const { canvas, viewport, nodeGroup, env } = ctx;
+    canvas.setModel(freshModel(), true);
+    const z = canvas.getCamera().z;
+
+    press(ctx, nodeGroup('alpha.exec'), 100, 100);
+    moveTo(ctx, 160, 130);
+    if (flushed) env.flushRaf();
+    canvas.setModel(freshModel(), false);
+    moveTo(ctx, 190, 150);
+    env.flushRaf();
+    const next = freshModel();
+    canvas.setModel(next, false);
+    release(ctx, nodeGroup('alpha.exec'), 190, 150);
+
+    for (const id of ['alpha.exec', 'alpha.wd']) {
+      const from = freshModel().nodes.get(id), to = next.nodes.get(id);
+      assert.ok(Math.abs(to.x - (from.x + 90 / z)) < 1e-6, `${id}.x`);
+      assert.ok(Math.abs(to.y - (from.y + 50 / z)) < 1e-6, `${id}.y`);
+    }
+    assert.equal(next.nodes.get('alpha.mgr').x, freshModel().nodes.get('alpha.mgr').x);
+    assert.equal(viewport.captured.size, 0);
+  }));
+}
+
+test('a new scope cancels each gesture', withCanvas((ctx) => {
+  const { canvas, viewport, marquee, nodeGroup, env, lastSel } = ctx;
+  canvas.setModel(freshModel(), true);
+  const gestures = [
+    [() => viewport.children[0], {}],
+    [() => viewport.children[0], { shiftKey: true }],
+    [() => nodeGroup('alpha'), {}],
+  ];
+  for (const [target, extra] of gestures) {
+    press(ctx, target(), 0, 0, extra);
+    moveTo(ctx, 600, 400);
+    const next = freshModel();
+    canvas.setModel(next, true);
+    const cam = canvas.getCamera();
+    assert.equal(viewport.captured.size, 0);
+    assert.ok(!viewport.classList.contains('panning') && !viewport.classList.contains('marqueeing'));
+    assert.equal(marquee.style.display, 'none');
+    moveTo(ctx, 900, 700);
+    env.flushRaf();
+    release(ctx, viewport.children[0], 900, 700);
+    assert.deepEqual(canvas.getCamera(), cam);
+    assert.equal(next.nodes.get('alpha').x, freshModel().nodes.get('alpha').x);
+    assert.equal(lastSel().size, 0);
+  }
+}));
+
+test('a card drag ends when its node is gone from the update', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, env, resetBtn } = ctx;
+  canvas.setModel(freshModel(), true);
+
+  press(ctx, nodeGroup('alpha.exec'), 100, 100);
+  moveTo(ctx, 160, 130);
+  canvas.setModel(modelWithout('alpha.exec'), false);
+  assert.equal(env.raf.pending.size, 0, 'the waiting move is dropped');
+  assert.equal(viewport.captured.size, 0);
+  assert.ok(!viewport.classList.contains('panning'));
+  moveTo(ctx, 190, 150);
+  release(ctx, viewport.children[0], 190, 150);
+  assert.equal(resetBtn.hidden, true);
+}));
+
+test('hiding the map and Reset Layout still cancel a gesture', withCanvas((ctx) => {
+  const { canvas, viewport } = ctx;
+  canvas.setModel(freshModel(), true);
+  for (const stop of [() => { canvas.setShown(false); canvas.setShown(true); }, () => canvas.resetLayout()]) {
+    press(ctx, viewport.children[0], 0, 0);
+    moveTo(ctx, 50, 50);
+    stop();
+    assert.equal(viewport.captured.size, 0);
+    assert.ok(!viewport.classList.contains('panning'));
+  }
+}));
+
+test('a press whose release was never seen does not turn into a pan without a button', withCanvas(({ canvas, viewport }) => {
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 1, clientY: 1 }));
+  canvas.setModel(freshModel(), false);
+  viewport.dispatch('pointermove', ptr({ target: svg, buttons: 0, clientX: 90, clientY: 90 }));
+  assert.equal(viewport.captured.size, 0);
+  assert.ok(!viewport.classList.contains('panning'));
+}));
+
+test('a press and release on a card with an update in between selects it', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, env, lastSel, log } = ctx;
+  canvas.setModel(freshModel(), true);
+  const click = (id, extra, on = id) => {
+    press(ctx, nodeGroup(id), 100, 100, extra);
+    canvas.setModel(freshModel(), false);
+    release(ctx, on ? nodeGroup(on) : viewport.children[0], 101, 100, extra);
+    env.flushTimers();
+  };
+
+  click('alpha');
+  assert.deepEqual([...lastSel()], ['alpha']);
+  assert.ok(nodeGroup('alpha').classList.contains('is-selected'), 'on the new card');
+  click('beta', { shiftKey: true });
+  assert.deepEqual([...lastSel()].sort(), ['alpha', 'beta']);
+
+  // Released where the card no longer is: the selection stays as it was.
+  const before = [...lastSel()];
+  click('alpha', {}, null);
+  click('alpha', {}, 'beta');
+  assert.deepEqual([...lastSel()], before);
+
+  // Without an update, the browser's click does the selecting, not the release.
+  const count = log.selection.length;
+  press(ctx, nodeGroup('alpha'), 100, 100);
+  release(ctx, nodeGroup('alpha'), 100, 100);
+  assert.equal(log.selection.length, count);
+}));
+
+// ---------------------------------------------------------------------------
 // Drag threshold / click suppression
 // ---------------------------------------------------------------------------
 
