@@ -75,8 +75,8 @@ enum ConsoleSnapshotBuilder {
                 "segment": "CogletHub",
                 "label": "Coglet Hub",
                 "kind": "substrate",
-                "status": hubConnected ? "healthy" : "idle",
-                "subtitle": hubConnected ? "connected" : "offline",
+                "status": hub.status,
+                "subtitle": hub.subtitle,
                 "description": "Managed Coglet router & peering hub connection.",
             ],
             [
