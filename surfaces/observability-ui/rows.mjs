@@ -7,7 +7,7 @@
 export const NO_ROLE = 'No role stated';
 
 const MINUTE = 60_000;
-const KEPT_MS = 1.5 * MINUTE; // rates cover the last minute
+const KEPT_MS = 1.5 * MINUTE; // rates cover the last minute; after a longer gap between readings a node begins again
 const APART_MS = 4_000; // samples closer than this replace each other
 /** Counters, which only shrink when they began again. */
 const GROWING = ['steps', 'failed', 'sent', 'busySeconds', 'cpuSeconds', 'tokensIn', 'tokensOut', 'costUsd', 'unpriced'];
@@ -30,7 +30,7 @@ export class Rates {
     if (last && stats.at <= last.at) return;
     // A counter shrank against the last reading that had it; one that is missing says nothing.
     const shrank = k => stats[k] !== null && stats[k] < list.findLast(s => s[k] !== null)?.[k];
-    if (last && (stats.pid !== last.pid || GROWING.some(shrank))) list.length = 0;
+    if (last && (stats.at - last.at > KEPT_MS || stats.pid !== last.pid || GROWING.some(shrank))) list.length = 0;
     if (list.length > 1 && stats.at - list.at(-2).at < APART_MS) list.pop();
     list.push(stats);
     while (list.length > 2 && list[1].at <= stats.at - KEPT_MS) list.shift();
@@ -68,6 +68,8 @@ export class Trends {
     let h = this.#seen.get(id);
     if (!h) this.#seen.set(id, h = { at, pid: stats.pid, last: {}, bars: Object.fromEntries(Object.keys(WINDOWS).map(w => [w, new Map()])) });
     if (at < h.at) return;
+    // Nobody measured the time of a gap: nothing is spread over it, and the bars from before it stay.
+    if (at - h.at > KEPT_MS) { h.at = at; h.last = {}; }
     const parts = [];
     // A program that began again did what it did at a time nobody knows, also for a counter it reports only later.
     if (stats.pid !== h.pid) h.last = {};
