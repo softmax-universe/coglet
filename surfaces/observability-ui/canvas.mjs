@@ -965,6 +965,8 @@ export function createCanvas(rootEl, instId, callbacks) {
     getActiveStreams: () => new Set(activeStreams),
     setLoadLens,
     fitWholePicture,
+    zoomBy,
+    panBy,
     zoomToNode,
     selectSingle,
     selectOnly(id) { selectedIds = new Set([id]); syncSelection(); },
