@@ -173,13 +173,20 @@ fn replay<E: Engine>(
     recorded
 }
 fn both(frames: &[Frame]) -> Vec<Recorded> {
+    both_from(&BTreeMap::new(), frames)
+}
+fn both_from(files: &BTreeMap<String, Vec<u8>>, frames: &[Frame]) -> Vec<Recorded> {
     let _lock = ENGINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let wamr = replay(Wamr::interpreter(), frames);
-    assert_eq!(wamr, replay(Wamr::interpreter(), frames), "WAMR replay");
-    let wasmtime = replay(Wasmtime::default(), frames);
+    let wamr = replay(Wamr::interpreter(), files.clone(), frames);
+    assert_eq!(
+        wamr,
+        replay(Wamr::interpreter(), files.clone(), frames),
+        "WAMR replay"
+    );
+    let wasmtime = replay(Wasmtime::default(), files.clone(), frames);
     assert_eq!(
         wasmtime,
-        replay(Wasmtime::default(), frames),
+        replay(Wasmtime::default(), files.clone(), frames),
         "Wasmtime replay"
     );
     assert_eq!(
