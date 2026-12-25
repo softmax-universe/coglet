@@ -248,18 +248,34 @@ mod runtime {
         TrustedExtensionCatalog, cbor, digest,
     };
     use serde_json::{Value, json};
-    use std::sync::{Arc, Mutex};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
 
     const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const RAW: &[u8] = include_bytes!("../examples/trusted-extension-catalog.json");
 
+    /// Signals that an append is in progress, then waits for its release.
+    type Hold = (mpsc::Sender<()>, mpsc::Receiver<()>);
+
     #[derive(Clone, Default)]
-    struct Shared(Arc<Mutex<Vec<AuditEvent>>>);
+    struct Shared {
+        events: Arc<Mutex<Vec<AuditEvent>>>,
+        fail: Arc<AtomicBool>,
+        hold: Arc<Mutex<Option<Hold>>>,
+    }
     impl AuditJournal for Shared {
         type Error = String;
         fn append(&mut self, event: &AuditEvent) -> Result<(), String> {
-            self.0.lock().unwrap().push(event.clone());
+            if let Some((entered, release)) = self.hold.lock().unwrap().take() {
+                entered.send(()).unwrap();
+                // A dropped sender also releases, so a failed test cannot hang.
+                let _ = release.recv();
+            }
+            if self.fail.load(Ordering::SeqCst) {
+                return Err("journal unavailable".into());
+            }
+            self.events.lock().unwrap().push(event.clone());
             Ok(())
         }
     }
@@ -273,7 +289,7 @@ mod runtime {
         session: SurfaceSession,
         journal: Shared,
         now: u64,
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
     }
 
     impl Fixture {
@@ -344,7 +360,7 @@ mod runtime {
                 session,
                 journal,
                 now: 100,
-                _dir: dir,
+                dir,
             };
             fixture.send(
                 "hello",
@@ -401,7 +417,7 @@ mod runtime {
         }
 
         fn events(&self) -> Vec<(Reason, Outcome)> {
-            let events = self.journal.0.lock().unwrap();
+            let events = self.journal.events.lock().unwrap();
             events.iter().map(|e| (e.reason, e.outcome)).collect()
         }
     }
@@ -517,5 +533,123 @@ mod runtime {
         );
         assert!(f.pump().is_empty());
         assert_eq!(f.events(), [(Reason::Clean, Outcome::Allowed), REFUSED]);
+    }
+
+    fn wal(f: &Fixture) -> Vec<u8> {
+        std::fs::read(f.dir.path().join("state.wal")).unwrap()
+    }
+
+    /// The pump fails with the audit error, having sent and committed nothing.
+    fn assert_audit_failure(f: &mut Fixture) {
+        let before = wal(f);
+        f.now += 1;
+        assert_eq!(
+            f.session.pump_dispatch(f.now).unwrap_err(),
+            "session taint audit failed: journal unavailable"
+        );
+        assert!(f.session.pop().is_none());
+        assert!(wal(f) == before);
+    }
+
+    #[test]
+    fn runtime_dispatch_gate_fails_closed_on_a_failing_journal() {
+        // A clean call: refused while the audit fails, dispatched on a retry.
+        let mut f = Fixture::new(&["game.move"], Some(Mode::Enforce));
+        f.journal.fail.store(true, Ordering::SeqCst);
+        assert_audit_failure(&mut f);
+        assert_audit_failure(&mut f);
+        f.journal.fail.store(false, Ordering::SeqCst);
+        assert_eq!(f.pump(), [id(0)]);
+        assert_eq!(f.events(), [(Reason::Clean, Outcome::Allowed)]);
+
+        // An approval spent on a failed audit is gone: the host approves again.
+        let mut f = Fixture::new(&["game.move"], Some(Mode::Enforce));
+        f.read_state();
+        let call = f.service.lock().unwrap().session_taint_call(S, &id(0));
+        let call = call.unwrap();
+        f.with_gate(|gate| gate.approve_out_of_band(&call));
+        f.journal.fail.store(true, Ordering::SeqCst);
+        assert_audit_failure(&mut f);
+        f.journal.fail.store(false, Ordering::SeqCst);
+        assert!(f.pump().is_empty());
+        assert_eq!(f.events(), [REFUSED]);
+        f.with_gate(|gate| gate.approve_out_of_band(&call));
+        assert_eq!(f.pump(), [id(0)]);
+    }
+
+    #[test]
+    fn runtime_dispatch_gate_blocking_journal_stalls_the_runtime() {
+        let mut f = Fixture::new(&["game.move"], Some(Mode::Enforce));
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        *f.journal.hold.lock().unwrap() = Some((entered_tx, release_rx));
+        let before = wal(&f);
+        let path = f.dir.path().join("state.wal");
+        let service = f.service.clone();
+        let watcher = std::thread::spawn(move || {
+            entered
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .unwrap();
+            // Every other caller of this runtime needs this lock.
+            let stalled = service.try_lock().is_err();
+            let during = std::fs::read(path).unwrap();
+            release.send(()).unwrap();
+            (stalled, during)
+        });
+        assert_eq!(f.pump(), [id(0)]);
+        let (stalled, during) = watcher.join().unwrap();
+        assert!(stalled);
+        assert!(during == before, "nothing commits before the audit returns");
+        assert!(wal(&f) != before);
+    }
+
+    #[test]
+    fn runtime_dispatch_gate_journals_each_refused_call_once() {
+        let mut f = Fixture::new(&["game.move", "game.move"], Some(Mode::Enforce));
+        f.read_state();
+        for _ in 0..3 {
+            assert!(f.pump().is_empty());
+            let other = f
+                .service
+                .lock()
+                .unwrap()
+                .prepare_dispatch(&f.session, &id(1), f.now);
+            assert!(other.unwrap_err().starts_with("permission_denied"));
+        }
+        assert_eq!(f.events(), [REFUSED, REFUSED]);
+    }
+
+    #[test]
+    fn runtime_dispatch_gate_taints_hosted_deliveries() {
+        let hosted = format!(
+            "surface:{}",
+            digest(format!("coglet-hosted-surface-v1:{C}").as_bytes())
+        );
+        let mut f = Fixture::new(&["game.move"], Some(Mode::Enforce));
+        f.service
+            .lock()
+            .unwrap()
+            .deliver_event(&json!({"source":hosted,"kind":"game.observation","seq":1,
+                "logical_time":1200,
+                "payload":{"query_id":id(6),"operation":"game.state","args":{},
+                    "value":{"paused":false},"revision":1,"world_generation":1,"grant_epoch":1},
+                "correlation_id":id(7)}))
+            .unwrap();
+        assert!(f.pump().is_empty());
+        assert_eq!(f.events(), [REFUSED]);
+
+        let f = Fixture::new(&["game.helper_spawn"], Some(Mode::Enforce));
+        {
+            let mut service = f.service.lock().unwrap();
+            assert_eq!(service.take_dispatches(f.now).unwrap().len(), 1);
+            assert!(service.session_taint().unwrap().taint_labels().is_empty());
+            service
+                .deliver_outcome(
+                    &json!({"id":id(0),"correlation_id":id(5),"status":"succeeded","result":{}}),
+                    f.now,
+                )
+                .unwrap();
+        }
+        assert!(f.with_gate(|gate| gate.taint_labels().contains("helper")));
     }
 }

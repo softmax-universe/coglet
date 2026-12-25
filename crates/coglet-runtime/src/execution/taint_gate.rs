@@ -2,13 +2,25 @@
 //! trusted host calls [`RuntimeService::enable_session_taint`].
 //!
 //! Gated: the first preparation of a surface dispatch. The session dispatch
-//! pump and the browser router's `next_act` hold a refused call; direct
+//! pump and the browser router's `next_act` hold a refused call, and the queue
+//! behind it, until the host decides or its deadline passes; direct
 //! preparation, including the browser APIs, returns the refusal. Retained bytes
-//! were decided already and are reconciled unchanged. Not gated: hosted
-//! `take_dispatches` and receiver actions.
+//! were decided already and are reconciled unchanged.
 //!
-//! Tainting: a successful adapter `read_reply`, an admitted adapter event (or
-//! the read it carries) and a successful action outcome.
+//! Not gated: hosted `take_dispatches`, receiver actions, and reads (their
+//! arguments can carry data to an adapter after taint).
+//!
+//! Tainting: a successful adapter `read_reply`, an admitted adapter or hosted
+//! event (or the read it carries) and a successful action outcome, adapter or
+//! hosted. A receiver action's outcome goes to its remote caller, never to this
+//! guest, and adds no taint here.
+//!
+//! Audit journal: a required record, so it fails closed. It is appended
+//! synchronously under the service lock. A failed append commits and dispatches
+//! nothing, the pump or `next_act` returns the error, a later attempt is
+//! evaluated and journaled again, and an approval spent on the failed attempt
+//! is gone. An append that blocks is NOT bounded here: it stalls every caller
+//! of this runtime until it returns, so the host must bound its own appends.
 //!
 //! Taint and approvals live in this process only. A host that reopens a journal
 //! must restore labels with `record_sensitive_read` before it attaches a session.
@@ -49,9 +61,10 @@ pub(super) struct TaintGate {
     gate: SessionTaint,
     policy: SessionTaintPolicy,
     journal: HostJournal,
-    /// The refused call, so that pump retries are not journaled again. Cleared
-    /// by anything that can change the decision.
-    held: Option<Call>,
+    /// Refused (surface, action ID) pairs, so that retries are not journaled
+    /// again; an ID's intent never changes. Cleared by anything that can change
+    /// a decision.
+    refused: BTreeSet<(String, String)>,
 }
 
 impl TaintGate {
@@ -87,7 +100,7 @@ impl RuntimeService {
             gate,
             policy,
             journal: HostJournal(journal),
-            held: None,
+            refused: BTreeSet::new(),
         });
         Ok(())
     }
@@ -96,7 +109,7 @@ impl RuntimeService {
     /// Never expose this to a guest or an adapter.
     pub fn session_taint(&mut self) -> Option<&mut SessionTaint> {
         self.taint.as_mut().map(|taint| {
-            taint.held = None;
+            taint.refused.clear();
             &mut taint.gate
         })
     }
@@ -119,7 +132,7 @@ impl RuntimeService {
             && let Some(label) = taint.policy.sensitive.get(name)
         {
             taint.gate.record_sensitive_read(label.clone());
-            taint.held = None;
+            taint.refused.clear();
         }
     }
 
@@ -128,6 +141,29 @@ impl RuntimeService {
         if outcome["status"] == "succeeded" {
             self.taint_observation(operation);
         }
+    }
+
+    /// `next_act`'s form of the deadline release in `next_dispatch`, so that a
+    /// held call does not stay at the head of its queue. Only with the gate on.
+    /// True when the unprepared action `id` is terminal, after rejecting it if
+    /// its deadline has passed.
+    #[cfg(feature = "device")]
+    pub(super) fn release_expired_hold(&mut self, id: &str, now: u64) -> Result<bool> {
+        if self.taint.is_none()
+            || self.state.dispatches.contains_key(id)
+            || !self.managed_running()
+            || self.state.runtime.unresolved_attempt.is_some()
+        {
+            return Ok(false);
+        }
+        let Some(action) = self.dispatch_snapshot().pending_actions.get(id).cloned() else {
+            return Ok(true);
+        };
+        if action["deadline"].as_u64().is_none_or(|d| d > now) {
+            return Ok(false);
+        }
+        self.reject_action(&action, now, "deadline_exceeded")?;
+        Ok(true)
     }
 
     /// Call last, so only an otherwise dispatchable call spends an approval.
@@ -141,7 +177,8 @@ impl RuntimeService {
             return Ok(());
         };
         let call = taint.call(session.surface(), intent)?;
-        if taint.held.as_ref() == Some(&call) {
+        let key = (call.adapter.clone(), call.id.clone());
+        if taint.refused.contains(&key) {
             return Err(REFUSED.into());
         }
         let owner = intent["coglet"].as_str().ok_or("missing owner")?;
@@ -154,10 +191,14 @@ impl RuntimeService {
         {
             Ok(_) => Ok(()),
             Err(InterceptError::Rejected(_)) => {
-                taint.held = Some(call);
+                taint.refused.insert(key);
                 Err(REFUSED.into())
             }
             Err(InterceptError::Journal(e)) => Err(format!("session taint audit failed: {e}")),
         }
     }
 }
+
+#[cfg(all(test, feature = "device"))]
+#[path = "../taint_gate_tests.rs"]
+mod tests;
