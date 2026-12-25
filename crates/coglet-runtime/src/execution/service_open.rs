@@ -1,7 +1,7 @@
 //! Service construction and pinned WAL admission.
 
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 impl RuntimeService {
     /// ADR-0014 trusted in-process harness only. Recovery requires explicit

@@ -1,7 +1,7 @@
 //! Local recovery authentication, not a retired-wire admission path.
 //! Authenticate every historical artifact, even if a later patch overwrites it.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 use crate::execution::CodeRevision;
 use coglet_proto::manage_patch::{Patch, code_tree_hash};
 

@@ -1,8 +1,8 @@
 //! Durable translated envelopes and authenticated receipt reconciliation.
 //!
 //! This is dispatch metadata, not a replacement for the immutable ABI intent.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 #[cfg(feature = "device")]
 #[path = "../browser_evidence.rs"]
 mod browser_evidence;

@@ -234,13 +234,7 @@ impl TrustedExtensionCatalog {
             )?,
         ))
     }
-    pub fn check(
-        &self,
-        name: &str,
-        direction: &str,
-        output: bool,
-        value: &Value,
-    ) -> Result<()> {
+    pub fn check(&self, name: &str, direction: &str, output: bool, value: &Value) -> Result<()> {
         if let Some((unit, op)) = self.extension_unit(name) {
             self.binding(name, direction)?;
             let uri = if output {
@@ -275,11 +269,7 @@ impl TrustedExtensionCatalog {
         self.extension(name).is_some_and(|op| op.single_owner)
     }
     /// Return selected read after exact sibling validation. The caller must intersect BOTH grants.
-    pub fn selected_read<'a>(
-        &self,
-        name: &str,
-        payload: &'a Value,
-    ) -> Result<Option<&'a str>> {
+    pub fn selected_read<'a>(&self, name: &str, payload: &'a Value) -> Result<Option<&'a str>> {
         let Some((unit, op)) = self.extension_unit(name) else {
             return Ok(None);
         };

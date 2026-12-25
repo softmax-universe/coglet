@@ -1,6 +1,5 @@
 //! Opt-in single fixed-origin local runtime gateway. No daemon is launched.
 //! One blocking task owns its database, provider and dedicated sender sequence.
-use coglet_runtime::ContractProfileExt;
 use crate::{operator::service::Service, session_inbox::SessionInbox};
 use coglet_llm::{
     Call, Completion, Gateway, Provider, Route,
@@ -17,6 +16,7 @@ use coglet_proto::{
     authority::{Authority, Scope},
     transport::Session,
 };
+use coglet_runtime::ContractProfileExt;
 use coglet_runtime::{GatewayOriginPin, GatewayReadiness};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

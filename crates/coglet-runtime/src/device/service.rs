@@ -1,6 +1,6 @@
 //! Shared service custody and configured target admission.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 impl DeviceHandler {
     pub(super) fn bind_installed_entry(

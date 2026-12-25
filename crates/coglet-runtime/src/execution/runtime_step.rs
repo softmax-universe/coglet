@@ -1,7 +1,7 @@
 //! Guest attempt execution and step journal construction.
 
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 impl Runtime {
     /// Compute an attempted step. No dispatch occurs here. Integration with the

@@ -1,6 +1,6 @@
 //! Journal commits with explicit log custody.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 use std::borrow::Cow;
 
 impl DurableStore {

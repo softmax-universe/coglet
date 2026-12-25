@@ -1,7 +1,7 @@
 //! Fixture setup and initial runtime validation.
 
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 impl Runtime {
     pub fn from_fixture(setup: &Value) -> Result<Self> {

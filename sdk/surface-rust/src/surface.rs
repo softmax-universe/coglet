@@ -878,9 +878,7 @@ impl Surface {
             out.push(Self::accept_msg(
                 id,
                 corr,
-                Some(&ApiError::denied(
-                    "extension unavailable at negotiated 0.1",
-                )),
+                Some(&ApiError::denied("extension unavailable at negotiated 0.1")),
             ));
             return Ok(());
         }

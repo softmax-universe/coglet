@@ -1,5 +1,5 @@
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 struct NeverEnterGuest;
 impl Engine for NeverEnterGuest {

@@ -1,6 +1,6 @@
 //! Explicit trusted-local database collaborator. No serialized/remote provisioning.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 use crate::database::{DatabaseStep, Deployment};
 use coglet_db::{Catalog, Database, Pins};
 use coglet_engine::Engine as SharedEngine;

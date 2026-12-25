@@ -107,7 +107,10 @@ mod tests {
         ] {
             assert!(!is_capability_name_s02(bad), "{bad}");
         }
-        assert!(!is_capability_name_s02(&format!("softmax.app.{}", "a".repeat(33))));
+        assert!(!is_capability_name_s02(&format!(
+            "softmax.app.{}",
+            "a".repeat(33)
+        )));
         assert_eq!(unhex(&hex(b"\x00\xffz")).unwrap(), b"\x00\xffz");
         assert!(unhex("abc").is_none());
     }

@@ -14,8 +14,8 @@
 //! ordinals and `dispatch_order`, never from a clock or map iteration order
 //! that is not already part of durable state. Two services opened with the same
 //! setup/catalog and fed the same calls reach byte-identical committed state.
-use crate::ContractProfileExt;
 use super::*;
+use crate::ContractProfileExt;
 
 /// One action the host must carry out. `action` is the exact ABI action object
 /// retained in the WAL (inside the dispatch envelope) before it is returned.
