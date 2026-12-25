@@ -234,7 +234,7 @@ enum ConsoleSnapshotBuilder {
                 "segment": "Face",
                 "label": "Face & Voice",
                 "kind": "coglet",
-                "status": model.talkState == .error ? "error" : (model.talkState == .idle ? "healthy" : "running"),
+                "status": faceStatus(model.talkState),
                 "subtitle": "\(model.activeVoiceRoute.rawValue) · \(model.talkState.rawValue)",
                 "description": "Voice capture, playback, and Babybear expression surface.",
             ],
