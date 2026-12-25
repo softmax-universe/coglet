@@ -16,11 +16,12 @@ private final class StatusHubStore: HubStore {
 @MainActor
 private final class StatusHubLink: HubLink {
     private(set) var event: ((HubLinkEvent) -> Void)?
+    var refusesConnect = false
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
         self.event = event
         event(.ready(device: String(repeating: "b", count: 64)))
     }
-    func connect(_ pairing: HubPairing) throws {}
+    func connect(_ pairing: HubPairing) throws { if refusesConnect { throw HubError.unavailable } }
     func stop() { event = nil }
 }
 
@@ -35,13 +36,16 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         return nil
     }
 
-    private func assertHub(_ model: ShellModel, _ status: String, _ subtitle: String,
+    private func assertHub(_ model: ShellModel, _ status: String, _ subtitle: String, reason: String? = nil,
                            file: StaticString = #filePath, line: UInt = #line) throws {
         let snapshot = ConsoleSnapshotBuilder.build(model: model)
         let substrates = try XCTUnwrap(snapshot["substrates"] as? [[String: Any]], file: file, line: line)
         let hub = try XCTUnwrap(substrates.first { $0["id"] as? String == "sub.hub" }, file: file, line: line)
         XCTAssertEqual(hub["status"] as? String, status, file: file, line: line)
         XCTAssertEqual(hub["subtitle"] as? String, subtitle, file: file, line: line)
+        let what = "Managed Coglet router & peering hub connection."
+        XCTAssertEqual(hub["description"] as? String, reason.map { "\($0) · \(what)" } ?? what,
+                       file: file, line: line)
     }
 
     func testHubNodeWithoutAConnectionObject() throws {
@@ -70,6 +74,44 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         link.event?(.offline)
         XCTAssertEqual(connection.state, .offline)
         try assertHub(model, "idle", "offline")
+    }
+
+    func testHubNodeSaysWhyItIsNotConnected() throws {
+        let link = StatusHubLink()
+        link.refusesConnect = true
+        let connection = HubConnection(account: HubAccount(store: StatusHubStore()), link: link)
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let refused = "Could not contact the hub."
+        XCTAssertEqual(connection.errorMessage, refused)
+        try assertHub(model, "idle", "offline · \(refused)", reason: refused)
+
+        link.event?(.failed)
+        let stopped = "Hub connection stopped. Retrying…"
+        XCTAssertEqual(connection.errorMessage, stopped)
+        try assertHub(model, "idle", "offline · \(stopped)", reason: stopped)
+    }
+
+    func testMCPNodeSaysWhyItIsOff() throws {
+        let model = ShellModel(testing: true)
+        func assertMCP(_ text: String, file: StaticString = #filePath, line: UInt = #line) throws {
+            let snapshot = ConsoleSnapshotBuilder.build(model: model)
+            let root = try XCTUnwrap(snapshot["root"] as? [String: Any], file: file, line: line)
+            let node = try XCTUnwrap(find("surface.mcp", in: root), file: file, line: line)
+            XCTAssertEqual(node["status"] as? String, "idle", file: file, line: line)
+            XCTAssertEqual(node["subtitle"] as? String, text, file: file, line: line)
+            XCTAssertEqual(node["description"] as? String, "\(text) · Sandboxed SoftmaxMCPHost adapter.",
+                           file: file, line: line)
+        }
+
+        try assertMCP("Off — local MCP is disabled")
+        // The test runner is not the signed app, so the installation check fails.
+        model.mcpSettings.loadReviewInventory()
+        try assertMCP("Off — a signed app and a pinned MCP runtime installation are required")
     }
 
     func testScreenNodeNeedsBothTheOptInAndThePermission() {
