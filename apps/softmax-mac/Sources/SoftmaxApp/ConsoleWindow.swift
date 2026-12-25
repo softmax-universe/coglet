@@ -102,9 +102,10 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     if (inspect) {
       actions.onQueryMemories = async (address, query) => {
         // Imported JSON is untrusted data: never let it drive a live memory query.
-        // Queries are bound to the live snapshot scope (which embeds the runtime generation).
-        if (importedMode || !lastLive || typeof lastLive.scope !== 'string') throw new Error('memory query failed');
-        try { return await inspect.postMessage({ kind: 'queryMemories', address, query: String(query ?? ''), scope: lastLive.scope }); }
+        // Queries are bound to the runtime generation: `queryBinding`, or the scope of a snapshot without one.
+        const binding = lastLive?.queryBinding ?? lastLive?.scope;
+        if (importedMode || typeof binding !== 'string') throw new Error('memory query failed');
+        try { return await inspect.postMessage({ kind: 'queryMemories', address, query: String(query ?? ''), scope: binding }); }
         catch { throw new Error('memory query failed'); }
       };
     }
@@ -139,10 +140,15 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     const showSignIn = () => { signInBtn.hidden = importedMode || lastLive?.cloudSignIn !== true; };
 
     window.__softmaxConsoleUpdate = (snapshot, grants) => {
+      const newGeneration = !!lastLive && lastLive.queryBinding !== snapshot?.queryBinding;
       lastLive = snapshot;
       granted = grants;
       offer();
-      if (!importedMode) showLive();
+      if (!importedMode) {
+        // Nothing answered under an earlier runtime generation stays, paused or not. The selection does.
+        if (newGeneration) ui.dropAnswers();
+        showLive();
+      }
       showSignIn();
     };
     signInBtn.addEventListener('click', () => { cohort?.postMessage({ kind: 'signIn' }).catch(() => {}); });
@@ -372,7 +378,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         }
         let authority = inspectionAuthority
         let provider = inspectionProvider
-        let scope = ConsoleSnapshotBuilder.scope(model: model)
+        let scope = ConsoleSnapshotBuilder.queryBinding(model: model)
         let body = message.body
         Task { @MainActor [weak self] in
             let result = await ConsoleInspectionBridge.handle(body: body, authority: authority,
@@ -398,7 +404,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             windowVisible: window?.isVisible == true,
             capturedAuthority: authority, currentAuthority: inspectionAuthority,
             capturedProvider: provider, currentProvider: inspectionProvider,
-            capturedScope: scope, currentScope: ConsoleSnapshotBuilder.scope(model: model))
+            capturedScope: scope, currentScope: ConsoleSnapshotBuilder.queryBinding(model: model))
     }
 
     /// Pure decision so the recheck is unit-testable without a live WKWebView.
@@ -425,7 +431,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             return
         }
         let addresses = authority.nodes.filter { $0.value.patchHistory }.keys.sorted()
-        let fetchedScope = ConsoleSnapshotBuilder.scope(model: model)
+        let fetchedScope = ConsoleSnapshotBuilder.queryBinding(model: model)
         patchRefresh = Task { @MainActor [weak self] in
             var fetched: [String: [ConsolePatchRecord]] = [:]
             for address in addresses {
@@ -435,7 +441,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             }
             guard !Task.isCancelled, let self, self.inspectionAuthority == authority,
                   self.inspectionProvider === provider, self.window?.isVisible == true,
-                  ConsoleSnapshotBuilder.scope(model: self.model) == fetchedScope else { return }
+                  ConsoleSnapshotBuilder.queryBinding(model: self.model) == fetchedScope else { return }
             self.patchHistory = fetched
             self.patchHistoryScope = fetchedScope
             self.pushSnapshot()
@@ -609,7 +615,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             patchRefresh = nil
             patchHistory = [:]
             patchHistoryScope = nil
-        } else if let cached = patchHistoryScope, cached != ConsoleSnapshotBuilder.scope(model: model) {
+        } else if let cached = patchHistoryScope, cached != ConsoleSnapshotBuilder.queryBinding(model: model) {
             // History fetched under an older runtime generation is not projected under a newer one.
             patchHistory = [:]
             patchHistoryScope = nil

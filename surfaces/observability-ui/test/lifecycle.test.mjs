@@ -267,6 +267,53 @@ test('a scope change resets panel state; the same scope preserves it', () => {
   }
 });
 
+test('dropAnswers takes old patches and memory answers off the page, also a paused one, and keeps the selection', async () => {
+  let resolve;
+  const env = mount({ onQueryMemories: () => new Promise(r => { resolve = r; }) });
+  const snapshot = () => ({ scope: 's', root: { id: 'r', label: 'r', children: [{ id: 'a', label: 'a', telemetry: {
+    patches: [{ id: 'patch-1', diff: 'old diff' }], memories: [],
+  } }] } });
+  try {
+    const { ui, rootEl } = env;
+    const panel = () => rootEl.querySelector('.obs-panel');
+    const tab = name => panel().querySelectorAll('button').find(b => b.getAttribute('data-tab') === name).click();
+    const answer = async (id) => { resolve([{ id }]); await new Promise(r => setImmediate(r)); };
+    ui.update(snapshot());
+    ui.select('a');
+    tab('memories');
+    const submit = () => panel().querySelector('.memories-panel').querySelector('form').dispatchEvent(new StubEvent('submit'));
+    submit();
+    await answer('memory-1');
+    assert.match(panel().textContent, /memory-1/);
+
+    rootEl.querySelectorAll('button').find(b => b.textContent === '◉ Live').click();
+    ui.dropAnswers();
+    assert.equal(panel().hidden, false, 'still selected');
+    assert.doesNotMatch(panel().textContent, /memory-1/);
+    assert.match(panel().textContent, /No memories/);
+    tab('patches');
+    assert.doesNotMatch(panel().textContent, /patch-1/, 'the paused page holds no old patch');
+
+    // A query under way when the answers are dropped is not shown.
+    tab('memories');
+    submit();
+    ui.dropAnswers();
+    await answer('memory-2');
+    assert.doesNotMatch(panel().textContent, /memory-2/);
+
+    // The same patches, sent again, are drawn again.
+    rootEl.querySelectorAll('button').find(b => b.textContent === '⏸ Paused').click();
+    tab('patches');
+    ui.update(snapshot());
+    ui.dropAnswers();
+    ui.update(snapshot());
+    assert.match(panel().textContent, /patch-1/);
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('the host learns of each selection change once and can select a node itself', () => {
   const seen = [];
   const env = mount({ onSelectionChange: ids => seen.push(ids) });

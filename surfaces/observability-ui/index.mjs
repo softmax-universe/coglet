@@ -266,6 +266,13 @@ export function createObservabilityUI(container, options = {}) {
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
     clearSelection: () => canvas.clearSelection(),
+    /** Takes the patch histories and memory answers off the page, also a paused one and a query under way. The selection stays. */
+    dropAnswers() {
+      for (const model of [currentModel, held]) for (const node of model?.nodes.values() ?? []) {
+        node.telemetry = { ...node.telemetry, patches: undefined, memories: node.telemetry.memories && [] };
+      }
+      panel.dropAnswers();
+    },
     /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;

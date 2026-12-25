@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, isBroken } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -214,19 +214,6 @@ function reportedNumbers(node, views) {
   add('Owner', s.owner, String);
   add('Code', s.code, v => v.slice(0, 8));
   return out;
-}
-
-const FAILED_SHOWN = 8;
-/** The nodes below a node that report that they failed, in the order of the tree: the first ones and how many there are. */
-function failedBelow(model, id) {
-  const all = [];
-  const walk = parent => (model.childrenMap?.get(parent) || []).forEach((kid) => {
-    const n = model.nodes.get(kid);
-    if (isBroken(n.status)) all.push({ id: kid, address: n.address, status: n.status, reason: n.note || n.subtitle || '' });
-    walk(kid);
-  });
-  walk(id);
-  return { shown: all.slice(0, FAILED_SHOWN), total: all.length };
 }
 
 /**
@@ -943,6 +930,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
       renderSearchList();
       if (!searchDlg.open) searchDlg.showModal();
       searchInput.focus();
+    },
+    dropAnswers() {
+      state.generation++; // an answer still under way is not shown
+      if (state.kept.memories) { state.kept.memories.asked = false; state.kept.memories.result.replaceChildren(); }
+      state.content = null; // so that the next update draws again, even one that brings the same patches back
+      rerender();
     },
     setTimeRange(r) { state.timeRange = r; syncToolbar(); rerender(); },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },

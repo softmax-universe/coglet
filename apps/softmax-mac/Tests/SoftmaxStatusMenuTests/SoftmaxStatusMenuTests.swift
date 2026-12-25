@@ -126,7 +126,8 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertFalse(model.browserServiceCreated, "Console snapshot must not lazily instantiate BrowserBridgeService")
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any])
         XCTAssertEqual(obj["brand"] as? String, "Softmax")
-        XCTAssertEqual(obj["scope"] as? String, "softmax-mac/0")
+        XCTAssertEqual(obj["scope"] as? String, "softmax-mac")
+        XCTAssertEqual(obj["queryBinding"] as? String, "softmax-mac/0")
         XCTAssertNotNil(obj["root"] as? [String: Any])
         XCTAssertNotNil(obj["externals"] as? [[String: Any]])
         XCTAssertNotNil(obj["substrates"] as? [[String: Any]])
@@ -270,6 +271,35 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(inspectParsed(legacy), .failure(.malformed))
     }
 
+    @MainActor
+    func testRuntimeGenerationKeepsTheScopeAndRetiresTheQueryBinding() async throws {
+        let model = ShellModel(testing: true)
+        func snapshot() throws -> (scope: String, binding: String) {
+            let text = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model))
+            let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            return (try XCTUnwrap(obj["scope"] as? String), try XCTUnwrap(obj["queryBinding"] as? String))
+        }
+        let before = try snapshot()
+        let generation = model.runtime.generation
+        await model.runtime.stop()
+        XCTAssertNotEqual(model.runtime.generation, generation)
+        let after = try snapshot()
+        XCTAssertEqual(after.scope, before.scope)
+        XCTAssertNotEqual(after.binding, before.binding)
+
+        let spy = InspectionSpy()
+        // Neither the old binding nor the scope, which did not change, is accepted.
+        for stale in [before.binding, after.scope] {
+            let refused = await ConsoleInspectionBridge.handle(body: memoryBody(scope: stale), authority: inspectionAuthority,
+                                                               provider: spy, currentScope: after.binding)
+            XCTAssertEqual(refused, .failure(.unavailable), stale)
+        }
+        XCTAssertEqual(spy.queries, [])
+        XCTAssertFalse(ConsoleWindowController.replyStillAuthorized(
+            windowVisible: true, capturedAuthority: inspectionAuthority, currentAuthority: inspectionAuthority,
+            capturedProvider: spy, currentProvider: spy, capturedScope: before.binding, currentScope: after.binding))
+    }
+
     func testInspectionBridgeRejectsMalformedRequests() {
         let base = memoryBody()
         var other = base; other["actor"] = "x"           // no actor/owner selectors
@@ -345,7 +375,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let controller = ConsoleWindowController(model: model, onVisibilityChanged: {})
         XCTAssertNil(controller.window, "no window until show(): a hidden Console cannot answer queries")
         XCTAssertFalse(controller.isReplyStillAuthorized(authority: .none, provider: nil,
-                                                         scope: ConsoleSnapshotBuilder.scope(model: model)))
+                                                         scope: ConsoleSnapshotBuilder.queryBinding(model: model)))
         XCTAssertEqual(controller.inspectionAuthority, .none)
     }
 
