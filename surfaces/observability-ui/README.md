@@ -157,7 +157,10 @@ const ui = createObservabilityUI(container, {
 ```
 
 `onQueryMemories` adds a query form for single-node selections and returns the
-same memory array shape; results are not applied after selection/update/teardown.
+same memory array shape. While the selection and scope stay the same, an update
+keeps the query, its results and a query under way, as well as the open Send Event
+drawer with its draft and status; an event type that is no longer declared is not
+left chosen. Results are not applied after a selection change or teardown.
 Failures display a generic error, never raw host exceptions. No callback is
 invoked merely by opening a panel or changing tabs.
 

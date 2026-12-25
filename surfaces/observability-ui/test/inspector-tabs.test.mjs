@@ -335,7 +335,7 @@ test('race: result arriving after render() bumped the generation is ignored', as
   assert.equal(h.body.querySelector('.memories-panel'), null);
 });
 
-test('an update that changes nothing in the panel keeps a query under way; one that does drops it', async () => {
+test('an update of the same selection keeps a query under way, whether or not it redraws', async () => {
   for (const changes of [false, true]) {
     const d = deferred(), node = makeNode(1);
     const h = setup([node], { onQueryMemories: () => d.promise });
@@ -345,9 +345,8 @@ test('an update that changes nothing in the panel keeps a query under way; one t
     h.select('n1');
     d.resolve([{ id: 'late' }]);
     await done;
-    assert.equal(result.querySelectorAll('article').length, changes ? 0 : 1);
-    if (changes) assert.equal(h.result().textContent, 'No memories');
-    else assert.equal(h.result(), result);
+    assert.equal(result.querySelectorAll('article').length, 1);
+    assert.equal(h.result(), result);
   }
 });
 
@@ -359,6 +358,66 @@ test('a host section that cannot be compared is drawn on each update', () => {
   const first = h.body.children[0];
   h.select('n1');
   assert.ok(first && h.body.children[0] !== first);
+});
+
+const EVENT = { kind: 'signal', type: 'tick', ts: 't', ageMin: 0, summary: '', payload: '' };
+const redraw = (h, node) => {
+  node.telemetry = { ...node.telemetry, events: [...node.telemetry.events, EVENT] };
+  h.select(node.id);
+};
+
+test('redraw with a new event keeps the query text, the pending answer and the results', async () => {
+  const d = deferred(), node = makeNode(1);
+  const h = setup([node], { onQueryMemories: () => d.promise });
+  h.select('n1'); h.open('memories');
+  const done = h.submit('needle'), section = h.body.querySelector('.memories-panel');
+  redraw(h, node);
+  assert.notEqual(h.body.querySelector('.memories-panel'), section);
+  assert.equal(h.form().querySelector('input').value, 'needle');
+  assert.equal(h.result().textContent, 'Loading memories…');
+  assert.equal(h.submitBtn().disabled, true);
+  d.resolve([{ id: 'q1' }]);
+  await done;
+  assert.equal(h.result().querySelector('h4').textContent, 'q1');
+  redraw(h, node);
+  h.open('overview'); h.open('memories');
+  assert.equal(h.result().querySelector('h4').textContent, 'q1');
+});
+
+test('before a query, a redraw shows the memories the node has now', () => {
+  const node = makeNode(1);
+  const h = setup([node], { onQueryMemories: async () => [] });
+  h.select('n1'); h.open('memories');
+  node.telemetry = { ...node.telemetry, memories: [{ id: 'm1' }] };
+  h.select('n1');
+  assert.equal(h.result().querySelector('h4').textContent, 'm1');
+});
+
+test('changing the selection drops the query text, the results and a late answer', async () => {
+  const d = deferred();
+  let calls = 0;
+  const h = setup([makeNode(1), makeNode(2)], { onQueryMemories: () => (calls++ ? d.promise : Promise.resolve([{ id: 'first' }])) });
+  h.select('n1'); h.open('memories');
+  await h.submit('one');
+  const done = h.submit('two');
+  h.select('n2'); h.select('n1'); h.open('memories');
+  d.resolve([{ id: 'late' }]);
+  await done;
+  assert.equal(h.form().querySelector('input').value, '');
+  assert.equal(h.result().textContent, 'No memories');
+});
+
+test('a redraw gives the memory query its focus and caret back', () => {
+  const node = makeNode(1);
+  const h = setup([node], { onQueryMemories: async () => [] });
+  h.select('n1'); h.open('memories');
+  const input = h.form().querySelector('input'), doc = { activeElement: input };
+  let range;
+  Object.assign(input, { selectionStart: 1, selectionEnd: 3, selectionDirection: 'forward', setSelectionRange: (...a) => { range = a; } });
+  h.body.getRootNode = () => doc;
+  redraw(h, node);
+  assert.equal(input.focused, true);
+  assert.deepEqual(range, [1, 3, 'forward']);
 });
 
 test('race: a rejection after render() generation bump is ignored', async () => {

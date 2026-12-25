@@ -123,7 +123,9 @@ def main():
             page.get_by_label('Event type').fill('custom')
             page.get_by_role('button', name='Send', exact=True).click()
             page.get_by_role('tab', name='Patches', exact=True).click()
-            page.locator('.send-event summary').click()
+            # The drawer of the same node stays open, with its draft.
+            expect(page.locator('.send-event')).to_have_attribute('open', '')
+            expect(page.get_by_label('Event type')).to_have_value('custom')
             expect(page.get_by_role('button', name='Send', exact=True)).to_be_disabled()
             page.evaluate("document.querySelector('.send-event form').requestSubmit()")
             assert page.evaluate('calls.length') == 1

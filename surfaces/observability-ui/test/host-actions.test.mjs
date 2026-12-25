@@ -434,3 +434,97 @@ test('Send Event and Join Session dispatches do not block each other', async () 
   gate.resolve();
   await tick();
 });
+
+// ---- (6) Redraws ----------------------------------------------------------------
+
+function mountLive(options, ...names) {
+  const node = makeNode({ ioContract: contract(...names) });
+  const h = mount(node, options);
+  const model = { scope: 'test', nodes: new Map([['n1', node], ['n2', makeNode({ id: 'n2', address: 'root.coglet2', ioContract: contract(...names) })]]), edges: [] };
+  const select = (id = 'n1') => h.panel.render(model, new Set([id]));
+  const redraw = (over = {}) => {
+    const event = { kind: 'signal', type: 'tick', ts: 't', ageMin: 0, summary: '', payload: '' };
+    Object.assign(node, { telemetry: { ...node.telemetry, events: [...node.telemetry.events, event] } }, over);
+    select();
+  };
+  const drawer = () => h.root.querySelector('.send-event');
+  return { ...h, select, redraw, current: drawer };
+}
+
+test('redraw with a new event keeps the open drawer, the draft, the pending send and its status', async () => {
+  const gate = deferred();
+  const h = mountLive({ onSendEvent: () => gate.promise }, 'ping', 'pong');
+  h.drawer.open = true;
+  h.type.value = 'pong';
+  h.payload.value = '{"a":1}';
+  submit(h);
+  h.redraw();
+  assert.equal(h.current(), h.drawer);
+  assert.equal(h.drawer.open, true);
+  assert.equal(h.type.value, 'pong');
+  assert.equal(h.payload.value, '{"a":1}');
+  assert.equal(h.send.disabled, true);
+  gate.resolve();
+  await tick();
+  h.redraw();
+  assert.equal(h.status.textContent, 'Event sent');
+  assert.equal(h.send.disabled, false);
+});
+
+test('a send that ends after the contract has gone leaves Send disabled', async () => {
+  const gate = deferred();
+  const h = mountLive({ onSendEvent: () => gate.promise }, 'ping');
+  submit(h);
+  h.redraw({ ioContract: contract() });
+  gate.resolve();
+  await tick();
+  assert.equal(h.send.disabled, true);
+});
+
+test('changing the selection drops the draft', () => {
+  const h = mountLive({ onSendEvent() {} }, 'ping', 'pong');
+  h.drawer.open = true;
+  h.type.value = 'pong';
+  h.payload.value = '{"a":1}';
+  h.select('n2'); h.select('n1');
+  const next = h.current();
+  assert.notEqual(next, h.drawer);
+  assert.equal(next.open, false);
+  assert.equal(next.querySelector('select').value, 'ping');
+  assert.equal(next.querySelector('textarea').value, '{}');
+});
+
+test('a removed request name does not stay chosen and nothing else is sent in its place', async () => {
+  for (const allowFreeformEvents of [false, true]) {
+    const calls = [];
+    const h = mountLive({ onSendEvent: (...a) => calls.push(a), allowFreeformEvents }, 'ping', 'pong');
+    h.type.value = 'pong';
+    h.redraw({ ioContract: contract('ping', 'other') });
+    h.redraw({ ioContract: contract('ping') });
+    assert.equal(h.type.value, '');
+    assert.equal(h.status.textContent, 'The chosen event type is no longer declared');
+    submit(h);
+    await tick();
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('the drawer follows a contract that goes away and comes back, and keeps the payload', () => {
+  const h = mountLive({ onSendEvent() {} }, 'ping');
+  h.payload.value = '[1]';
+  h.redraw({ ioContract: contract() });
+  assert.equal(h.send.disabled, true);
+  assert.equal(h.status.textContent, 'No inbound event contract declared');
+  h.redraw({ ioContract: contract('pong') });
+  assert.equal(h.send.disabled, false);
+  assert.equal(h.status.textContent, '');
+  assert.equal(h.type.value, '');
+  assert.equal(h.payload.value, '[1]');
+});
+
+test('a freeform type that was never declared outlasts a change of the contract', () => {
+  const h = mountLive({ onSendEvent() {}, allowFreeformEvents: true }, 'ping');
+  h.type.value = 'custom.event';
+  h.redraw({ ioContract: contract('pong') });
+  assert.equal(h.type.value, 'custom.event');
+});
