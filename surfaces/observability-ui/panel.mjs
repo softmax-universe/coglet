@@ -303,9 +303,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
   const titleEl = el('h2');
   const roleEl = el('p', { class: 'sp-role' });
   const descEl = el('p', { class: 'sp-sub' });
+  // What the node says it is doing now: its `subtitle`.
+  const stateEl = el('p', { class: 'sp-sub sp-state' });
   const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, roleEl, descEl, statusEl, actionsEl);
+  header.append(eyebrow, titleEl, roleEl, descEl, stateEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
