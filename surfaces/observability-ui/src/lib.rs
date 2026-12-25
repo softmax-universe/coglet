@@ -24,6 +24,7 @@ macro_rules! files {
 /// Everything the console needs at run time.
 pub const FILES: &[File] = files! {
     "canvas.mjs": "text/javascript; charset=utf-8",
+    "cardtext.mjs": "text/javascript; charset=utf-8",
     "index.mjs": "text/javascript; charset=utf-8",
     "model.mjs": "text/javascript; charset=utf-8",
     "panel.mjs": "text/javascript; charset=utf-8",
