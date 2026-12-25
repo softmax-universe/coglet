@@ -280,4 +280,6 @@ declares the `grounding.answer` event and names the App's report action
 `grounding.report`, so it composes with the intent catalog.
 [`grounding_answer.rs`](../../crates/coglet-runtime/tests/grounding_answer.rs)
 covers the list under Verification on the surface path, with a native reference
-App. No surface control, installable App or App-to-Face return route exists yet.
+App and, with `native-engine`, the
+[Wasm reference App](../../coglets/grounding-app/README.md). No surface control
+or App-to-Face return route exists yet.
