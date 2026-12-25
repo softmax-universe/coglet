@@ -95,6 +95,8 @@ export function createObservabilityUI(container, options = {}) {
   let errorBanner = null;
   let currentModel = null;
   let currentScope = null;
+  let paused = false;
+  let held = null; // the newest snapshot of this scope that came while paused
   let reported = '[]';
 
   // Tells the host once per change, not on every update of the same selection.
