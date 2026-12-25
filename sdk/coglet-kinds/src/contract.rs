@@ -130,6 +130,13 @@ impl Contract {
         }
         (self.name == "worker").then_some(("worker.cancel", body))
     }
+    /// What becomes of a message about a request when a coglet hands it on to the member
+    /// that has the request. One that moved from there moved away from all its members.
+    pub fn hand_on(&self, kind: &str, body: &mut Value) {
+        if self.name == "worker" && kind == "worker.cancel" && body["moved"] == true {
+            body["away"] = true.into();
+        }
+    }
     /// The closing message for a request nobody could complete.
     pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
         let (kind, _) = self
@@ -208,6 +215,11 @@ pub enum Worker {
         /// whoever stands in between may wait for that.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         moved: bool,
+        /// With `moved`: nobody beside this member has it either, because a coglet further
+        /// up gave it to others. They don't share what belongs to the job here, so a
+        /// session of it has to stop.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        away: bool,
     },
     #[serde(rename = "worker.progress")]
     Progress { id: String, update: Value },
