@@ -79,6 +79,10 @@ reason of a fault. Without either the column has `subtitle`. Rates cover the las
 seen, so the host calls `update()` with every reading. A number that no
 host reported stays blank and is never shown as 0.
 
+The panel of one selected node shows its `subtitle`, what it says it is doing now, on a line of its own, unless the
+description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the
+log filter. **Connected Peers** lists every node that a wire joins to the selection.
+
 The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
 totals and what is so now, in the table's formats, with no rates and no history. A missing field has no line, and a
 cost keeps its `+` or `?`. A node with `telemetry.metrics`, or with `metrics` cards in `inspectorSections`, has no
