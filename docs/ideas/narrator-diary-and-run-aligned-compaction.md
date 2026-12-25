@@ -33,10 +33,11 @@ When multiple coglets cooperate inside one cogent (e.g., a user-facing speaker, 
 
 - `sdk/memory` diary, run-aligned cut and frozen trace (`cargo test --locked -p coglet-memory --test diary --test diary_compaction_cli`).
 - [`coglets/narrator`](../../coglets/narrator/README.md) records entries from explicit `narrator.command` events, plans compaction and can request a summary over `llm.complete` (`cargo test --locked -p coglet-narrator --test guest`). The compaction tests check the summarizer prompt, not a model's summary.
-- Still open: nothing subscribes the narrator to run-completion events, and no test shows that narration leaves the active coglet unblocked. No coglet session applies the compaction result to its own transcript. The narrator README lists no automatic summarization or cross-coglet sharing.
+- An operator can opt a coglet into reporting its own committed runs to the narrator over [cogent messages](../../spec/cogent-namespace.md) ([setup and limits](../../coglets/narrator/README.md#opt-in-delivery-from-another-coglet)). A runtime-level test with a scripted sender and the compiled narrator shows one entry per report, none added by retry or restart, and the sender's next run committing before the narrator steps (`cargo test --locked -p coglet-narrator --test delivery`).
+- Still open: the runtime emits no run-completion event and no shipped coglet sends the report. No coglet session applies the compaction result to its own transcript. The narrator README lists no automatic summarization or automatic cross-coglet sharing.
 
 ## Acceptance Criteria
 
-- [ ] Narrator coglet produces deterministic diary entries on run completion without blocking the active coglet.
+- [x] Narrator coglet produces deterministic diary entries on run completion without blocking the active coglet (opt-in: the coglet reports its own committed run).
 - [x] Compaction never splits a turn/batch mid-flight and incorporates recent diary entries into summaries.
 - [x] Replay tests verify that diary injection is recorded as an explicit input boundary in frozen traces.
