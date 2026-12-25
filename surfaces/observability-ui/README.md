@@ -19,7 +19,7 @@ ui.destroy();
 `options.onSelectionChange(nodeIds)` reports each change, so a host can keep the selection in its URL.
 `options.overview: true` is for a host whose reader wants everything at a glance. It opens on the table
 below, and its map shows what is inside groups at every zoom and keeps the whole picture in view as it
-grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar.
+grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar. Where the bar's controls don't fit in one row, it takes another.
 
 ## Find
 

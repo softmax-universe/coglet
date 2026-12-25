@@ -321,12 +321,13 @@
 
 .obs-root *, .obs-root *::before, .obs-root *::after { box-sizing: border-box; }
 
-/* Minimal non-truncating top bar (zero backdrop-filter blur) */
+/* Minimal non-truncating top bar (zero backdrop-filter blur). What does not fit in one row goes to the next:
+   nothing is cut off. `--topbar-h` is the height the bar then has; all that is below it starts there. */
 .obs-topbar {
   position: absolute;
-  top: 0; left: 0; right: 0; height: 46px; z-index: 40;
-  display: flex; align-items: center; gap: 6px; padding: 0 12px;
-  background: var(--topbar-bg); border-bottom: 1px solid var(--line); overflow: hidden;
+  top: 0; left: 0; right: 0; min-height: 46px; z-index: 40;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 12px;
+  background: var(--topbar-bg); border-bottom: 1px solid var(--line);
 }
 .obs-brand { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; flex-shrink: 0; }
 .obs-brand strong { font-size: 14px; font-weight: 600; letter-spacing: 0.08em; color: var(--ink); }
@@ -381,7 +382,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 
 /* Infinite SVG viewport (overflow: clip + static dot background = zero reflow / re-tile) */
 .obs-viewport {
-  position: absolute; inset: 46px 0 28px 0; overflow: clip;
+  position: absolute; inset: var(--topbar-h, 46px) 0 28px 0; overflow: clip;
   cursor: grab; touch-action: none; user-select: none;
   background-color: var(--bg);
   background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
@@ -391,7 +392,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .obs-viewport.panning { cursor: grabbing; }
 .obs-viewport.marqueeing { cursor: crosshair; }
 .obs-marquee {
-  position: absolute; z-index: 32; pointer-events: none;
+  position: absolute; z-index: 32; pointer-events: none; margin-top: calc(var(--topbar-h, 46px) - 46px);
   border: 1px solid var(--mint); background: var(--marquee-bg); border-radius: 3px; display: none;
 }
 .obs-canvas { width: 100%; height: 100%; display: block; }
@@ -409,7 +410,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .table-view .obs-zoom, .table-view .obs-brand > button, .table-view .obs-streams,
 .table-view .obs-pill-group[aria-label="Load indicator lens"], .table-view .obs-topbar > .obs-find { display: none; }
 .obs-table {
-  position: absolute; inset: 46px 0 28px; z-index: 20; display: flex; flex-direction: column;
+  position: absolute; inset: var(--topbar-h, 46px) 0 28px; z-index: 20; display: flex; flex-direction: column;
   background: var(--bg); font: 12px/22px var(--mono); color: var(--ink-soft); text-align: left;
 }
 .obs-table[hidden] { display: none; }
@@ -418,7 +419,8 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
   border-bottom: 1px solid var(--line); background: var(--surface-2);
 }
 .tp-chips, .tp-sums { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
-.tp-toggles { display: none; align-items: center; gap: 6px; min-width: 0; }
+/* It takes the bar's free room and lets the filter grow into it: the filter narrows before the bar wraps. */
+.tp-toggles { display: none; flex: 1000 0 auto; justify-content: flex-end; align-items: center; gap: 6px; }
 .table-view .tp-toggles { display: flex; }
 .obs-root .tp-chips button { font: 12px var(--mono); padding: 3px 7px; }
 .obs-root .tp-chips button[data-group="failing"] { color: var(--exc-red-hi); font-weight: 600; }
@@ -427,7 +429,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-sums b { color: var(--ink); font-weight: 600; }
 .tp-sums .bad, .tp-sums .bad b { color: var(--exc-red-hi); }
 .tp-filter {
-  width: 26ch; min-width: 10ch; flex-shrink: 1; padding: 4px 7px; font: 12px var(--mono); color: var(--ink);
+  width: 10ch; max-width: 26ch; flex: 1 0 10ch; padding: 4px 7px; font: 12px var(--mono); color: var(--ink);
   background: var(--surface-1); border: 1px solid var(--line-hi); border-radius: 5px;
 }
 .tp-grid { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
@@ -496,7 +498,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 @media (max-width: 860px) { .tp-active:not([aria-pressed="true"]) { display: none; } } /* `i` does the same */
 @media (min-width: 900px) {
   .table-view.has-selection .obs-table { right: min(var(--side, 420px), 100% - 320px); }
-  .table-view.has-selection .obs-panel { top: 46px; right: 0; bottom: 28px; width: min(var(--side, 420px), 100% - 320px); max-width: none; border-radius: 0; box-shadow: none; }
+  .table-view.has-selection .obs-panel { top: var(--topbar-h, 46px); right: 0; bottom: 28px; width: min(var(--side, 420px), 100% - 320px); max-width: none; border-radius: 0; box-shadow: none; }
 }
 /* An edge to drag: a wide strip to catch, a thin line to see. */
 .obs-edge { position: absolute; z-index: 3; touch-action: none; }
@@ -526,7 +528,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 
 /* Floating Top-Left Breadcrumbs & Selection HUD */
 .obs-hud-top {
-  position: absolute; top: 56px; left: 12px; z-index: 25;
+  position: absolute; top: calc(var(--topbar-h, 46px) + 10px); left: 12px; z-index: 25;
   display: flex; align-items: center; gap: 8px; pointer-events: none; max-width: max(200px, 100% - var(--side, 420px) - 10px);
 }
 .obs-breadcrumbs {
@@ -555,7 +557,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 
 /* Floating Right-Hand Side Panel (closed by default via GPU transform) */
 .obs-panel {
-  position: absolute; top: 56px; right: 12px; bottom: 38px; width: calc(var(--side, 420px) - 12px); max-width: calc(100% - 24px);
+  position: absolute; top: calc(var(--topbar-h, 46px) + 10px); right: 12px; bottom: 38px; width: calc(var(--side, 420px) - 12px); max-width: calc(100% - 24px);
   z-index: 35; background: var(--surface-1); border: 1px solid var(--line-hi); border-radius: 9px;
   box-shadow: 0 14px 40px var(--shadow-panel); display: flex; flex-direction: column; overflow: hidden;
   will-change: transform; transform: translateX(0);
@@ -663,7 +665,7 @@ pre.io-struct {
 .log-lvl-DEBUG { color: var(--muted); }
 .obs-empty { font: 11px var(--mono); color: var(--muted); padding: 6px 0; }
 .obs-error-banner {
-  position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 50;
+  position: absolute; top: calc(var(--topbar-h, 46px) + 12px); left: 50%; transform: translateX(-50%); z-index: 50;
   background: var(--err-banner-bg); border: 1px solid var(--exc-red); color: var(--err-banner-ink);
   padding: 8px 14px; border-radius: 7px; font: 12px var(--mono);
 }
