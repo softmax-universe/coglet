@@ -6,20 +6,10 @@ import XCTest
 /// The Console keeps the person's layout choices and window frame, and nothing else.
 @MainActor
 final class ConsoleLayoutTests: XCTestCase {
-    private var suite = ""
-    private var defaults: UserDefaults!
-
-    override func setUp() async throws {
-        suite = "ConsoleLayoutTests.\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    }
-
-    override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
-        NSWindow.removeFrame(usingName: suite)
-    }
-
-    func testOnlyKnownKeysWithShortValuesAreKept() {
+    func testOnlyKnownKeysWithShortValuesAreKept() throws {
+        let suite = "ConsoleLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         let store = ConsoleLayoutStore(defaults: defaults)
         func save(_ key: String, _ value: Any) -> Any? {
             store.handle(["kind": "save", "key": key, "value": value])
