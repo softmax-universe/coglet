@@ -50,9 +50,11 @@ function singleSample(key, label, shortLabel, unit, color, v) {
   return { key, label, shortLabel, unit, color, windows: { '5m': w, '1h': w, '6h': w, '24h': w } };
 }
 
-function targetNode(t) {
+function targetNode(t, at) {
   const tokens = num(t.usage?.tokens_per_min);
   const st = t.status && typeof t.status === 'object' ? t.status : null;
+  // `step` is not mapped to `stats.steps`: the runtime also advances it for aborted steps.
+  const waiting = num(st?.pending);
   const events = (Array.isArray(t.events) ? t.events : []).slice(0, 64).map((e, i) => ({
     ts: '', ageMin: 0,
     kind: 'signal',
@@ -70,6 +72,7 @@ function targetNode(t) {
     subtitle: `${t.connected ? 'connected' : 'disconnected'} · ${tokens === null ? '— tok/m' : `${tokens} tok/m`}`,
     description: st ? `step ${st.step ?? '—'} · pending ${st.pending ?? '—'}` : 'No fresh health report',
     load: tokens === null ? null : { tokensPerMin: tokens, runsPerMin: null, maxTokens: Math.max(35000, tokens), maxRuns: 60 },
+    stats: waiting === null ? null : { at, waiting },
     telemetry: {
       metrics: [singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens)],
       events,
@@ -109,7 +112,7 @@ export function consoleToSnapshot(raw, opts = {}) {
     if (typeof t.coglet !== 'string' || !COGLET.test(t.coglet) || seen.has(t.coglet)) throw new Error('Invalid target identity');
     if (typeof t.device !== 'string' || !ID64.test(t.device) || typeof t.connected !== 'boolean') throw new Error('Invalid target binding');
     seen.add(t.coglet);
-    const node = targetNode(t);
+    const node = targetNode(t, raw.published_at * 1000);
     let dev = devices.get(t.device);
     if (!dev) {
       dev = {
