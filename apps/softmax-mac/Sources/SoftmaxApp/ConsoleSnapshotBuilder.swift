@@ -67,15 +67,16 @@ enum ConsoleSnapshotBuilder {
             ]
         ]
 
-        let hubConnected = model.hubConnection != nil
+        // The connection object outlives its link, so its state decides, not its existence.
+        let hub = hubNode(model.hubConnection?.state)
         let substrates: [[String: Any]] = [
             [
                 "id": "sub.hub",
                 "segment": "CogletHub",
                 "label": "Coglet Hub",
                 "kind": "substrate",
-                "status": hubConnected ? "healthy" : "idle",
-                "subtitle": hubConnected ? "connected" : "offline",
+                "status": hub.status,
+                "subtitle": hub.subtitle,
                 "description": "Managed Coglet router & peering hub connection.",
             ],
             [
@@ -233,7 +234,7 @@ enum ConsoleSnapshotBuilder {
                 "segment": "Face",
                 "label": "Face & Voice",
                 "kind": "coglet",
-                "status": model.talkState == .error ? "error" : (model.talkState == .idle ? "healthy" : "running"),
+                "status": faceStatus(model.talkState),
                 "subtitle": "\(model.activeVoiceRoute.rawValue) · \(model.talkState.rawValue)",
                 "description": "Voice capture, playback, and Babybear expression surface.",
             ],
@@ -287,6 +288,26 @@ enum ConsoleSnapshotBuilder {
             "active": active,
             "tier": tier,
         ]
+    }
+
+    /// `nil` means the app has no hub connection object at all.
+    private static func hubNode(_ state: HubConnectionState?) -> (status: String, subtitle: String) {
+        switch state {
+        case .connected: return ("healthy", "connected")
+        case .connecting: return ("idle", "connecting")
+        case .offline: return ("idle", "offline")
+        case nil: return ("idle", "not started")
+        }
+    }
+
+    /// Only a voice turn in progress is `running`.
+    private static func faceStatus(_ state: AppState) -> String {
+        switch state {
+        case .listening, .thinking, .speaking: return "running"
+        case .idle: return "healthy"
+        case .onboarding, .offline: return "idle"
+        case .error: return "error"
+        }
     }
 
     private static func mapRuntimeState(_ state: RuntimeState) -> String {
