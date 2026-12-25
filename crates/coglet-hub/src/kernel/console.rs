@@ -121,6 +121,7 @@ pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::
     let session = iroh::SecretKey::generate().public().to_string();
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut failing = false;
     loop {
         interval.tick().await;
         let mut value = match kernel.console_metadata(settings.clone()).await {
