@@ -648,6 +648,8 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
     if (!drag.moved) {
+      // Released outside before it became a drag, so no pointerup came: no update ends it now.
+      if (e.buttons === 0) { cancelDrag(); return; }
       if (Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       drag.captured = true;
