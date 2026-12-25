@@ -42,7 +42,7 @@ nothing of an old scope stays. A row of the paused table whose node the newest s
 One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a
 tree, folded so far that it fits on a page. The row of a folder, or of a folded coglet, adds up everything in it and
 turns to FAULT if anything in it fails. **List** shows all coglets in one order instead; the choice is kept in
-`localStorage`. The Softmax app's page storage is empty at every start; the app saves these choices itself and puts
+`localStorage`, and so are the column that sorts the rows and its direction. The Softmax app's page storage is empty at every start; the app saves these choices itself and puts
 them back.
 
 The edge of the details, the small map and the logs are dragged to resize them. An edge with the focus takes the
