@@ -525,10 +525,22 @@ async fn chrome_request_times() {
                 socket::write(&mut app, &reply).await.unwrap();
             }
         };
+        // Longer than `finish` waits, because the delays add up.
+        let heard = async {
+            let mut said = String::new();
+            loop {
+                let next = timeout(Duration::from_secs(40), c.next()).await;
+                match next.unwrap().unwrap() {
+                    Message::SpeechReply { turn_id, text, .. } if turn_id == turn => said += &text,
+                    Message::TurnDone { turn_id } if turn_id == turn => return said,
+                    _ => {}
+                }
+            }
+        };
         let said = tokio::select! {
             () = model => unreachable!(),
             () = answering => unreachable!(),
-            said = finish(&mut c, &turn) => said,
+            said = heard => said,
         };
         assert_eq!(said, answer);
         // The log has its own writer, which may still be finishing.
