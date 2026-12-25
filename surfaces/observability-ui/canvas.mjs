@@ -103,6 +103,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
   const offsets = new Map();
   let nodeRaf = 0, pendingMove = null, drag = null;
+  let mapPointer = null; // the pointer that holds the small map
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -798,7 +799,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     /** A hidden canvas keeps the selection and draws nothing. */
     setShown(on) {
       if (on === shown) return;
-      cancelDrag();
+      cancelDrag(); endMapDrag();
       shown = on;
       if (!on || !model) return;
       if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
@@ -823,7 +824,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     getCamera: () => ({ ...cam }),
     resetLayout,
     clear() {
-      cancelDrag(); offsets.clear(); resetBtn.hidden = true;
+      cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
       model = null; undrawn = null;
       selectedIds.clear();
@@ -836,7 +837,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       minimapRect = null;
     },
     destroy() {
-      cancelDrag();
+      cancelDrag(); endMapDrag();
       if (rafId) cancelAnimationFrame(rafId);
       if (animRafId) cancelAnimationFrame(animRafId);
       if (interactTimer) clearTimeout(interactTimer);
