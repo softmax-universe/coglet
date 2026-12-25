@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import SoftmaxCore
 @testable import Softmax
@@ -69,6 +70,61 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         link.event?(.offline)
         XCTAssertEqual(connection.state, .offline)
         try assertHub(model, "idle", "offline")
+    }
+
+    func testScreenNodeNeedsBothTheOptInAndThePermission() {
+        let cases: [(Bool, String, String, String)] = [
+            (false, "granted", "idle", "capture off · permission: granted"),
+            (false, "notGranted", "idle", "capture off · permission: notGranted"),
+            (true, "granted", "healthy", "capture on · permission: granted"),
+            (true, "notGranted", "idle", "capture on · permission: notGranted"),
+            (true, "unknown", "idle", "capture on · permission: unknown"),
+        ]
+        for (enabled, permission, status, subtitle) in cases {
+            let node = ConsoleSnapshotBuilder.screenNode(captureEnabled: enabled, permission: permission)
+            XCTAssertEqual(node.status, status, subtitle)
+            XCTAssertEqual(node.subtitle, subtitle)
+        }
+    }
+
+    func testScreenNodeFollowsTheAdapterThroughToggleAndTeardown() async throws {
+        let model = ShellModel(testing: true)
+        func assertScreen(_ enabled: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+            for _ in 0..<200 where model.screenCaptureEnabled != enabled {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let snapshot = ConsoleSnapshotBuilder.build(model: model)
+            let root = try XCTUnwrap(snapshot["root"] as? [String: Any], file: file, line: line)
+            let screen = try XCTUnwrap(find("surface.screen", in: root), file: file, line: line)
+            // A testing shell never reads the real permission, so it cannot be healthy here.
+            XCTAssertEqual(screen["status"] as? String, "idle", file: file, line: line)
+            XCTAssertEqual(screen["subtitle"] as? String,
+                           "capture \(enabled ? "on" : "off") · permission: unknown", file: file, line: line)
+        }
+
+        model.observeScreenCapture()
+        try await assertScreen(false)
+
+        // The open Console pushes a new snapshot on the model's change notification.
+        var changes = 0
+        let observation = model.objectWillChange.sink { _ in changes += 1 }
+        defer { observation.cancel() }
+
+        await model.screenAdapter.setCaptureEnabled(true)
+        try await assertScreen(true)
+        XCTAssertGreaterThan(changes, 0)
+
+        changes = 0
+        await model.screenAdapter.setCaptureEnabled(false)
+        try await assertScreen(false)
+        XCTAssertGreaterThan(changes, 0)
+
+        await model.screenAdapter.setCaptureEnabled(true)
+        try await assertScreen(true)
+        changes = 0
+        await model.screenAdapter.shutdown()
+        try await assertScreen(false)
+        XCTAssertGreaterThan(changes, 0)
     }
 
     func testFaceNodeRunsOnlyDuringAVoiceTurn() throws {
