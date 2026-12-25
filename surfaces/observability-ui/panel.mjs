@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -51,6 +51,16 @@ function listSection(title, rows, cls) {
   }
   sec.append(list);
   return sec;
+}
+
+const WAYS = { to: 'To peer', from: 'From peer', both: 'To and from peer' };
+function wireLines(wires) {
+  const box = el('div', { class: 'peer-wires' });
+  for (const w of wires.values()) {
+    const way = WAYS[w.to && w.from ? 'both' : w.to ? 'to' : 'from'];
+    box.append(el('div', {}, [way, w.stream, w.label].filter(Boolean).join(' · ')));
+  }
+  return box;
 }
 
 // Host functions may produce data, never DOM. Unknown / malformed descriptors are ignored.
@@ -739,7 +749,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const peer = id => [id, model.nodes.get(id)?.address];
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
-      model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target)]),
+      model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
       nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
     ], (key, value) => (key.startsWith('_') ? undefined : value)); } catch { return null; }
@@ -867,16 +877,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
     body.append(renderEvents(telemetry), renderLogs(telemetry));
 
     // Connected peers: the address selects only that peer, + adds it into the multi-select
-    const peerIds = new Set();
-    for (const e of model.edges) {
-      if (selectedIds.has(e.source) && !selectedIds.has(e.target)) peerIds.add(e.target);
-      if (selectedIds.has(e.target) && !selectedIds.has(e.source)) peerIds.add(e.source);
-    }
-    if (peerIds.size) {
-      body.append(listSection(`Connected Peers (${peerIds.size})`, [...peerIds].filter(pid => model.nodes.has(pid)).map(pid => [
+    const peers = peerWires(model, selectedIds);
+    if (peers.size) {
+      body.append(listSection(`Connected Peers (${peers.size})`, [...peers.keys()].filter(pid => model.nodes.has(pid)).map(pid => [
         buttonEl({ class: 'peer-open', 'data-open-peer': pid, 'data-focus': `open:${pid}`, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
         buttonEl({ class: 'btn-outline', 'data-add-peer': pid, 'data-focus': `add:${pid}`, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
-      ])));
+        wireLines(peers.get(pid)),
+      ]), ' connected-peers'));
     }
   }
 

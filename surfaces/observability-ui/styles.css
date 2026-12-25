@@ -644,6 +644,10 @@ pre.io-struct {
 .event-head, .peer-row, .multi-pill { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 /* A button does not wrap or shrink by itself: a long address must not widen the panel. */
 .obs-root button.peer-open { flex: 1 1 auto; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--mint); }
+/* A connected peer's wires stand on their own lines, below its address and `+`. */
+.connected-peers .peer-row { flex-wrap: wrap; }
+.obs-root .connected-peers button.peer-open { flex-basis: 0; }
+.peer-wires { flex: 0 0 100%; min-width: 0; font: 10px var(--mono); color: var(--ink-soft); overflow-wrap: anywhere; }
 .ev-badge { font: 9.5px var(--mono); padding: 1px 5px; border-radius: 3px; text-transform: uppercase; }
 .ev-badge.signal { background: var(--tag-in-bg); color: var(--cyan); border: 1px solid var(--tag-in-border); }
 .ev-badge.policy { background: var(--tag-policy-bg); color: var(--amber); border: 1px solid var(--tag-policy-border); }

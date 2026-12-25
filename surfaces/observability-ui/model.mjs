@@ -407,3 +407,21 @@ export function aggregateTelemetry(selectedNodes) {
       ? selectedNodes.flatMap(n => n.telemetry.memories) : undefined,
   };
 }
+
+/**
+ * The wires with one end in the selection, by the node at the other end. Each peer has one entry for each
+ * stream and label, which says whether the selection sends to the peer on it, receives from it, or both.
+ */
+export function peerWires(model, selectedIds) {
+  const peers = new Map();
+  for (const e of model.edges) {
+    const sends = selectedIds.has(e.source);
+    if (sends === selectedIds.has(e.target)) continue;
+    const id = sends ? e.target : e.source;
+    if (!peers.has(id)) peers.set(id, new Map());
+    const wires = peers.get(id), key = JSON.stringify([e.stream, e.label]);
+    if (!wires.has(key)) wires.set(key, { stream: e.stream, label: e.label, to: false, from: false });
+    wires.get(key)[sends ? 'to' : 'from'] = true;
+  }
+  return peers;
+}
