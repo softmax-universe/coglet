@@ -29,7 +29,7 @@ Whenever an agent discovers a worthwhile improvement, architectural gap, or out-
    Include: **Problem / Motivation**, **Proposed Design**, **What Not to Take / Non-Goals**, and concrete **Acceptance Criteria**.
 3. **Cold Critic calibration & deterministic routing:**
    - Critic ([`.repopt/roles/critic.md`](.repopt/roles/critic.md)) anchors `estimate:` via `repopt base-rates` and stamps `critic_verdict: pass | reject | approve` plus `requires_human_choice`.
-   - Promoter runs `repopt propose route <file> --cp-url $HERMES_AURORA_CP_URL --post-ask`: unambiguous wins within `approvals.auto_approve_limits` (`<= $15` p90, `<= 2` slices, `<= 90m` p90, `<= 2` subsystems, zero `protected_paths`) auto-approve; changes touching `protected_paths` (`AGENTS.md`, `OPTIMIZE.md`, `.repopt/repo-loop.yaml`, `.github/workflows/`, `spec/`), exceeding limits, or requiring a human fork escalate to `aurora_asks` with a 4-part Offer Brief.
+   - Promoter runs `repopt propose route <file> --cp-url $HERMES_AURORA_CP_URL --post-ask`: unambiguous wins within `approvals.auto_approve_limits` (`<= $15` p90, `<= 2` slices, `<= 90m` p90, `<= 2` subsystems, zero `protected_paths`) auto-approve; changes touching `protected_paths` (`AGENTS.md`, `OPTIMIZE.md`, `.repopt/repo-loop.yaml`, `.repopt/steering_eval.py`, `scripts/ci/quarantine.py`, `spec/`), exceeding limits, or requiring a human fork escalate to `aurora_asks` with a 4-part Offer Brief.
 
 ## 3. Worker, Judge & Shepherd Loop Protocol
 
