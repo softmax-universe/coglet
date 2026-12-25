@@ -1,8 +1,0 @@
-100644 ab10b8a0166122aaf994ae30941c5a2184c949c8 1	surfaces/observability-ui/README.md
-100644 ba4e73a1236095664e248d707d17102dc209b1df 2	surfaces/observability-ui/README.md
-100644 07d8d3a8468fa974b617e6642ca2a887b08021de 3	surfaces/observability-ui/README.md
-
-Auto-merging surfaces/observability-ui/README.md
-CONFLICT (content): Merge conflict in surfaces/observability-ui/README.md
-Auto-merging surfaces/observability-ui/canvas.mjs
-Auto-merging surfaces/observability-ui/test/canvas.test.mjs
