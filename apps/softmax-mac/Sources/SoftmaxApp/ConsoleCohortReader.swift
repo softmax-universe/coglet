@@ -171,8 +171,12 @@ final class ConsoleCohortReader {
     }
 
     private nonisolated static func fetchCloud(token known: String?) async -> Outcome {
+        func loaded(_ token: String) async throws -> Outcome {
+            let list = try await coglets(token)
+            return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
+        }
         if let known {
-            do { return Outcome(state: .loaded, coglets: try await coglets(known), token: known) }
+            do { return try await loaded(known) }
             catch CloudError.signedOut { /* It ran out. cloudflared may hold a newer one. */ }
             catch { return Outcome(state: .failed, token: known) }
         }
