@@ -6,13 +6,53 @@ import XCTest
 /// The Cogora sign-in of `ConsoleCohortReader`, with a script in the place of `cloudflared`.
 @MainActor
 final class ConsoleSignInTests: XCTestCase {
-    private var folder: URL!
-    private var reader: ConsoleCohortReader!
+    func testStopEndsTheSignInAndANewOneCanStart() async throws {
+        let (reader, folder) = try standIn()
+        defer { end(reader, folder) }
+        try await open(reader)
+        reader.signIn()
+        XCTAssertEqual(reader.cohort.cloud, .signingIn)
+        try await waitUntil("first login") { logins(folder).count == 1 }
+        let first = logins(folder)[0]
 
-    override func setUp() async throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("ConsoleSignInTests-\(UUID().uuidString)")
+        reader.stop()
+        XCTAssertEqual(reader.cohort, ConsoleCohort())
+        // Opened again at once, before the end of the old process has been reported.
+        try await open(reader)
+        reader.signIn()
+        XCTAssertEqual(reader.cohort.cloud, .signingIn)
+        try await waitUntil("second login") { logins(folder).count == 2 }
+        let second = logins(folder)[1]
+        try await waitUntil("first process gone") { !isRunning(first) }
+
+        // The late end of the first attempt leaves the second alone.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(reader.cohort.cloud, .signingIn)
+        XCTAssertTrue(isRunning(second))
+        reader.signIn()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(logins(folder).count, 2, "a sign-in is still under way")
+
+        reader.stop()
+        try await waitUntil("second process gone") { !isRunning(second) }
+    }
+
+    func testASignInThatEndsByItselfIsReadAgain() async throws {
+        let (reader, folder) = try standIn()
+        defer { end(reader, folder) }
+        try await open(reader)
+        reader.signIn()
+        try await waitUntil("login") { logins(folder).count == 1 }
+        try Data().write(to: folder.appendingPathComponent("done"))
+        // The stand-in keeps no token, so the read that follows asks for a sign-in again.
+        try await waitUntil("read again") { reader.cohort.cloud == .signedOut }
+    }
+
+    /// A reader whose `access token` fails, as without a sign-in, and whose `access login`
+    /// notes its pid in `logins` and waits for the file `done`.
+    private func standIn() throws -> (ConsoleCohortReader, URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ConsoleSignInTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // `access token` fails, as without a sign-in. `access login` notes its pid and waits for `done`.
         let script = """
             #!/bin/sh
             [ "$2" = login ] || exit 1
@@ -22,58 +62,20 @@ final class ConsoleSignInTests: XCTestCase {
         let tool = folder.appendingPathComponent("cloudflared")
         try Data(script.utf8).write(to: tool)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
-        reader = ConsoleCohortReader(toolPath: tool.path, signInIsMissing: { true })
+        return (ConsoleCohortReader(toolPath: tool.path, signInIsMissing: { true }), folder)
     }
 
-    override func tearDown() async throws {
+    private func end(_ reader: ConsoleCohortReader, _ folder: URL) {
         reader.stop()
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func testStopEndsTheSignInAndANewOneCanStart() async throws {
-        try await open()
-        reader.signIn()
-        XCTAssertEqual(reader.cohort.cloud, .signingIn)
-        try await waitUntil("first login") { logins().count == 1 }
-        let first = logins()[0]
-
-        reader.stop()
-        XCTAssertEqual(reader.cohort, ConsoleCohort())
-        // Opened again at once, before the old process has had time to end.
-        try await open()
-        reader.signIn()
-        XCTAssertEqual(reader.cohort.cloud, .signingIn)
-        try await waitUntil("second login") { logins().count == 2 }
-        let second = logins()[1]
-        try await waitUntil("first process gone") { !isRunning(first) }
-
-        // The late end of the first attempt leaves the second alone.
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(reader.cohort.cloud, .signingIn)
-        XCTAssertTrue(isRunning(second))
-        reader.signIn()
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(logins().count, 2, "a sign-in is still under way")
-
-        reader.stop()
-        try await waitUntil("second process gone") { !isRunning(second) }
-    }
-
-    func testASignInThatEndsByItselfIsReadAgain() async throws {
-        try await open()
-        reader.signIn()
-        try await waitUntil("login") { logins().count == 1 }
-        try Data().write(to: folder.appendingPathComponent("done"))
-        // The stand-in keeps no token, so the read that follows asks for a sign-in again.
-        try await waitUntil("read again") { reader.cohort.cloud == .signedOut }
-    }
-
-    private func open() async throws {
+    private func open(_ reader: ConsoleCohortReader) async throws {
         reader.start(hubRoot: { nil }, isWatched: { true })
         try await waitUntil("Sign in offered") { reader.cohort.cloud == .signedOut }
     }
 
-    private func logins() -> [pid_t] {
+    private func logins(_ folder: URL) -> [pid_t] {
         let text = (try? String(contentsOf: folder.appendingPathComponent("logins"), encoding: .utf8)) ?? ""
         // A line that is still being written has no end yet.
         return text.split(separator: "\n", omittingEmptySubsequences: false).dropLast().compactMap { pid_t($0) }
