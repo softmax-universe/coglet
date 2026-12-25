@@ -14,7 +14,7 @@ on:
       - 'crates/coglet-proto/**'
       - 'crates/coglet-runtime/**'
       - 'crates/coglet-db/**'
-      - 'crates/coglet-fs/**'
+      - 'crates/coglet-extension-catalog/**'      - 'crates/coglet-fs/**'
       - 'crates/coglet-types/**'
       - 'crates/coglet-transform/**'
       - 'crates/coglet-hub/**'
