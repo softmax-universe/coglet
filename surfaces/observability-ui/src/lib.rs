@@ -41,9 +41,12 @@ mod tests {
     fn every_import_is_among_the_files() {
         let mut imports = 0;
         for file in FILES {
-            for line in file.text.lines().filter(|l| l.starts_with("import ")) {
-                let name = line.split("'./").nth(1).and_then(|r| r.split('\'').next());
-                let name = name.unwrap_or_else(|| panic!("{}: {line}", file.name));
+            // An import may span several lines, so read up to its semicolon.
+            for rest in format!("\n{}", file.text).split("\nimport ").skip(1) {
+                let statement = rest.split(';').next().unwrap_or(rest);
+                let name = statement.split("'./").nth(1);
+                let name = name.and_then(|r| r.split('\'').next());
+                let name = name.unwrap_or_else(|| panic!("{}: import {statement}", file.name));
                 assert!(FILES.iter().any(|f| f.name == name), "{name} is missing");
                 imports += 1;
             }
