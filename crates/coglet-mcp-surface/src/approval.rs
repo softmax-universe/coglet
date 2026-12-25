@@ -107,6 +107,23 @@ fn prompt(r: &Request, code: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn any_script_is_readable_and_hidden_characters_are_not() {
+        let request = super::Request {
+            server: "mail".into(),
+            account: None,
+            tool: "send".into(),
+            summary: "Привет, café 日本".into(),
+            args: "a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f".into(),
+        };
+        let prompt = super::prompt(&request, "abc123");
+        assert!(prompt.contains("Привет, café 日本"), "{prompt}");
+        assert!(
+            prompt.contains(r"a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f"),
+            "{prompt}"
+        );
+    }
+
+    #[test]
     fn the_line_asking_for_the_code_names_the_target() {
         let request = super::Request {
             server: "mail".into(),
