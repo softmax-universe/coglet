@@ -266,8 +266,9 @@ await check("an answer that comes while somebody holds Option and says nothing s
   await page.ask("Count"); await page.says("One.");
   await page.keyboard.down("Alt"); await page.looks("listening");
   on();
-  await wait(1500);
+  await page.says("One. Two."); // The page has it, and somebody still holds the key.
   await page.keyboard.up("Alt");
+  await page.looks("idle");
   await page.says("One. Two.");
   await page.close();
 });
@@ -289,7 +290,12 @@ await check("the browser's voice takes over where Cogora's fails", async () => {
       if (how.status === 500) {
         Object.assign(voice, { status: 200 });
         await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
-        await page.ask("And now"); await until(async () => (await page.get("heard")).length, "Cogora speaks again");
+        let on;
+        const more = new Promise((resolve) => { on = resolve; });
+        answers = async (say) => { say("One. "); await more; say("Two."); };
+        await page.ask("And now");
+        await until(async () => (await page.get("heard")).length, "Cogora speaks again, before the answer is whole");
+        on(); await page.says("One. Two."); await page.looks("idle");
         assert.equal((await page.get("system")).length, 2);
       }
     }
