@@ -11,9 +11,10 @@ use std::{path::Path, sync::Arc, time::Duration};
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// Ceiling on spend, in the gateway ledger's micro-units. Each dispatch is
-    /// charged its full route ceiling. A restart starts from this value less
-    /// the ledger's recorded spend and open reservations.
+    /// Ceiling on spend, in the gateway ledger's micro-units. While the worker
+    /// runs, each allowed dispatch is charged its full route ceiling. A restart
+    /// starts from this value less the ledger's actual spend and open
+    /// reservations, so it caps spend, not the number of calls.
     pub budget: u64,
     /// Record refusals as `would_deny` and let the call proceed.
     #[serde(default)]
