@@ -70,8 +70,8 @@ final class ConsoleLayoutTests: XCTestCase {
         defer { second.window?.close() }
         XCTAssertEqual(second.window?.frame, frame)
         let secondPage = try XCTUnwrap(second.window?.contentView as? WKWebView)
-        try await waitUntil("second page") { second.isPageReady }
-        // The table read the choice as it was created.
+        try await waitUntil("second page") { second.isPageReady && second.lastPushed != nil }
+        // The table read the choices as it was created.
         let pressed = try await secondPage.evaluateJavaScript(
             "[...document.querySelectorAll('.tp-shape button')].find(b => b.textContent === 'List').getAttribute('aria-pressed')")
         XCTAssertEqual(pressed as? String, "true")
