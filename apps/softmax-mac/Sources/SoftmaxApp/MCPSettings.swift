@@ -67,7 +67,7 @@ final class MCPSettingsOwner: ObservableObject {
     func reviewAndEnable() {
         guard canReview else { return }
         busy = true
-        failure = nil; status = "Off — local MCP is disabled"
+        if failure != nil { failure = nil; status = "Off — local MCP is disabled" }
         let selectedIDs = selectedManagedIDs.sorted()
         let writes = allowManagedWrites
         let reviewedDeployment = deploymentBytes
@@ -147,12 +147,9 @@ final class MCPSettingsOwner: ObservableObject {
             } catch {
                 guard generation == current else { return }
                 startup.emit(.failed)
-                if (error as? LAError)?.code == .userCancel {
-                    shutdown()
-                    status = "Off — MCP authentication was cancelled"
-                } else {
-                    fail("Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.")
-                }
+                fail("Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.")
+                // A person who cancels authentication has declined; nothing is broken.
+                if (error as? LAError)?.code == .userCancel { failure = nil }
             }
         }
     }
@@ -214,7 +211,8 @@ final class MCPSettingsOwner: ObservableObject {
                        deadline: UInt64, epoch: UUID) {
         monitor = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, generation == epoch {
-                if clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline || !child.isAlive || runtime.mcpControl() !== control ||
+                if clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline || !child.isAlive ||
+                   runtime.mcpControl() !== control ||
                    (try? control.poll(attempt)) != .pending {
                     connectionEnded("Off — MCP connection ended", deadline: deadline)
                     return
