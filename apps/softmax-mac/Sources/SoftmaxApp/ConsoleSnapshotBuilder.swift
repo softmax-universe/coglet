@@ -41,7 +41,7 @@ enum ConsoleSnapshotBuilder {
                     "label": "Runtime",
                     "kind": "group",
                     "status": runtimeStatus,
-                    "subtitle": runtime.errorMessage ?? "cogletd · \(runtime.state.rawValue)",
+                    "subtitle": oneLine(runtime.errorMessage) ?? "cogletd · \(runtime.state.rawValue)",
                     "children": runtimeChildren,
                 ] as [String: Any],
                 [
@@ -165,6 +165,7 @@ enum ConsoleSnapshotBuilder {
 
     static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
                                      state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        let reason = oneLine(errorMessage)
         if coglets.isEmpty {
             return [[
                 "id": "coglet.host",
@@ -172,7 +173,7 @@ enum ConsoleSnapshotBuilder {
                 "label": "Runtime Host",
                 "kind": "coglet",
                 "status": mapRuntimeState(state),
-                "subtitle": errorMessage ?? "state: \(state.rawValue)",
+                "subtitle": reason ?? "state: \(state.rawValue)",
                 "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
             ]]
         }
@@ -218,6 +219,12 @@ enum ConsoleSnapshotBuilder {
                     "logs": [] as [[String: Any]],
                 ] as [String: Any],
             ]
+
+            // The fault is the runtime's, so each failed coglet carries the runtime's reason.
+            if coglet.status == .error, let reason {
+                node["note"] = reason
+                node["description"] = describe("Installed coglet \(baseId) (version \(coglet.version)).", reason: reason)
+            }
 
             let observedCaps = Array(Set(ownedActions.map(\.capability))).sorted()
             if !observedCaps.isEmpty {
