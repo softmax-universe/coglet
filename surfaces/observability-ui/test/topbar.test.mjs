@@ -105,6 +105,7 @@ class StubElement extends StubNode {
     else if (k === 'hidden') this.hidden = true;
   }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
   hasPointerCapture() { return false; }
   setPointerCapture() {}
   releasePointerCapture() {}
@@ -328,6 +329,93 @@ test('Live button toggles aria-pressed, label and root .paused class', withUi(({
   assert.equal(live.getAttribute('aria-pressed'), 'true');
   assert.equal(live.textContent, '\u25c9 Live');
   assert.ok(!rootEl.classList.contains('paused'));
+}));
+
+// A small tree whose coglets all have one status, so that a later snapshot is told apart.
+const snap = (status, { scope = 's', kids = ['a', 'b'] } = {}) => ({
+  scope, edges: [],
+  root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy',
+    children: kids.map(id => ({ id, label: id, kind: 'coglet', status })) },
+});
+const withClass = (root, name) => all(root, n => n.classList.contains(name));
+const card = (rootEl, id) => withClass(rootEl, 'node-box').find(n => n.dataset.nodeId === id);
+const cards = rootEl => withClass(rootEl, 'node-box').map(n => n.getAttribute('aria-label'));
+const details = rootEl => {
+  const panel = withClass(rootEl, 'obs-panel')[0];
+  return panel.hidden ? null : withClass(panel, 'sp-status')[0].textContent;
+};
+const pressLive = rootEl => (btnStartingWith(rootEl, '\u25c9 Live') ?? btnStartingWith(rootEl, '\u23f8 Paused')).click();
+
+test('Paused holds the map and the details; Live shows the newest snapshot', withUi(({ ui, rootEl }) => {
+  ui.update(snap('idle'));
+  card(rootEl, 'a').click();
+  pressLive(rootEl);
+  ui.update(snap('error', { kids: ['a', 'c'] }));
+  ui.update(snap('running', { kids: ['a', 'c'] }));
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'a, status idle', 'b, status idle']);
+  assert.equal(details(rootEl), 'Status: idle');
+  card(rootEl, 'b').click(); // selecting works on what is held
+  assert.equal(details(rootEl), 'Status: idle');
+  assert.equal(ui.select('c'), false, 'not on the held map yet');
+
+  pressLive(rootEl);
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'a, status running', 'c, status running']);
+  assert.equal(details(rootEl), null, 'the selected node is gone');
+}));
+
+test('Live brings the open details up to date', withUi(({ ui, rootEl }) => {
+  ui.update(snap('idle'));
+  card(rootEl, 'a').click();
+  pressLive(rootEl);
+  ui.update(snap('running'));
+  assert.equal(details(rootEl), 'Status: idle');
+  pressLive(rootEl);
+  assert.equal(details(rootEl), 'Status: running');
+}));
+
+test('a new scope is shown at once while paused, and is then held', withUi(({ ui, rootEl }) => {
+  ui.update(snap('idle'));
+  card(rootEl, 'a').click();
+  pressLive(rootEl);
+  ui.update(snap('error')); // held, and dropped with its scope
+  ui.update(snap('running', { scope: 't', kids: ['c'] }));
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'c, status running']);
+  assert.equal(details(rootEl), null);
+  ui.update(snap('idle', { scope: 't', kids: ['c'] }));
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'c, status running']);
+  pressLive(rootEl);
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'c, status idle']);
+}));
+
+test('an invalid snapshot clears a paused view at once', withUi(({ ui, rootEl }) => {
+  ui.update(snap('idle'));
+  card(rootEl, 'a').click();
+  pressLive(rootEl);
+  ui.update(snap('error'));
+  ui.update(null);
+  assert.deepEqual(cards(rootEl), []);
+  assert.equal(details(rootEl), null);
+  pressLive(rootEl);
+  assert.deepEqual(cards(rootEl), [], 'the held snapshot does not come back');
+  pressLive(rootEl);
+  ui.update(snap('running'));
+  assert.deepEqual(cards(rootEl), ['r, status healthy', 'a, status running', 'b, status running']);
+}));
+
+test('a row of the paused table that is gone opens nothing', withUi(({ ui, rootEl }) => {
+  ui.update(snap('idle'));
+  textBtn(rootEl, 'Table').click();
+  const body = withClass(rootEl, 'tp-body')[0];
+  const row = id => withClass(body, 'tp-row').find(n => n.dataset.nodeId === id);
+  const press = id => body.dispatchEvent(new StubEvent('click', { target: row(id) }));
+  pressLive(rootEl);
+  ui.update(snap('idle', { kids: ['a'] }));
+  press('b');
+  assert.equal(details(rootEl), null);
+  press('a');
+  assert.equal(details(rootEl), 'Status: idle');
+  pressLive(rootEl);
+  assert.equal(row('b'), undefined);
 }));
 
 test('Find button is a no-op before a model exists and opens search after update()', withUi(({ ui, rootEl }) => {

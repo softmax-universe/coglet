@@ -21,6 +21,15 @@ ui.destroy();
 below, and its map shows what is inside groups at every zoom and keeps the whole picture in view as it
 grows until the person moves the camera. `options.toolbar` is an element of the host's own controls for the top bar.
 
+## Live and Paused
+
+The **Live** button in the top bar holds the view still. While it says **Paused**, the map, the details and the table
+keep the snapshot they showed, and the wires stop moving. Selecting, Find, `ui.select`, pan, zoom and dragging cards
+work on what is held. The host goes on calling `update()`: the newest snapshot of the same scope is shown on **Live**,
+and the table counts its rates from every one, so a table drawn anew while paused (after a look at the map) can show
+newer rates. A snapshot with a new scope, or an invalid one, applies at once, so
+nothing of an old scope stays. A row of the paused table whose node the newest snapshot no longer has opens nothing.
+
 ## The table
 
 One row per coglet, like `top`, with sums above it. **Table** and **Map** swap the two views. The table opens as a

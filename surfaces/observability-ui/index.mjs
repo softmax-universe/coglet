@@ -95,6 +95,8 @@ export function createObservabilityUI(container, options = {}) {
   let errorBanner = null;
   let currentModel = null;
   let currentScope = null;
+  let paused = false;
+  let held = null; // the newest snapshot of this scope that came while paused
   let reported = '[]';
 
   // Tells the host once per change, not on every update of the same selection.
@@ -134,7 +136,7 @@ export function createObservabilityUI(container, options = {}) {
   });
   const table = createTable(rootEl, {
     // A paused table can hold rows that are gone.
-    onSelect: (id, multi) => currentModel?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
+    onSelect: (id, multi) => (held ?? currentModel)?.nodes.has(id) && (multi ? canvas.toggleMulti(id) : canvas.selectSingle(id)),
     onStatus: (text) => { statusRight.textContent = text; },
     onWindow: panel.setTimeRange,
     loadTrends: options.loadTrends,
@@ -167,11 +169,14 @@ export function createObservabilityUI(container, options = {}) {
   };
   findBtn.addEventListener('click', find);
   liveBtn.addEventListener('click', () => {
-    const on = liveBtn.getAttribute('aria-pressed') !== 'true';
-    liveBtn.setAttribute('aria-pressed', String(on));
-    liveBtn.textContent = on ? '◉ Live' : '⏸ Paused';
-    rootEl.classList.toggle('paused', !on);
-    table.setPaused(!on);
+    paused = !paused;
+    liveBtn.setAttribute('aria-pressed', String(!paused));
+    liveBtn.textContent = paused ? '⏸ Paused' : '◉ Live';
+    rootEl.classList.toggle('paused', paused);
+    if (!paused && held) {
+      try { drawMap(held, false); } catch (err) { reject(err); }
+    }
+    table.setPaused(paused);
   });
 
   const onKeyDown = (e) => {
@@ -197,28 +202,41 @@ export function createObservabilityUI(container, options = {}) {
     errorBanner.textContent = msg;
   }
 
+  /** Puts a model on the map and, through the selection, into the details. */
+  function drawMap(next, isNewScope) {
+    held = null;
+    if (isNewScope) panel.resetState();
+    currentModel = next;
+    currentScope = next.scope;
+    brandTitle.textContent = next.brand.toUpperCase();
+    canvas.setModel(next, isNewScope);
+  }
+
+  /** Nothing of an earlier snapshot stays on the page, paused or not. */
+  function reject(err) {
+    held = null;
+    currentModel = null;
+    currentScope = null;
+    canvas.clear();
+    table.render(null);
+    panel.resetState();
+    panel.render(null, new Set());
+    statusRight.textContent = 'Invalid snapshot';
+    showError(`Invalid snapshot: ${err.message}`);
+    reportSelection([]);
+  }
+
   return {
     update(snapshot) {
       try {
         const next = normalizeSnapshot(snapshot);
         if (errorBanner) { errorBanner.remove(); errorBanner = null; }
         const isNewScope = currentScope !== next.scope;
-        if (isNewScope) panel.resetState();
-        currentModel = next;
-        currentScope = next.scope;
-        brandTitle.textContent = next.brand.toUpperCase();
-        canvas.setModel(next, isNewScope);
-        table.render(next, isNewScope);
+        if (paused && !isNewScope) held = next;
+        else drawMap(next, isNewScope);
+        table.render(next, isNewScope); // holds it too while paused, and counts it
       } catch (err) {
-        currentModel = null;
-        currentScope = null;
-        canvas.clear();
-        table.render(null);
-        panel.resetState();
-        panel.render(null, new Set());
-        statusRight.textContent = 'Invalid snapshot';
-        showError(`Invalid snapshot: ${err.message}`);
-        reportSelection([]);
+        reject(err);
       }
     },
     fit: (animate = true) => canvas.fitWholePicture(animate),
