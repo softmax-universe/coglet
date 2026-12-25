@@ -66,6 +66,10 @@ impl Request {
     pub(super) fn is_with(&self, name: &str) -> bool {
         self.member.as_ref().is_some_and(|(n, _)| n == name)
     }
+    /// Whether no member has ever heard of it.
+    pub(super) fn is_untold(&self) -> bool {
+        self.member.is_none() && !self.told && self.attempts == 0
+    }
     /// What members call it.
     pub(super) fn name(&self, key: u64) -> String {
         match self.moves {

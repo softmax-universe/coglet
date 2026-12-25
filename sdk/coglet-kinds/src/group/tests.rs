@@ -111,6 +111,44 @@ fn steering_follows_a_request_to_its_next_member() {
 }
 
 #[test]
+fn a_request_that_no_member_has_heard_of_can_be_cancelled_at_once() {
+    let mut state = State::default();
+    let job = |id: &str| message("/me", "worker.job", json!({"id": id}));
+    let cancel = |id: &str| message("/me", "worker.cancel", json!({"id": id}));
+    let given = |all: Vec<(String, String, Value)>| -> Vec<_> {
+        let jobs = all.into_iter().filter(|(_, kind, _)| kind == "worker.job");
+        jobs.map(|(to, _, body)| (to, body["id"].clone())).collect()
+    };
+    // No member is up yet.
+    assert!(sent(feed(&mut state, job("x"))).is_empty());
+    assert!(sent(feed(&mut state, job("y"))).is_empty());
+    // What it is told waits with it, and nobody else can end it.
+    let steer = message("/me", "worker.steer", json!({"id": "x", "message": "left"}));
+    assert!(sent(feed(&mut state, steer)).is_empty());
+    let other = message("/you", "worker.cancel", json!({"id": "x"}));
+    assert!(sent(feed(&mut state, other)).is_empty());
+    let answer = sent(feed(&mut state, cancel("x")));
+    assert_eq!(answer.len(), 1);
+    let (to, kind, body) = &answer[0];
+    assert_eq!((&**to, &**kind), ("/me", "worker.done"));
+    assert_eq!(body["id"], "x");
+    assert_eq!(body["result"]["error"]["code"], "cancelled");
+    assert!(sent(feed(&mut state, cancel("x"))).is_empty());
+
+    // Only the other one is ever given to a member.
+    feed(&mut state, done("create:a", info("a", "stopped")));
+    let first = given(sent(feed(&mut state, done("start:a", json!({})))));
+    assert_eq!(first, [("/a".to_owned(), json!("1"))]);
+    // That member may have begun, so whoever has the request next says when it is over.
+    for r in state.requests.values_mut() {
+        r.member = None;
+    }
+    let again = sent(feed(&mut state, cancel("y")));
+    assert!(again.iter().all(|(to, _, _)| to != "/me"));
+    assert_eq!(state.requests.len(), 1);
+}
+
+#[test]
 fn a_member_without_good_code_goes_back_to_that_of_another() {
     for (proved, want) in [("old", "old"), ("r", "r")] {
         let mut state = up();

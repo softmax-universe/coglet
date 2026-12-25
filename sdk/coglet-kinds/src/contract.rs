@@ -130,6 +130,10 @@ impl Contract {
         }
         (self.name == "worker").then_some(("worker.cancel", body))
     }
+    /// Whether this message has a request end before it is done.
+    pub fn cancels(&self, kind: &str) -> bool {
+        self.cancel("", false).is_some_and(|(k, _)| k == kind)
+    }
     /// The closing message for a request nobody could complete.
     pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
         let (kind, _) = self
