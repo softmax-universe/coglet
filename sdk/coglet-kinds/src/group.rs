@@ -13,6 +13,7 @@
 //! it leaves one alone that somebody stopped.
 use crate::contract::{self, CONTRACT_PATH, Contract, Declared, EXCEPTION, Failure, Role};
 use crate::manage::Fault;
+use crate::panel::Panel;
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -23,6 +24,7 @@ mod guard;
 use guard::{GUARDED, find, guard, one_or_many};
 mod host;
 use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
+pub(crate) mod panel;
 mod raise;
 use raise::Raised;
 mod requests;
@@ -33,6 +35,8 @@ pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 pub const CONFIG_PATH: &str = "/code/group.json";
 /// Longest wait between two tries to bring a member back.
 const MAX_BACKOFF: u64 = 64 * SECOND;
+/// More failures in an hour than these are not counted.
+const MAX_FAULTS: usize = 100;
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
 
@@ -176,6 +180,10 @@ pub struct State {
     /// Coglets that are no longer members, until the host has stopped them.
     stopping: BTreeSet<String>,
     next_beat: u64,
+    /// When something failed in the last hour, to be shown. What a member remembers is
+    /// for the policy and ends when it is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    faults: Vec<u64>,
     /// Whether a member got work since the last beat.
     #[serde(default)]
     active: bool,
@@ -224,6 +232,10 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
     fn handle(&self, state: &mut State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
         self.take(state, input, cx);
         Ok(())
+    }
+
+    fn panel(&self, state: &State, now: u64) -> Option<Panel> {
+        Some(panel::show(Panel::new(), &self.config, state, now))
     }
 }
 
@@ -528,6 +540,13 @@ impl<P: Policy> Group<P> {
             event_failures,
         ));
         member.failures.push(cx.now);
+        // Before it was read, nobody knows whether it is one to guard.
+        if !guarded || !member.path.is_empty() {
+            state.faults.retain(|at| panel::is_recent(*at, cx.now));
+            let excess = (state.faults.len() + 1).saturating_sub(MAX_FAULTS);
+            state.faults.drain(..excess);
+            state.faults.push(cx.now);
+        }
         member.failed = Some((fault.revision.clone(), cx.now));
         // After it was seen down somebody else started it.
         member.left &= !member.rests && member.have == fault.revision;

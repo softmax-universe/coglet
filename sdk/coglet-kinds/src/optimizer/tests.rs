@@ -355,3 +355,49 @@ fn a_child_gets_the_tries_of_the_recovery() {
     );
     assert_eq!(answer.2["result"]["ok"]["do"], "retry");
 }
+
+#[test]
+fn the_panel_shows_the_trial_and_the_group() {
+    let mut sim = Sim::new(&WORKER, "w1", json!({"share": 1000}));
+    let panel = |sim: &Sim| {
+        let panel = sim.optimizer.panel(&sim.state, sim.now).unwrap();
+        serde_json::to_value(panel).unwrap()["sections"].clone()
+    };
+    let idle = panel(&sim);
+    assert_eq!(idle[0]["items"][0]["value"], "no trial");
+    assert_eq!(idle[1]["items"], json!([["Live", "w1"]]));
+    assert_eq!(idle[2]["items"][0]["value"], 1);
+
+    sim.propose("w2");
+    sim.propose("w3");
+    sim.ask("1");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    sim.answer(&format!("/{trial}"));
+    sim.state.trial.as_mut().unwrap().trial.time_us = 2500;
+    let trying = panel(&sim);
+    assert_eq!(trying[0]["items"][0]["value"], "trying new code");
+    assert_eq!(trying[0]["items"][1]["value"], 1);
+    let tally = &sim.state.trial.as_ref().unwrap().trial;
+    let rows = json!([
+        ["live", "w1", 0, null, null],
+        ["trial", "w2", 1, tally.mean_score(), 2.5]
+    ]);
+    assert_eq!(trying[1]["rows"], rows);
+    assert_eq!(trying[3]["rows"].as_array().unwrap().len(), 2);
+
+    // Once it is decided the live code may be the new one, which the results of the old
+    // one must not be shown for.
+    sim.state.trial.as_mut().unwrap().stage = Stage::Draining;
+    sim.state.live = "w2".into();
+    let ending = panel(&sim);
+    assert_eq!(ending[0]["items"][0]["value"], "ending a trial");
+    assert_eq!(ending[1]["items"], json!([["Live", "w2"]]));
+}
+
+#[test]
+fn the_panel_of_an_optimizer_without_working_code_is_bad() {
+    let sim = Sim::new(&WORKER, "missing", json!({}));
+    let panel = sim.optimizer.panel(&sim.state, sim.now).unwrap();
+    let panel = serde_json::to_value(panel).unwrap();
+    assert_eq!(panel["sections"][0]["items"][0]["level"], "bad");
+}

@@ -64,6 +64,10 @@ impl Raised {
     fn is_open(&self) -> bool {
         self.answer.is_none()
     }
+    /// Whether somebody above has to answer it, and not the policy after a while.
+    pub(super) fn is_asked(&self) -> bool {
+        self.is_open() && self.ours.is_none()
+    }
     /// Whether it asks the same. The rest may differ from one time to the next.
     fn asks(&self, body: &Value) -> bool {
         ["about", "caller", "kind", "message", "needs", "options"]

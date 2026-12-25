@@ -50,6 +50,13 @@ It is asked after every wake, and the answer is committed with the state as
 who may read the coglet sees the panel, so keep secrets out of it. The builders are
 in [`src/panel.rs`](src/panel.rs).
 
+A `Group` and an `Optimizer` have a panel already: members and guarded
+coglets up, open requests, failures of the last hour, a table of all they look after with
+names and paths, and the trial that runs. In the table a member that was replaced starts
+again with no failures. The panel says that something failed and not why, since a reason
+may quote a request. It is as old as the last wake, in a quiet group up to
+`idle_heartbeat_us`.
+
 ## Say what it expects, and learn from the surprise
 
 A coglet that guesses, such as what a job will cost or how somebody will answer,
