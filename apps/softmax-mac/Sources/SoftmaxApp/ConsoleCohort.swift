@@ -21,7 +21,30 @@ struct ConsoleCohort: Equatable, Sendable {
     struct Program: Equatable, Sendable {
         var pid: Int32
         var path: String
+        /// Its own, with that of its workers that have no row. See `Tally` for the processor time.
         var use: Use?
+    }
+    /// A process of this user.
+    struct Running: Equatable, Sendable {
+        var pid: Int32
+        var parent: Int32
+        var path: String
+        /// When it started, in milliseconds since 1970. With the pid it tells one process from another.
+        var started: Double = 0
+    }
+    /// What the rows have used, from one read to the next. The page takes processor time for a
+    /// counter, so a row's must not fall when a worker ends, nor jump when one joins it.
+    struct Tally: Equatable, Sendable {
+        struct Key: Hashable, Sendable {
+            var pid: Int32
+            var started: Double
+        }
+        /// The processor time of each process when it was last measured.
+        var measured: [Key: Double] = [:]
+        /// The processor time of each row: what it began with, and what its processes added since.
+        var rows: [Key: Double] = [:]
+        /// When the last read began, in milliseconds since 1970.
+        var at: Double?
     }
     /// What a program has used of this Mac.
     struct Use: Equatable, Sendable {
@@ -122,6 +145,73 @@ extension ConsoleCohort {
         return name == "cogletd" || name.hasPrefix("cogletd-") || name == "coglet-hub" || name.hasSuffix("-coglet-companion")
     }
 
+    /// The coglet programs to list, and the program behind every app domain (`connected`) whatever
+    /// its name or place. A coglet program that another one started is a worker: it is not listed,
+    /// and what it used counts for the nearest program above it that is listed or connected.
+    /// So no process counts twice. A program whose own use can't be read has none.
+    ///
+    /// A row begins with the processor time of its processes. From then on each read (`at`, when it
+    /// began) adds what each of them used since it was last measured: a worker that ended stays in
+    /// the total, and one that joins the row brings none of its earlier time. Memory is a plain sum.
+    static func programs(of running: [Running], excluding own: String, connected: Set<Int32>,
+                         at: Double, tally: inout Tally, use: (Int32) -> Use?) -> [Program] {
+        let coglets = Dictionary(running.filter { isCogletProgram($0.path) }.map { ($0.pid, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        /// The coglet program whose worker this one is. One of this app's takes in no outside one.
+        func starter(of process: Running) -> Running? {
+            guard coglets[process.pid] != nil, let above = coglets[process.parent],
+                  !above.path.hasPrefix(own) || process.path.hasPrefix(own) else { return nil }
+            return above
+        }
+        var workers: [Int32: [Running]] = [:]
+        for coglet in coglets.values {
+            var top = coglet, passed: Set<Int32> = [coglet.pid]
+            // The list is not read at one instant, so a reused pid could close a circle.
+            while !connected.contains(top.pid), let above = starter(of: top), passed.insert(above.pid).inserted { top = above }
+            if top.pid != coglet.pid { workers[top.pid, default: []].append(coglet) }
+        }
+        let before = tally
+        var next = Tally(at: at)
+        /// Its use, and how much processor time is new in it.
+        func measure(_ process: Running) -> (use: Use, added: Double)? {
+            let key = Tally.Key(pid: process.pid, started: process.started)
+            let was: Double? = before.measured[key]
+            guard let now = use(process.pid) else {
+                next.measured[key] = was
+                return nil
+            }
+            next.measured[key] = now.cpuSeconds
+            if let was { return (now, max(0, now.cpuSeconds - was)) }
+            // All the time of a process that started after the last read is new.
+            if let last = before.at, process.started > last { return (now, now.cpuSeconds) }
+            return (now, 0)
+        }
+        var programs: [Program] = []
+        for process in running where connected.contains(process.pid)
+            || (coglets[process.pid] != nil && !process.path.hasPrefix(own) && starter(of: process) == nil) {
+            let key = Tally.Key(pid: process.pid, started: process.started)
+            let mine = measure(process)
+            var lifetime = mine?.use.cpuSeconds ?? 0, added = mine?.added ?? 0, memory = mine?.use.residentBytes ?? 0
+            for worker in workers[process.pid] ?? [] {
+                guard let more = measure(worker) else { continue }
+                lifetime += more.use.cpuSeconds
+                added += more.added
+                memory += more.use.residentBytes
+            }
+            var total: Double? = before.rows[key].map { $0 + added }
+            if total == nil, mine != nil { total = lifetime }
+            next.rows[key] = total
+            var sum: Use? = mine?.use
+            if let total {
+                sum?.cpuSeconds = total
+                sum?.residentBytes = memory
+            }
+            programs.append(Program(pid: process.pid, path: process.path, use: sum))
+        }
+        tally = next
+        return programs.sorted { $0.pid < $1.pid }
+    }
+
     /// `…/reachy-control/packages/bin/cogletd-darwin-arm64` is "reachy-control": the folder of
     /// the project says more than a file name that every project uses.
     static func programLabel(_ path: String) -> String {
@@ -157,11 +247,16 @@ extension ConsoleCohort {
 
     private func localGroup(remoteHub: Bool) -> (group: [String: Any], edges: [[String: Any]]) {
         var children: [[String: Any]] = [], edges: [[String: Any]] = []
+        // One program may have connected several domains. Its use is on one row, so that sums stay right.
+        var counted = Set<Int32>()
         func add(_ id: String, _ label: String, _ status: String, _ subtitle: String, role: String, _ about: String,
                  pid: Int32? = nil, onHub: Bool = true) {
             var node: [String: Any] = ["id": id, "label": label, "kind": "coglet", "status": status,
                                        "subtitle": subtitle, "role": role, "description": about]
-            if let pid { node["stats"] = Self.stats(of: pid, programs.first { $0.pid == pid }?.use) }
+            if let pid {
+                let use = counted.insert(pid).inserted ? programs.first { $0.pid == pid }?.use : nil
+                node["stats"] = Self.stats(of: pid, use)
+            }
             children.append(node)
             if onHub { edges.append(Self.wire("sub.hub", id, "data")) }
         }
