@@ -88,14 +88,30 @@ impl Approver for Tty {
     }
 }
 
+/// Text in any script stays readable; control, format, bidi and other invisible
+/// characters are shown as escapes.
+fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.escape_debug() {
+        // Printable to `escape_debug`, yet they draw nothing.
+        if matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}'
+            | '\u{e0000}'..='\u{e0fff}')
+        {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn prompt(r: &Request, code: &str) -> String {
-    // escape_debug keeps control, format and bidi characters off the terminal,
-    // and leaves text in any script readable.
-    let server = r.server.escape_debug();
-    let account = r.account.as_deref().unwrap_or("(none)").escape_debug();
-    let tool = r.tool.escape_debug();
-    let summary = r.summary.escape_debug();
-    let args = r.args.escape_debug();
+    let server = visible(&r.server);
+    let account = visible(r.account.as_deref().unwrap_or("(none)"));
+    let tool = visible(&r.tool);
+    let summary = visible(&r.summary);
+    let args = visible(&r.args);
     // The last line names the target again: long arguments scroll the first away.
     format!(
         "\nMCP write approval\n  server:  {server}\n  account: {account}\n  tool:    {tool}\n  \
