@@ -69,12 +69,13 @@ fn adapter_config() -> sdk::Config {
 }
 
 /// Serve one real adapter connection until `done`, then let the runtime drain.
+/// Returns the durable state while the link is still up.
 fn drive(
     env: &Env,
     service: Arc<Mutex<RuntimeService>>,
     backend: Arc<AppBackend>,
     done: impl Fn(&AppBackend) -> bool,
-) -> sdk::Advertisement {
+) -> (sdk::Advertisement, Value) {
     let path = env.dir.path().join("sock/control");
     let uid = unsafe { libc::geteuid() };
     let listener = SurfaceListener::bind(&path, uid, binding())
@@ -100,10 +101,11 @@ fn drive(
         }
     }
     let advertised = link.peer().advertisement().clone();
+    let live = env.state();
     link.disconnect(1_000 + started.elapsed().as_micros() as u64)
         .unwrap();
     server.join().unwrap().unwrap();
-    advertised
+    (advertised, live)
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn surface_rust_adapter_negotiates_02_and_exchanges_extension_traffic() {
     let raw = app_catalog();
     let service = env.open(&app_setup(), Some(&raw), ContractProfile::Surface02);
     let backend = Arc::new(AppBackend::default());
-    let advertised = drive(&env, service, backend.clone(), |b| {
+    let (advertised, state) = drive(&env, service, backend.clone(), |b| {
         b.executed.lock().unwrap().len() == 2 && !b.reads.lock().unwrap().is_empty()
     });
     for op in [
@@ -123,7 +125,6 @@ fn surface_rust_adapter_negotiates_02_and_exchanges_extension_traffic() {
         assert!(advertised.operations.contains(op), "{op}");
     }
     assert_eq!(*backend.reads.lock().unwrap(), ["softmax.app.state"]);
-    let state = env.state();
     assert_eq!(
         state["supervisor_reads"][READ]["response"]["value"],
         json!({"revision":2})
@@ -150,7 +151,7 @@ fn surface_rust_adapter_withholds_extensions_when_downgraded_to_01() {
     let setup = setup(ContractProfile::Surface01, &[], &[face_action()]);
     let service = env.open(&setup, None, ContractProfile::Surface01);
     let backend = Arc::new(AppBackend::default());
-    let advertised = drive(&env, service, backend.clone(), |b| {
+    let (advertised, state) = drive(&env, service, backend.clone(), |b| {
         !b.executed.lock().unwrap().is_empty()
     });
     assert_eq!(
@@ -159,7 +160,7 @@ fn surface_rust_adapter_withholds_extensions_when_downgraded_to_01() {
     );
     assert!(backend.reads.lock().unwrap().is_empty());
     assert_eq!(
-        env.state()["dispatches"][FACE]["outcome"]["status"],
+        state["dispatches"][FACE]["outcome"]["status"],
         "succeeded"
     );
 }
