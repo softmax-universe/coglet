@@ -615,3 +615,29 @@ fn two_questions_at_once_are_two_tries() {
     let up = lane.trouble("a", "e2", "outage", json!({"message": "also"}));
     assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
 }
+
+#[test]
+fn a_question_that_changes_its_kind_does_not_wait_for_ever() {
+    let mut lane = retrying(json!({"limit": [300 * SECOND], "outage": [300 * SECOND]}));
+    for kind in ["limit", "outage", "limit", "outage", "limit"] {
+        assert_eq!(lane.trouble("a", "e1", kind, json!({})), []);
+        lane.now += 60 * SECOND;
+    }
+    assert_eq!(lane.beat(0), again("/a", "e1"));
+}
+
+#[test]
+fn two_questions_that_are_said_again_keep_their_pauses() {
+    let mut lane = retrying(json!({"outage": [300 * SECOND, 900 * SECOND]}));
+    let words = |n: u64| json!({"message": format!("down for {n} min")});
+    for n in 0..5 {
+        for id in ["e1", "e2"] {
+            assert_eq!(lane.trouble("a", id, "outage", words(n)), []);
+            lane.now += SECOND;
+        }
+        lane.now += 58 * SECOND;
+    }
+    assert_eq!(lane.beat(0), again("/a", "e1"));
+    assert_eq!(lane.beat(600 * SECOND), []);
+    assert_eq!(lane.beat(SECOND), again("/a", "e2"));
+}

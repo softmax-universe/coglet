@@ -317,6 +317,18 @@ fn a_trial_ends_although_the_live_code_has_too_few_results() {
 }
 
 #[test]
+fn a_trial_gets_the_results_it_needs_although_they_are_more_than_the_most() {
+    let policy = Standard {
+        samples: 600,
+        ..Standard::default()
+    };
+    let live = results(600, [500; 2]);
+    let decide = |n| policy.decide(Some(&live), &results(n, [900; 2]), 0);
+    assert_eq!(decide(599), Decision::Continue);
+    assert!(matches!(decide(600), Decision::Promote(_)));
+}
+
+#[test]
 fn results_without_their_squares_are_no_certainty() {
     let old = |count, score| {
         let tally = json!({"count": count, "score": score, "time_us": count});

@@ -156,7 +156,7 @@ pub struct Standard {
     /// In place, the live code is measured only once, before the trial, with so many
     /// results if they are more than `samples`. With few no lead is ever certain.
     pub before: u64,
-    /// Results of a trial after which it is over.
+    /// Results of a trial after which it is over, if they are more than `samples`.
     pub max_samples: u64,
     pub share: u64,
     /// How much higher the mean score of a trial must be. Below 0, code is kept that is
@@ -200,9 +200,10 @@ impl Promotion for Standard {
         live.count >= self.before.max(self.samples).max(1)
     }
     fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision {
+        let most = self.max_samples.max(self.samples);
         let few = |side: &Tally| side.count < self.samples.max(1);
         if few(trial) || live.is_some_and(few) {
-            return if age > self.timeout_us || trial.count >= self.max_samples {
+            return if age > self.timeout_us || trial.count >= most {
                 Decision::Reject("too few results in time".into())
             } else {
                 Decision::Continue
@@ -238,7 +239,7 @@ impl Promotion for Standard {
             }
         } else if lead + doubt < margin {
             Decision::Reject(reason)
-        } else if trial.count >= self.max_samples || age > self.timeout_us {
+        } else if trial.count >= most || age > self.timeout_us {
             Decision::Reject(format!("not certain in time: {reason}"))
         } else {
             Decision::Continue
