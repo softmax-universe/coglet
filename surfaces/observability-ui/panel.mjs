@@ -876,6 +876,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       }
       renderHostActions(n);
       if (state.tab === 'overview') {
+        const failed = renderFailedInside(model, n);
+        if (failed) body.append(failed);
         body.append(renderIoContract(n));
         body.append(renderDescriptors(views, n, options));
       }
