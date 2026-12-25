@@ -12,7 +12,7 @@
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
 //! with the live coglet and the trial.
 use crate::contract::{
-    CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Role, Score,
+    CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Raised, Role, Score,
 };
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
 use crate::group::{Status, Trouble, Wanted};
@@ -91,12 +91,17 @@ pub struct Tally {
     pub count: u64,
     /// Sum of the scores, each from 0 to 1000.
     pub score: u64,
+    /// Sum of their squares.
+    #[serde(default)]
+    pub squares: u64,
     pub time_us: u64,
 }
 impl Tally {
     fn add(&mut self, score: u32, time_us: u64) {
+        let score = u64::from(score.min(1000));
         self.count += 1;
-        self.score += u64::from(score.min(1000));
+        self.score += score;
+        self.squares += score * score;
         self.time_us = self.time_us.saturating_add(time_us);
     }
     pub fn mean_score(&self) -> u64 {
@@ -104,6 +109,18 @@ impl Tally {
     }
     pub fn mean_time_us(&self) -> u64 {
         self.time_us / self.count.max(1)
+    }
+    /// Variance of the mean score. It is estimated as if there were also a score of 0
+    /// and one of 1000, because a few equal scores don't show that all will be equal.
+    fn variance(&self) -> f64 {
+        let n = self.count as f64 + 2.0;
+        let mean = (self.score as f64 + 1000.0) / n;
+        let mut spread = (self.squares as f64 + 1e6) / n - mean * mean;
+        if spread <= 0.0 {
+            // From a version without the squares. Scores can't differ more than this.
+            spread = mean * (1000.0 - mean);
+        }
+        spread / self.count.max(1) as f64
     }
 }
 
@@ -121,22 +138,35 @@ pub trait Promotion {
     fn recovery(&self) -> &Self::Recovery;
     /// Requests out of 1000 that go to a trial beside the live coglet.
     fn share(&self) -> u64;
-    /// Whether a side has been measured often enough.
-    fn enough(&self, side: &Tally) -> bool;
+    /// Whether the live code has been measured often enough before a trial in place.
+    fn enough(&self, live: &Tally) -> bool;
     /// `live` is `None` when the live coglet has been given up. `age` is the time
     /// since the trial began.
     fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision;
 }
 
-/// The policy an optimizer starts with: compares the means once both sides have
-/// enough results.
+/// The policy an optimizer starts with: a trial has to be clearly better than the live
+/// code. It ends as soon as its lead is certain to be larger or smaller than `margin`,
+/// and code that does not get that far with its results and its time is not kept.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Standard {
+    /// Results each side needs before anything is decided.
     pub samples: u64,
+    /// In place, the live code is measured only once, before the trial, with so many
+    /// results if they are more than `samples`. With few no lead is ever certain.
+    pub before: u64,
+    /// Results of a trial after which it is over.
+    pub max_samples: u64,
     pub share: u64,
-    /// How much higher the mean score of a trial must be. Negative accepts worse.
+    /// How much higher the mean score of a trial must be. Below 0, code is kept that is
+    /// certain to be at most that much worse: for code that is to be faster or cheaper,
+    /// or without a judge, where scores can hardly rise.
     pub margin: i64,
+    /// How certain the lead must be, in thousandths of its standard error. It is looked
+    /// at after every result, so this must be more than for a single look. In a simulation
+    /// with the defaults, equal code was kept in 0 to 2 of 100 trials beside the live code.
+    pub certainty: u64,
     /// Longest mean time of a trial, in thousandths of that of the live code.
     pub slowdown: u64,
     pub timeout_us: u64,
@@ -147,8 +177,11 @@ impl Default for Standard {
     fn default() -> Self {
         Self {
             samples: 20,
+            before: 200,
+            max_samples: 500,
             share: 100,
-            margin: 0,
+            margin: 20,
+            certainty: 3000,
             slowdown: 1500,
             timeout_us: 3 * 24 * 3600 * SECOND,
             recovery: Simple::default(),
@@ -163,12 +196,13 @@ impl Promotion for Standard {
     fn share(&self) -> u64 {
         self.share
     }
-    fn enough(&self, side: &Tally) -> bool {
-        side.count >= self.samples.max(1)
+    fn enough(&self, live: &Tally) -> bool {
+        live.count >= self.before.max(self.samples).max(1)
     }
     fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision {
-        if !self.enough(trial) || !live.is_none_or(|l| self.enough(l)) {
-            return if age > self.timeout_us {
+        let few = |side: &Tally| side.count < self.samples.max(1);
+        if few(trial) || live.is_some_and(few) {
+            return if age > self.timeout_us || trial.count >= self.max_samples {
                 Decision::Reject("too few results in time".into())
             } else {
                 Decision::Continue
@@ -184,16 +218,30 @@ impl Promotion for Standard {
             };
         };
         let (time, live_time) = (trial.mean_time_us(), live.mean_time_us());
+        let mean = |side: &Tally| side.score as f64 / side.count.max(1) as f64;
+        let lead = mean(trial) - mean(live);
+        let error = (trial.variance() + live.variance()).sqrt();
+        let doubt = self.certainty as f64 / 1000.0 * error;
         let reason = format!(
-            "scores {score} in {time} µs, the live code {} in {live_time} µs",
-            live.mean_score()
+            "scores {score} in {time} µs, the live code {} in {live_time} µs; \
+             the lead is {lead:.0} ± {doubt:.0} and has to be {}",
+            live.mean_score(),
+            self.margin
         );
-        let better = i128::from(score) >= i128::from(live.mean_score()) + i128::from(self.margin);
         let fast = u128::from(time) * 1000 <= u128::from(live_time) * u128::from(self.slowdown);
-        if better && fast {
-            Decision::Promote(reason)
-        } else {
+        let margin = self.margin as f64;
+        if lead - doubt >= margin {
+            if fast {
+                Decision::Promote(reason)
+            } else {
+                Decision::Reject(format!("too slow: {reason}"))
+            }
+        } else if lead + doubt < margin {
             Decision::Reject(reason)
+        } else if trial.count >= self.max_samples || age > self.timeout_us {
+            Decision::Reject(format!("not certain in time: {reason}"))
+        } else {
+            Decision::Continue
         }
     }
 }
@@ -244,8 +292,8 @@ impl<P: Policy> Policy for Split<P> {
     fn counts(&self, member: &str) -> bool {
         member == LIVE
     }
-    fn handle(&self, exception: &Value) -> Option<Handling> {
-        self.inner.handle(exception)
+    fn handle(&self, exception: &Raised, before: usize, now: u64) -> Option<(u64, Handling)> {
+        self.inner.handle(exception, before, now)
     }
     fn patience(&self) -> u64 {
         self.inner.patience()

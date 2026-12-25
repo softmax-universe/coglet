@@ -64,7 +64,7 @@ impl Sim {
     fn message(&mut self, from: &str, kind: &str, body: Value) {
         self.feed(Input::Message(Message {
             from: from.into(),
-            from_id: String::new(),
+            from_id: from.trim_start_matches('/').into(),
             kind: kind.into(),
             body,
         }));
@@ -155,7 +155,7 @@ fn a_rollback_to_the_code_on_trial_ends_the_trial() {
 
 #[test]
 fn a_trial_in_place_is_not_blamed_for_the_code_before_it() {
-    let policy = json!({"samples": 2, "recovery": {"attempts": 1}});
+    let policy = json!({"samples": 2, "before": 2, "recovery": {"attempts": 1}});
     let mut sim = Sim::new(&STORE, "s1", policy);
     sim.propose("s2");
     sim.ask("1");
@@ -178,7 +178,7 @@ fn a_trial_in_place_that_ends_leaves_no_request_behind() {
     let mut sim = Sim::new(
         &STORE,
         "s1",
-        json!({"samples": 1, "timeout_us": 100 * SECOND}),
+        json!({"samples": 1, "before": 1, "timeout_us": 100 * SECOND}),
     );
     sim.propose("s2");
     sim.ask("1");
@@ -220,4 +220,126 @@ fn a_proposal_replaces_a_child_that_does_not_exist() {
     sim.answer(&format!("/{trial}"));
     assert_eq!(sim.verdicts(), [("w2", true)]);
     assert_eq!(sim.state.live, "w2");
+}
+
+/// Results that alternate between two scores and took a second each.
+fn results(count: u64, scores: [u32; 2]) -> Tally {
+    let mut tally = Tally::default();
+    for n in 0..count {
+        tally.add(scores[(n % 2) as usize], SECOND);
+    }
+    tally
+}
+
+#[test]
+fn only_code_that_is_clearly_better_is_kept() {
+    let policy = Standard::default();
+    let live = results(1000, [600, 800]);
+    let decide = |trial: Tally| match policy.decide(Some(&live), &trial, 0) {
+        Decision::Continue => "continue",
+        Decision::Promote(_) => "promote",
+        Decision::Reject(_) => "reject",
+    };
+    // A tie is not enough, however many results there are.
+    assert_eq!(decide(results(20, [600, 800])), "continue");
+    assert_eq!(decide(results(500, [600, 800])), "reject");
+    // A small lead takes more results than a large one, and one below the margin never
+    // gets there.
+    assert_eq!(decide(results(20, [650, 850])), "continue");
+    assert_eq!(decide(results(300, [650, 850])), "promote");
+    assert_eq!(decide(results(20, [950, 1000])), "promote");
+    assert_eq!(decide(results(500, [610, 810])), "reject");
+    // Code that is clearly worse does not get all of its results.
+    assert_eq!(decide(results(20, [300, 500])), "reject");
+    assert_eq!(decide(results(19, [1000, 1000])), "continue");
+}
+
+#[test]
+fn a_few_equal_scores_are_no_certainty() {
+    let policy = Standard {
+        samples: 2,
+        ..Standard::default()
+    };
+    let decide = |n| policy.decide(Some(&results(n, [500; 2])), &results(n, [700; 2]), 0);
+    assert_eq!(decide(2), Decision::Continue);
+    assert!(matches!(decide(30), Decision::Promote(_)));
+}
+
+#[test]
+fn a_trial_that_stays_undecided_ends_with_its_time() {
+    let policy = Standard::default();
+    let side = results(50, [600, 800]);
+    let decide = |age| policy.decide(Some(&side), &side, age);
+    assert_eq!(decide(policy.timeout_us), Decision::Continue);
+    assert!(matches!(decide(policy.timeout_us + 1), Decision::Reject(_)));
+}
+
+#[test]
+fn a_margin_below_zero_keeps_code_that_does_no_harm() {
+    let policy = Standard {
+        margin: -50,
+        ..Standard::default()
+    };
+    let live = results(1000, [1000; 2]);
+    let decide = |trial: Tally| policy.decide(Some(&live), &trial, 0);
+    assert_eq!(decide(results(20, [1000; 2])), Decision::Continue);
+    assert!(matches!(
+        decide(results(200, [1000; 2])),
+        Decision::Promote(_)
+    ));
+    let mut slow = results(200, [1000; 2]);
+    slow.time_us *= 2;
+    assert!(matches!(decide(slow), Decision::Reject(_)));
+}
+
+#[test]
+fn code_in_place_is_kept_if_it_does_no_harm() {
+    let mut sim = Sim::new(&STORE, "s1", json!({"margin": -50}));
+    sim.propose("s2");
+    for n in 0..700 {
+        sim.ask(&n.to_string());
+        sim.answer("/live");
+        if !sim.verdicts().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.verdicts(), [("s2", true)]);
+    assert_eq!(sim.state.live, "s2");
+}
+
+#[test]
+fn a_trial_ends_although_the_live_code_has_too_few_results() {
+    let policy = Standard::default();
+    let live = results(3, [500; 2]);
+    let decide = |n| policy.decide(Some(&live), &results(n, [900; 2]), 0);
+    assert_eq!(decide(499), Decision::Continue);
+    assert!(matches!(decide(500), Decision::Reject(_)));
+}
+
+#[test]
+fn results_without_their_squares_are_no_certainty() {
+    let old = |count, score| {
+        let tally = json!({"count": count, "score": score, "time_us": count});
+        serde_json::from_value::<Tally>(tally).unwrap()
+    };
+    let mut trial = old(19, 19 * 750);
+    trial.add(750, 1);
+    let decision = Standard::default().decide(Some(&old(180, 180 * 700)), &trial, 0);
+    assert_eq!(decision, Decision::Continue);
+}
+
+#[test]
+fn a_child_gets_the_tries_of_the_recovery() {
+    let policy = json!({"recovery": {"retries_us": {"stuck": [0]}}});
+    let mut sim = Sim::new(&WORKER, "w1", policy);
+    sim.ask("1");
+    let job = sim.sent.iter().find(|m| m.0 == "/live").unwrap().2["id"].clone();
+    let body = json!({"id": "e", "about": {"job": job}, "kind": "stuck", "message": "no"});
+    sim.message("/live", "exception.raised", body);
+    let answer = sim.sent.last().unwrap();
+    assert_eq!(
+        (answer.0.as_str(), answer.1.as_str()),
+        ("/live", "exception.handled")
+    );
+    assert_eq!(answer.2["result"]["ok"]["do"], "retry");
 }
