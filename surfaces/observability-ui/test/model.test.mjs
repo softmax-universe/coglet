@@ -238,6 +238,6 @@ test('normalizeTelemetry (via normalizeSnapshot) defaults events/logs and tolera
     { ts: 't', ageMin: 3, kind: 'patch', type: 'x', source: 's', summary: 'm', payload: 'p' },
   ]);
   assert.deepEqual(t.logs, [{ ts: '', ageMin: 0, level: 'INFO', source: '', msg: '', fields: '' }]);
-  assert.deepEqual(t.patches, []);
+  assert.equal(t.patches, undefined);
   assert.equal(t.memories, undefined);
 });

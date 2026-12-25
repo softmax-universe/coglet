@@ -63,7 +63,7 @@ function normalizePatches(raw) {
   return Array.isArray(raw) ? raw.filter(p => p && typeof p === 'object').map(p => ({
     id: text(p.id), ts: text(p.ts), summary: text(p.summary), author: text(p.author),
     status: text(p.status), diff: text(p.diff),
-  })) : [];
+  })) : undefined;
 }
 
 function normalizeTelemetry(raw) {
@@ -384,10 +384,12 @@ export function aggregateTelemetry(selectedNodes) {
     }
     metrics.push({ ...meta, label: `${isMax ? 'Max' : 'Combined'} ${meta.label}`, windows });
   }
+  // An absent patch history stays absent unless another selected node gave patches to list.
+  const patches = selectedNodes.flatMap(n => n.telemetry.patches || []);
   const events = selectedNodes.flatMap(n => n.telemetry.events).sort((a, b) => a.ageMin - b.ageMin).slice(0, 20);
   const logs = selectedNodes.flatMap(n => n.telemetry.logs).sort((a, b) => a.ageMin - b.ageMin).slice(0, 24);
   return { metrics, events, logs,
-    patches: selectedNodes.flatMap(n => n.telemetry.patches || []),
+    patches: patches.length || selectedNodes.every(n => n.telemetry.patches !== undefined) ? patches : undefined,
     memories: selectedNodes.every(n => n.telemetry.memories !== undefined)
       ? selectedNodes.flatMap(n => n.telemetry.memories) : undefined,
   };

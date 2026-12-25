@@ -152,7 +152,9 @@ uv run --with playwright python surfaces/observability-ui/test/test_browser.py
 The inspector starts on **Overview**, retaining stacked I/O, Metrics, Events,
 and Logs. **Patches** shows optional `telemetry.patches` entries with
 `{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
-`pre` blocks. **Memories** shows optional `telemetry.memories` entries shaped
+`pre` blocks. An absent list displays “Patch history not provided by host”; an
+empty list displays “No patches”. A multi-selection lists the patches it was
+given; with none to list, one absent history makes it absent. **Memories** shows optional `telemetry.memories` entries shaped
 `{ id, ts, summary, content }`. An absent list displays “Memory access not enabled
 by host”; an empty list displays “No memories”. Selection changes reset Overview.
 
