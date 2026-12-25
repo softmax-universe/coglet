@@ -491,8 +491,9 @@ fn a_policy_has_a_member_try_again_before_anybody_else_hears_of_it() {
 #[test]
 fn a_beat_comes_when_an_answer_is_due() {
     let mut lane = retrying(json!({"outage": [150 * SECOND]}));
+    lane.group.config.guards.clear();
     lane.beat(SECOND);
-    for name in ["a", "b", "desk"] {
+    for name in ["a", "b"] {
         lane.say(
             name,
             &format!("/{name}"),
@@ -502,8 +503,8 @@ fn a_beat_comes_when_an_answer_is_due() {
     }
     let idle = lane.state.next_beat;
     lane.trouble("a", "e1", "outage", json!({}));
-    assert!(lane.state.next_beat <= lane.now + 150 * SECOND);
-    assert!(lane.state.next_beat <= idle);
+    assert!(idle > lane.now + 150 * SECOND);
+    assert_eq!(lane.state.next_beat, lane.now + 150 * SECOND);
 }
 
 #[test]
@@ -514,6 +515,15 @@ fn a_try_waits_until_it_may_work() {
     assert_eq!(lane.trouble("a", "e1", "limit", at), []);
     assert_eq!(lane.beat(hour - 1), []);
     assert_eq!(lane.beat(1), again("/a", "e1"));
+    // The later one counts, also of the pause and of what it says the next time.
+    let mut lane = retrying(json!({"limit": [hour]}));
+    let (start, at) = (lane.now, |at: u64| json!({"retry_at": at}));
+    assert_eq!(lane.trouble("a", "e1", "limit", at(start + 1)), []);
+    assert_eq!(lane.beat(hour - 1), []);
+    assert_eq!(lane.trouble("a", "e1", "limit", at(start + 2 * hour)), []);
+    assert_eq!(lane.beat(hour), []);
+    assert_eq!(lane.beat(1), again("/a", "e1"));
+    let mut lane = retrying(json!({"limit": [SECOND]}));
     // Nobody should wait for days without being asked.
     let at = json!({"retry_at": lane.now + 48 * hour});
     let up = lane.trouble("a", "e2", "limit", at);
@@ -554,6 +564,54 @@ fn an_answer_that_was_put_off_needs_nobody_above_and_ends_with_its_cause() {
     assert_eq!(lane.trouble("a", "e2", "outage", json!({})), []);
     lane.say("a", "/a", "exception.withdrawn", json!({"id": "e2"}));
     assert_eq!(lane.beat(60 * SECOND), []);
-    let refused = lane.trouble("a", "e3", "outage", json!({}));
+    // That one was not given, so there is one left.
+    assert_eq!(lane.trouble("a", "e3", "outage", json!({})), []);
+    assert_eq!(lane.beat(60 * SECOND), again("/a", "e3"));
+    let refused = lane.trouble("a", "e4", "outage", json!({}));
     assert_eq!(refused[0].2["result"]["error"]["code"], "unavailable");
+}
+
+#[test]
+fn a_question_that_changes_its_words_does_not_wait_longer_or_use_up_tries() {
+    let mut lane = retrying(json!({"outage": [300 * SECOND, 900 * SECOND]}));
+    for n in 0..5 {
+        let words = json!({"message": format!("down for {n} min")});
+        assert_eq!(lane.trouble("a", "e1", "outage", words), []);
+        lane.now += 60 * SECOND;
+    }
+    assert_eq!(lane.beat(0), again("/a", "e1"));
+    assert_eq!(lane.trouble("a", "e2", "outage", json!({})), []);
+    assert_eq!(lane.beat(900 * SECOND), again("/a", "e2"));
+}
+
+#[test]
+fn a_try_that_nobody_got_does_not_count() {
+    let mut lane = retrying(json!({"stuck": [60 * SECOND]}));
+    let job = lane.last();
+    assert_eq!(lane.trouble("a", "e1", "stuck", json!({})), []);
+    lane.lose("a", &job);
+    assert_eq!(lane.beat(60 * SECOND), []);
+    assert_eq!(lane.trouble("b", "e1", "stuck", json!({})), []);
+    assert_eq!(lane.beat(60 * SECOND), again("/b", "e1"));
+}
+
+#[test]
+fn a_member_that_takes_over_while_an_answer_is_due_gets_it() {
+    let mut lane = retrying(json!({"stuck": [60 * SECOND]}));
+    let job = lane.last();
+    assert_eq!(lane.trouble("a", "e1", "stuck", json!({})), []);
+    lane.lose("a", &job);
+    lane.now += 30 * SECOND;
+    assert_eq!(lane.trouble("b", "e7", "stuck", json!({})), []);
+    assert_eq!(lane.beat(30 * SECOND), again("/b", "e7"));
+    let up = lane.trouble("b", "e8", "stuck", json!({}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
+}
+
+#[test]
+fn two_questions_at_once_are_two_tries() {
+    let mut lane = retrying(json!({"outage": [60 * SECOND]}));
+    assert_eq!(lane.trouble("a", "e1", "outage", json!({})), []);
+    let up = lane.trouble("a", "e2", "outage", json!({"message": "also"}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
 }

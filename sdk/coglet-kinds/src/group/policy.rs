@@ -29,7 +29,7 @@ pub trait Policy {
     }
     /// The answer to an exception a member raised about a request, and when to give it,
     /// or `None` to raise the exception further. `before` says how many of its kind this
-    /// policy has answered for the request.
+    /// policy has answered for the request, and `now` when the member asked first.
     fn handle(&self, _exception: &Raised, _before: usize, _now: u64) -> Option<(u64, Handling)> {
         None
     }

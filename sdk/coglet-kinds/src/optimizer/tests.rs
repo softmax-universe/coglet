@@ -64,7 +64,7 @@ impl Sim {
     fn message(&mut self, from: &str, kind: &str, body: Value) {
         self.feed(Input::Message(Message {
             from: from.into(),
-            from_id: String::new(),
+            from_id: from.trim_start_matches('/').into(),
             kind: kind.into(),
             body,
         }));
@@ -155,7 +155,7 @@ fn a_rollback_to_the_code_on_trial_ends_the_trial() {
 
 #[test]
 fn a_trial_in_place_is_not_blamed_for_the_code_before_it() {
-    let policy = json!({"samples": 2, "recovery": {"attempts": 1}});
+    let policy = json!({"samples": 2, "before": 2, "recovery": {"attempts": 1}});
     let mut sim = Sim::new(&STORE, "s1", policy);
     sim.propose("s2");
     sim.ask("1");
@@ -178,7 +178,7 @@ fn a_trial_in_place_that_ends_leaves_no_request_behind() {
     let mut sim = Sim::new(
         &STORE,
         "s1",
-        json!({"samples": 1, "timeout_us": 100 * SECOND}),
+        json!({"samples": 1, "before": 1, "timeout_us": 100 * SECOND}),
     );
     sim.propose("s2");
     sim.ask("1");
@@ -290,4 +290,56 @@ fn a_margin_below_zero_keeps_code_that_does_no_harm() {
     let mut slow = results(200, [1000; 2]);
     slow.time_us *= 2;
     assert!(matches!(decide(slow), Decision::Reject(_)));
+}
+
+#[test]
+fn code_in_place_is_kept_if_it_does_no_harm() {
+    let mut sim = Sim::new(&STORE, "s1", json!({"margin": -50}));
+    sim.propose("s2");
+    for n in 0..700 {
+        sim.ask(&n.to_string());
+        sim.answer("/live");
+        if !sim.verdicts().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.verdicts(), [("s2", true)]);
+    assert_eq!(sim.state.live, "s2");
+}
+
+#[test]
+fn a_trial_ends_although_the_live_code_has_too_few_results() {
+    let policy = Standard::default();
+    let live = results(3, [500; 2]);
+    let decide = |n| policy.decide(Some(&live), &results(n, [900; 2]), 0);
+    assert_eq!(decide(499), Decision::Continue);
+    assert!(matches!(decide(500), Decision::Reject(_)));
+}
+
+#[test]
+fn results_without_their_squares_are_no_certainty() {
+    let old = |count, score| {
+        let tally = json!({"count": count, "score": score, "time_us": count});
+        serde_json::from_value::<Tally>(tally).unwrap()
+    };
+    let mut trial = old(19, 19 * 750);
+    trial.add(750, 1);
+    let decision = Standard::default().decide(Some(&old(180, 180 * 700)), &trial, 0);
+    assert_eq!(decision, Decision::Continue);
+}
+
+#[test]
+fn a_child_gets_the_tries_of_the_recovery() {
+    let policy = json!({"recovery": {"retries_us": {"stuck": [0]}}});
+    let mut sim = Sim::new(&WORKER, "w1", policy);
+    sim.ask("1");
+    let job = sim.sent.iter().find(|m| m.0 == "/live").unwrap().2["id"].clone();
+    let body = json!({"id": "e", "about": {"job": job}, "kind": "stuck", "message": "no"});
+    sim.message("/live", "exception.raised", body);
+    let answer = sim.sent.last().unwrap();
+    assert_eq!(
+        (answer.0.as_str(), answer.1.as_str()),
+        ("/live", "exception.handled")
+    );
+    assert_eq!(answer.2["result"]["ok"]["do"], "retry");
 }

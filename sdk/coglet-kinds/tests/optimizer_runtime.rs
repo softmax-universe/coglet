@@ -28,7 +28,7 @@ fn worker(reply: &str, crash_on: &str) -> Code {
 }
 fn config(child: &str, judge: Option<&str>) -> Value {
     json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss", "raise_to": "/boss",
-        "policy": {"samples": 3, "share": 500, "slowdown": 100_000, "margin": 0, "certainty": 0}})
+        "policy": {"samples": 3, "before": 3, "share": 500, "slowdown": 100_000, "margin": 0, "certainty": 0}})
 }
 fn optimizer(child: &str, judge: Option<&str>) -> Code {
     let config = config(child, judge);

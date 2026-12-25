@@ -115,8 +115,12 @@ impl Tally {
     fn variance(&self) -> f64 {
         let n = self.count as f64 + 2.0;
         let mean = (self.score as f64 + 1000.0) / n;
-        let spread = (self.squares as f64 + 1e6) / n - mean * mean;
-        spread.max(0.0) / self.count.max(1) as f64
+        let mut spread = (self.squares as f64 + 1e6) / n - mean * mean;
+        if spread <= 0.0 {
+            // From a version without the squares. Scores can't differ more than this.
+            spread = mean * (1000.0 - mean);
+        }
+        spread / self.count.max(1) as f64
     }
 }
 
@@ -134,8 +138,8 @@ pub trait Promotion {
     fn recovery(&self) -> &Self::Recovery;
     /// Requests out of 1000 that go to a trial beside the live coglet.
     fn share(&self) -> u64;
-    /// Whether a side has been measured often enough.
-    fn enough(&self, side: &Tally) -> bool;
+    /// Whether the live code has been measured often enough before a trial in place.
+    fn enough(&self, live: &Tally) -> bool;
     /// `live` is `None` when the live coglet has been given up. `age` is the time
     /// since the trial began.
     fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision;
@@ -147,9 +151,11 @@ pub trait Promotion {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Standard {
-    /// Results each side needs before anything is decided. In place, the live code gets
-    /// no more than these.
+    /// Results each side needs before anything is decided.
     pub samples: u64,
+    /// In place, the live code is measured only once, before the trial, with so many
+    /// results if they are more than `samples`. With few no lead is ever certain.
+    pub before: u64,
     /// Results of a trial after which it is over.
     pub max_samples: u64,
     pub share: u64,
@@ -159,7 +165,7 @@ pub struct Standard {
     pub margin: i64,
     /// How certain the lead must be, in thousandths of its standard error. It is looked
     /// at after every result, so this must be more than for a single look. In a simulation
-    /// with the defaults, equal code was kept in 0 to 2 of 100 trials.
+    /// with the defaults, equal code was kept in 0 to 2 of 100 trials beside the live code.
     pub certainty: u64,
     /// Longest mean time of a trial, in thousandths of that of the live code.
     pub slowdown: u64,
@@ -171,6 +177,7 @@ impl Default for Standard {
     fn default() -> Self {
         Self {
             samples: 20,
+            before: 200,
             max_samples: 500,
             share: 100,
             margin: 20,
@@ -189,12 +196,13 @@ impl Promotion for Standard {
     fn share(&self) -> u64 {
         self.share
     }
-    fn enough(&self, side: &Tally) -> bool {
-        side.count >= self.samples.max(1)
+    fn enough(&self, live: &Tally) -> bool {
+        live.count >= self.before.max(self.samples).max(1)
     }
     fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision {
-        if !self.enough(trial) || !live.is_none_or(|l| self.enough(l)) {
-            return if age > self.timeout_us {
+        let few = |side: &Tally| side.count < self.samples.max(1);
+        if few(trial) || live.is_some_and(few) {
+            return if age > self.timeout_us || trial.count >= self.max_samples {
                 Decision::Reject("too few results in time".into())
             } else {
                 Decision::Continue

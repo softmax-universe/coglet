@@ -21,9 +21,18 @@ pub(super) struct Raised {
     answer: Option<Value>,
     /// To whom it went last, and when.
     sent: Option<(String, u64)>,
-    /// The answer of the policy, and when to give it. It stays here afterwards.
+    /// The answer of the policy. It stays here after it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ours: Option<(u64, Value)>,
+    ours: Option<Ours>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Ours {
+    /// When the member asked first.
+    since: u64,
+    /// When to give it.
+    at: u64,
+    result: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,7 +56,7 @@ impl Raised {
             + self
                 .ours
                 .as_ref()
-                .map_or(0, |(_, answer)| super::bytes(answer))
+                .map_or(0, |ours| super::bytes(&ours.result))
     }
     fn is_about_a_request(&self) -> bool {
         matches!(self.source, Source::Below { job: Some(_), .. })
@@ -87,7 +96,7 @@ pub(super) fn waiting(state: &State) -> BTreeSet<u64> {
 /// When the next answer of the policy is to be given.
 pub(super) fn next_answer(state: &State) -> Option<u64> {
     let open = state.raised.values().filter(|r| r.is_open());
-    open.filter_map(|r| Some(r.ours.as_ref()?.0)).min()
+    open.filter_map(|r| Some(r.ours.as_ref()?.at)).min()
 }
 
 fn refuse(cx: &mut Cx, to: &str, id: &str, code: &str, why: &str) {
@@ -161,13 +170,20 @@ impl<P: Policy> Group<P> {
                 body["caller"] = m.from.as_str().into();
             }
         }
+        let mut since = cx.now;
         if let Some((key, known)) = known {
             if matches!(known.source, Source::Below { job: of, .. } if of != job) {
                 // It could not tell which of the two an answer is for.
                 let why = "the id of an exception about something else";
                 return refuse(cx, &m.from, id, "invalid_argument", why);
             }
-            if known.asks(&body) {
+            let put_off = known.ours.as_ref().filter(|_| known.is_open());
+            if let Some(ours) = put_off {
+                // Decided anew, as the rest may differ, but the pause does not begin again.
+                if known.body["kind"] == body["kind"] {
+                    since = ours.since;
+                }
+            } else if known.asks(&body) {
                 if let Some(result) = &known.answer {
                     answer(cx, &m.from, id, result);
                 }
@@ -207,19 +223,21 @@ impl<P: Policy> Group<P> {
         }
         let request = job.and_then(|job| state.requests.get(&job));
         let ours = request.and_then(|request| {
-            let before = request.handled.get(&read.kind).copied().unwrap_or(0);
-            let (at, handling) = self.config.policy.handle(&read, before, cx.now)?;
-            Some((at, json!(Outcome::Ok(handling))))
+            let given = request.handled.get(&read.kind).copied().unwrap_or(0);
+            let due = state.raised.values().filter(|r| {
+                let of = matches!(&r.source, Source::Below { job: of, .. } if *of == job);
+                of && r.is_open() && r.ours.is_some() && r.body["kind"] == body["kind"]
+            });
+            let before = given + due.count();
+            let (at, handling) = self.config.policy.handle(&read, before, since)?;
+            let result = json!(Outcome::Ok(handling));
+            Some(Ours { since, at, result })
         });
         if ours.is_none() && self.config.raise_to.is_none() {
             return refuse(cx, &m.from, id, "unavailable", "nobody to ask");
         }
         if state.bytes() + super::bytes(&body) > self.config.max_bytes {
             return refuse(cx, &m.from, id, "resource_exhausted", "too much is open");
-        }
-        let request = job.and_then(|job| state.requests.get_mut(&job));
-        if let Some(request) = request.filter(|_| ours.is_some()) {
-            *request.handled.entry(read.kind).or_default() += 1;
         }
         raise(state, body, source, ours);
     }
@@ -237,6 +255,9 @@ impl<P: Policy> Group<P> {
         };
         // One that lost the job has none, and another one that takes over asks again.
         let has = job.is_none_or(|job| has(state, &coglet, job));
+        let kind = |r: &Raised| serde_json::from_value(r.body["kind"].clone()).ok();
+        let ours = state.raised.get(id).filter(|r| r.ours.is_some());
+        let ours = ours.and_then(kind);
         match state.raised.get_mut(id) {
             Some(raised) if job.is_some() && result.get("ok").is_some() => {
                 raised.answer = Some(result.clone());
@@ -249,6 +270,9 @@ impl<P: Policy> Group<P> {
         // Its time to do the job goes on from here.
         if let Some(request) = job.and_then(|job| state.requests.get_mut(&job)) {
             request.given_at = cx.now;
+            if let Some(kind) = ours {
+                *request.handled.entry(kind).or_default() += 1;
+            }
         }
         answer(cx, &path, &theirs, result);
     }
@@ -333,8 +357,8 @@ impl<P: Policy> Group<P> {
         }
         let due = state.raised.iter().filter(|(_, r)| r.is_open());
         let due = due.filter_map(|(id, r)| {
-            let (at, result) = r.ours.as_ref()?;
-            (*at <= cx.now).then(|| (id.clone(), result.clone()))
+            let ours = r.ours.as_ref()?;
+            (ours.at <= cx.now).then(|| (id.clone(), ours.result.clone()))
         });
         for (id, result) in due.collect::<Vec<_>>() {
             Self::give(state, &id, &result, cx);
@@ -388,7 +412,7 @@ impl<P: Policy> Group<P> {
     }
 }
 
-fn raise(state: &mut State, body: Value, source: Source, ours: Option<(u64, Value)>) {
+fn raise(state: &mut State, body: Value, source: Source, ours: Option<Ours>) {
     let id = format!("x{}", state.next);
     state.next += 1;
     let raised = Raised {
