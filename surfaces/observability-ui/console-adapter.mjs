@@ -50,6 +50,21 @@ function singleSample(key, label, shortLabel, unit, color, v) {
   return { key, label, shortLabel, unit, color, windows: { '5m': w, '1h': w, '6h': w, '24h': w } };
 }
 
+// Percentiles over the router's last retained turns, not over a time range, so the labels say so. No sample, no
+// metric. `latency` in the key makes a multi-selection take the max of each percentile instead of the sum.
+function latencyMetrics(turnLatency) {
+  const r = turnLatency?.rolling?.submit_to_first_reply_ms;
+  if (!(num(r?.count) > 0)) return [];
+  const cap = num(turnLatency.capacity);
+  const span = cap > 0 ? `last ≤${cap} turns` : 'recent turns';
+  return [['p50', '#82dfb0'], ['p95', '#ef8fb0']].flatMap(([p, color]) => {
+    const v = num(r[p]);
+    return v === null ? [] : [singleSample(
+      `first_reply_latency_${p}_ms`, `Submit to first reply ${p} (${span}, any time range)`,
+      `Reply ${p} · last turns`, 'ms', color, v)];
+  });
+}
+
 function targetNode(t, at) {
   const tokens = num(t.usage?.tokens_per_min);
   const st = t.status && typeof t.status === 'object' ? t.status : null;
@@ -74,7 +89,10 @@ function targetNode(t, at) {
     load: tokens === null ? null : { tokensPerMin: tokens, runsPerMin: null, maxTokens: Math.max(35000, tokens), maxRuns: 60 },
     stats: waiting === null ? null : { at, waiting },
     telemetry: {
-      metrics: [singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens)],
+      metrics: [
+        singleSample('tokens_per_min', 'Tokens / min', 'Tokens/m', 'tok/m', '#efb15c', tokens),
+        ...latencyMetrics(t.turn_latency),
+      ],
       events,
       logs: [],
     },
