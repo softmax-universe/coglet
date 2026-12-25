@@ -345,8 +345,15 @@ export function createPanel(rootEl, callbacks, options = {}) {
   // Container-scoped Find dialog
   const searchDlg = el('dialog', { class: 'obs-search', 'aria-label': 'Find Coglet or group' });
   const searchInput = el('input', { type: 'search', class: 'obs-search-input', placeholder: 'Search dotted address, Coglet name, or role…' });
-  const searchResults = el('div', { class: 'obs-search-results' });
-  searchDlg.append(searchInput, searchResults);
+  const searchResults = el('div', { class: 'obs-search-results', id: `${rootEl.id}-search-results`, role: 'listbox', 'aria-label': 'Matches' });
+  // The field keeps the focus; the arrow keys move the mark and assistive technology follows it.
+  searchInput.setAttribute('role', 'combobox');
+  searchInput.setAttribute('aria-label', 'Search Coglets and groups');
+  searchInput.setAttribute('aria-autocomplete', 'list');
+  searchInput.setAttribute('aria-controls', `${rootEl.id}-search-results`);
+  const searchNote = el('div', { class: 'obs-search-note', role: 'status' });
+  let marked = 0;
+  searchDlg.append(searchInput, searchResults, searchNote);
   rootEl.append(searchDlg);
 
   function syncToolbar() {
