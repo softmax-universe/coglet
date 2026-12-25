@@ -38,6 +38,7 @@ function links() {
   $('#empty').hidden=regions.length>0 || !data;
 }
 function inspect(node) {
+  const tailFocused=selected===node.id && document.activeElement?.id==='read-tail';
   selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
   $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
@@ -47,8 +48,11 @@ function inspect(node) {
   const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
   for(const [label,value] of sections)fields.append(el('h3',{},label),el('pre',{},typeof value==='string'?value:JSON.stringify(value,null,2)));
   if(liveMode && tailEnabled && node.kind==='coglet'){
-    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');button.disabled=tailBusy;
+    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');
+    // A disabled button cannot hold focus; readTail already ignores clicks while busy.
+    button.disabled=tailBusy && !tailFocused;button.setAttribute('aria-disabled',String(tailBusy));
     button.onclick=()=>readTail(node);fields.prepend(button);
+    if(tailFocused)button.focus({preventScroll:true});
   }
 }
 async function readTail(node){
@@ -259,6 +263,16 @@ viewport.onpointerdown=e=>{
 };
 viewport.addEventListener('wheel',e=>{e.preventDefault();const bounds=viewport.getBoundingClientRect();scaleAt(Math.exp(-e.deltaY*.001),e.clientX-bounds.left,e.clientY-bounds.top);},{passive:false});
 window.addEventListener('resize',fit);
+// Redraws replace map nodes. Call before one; call the result afterwards.
+function holdNodeFocus(){
+  const held=document.activeElement,id=held?.dataset?.node;
+  if(id===undefined)return ()=>{};
+  const view=held.closest('.region').dataset.region;
+  return ()=>{
+    const nodes=regions.find(r=>r.id===view)?.element.querySelectorAll('[data-node]');
+    [...nodes??[]].find(n=>n.dataset.node===id)?.focus({preventScroll:true});
+  };
+}
 function followLive(){
   if(!liveToken)return;
   mode(true);const generation=++epoch;clear();selected=null;liveSession=null;seenEvents.clear();activity.clear();
@@ -270,6 +284,7 @@ function followLive(){
       const snapshot=await response.json();if(generation!==epoch || !liveMode)return;
       tailEnabled=snapshot.tail_enabled===true;
       const d=parseTopology(JSON.stringify(snapshot.topology));
+      const refocus=holdNodeFocus();
       if(liveSession!==snapshot.session){clear();seenEvents.clear();activity.clear();liveSession=snapshot.session;}
       const now=performance.now();
       applyActivity(d.edges,snapshot.events,seenEvents,activity,now);
@@ -284,6 +299,7 @@ function followLive(){
         if(!cancelComponentDrag)regions.forEach(draw);
         $('#source').textContent=provenance;
       }
+      refocus();
       if(selected && index.has(selected) && !$('#inspector').hidden)inspect(index.get(selected));
       status(`${d.nodes.length} live objects · ${snapshot.events.length} retained event observations · no runtime controls`);
     }catch(error){if(generation!==epoch || !liveMode)return;clear();$('#source').textContent='LIVE UNAVAILABLE · observations cleared';status(error.message,true);}
