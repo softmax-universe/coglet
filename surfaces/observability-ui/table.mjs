@@ -39,6 +39,11 @@ function keptModes() {
   try { modes = JSON.parse(kept(CHOSEN_MODES)); } catch { /* not ours */ }
   return Object.fromEntries(COLUMNS.filter(c => c.line && MODES.includes(modes?.[c.key])).map(c => [c.key, modes[c.key]]));
 }
+function keptSort() {
+  const [key, order, ...more] = (kept(CHOSEN_SORT) ?? '').split(' ');
+  const ours = !more.length && (order === 'up' || order === 'down') && COLUMNS.some(c => c.key === key);
+  return ours ? { sort: key, down: order === 'down' } : { sort: 'busy', down: true };
+}
 /** How often a host is asked for its history: a few times per bar. */
 /** How long a host's answer is drawn if no other comes, in ms: its bars would soon tell of another time. */
 const goodFor = window => Math.max(120_000, WINDOWS[window][0]);
