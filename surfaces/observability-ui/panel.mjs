@@ -58,6 +58,10 @@ async function dispatchHost(options, key, button, invoke) {
 const dispatchKey = (kind, node, id = '') => JSON.stringify([kind, node.address, id]);
 const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
 const SCALED = ['ms', '%', 'B'];
+const within = (node, root) => {
+  while (node && node !== root) node = node.parentNode;
+  return !!root && node === root;
+};
 /** 1234567 -> 1,234,567 and 0.123456 -> 0.1235; text stays as it is. */
 function shownValue(value, unit) {
   if (typeof value !== 'number') return scalar(value) ? [scalar(value), unit].filter(Boolean).join(' ') : '—';
@@ -280,6 +284,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     lastModel: null,
     lastSelectedIds: new Set(),
     summary: null,
+    // What a reader works on, kept while the selection and scope stay the same: `send` and `memories`.
+    kept: {},
   };
 
   // One element for all drawings of the panel, so that an update does not take the focus from it.
@@ -557,85 +563,123 @@ export function createPanel(rootEl, callbacks, options = {}) {
     return sec;
   }
 
+  function showMemories(result, memories) {
+    result.replaceChildren();
+    if (memories === undefined) result.append(el('div', { class: 'obs-empty' }, 'Memory access not enabled by host'));
+    else if (!memories.length) result.append(el('div', { class: 'obs-empty' }, 'No memories'));
+    else for (const m of memories) {
+      const item = el('article');
+      item.append(el('h4', {}, [m.id, m.ts, m.summary].filter(Boolean).join(' · ')), el('pre', {}, m.content));
+      result.append(item);
+    }
+  }
+
+  /** The query form and its answer. Once asked, the answer stays in place of the node's own memories. */
+  function createMemoryQuery() {
+    const form = el('form');
+    const query = el('input', { type: 'search', 'aria-label': 'Memory query', placeholder: 'Query memories…' });
+    const button = el('button', { type: 'submit' }, 'Query memories');
+    const result = el('div', { 'aria-live': 'polite' });
+    const kept = { form, result, address: '', asked: false };
+    let request = 0;
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const generation = state.generation, current = ++request;
+      kept.asked = true;
+      button.disabled = true;
+      result.textContent = 'Loading memories…';
+      try {
+        const memories = normalizeMemories(await options.onQueryMemories(kept.address, query.value));
+        if (generation === state.generation && current === request) showMemories(result, memories);
+      } catch {
+        if (generation === state.generation && current === request) result.textContent = 'Memory query failed';
+      } finally { button.disabled = false; }
+    });
+    form.append(query, button);
+    return kept;
+  }
+
   function renderMemories(nodes, telemetry) {
     const sec = el('section', { class: 'sp-section memories-panel' });
     sec.append(el('h3', {}, 'Memories'));
-    const result = el('div', { 'aria-live': 'polite' });
-    const draw = memories => {
-      result.replaceChildren();
-      if (memories === undefined) result.append(el('div', { class: 'obs-empty' }, 'Memory access not enabled by host'));
-      else if (!memories.length) result.append(el('div', { class: 'obs-empty' }, 'No memories'));
-      else for (const m of memories) {
-        const item = el('article');
-        item.append(el('h4', {}, [m.id, m.ts, m.summary].filter(Boolean).join(' · ')), el('pre', {}, m.content));
-        result.append(item);
-      }
-    };
-    draw(telemetry.memories);
-    if (nodes.length === 1 && typeof options.onQueryMemories === 'function') {
-      const form = el('form');
-      const query = el('input', { type: 'search', 'aria-label': 'Memory query', placeholder: 'Query memories…' });
-      const button = el('button', { type: 'submit' }, 'Query memories');
-      let request = 0;
-      form.addEventListener('submit', async e => {
-        e.preventDefault();
-        const generation = state.generation, current = ++request;
-        button.disabled = true;
-        result.textContent = 'Loading memories…';
-        try {
-          const memories = normalizeMemories(await options.onQueryMemories(nodes[0].address, query.value));
-          if (generation === state.generation && current === request) draw(memories);
-        } catch {
-          if (generation === state.generation && current === request) result.textContent = 'Memory query failed';
-        } finally { button.disabled = false; }
-      });
-      form.append(query, button);
-      sec.append(form);
-    }
+    const kept = nodes.length === 1 && typeof options.onQueryMemories === 'function'
+      ? (state.kept.memories ||= createMemoryQuery()) : null;
+    const result = kept?.result ?? el('div', { 'aria-live': 'polite' });
+    if (!kept?.asked) showMemories(result, telemetry.memories);
+    if (kept) { kept.address = nodes[0].address; sec.append(kept.form); }
     sec.append(result);
     return sec;
   }
 
+  /** The Send Event drawer. Its draft stays; `follow` brings the event types up to date with the node. */
+  function createSendEvent() {
+    const drawer = el('details', { class: 'send-event' });
+    drawer.append(el('summary', {}, 'Send Event'));
+    const form = el('form');
+    const freeform = options.allowFreeformEvents === true;
+    const type = el(freeform ? 'input' : 'select', { 'aria-label': 'Event type' });
+    const payload = el('textarea', { 'aria-label': 'Event payload' }, '{}');
+    const send = el('button', { type: 'submit' }, 'Send');
+    const status = el('div', { role: 'status' });
+    const undeclared = 'No inbound event contract declared';
+    let node = null, names = [], offered = false, list = null, disabled = true;
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (disabled || !type.value.trim() || (!freeform && !names.includes(type.value))) return;
+      let data;
+      try { data = JSON.parse(payload.value); }
+      catch { status.textContent = 'Event payload must be valid JSON'; return; }
+      const { address } = node;
+      await dispatchHost(options, dispatchKey('send', node), send, async () => {
+        try {
+          await options.onSendEvent(address, type.value, data);
+          status.textContent = 'Event sent';
+        } catch { status.textContent = 'Send event failed'; }
+      });
+      // The contract may have gone meanwhile.
+      send.disabled ||= disabled;
+    });
+    form.append(type, payload, send, status);
+    drawer.append(form);
+
+    function follow(next) {
+      const declared = [...new Set((next.ioContract?.requests || []).map(r => r.name).filter(Boolean))];
+      if (!node || JSON.stringify(declared) !== JSON.stringify(names)) {
+        const chosen = type.value;
+        // A removed name must not stay chosen, and no other one takes its place unasked.
+        const removed = names.includes(chosen) && !declared.includes(chosen);
+        if (!freeform) {
+          type.replaceChildren(...declared.map(name => el('option', { value: name }, name)));
+          type.value = declared.includes(chosen) ? chosen : offered ? '' : declared[0] ?? '';
+        } else {
+          if (declared.length && !list) {
+            list = el('datalist', { id: `${rootEl.id}-event-types` });
+            type.setAttribute('list', list.id);
+            form.append(list);
+          }
+          list?.replaceChildren(...declared.map(name => el('option', { value: name })));
+          if (removed) type.value = '';
+          else if (!offered && !chosen) type.value = declared[0] ?? '';
+        }
+        if (removed) status.textContent = 'The chosen event type is no longer declared';
+      }
+      node = next; names = declared; offered ||= declared.length > 0;
+      disabled = !names.length && !freeform;
+      type.disabled = payload.disabled = send.disabled = disabled;
+      if (disabled) status.textContent = undeclared;
+      else {
+        if (status.textContent === undeclared) status.textContent = '';
+        hostPending(options, dispatchKey('send', node), send);
+      }
+    }
+    return { drawer, follow };
+  }
+
   function renderHostActions(node) {
     if (typeof options.onSendEvent === 'function') {
-      const drawer = el('details', { class: 'send-event' });
-      drawer.append(el('summary', {}, 'Send Event'));
-      const form = el('form');
-      const names = (node.ioContract?.requests || []).map(r => r.name).filter(Boolean);
-      const freeform = options.allowFreeformEvents === true;
-      const type = el(freeform ? 'input' : 'select', { 'aria-label': 'Event type' });
-      if (!freeform) for (const name of new Set(names)) type.append(el('option', { value: name }, name));
-      if (freeform && names.length) {
-        const list = el('datalist', { id: `${rootEl.id}-event-types` });
-        for (const name of new Set(names)) list.append(el('option', { value: name }));
-        type.setAttribute('list', list.id);
-        type.value = names[0];
-        form.append(list);
-      }
-      const payload = el('textarea', { 'aria-label': 'Event payload' }, '{}');
-      const send = el('button', { type: 'submit' }, 'Send');
-      const status = el('div', { role: 'status' });
-      const disabled = !names.length && !freeform;
-      type.disabled = payload.disabled = send.disabled = disabled;
-      const key = dispatchKey('send', node);
-      if (!disabled) hostPending(options, key, send);
-      if (disabled) status.textContent = 'No inbound event contract declared';
-      form.addEventListener('submit', async e => {
-        e.preventDefault();
-        if (disabled || !type.value.trim() || (!freeform && !names.includes(type.value))) return;
-        let data;
-        try { data = JSON.parse(payload.value); }
-        catch { status.textContent = 'Event payload must be valid JSON'; return; }
-        await dispatchHost(options, key, send, async () => {
-          try {
-            await options.onSendEvent(node.address, type.value, data);
-            status.textContent = 'Event sent';
-          } catch { status.textContent = 'Send event failed'; }
-        });
-      });
-      form.append(type, payload, send, status);
-      drawer.append(form);
-      actionsEl.append(drawer);
+      const kept = state.kept.send ||= createSendEvent();
+      kept.follow(node);
+      actionsEl.append(kept.drawer);
     }
     if (typeof options.onJoinSession === 'function') for (const session of node.sessions) {
       const button = el('button', { type: 'button', title: `${session.model} · ${session.state} · ${session.tokPerMin ?? '—'} tok/m · ${session.startedAt}` }, `Join Session · ${session.id}`);
@@ -679,19 +723,30 @@ export function createPanel(rootEl, callbacks, options = {}) {
     render(model, selectedIds);
   }
 
-  // Drawing replaces every element of the panel. A reader of the same node keeps the
-  // patches they opened and the log filter they are typing in.
+  // Drawing replaces the elements of the panel. A reader of the same node keeps the patches they
+  // opened, the log filter they are typing in, their event draft and their memory query.
   function render(model, selectedIds) {
     const key = JSON.stringify([model?.scope, ...selectedIds]);
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
     const caret = filter && filter === body.getRootNode?.().activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
     const onEdge = logsEdge === body.getRootNode?.().activeElement;
+    // Kept elements are put back into new sections, which takes the focus from them.
+    const active = body.getRootNode?.().activeElement;
+    const held = [state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
+    const range = held && typeof active.selectionStart === 'number'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const scrolled = held ? active.scrollTop : 0;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
     draw(model, selectedIds, key);
     if (!same || tab !== state.tab || aside.hidden) return;
     for (const d of body.querySelectorAll('details[data-key]')) d.open = opened.has(d.dataset.key);
     if (onEdge) logsEdge.focus({ preventScroll: true });
+    if (held) {
+      active.focus({ preventScroll: true });
+      if (range) active.setSelectionRange(...range);
+      active.scrollTop = scrolled;
+    }
     if (caret) {
       const next = body.querySelector('.log-filter-input');
       next?.focus({ preventScroll: true });
@@ -700,8 +755,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
   }
 
   function draw(model, selectedIds, key) {
-    if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; }
-    state.generation++;
+    // Another selection or scope drops the draft and the query, also an answer still under way.
+    if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; state.generation++; state.kept = {}; }
     state.summary = null;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
