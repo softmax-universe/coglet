@@ -97,15 +97,25 @@ final class ConsoleCohortReader {
 
     /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
     func signIn() {
-        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = Self.cloudflared() else { return }
-        cohort.cloud = .signingIn
-        login = Task { [weak self] in
-            // It prints the token: nothing reads or keeps that output.
-            _ = await Self.offMain { Self.run(tool, ["access", "login", Self.cogora], seconds: 180, keepOutput: false) }
-            guard let self else { return }
-            self.login = nil
-            if self.cloud != nil { self.watchCloud() }
+        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = tool() else { return }
+        // It prints the token: nothing reads or keeps that output.
+        let process = Self.command(tool, ["access", "login", Self.cogora])
+        process.terminationHandler = { [weak self] ended in
+            Task { @MainActor in self?.loginEnded(ended) }
         }
+        do { try process.run() } catch { return }
+        login = process
+        cohort.cloud = .signingIn
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(180)) {
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    private func loginEnded(_ process: Process) {
+        // One that `stop()` ended says nothing about a sign-in that began since.
+        guard login === process else { return }
+        login = nil
+        if cloud != nil { watchCloud() }
     }
 
     // MARK: This Mac
