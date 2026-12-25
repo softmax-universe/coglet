@@ -211,6 +211,70 @@ function withCanvas(fn) {
 const ptr = (extra) => ({ pointerId: 1, button: 0, clientX: 0, clientY: 0, ...extra });
 
 // ---------------------------------------------------------------------------
+// Card text
+// ---------------------------------------------------------------------------
+
+const LONG = 'Install the tunnel helper to see your coglets, then restart the Runtime Host';
+const textSnapshot = () => normalizeSnapshot({
+  scope: 'text',
+  root: { id: 'r', label: 'Root', children: [
+    { id: 'long', label: `${LONG} title`, subtitle: `${LONG}\nsubtitle` },
+    { id: 'short', label: 'Bridge', subtitle: 'Connected' },
+    { id: 'group', label: 'Group', children: [{ id: 'inner', kind: 'group', label: 'Inner', children: [
+      { id: 'parts', kind: 'coglet', label: 'Parts', subtitle: `${LONG} compact`, children: [
+        { id: 'sub', label: `${LONG} part`, subtitle: `${LONG} part subtitle` },
+      ] },
+    ] }] },
+  ] },
+});
+const cardOf = (node) => ({
+  texts: node.children.flatMap(c => (c.tagName === 'text' ? [c] : c.tagName === 'g' && !c.dataset.nodeId ? c.children.filter(t => t.tagName === 'text') : [])),
+  tooltip: node.children.find(c => c.classList.contains('frame')).children.find(c => c.tagName === 'title')?.textContent,
+});
+
+test('long card text is cut with an ellipsis and kept whole in the card tooltip', withCanvas(({ canvas, nodeGroup }) => {
+  canvas.setModel(textSnapshot(), true);
+  const long = cardOf(nodeGroup('long'));
+  const [title, address, subtitle] = long.texts.map(t => t.textContent);
+  assert.match(title, /^Install .*…$/);
+  assert.match(subtitle, /^Install .*…$/);
+  assert.match(address, /^….*RuntimeHosttitle$/, 'a cut address keeps its end');
+  assert.ok(subtitle.length * 0.61 * 10.2 <= 248 - 24, subtitle);
+  assert.ok(long.tooltip.includes(`${LONG} title`) && long.tooltip.includes(`${LONG}\nsubtitle`));
+  assert.equal(nodeGroup('long').getAttribute('aria-label'), `${LONG} title, status unknown`);
+
+  const short = cardOf(nodeGroup('short'));
+  assert.deepEqual(short.texts.map(t => t.textContent), ['Bridge', 'Root.Bridge', 'Connected']);
+  assert.equal(short.tooltip, undefined);
+
+  const parts = cardOf(nodeGroup('parts'));
+  assert.ok(parts.texts.some(t => t.getAttribute('y') === '56' && t.textContent.endsWith('…')), 'compact text');
+  assert.ok(parts.tooltip.includes(`${LONG} compact`));
+
+  const sub = cardOf(nodeGroup('sub'));
+  assert.ok(sub.texts.every(t => t.textContent.endsWith('…')));
+  const height = Number(nodeGroup('sub').children[0].getAttribute('height'));
+  assert.ok(sub.texts.every(t => Number(t.getAttribute('y')) < height), 'inside the small card');
+  assert.ok(sub.tooltip.includes(`${LONG} part subtitle`));
+}));
+
+test('card text is cut by its measured width where the browser can measure', withCanvas(({ canvas, nodeGroup }) => {
+  // Every character 20 units wide: far more than the estimate.
+  FakeNode.prototype.getComputedTextLength = function () { return this.textContent.length * 20; };
+  FakeNode.prototype.getSubStringLength = function (_start, count) { return count * 20; };
+  try {
+    canvas.setModel(textSnapshot(), true);
+    const [, , subtitle] = cardOf(nodeGroup('short')).texts;
+    assert.equal(subtitle.textContent, 'Connected', '180 of 224 units');
+    const cut = cardOf(nodeGroup('long')).texts[2].textContent;
+    assert.equal(cut, `${LONG.slice(0, 10).trimEnd()}…`);
+  } finally {
+    delete FakeNode.prototype.getComputedTextLength;
+    delete FakeNode.prototype.getSubStringLength;
+  }
+}));
+
+// ---------------------------------------------------------------------------
 // Selection
 // ---------------------------------------------------------------------------
 
