@@ -179,10 +179,9 @@ impl<P: Policy> Group<P> {
             }
             let put_off = known.ours.as_ref().filter(|_| known.is_open());
             if let Some(ours) = put_off {
-                // Decided anew, as the rest may differ, but the pause does not begin again.
-                if known.body["kind"] == body["kind"] {
-                    since = ours.since;
-                }
+                // Decided anew, as the rest may differ, but the pause does not begin again,
+                // or a member that says it differently each time would wait for ever.
+                since = ours.since;
             } else if known.asks(&body) {
                 if let Some(result) = &known.answer {
                     answer(cx, &m.from, id, result);
@@ -224,9 +223,12 @@ impl<P: Policy> Group<P> {
         let request = job.and_then(|job| state.requests.get(&job));
         let ours = request.and_then(|request| {
             let given = request.handled.get(&read.kind).copied().unwrap_or(0);
+            // Later ones don't count, or two that are said again and again would push each
+            // other to the longer pause.
             let due = state.raised.values().filter(|r| {
                 let of = matches!(&r.source, Source::Below { job: of, .. } if *of == job);
-                of && r.is_open() && r.ours.is_some() && r.body["kind"] == body["kind"]
+                let earlier = r.ours.as_ref().is_some_and(|ours| ours.since <= since);
+                of && r.is_open() && earlier && r.body["kind"] == body["kind"]
             });
             let before = given + due.count();
             let (at, handling) = self.config.policy.handle(&read, before, since)?;
