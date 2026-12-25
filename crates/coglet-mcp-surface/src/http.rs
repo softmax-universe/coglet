@@ -1,0 +1,218 @@
+//! MCP Streamable HTTP: each message is a POST answered by JSON or an SSE
+//! stream. No redirects, so a bearer token never leaves its configured origin.
+use crate::rpc::{self, Error, Incoming, MAX_MESSAGE, Wire};
+use reqwest::blocking::Client;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
+
+/// Upper bound for one POST; callers give up earlier at their own deadline.
+const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+
+struct Reply {
+    session: Option<String>,
+    result: Option<Result<Value, Error>>,
+    changed: bool,
+}
+
+pub struct Server {
+    client: Client,
+    url: String,
+    bearer: Option<String>,
+    session: Option<String>,
+    next: u64,
+    changed: bool,
+    pending: Option<(u64, Receiver<Result<Reply, Error>>)>,
+}
+
+/// TLS, or plain text to this host only.
+fn allowed(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
+    url.username().is_empty()
+        && url.password().is_none()
+        && (url.scheme() == "https" || (url.scheme() == "http" && local))
+}
+
+fn exchange(
+    request: reqwest::blocking::RequestBuilder,
+    want: Option<u64>,
+) -> Result<Reply, Error> {
+    let broken = |e: &dyn std::fmt::Display| Error::Broken(e.to_string());
+    let response = request.send().map_err(|e| broken(&e.without_url()))?;
+    if !response.status().is_success() {
+        return Err(Error::Broken(format!("HTTP {}", response.status().as_u16())));
+    }
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
+    let mut reply = Reply {
+        session: header("mcp-session-id"),
+        result: None,
+        changed: false,
+    };
+    let Some(want) = want else {
+        return Ok(reply);
+    };
+    let stream = header("content-type").is_some_and(|t| t.starts_with("text/event-stream"));
+    let mut body = BufReader::new(response.take(MAX_MESSAGE as u64));
+    let mut accept = |reply: &mut Reply, text: &str| -> Result<(), Error> {
+        match rpc::classify(serde_json::from_str(text).map_err(|e| broken(&e))?) {
+            Incoming::Response(id, result) if id == Some(want) => reply.result = Some(result),
+            Incoming::ListChanged => reply.changed = true,
+            _ => {}
+        }
+        Ok(())
+    };
+    if stream {
+        let (mut line, mut data) = (String::new(), String::new());
+        while reply.result.is_none() {
+            line.clear();
+            if body.read_line(&mut line).map_err(|e| broken(&e))? == 0 {
+                break;
+            }
+            let text = line.trim_end_matches(['\r', '\n']);
+            if let Some(rest) = text.strip_prefix("data:") {
+                data.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+            } else if text.is_empty() && !data.is_empty() {
+                accept(&mut reply, &data)?;
+                data.clear();
+            }
+        }
+    } else {
+        let mut text = String::new();
+        body.read_to_string(&mut text).map_err(|e| broken(&e))?;
+        accept(&mut reply, &text)?;
+    }
+    Ok(reply)
+}
+
+impl Server {
+    pub fn connect(url: &str, bearer: Option<String>) -> Result<Self, Error> {
+        if !allowed(url) {
+            return Err(Error::Broken("URL must be https or loopback http".into()));
+        }
+        let client = coglet_common::http::direct_client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(REQUEST_LIMIT)
+            .build()
+            .map_err(|e| Error::Broken(e.to_string()))?;
+        Ok(Self {
+            client,
+            url: url.to_owned(),
+            bearer,
+            session: None,
+            next: 0,
+            changed: false,
+            pending: None,
+        })
+    }
+
+    fn post(&self, message: &Value, want: Option<u64>) -> Receiver<Result<Reply, Error>> {
+        let mut request = self
+            .client
+            .post(&self.url)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .json(message);
+        if let Some(bearer) = &self.bearer {
+            request = request.bearer_auth(bearer);
+        }
+        if let Some(session) = &self.session {
+            request = request.header("mcp-session-id", session);
+        }
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let _ = send.send(exchange(request, want));
+        });
+        receive
+    }
+
+    fn finish(
+        &mut self,
+        receive: &Receiver<Result<Reply, Error>>,
+        deadline: Instant,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Option<Result<Value, Error>>, Error> {
+        loop {
+            if stop() {
+                return Err(Error::Stopped);
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Expired);
+            }
+            match receive.recv_timeout(Duration::from_millis(20)) {
+                Ok(reply) => {
+                    let reply = reply?;
+                    self.session = reply.session.or(self.session.take());
+                    self.changed |= reply.changed;
+                    return Ok(reply.result);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(Error::Broken("HTTP request failed".into()));
+                }
+            }
+        }
+    }
+}
+
+impl Wire for Server {
+    fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
+        self.next += 1;
+        let message = rpc::request(self.next, method, params);
+        self.pending = Some((self.next, self.post(&message, Some(self.next))));
+        Ok(self.next)
+    }
+
+    fn wait(
+        &mut self,
+        id: u64,
+        deadline: Instant,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Value, Error> {
+        let Some((_, receive)) = self.pending.take().filter(|(pending, _)| *pending == id) else {
+            return Err(Error::Broken("no such request".into()));
+        };
+        self.finish(&receive, deadline, stop)?
+            .unwrap_or_else(|| Err(Error::Broken("stream ended without a response".into())))
+    }
+
+    fn notify(&mut self, method: &str, deadline: Instant) -> Result<(), Error> {
+        let receive = self.post(&json!({"jsonrpc": "2.0", "method": method}), None);
+        self.finish(&receive, deadline, &|| false).map(drop)
+    }
+
+    fn drain(&mut self) -> bool {
+        true
+    }
+
+    fn take_list_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_tls_or_loopback_urls() {
+        for ok in ["https://mcp.example.com/x", "http://127.0.0.1:9/x"] {
+            assert!(super::allowed(ok), "{ok}");
+        }
+        for bad in [
+            "http://mcp.example.com",
+            "https://u:p@example.com",
+            "file:///etc/passwd",
+            "nonsense",
+        ] {
+            assert!(!super::allowed(bad), "{bad}");
+        }
+    }
+}
