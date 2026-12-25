@@ -89,6 +89,38 @@ fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Re
     Ok(reply)
 }
 
+/// Hand each SSE event's data to `event` until it returns true or the stream
+/// ends. The `data:` lines of one event are joined with newlines.
+fn events(
+    mut body: impl BufRead,
+    mut event: impl FnMut(&str) -> Result<bool, Error>,
+) -> Result<(), Error> {
+    let (mut line, mut data) = (String::new(), None::<String>);
+    loop {
+        line.clear();
+        let read = body.read_line(&mut line);
+        if read.map_err(|e| Error::Broken(e.to_string()))? == 0 {
+            return Ok(());
+        }
+        let text = line.trim_end_matches(['\r', '\n']);
+        if let Some(rest) = text.strip_prefix("data:") {
+            let rest = rest.strip_prefix(' ').unwrap_or(rest);
+            match &mut data {
+                Some(data) => {
+                    data.push('\n');
+                    data.push_str(rest);
+                }
+                None => data = Some(rest.to_owned()),
+            }
+        } else if text.is_empty()
+            && let Some(data) = data.take().filter(|d| !d.is_empty())
+            && event(&data)?
+        {
+            return Ok(());
+        }
+    }
+}
+
 impl Server {
     pub fn connect(url: &str, bearer: Option<String>) -> Result<Self, Error> {
         if !allowed(url) {
