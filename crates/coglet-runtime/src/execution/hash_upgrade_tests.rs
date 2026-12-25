@@ -1,4 +1,4 @@
-use coglet_runtime::contract_profile::ContractProfileExt;
+use crate::ContractProfileExt;
 use crate::ContractProfileExt;
 use super::*;
 
