@@ -50,6 +50,10 @@ It is asked after every wake, and the answer is committed with the state as
 who may read the coglet sees the panel, so keep secrets out of it. The builders are
 in [`src/panel.rs`](src/panel.rs).
 
+A `Group` and an `Optimizer` have a panel already: members up, open requests, failures
+of the last hour, a table of all they look after, and the trial that runs. It says that
+something failed and not why, since a reason may quote a request.
+
 ## Raise what a coglet cannot deal with
 
 A coglet that gets stuck does not ask a person. It sends `exception.raised` to its

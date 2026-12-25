@@ -13,6 +13,7 @@
 //! it leaves one alone that somebody stopped.
 use crate::contract::{self, CONTRACT_PATH, Contract, Declared, EXCEPTION, Failure, Role};
 use crate::manage::Fault;
+use crate::panel::Panel;
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -23,6 +24,7 @@ mod guard;
 use guard::{GUARDED, find, guard, one_or_many};
 mod host;
 use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
+pub(crate) mod panel;
 mod raise;
 use raise::Raised;
 mod policy;
@@ -262,6 +264,10 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
     fn handle(&self, state: &mut State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
         self.take(state, input, cx);
         Ok(())
+    }
+
+    fn panel(&self, state: &State, now: u64) -> Option<Panel> {
+        Some(panel::show(Panel::new(), state, now))
     }
 }
 

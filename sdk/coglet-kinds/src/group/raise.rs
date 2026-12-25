@@ -61,7 +61,7 @@ impl Raised {
     fn is_about_a_request(&self) -> bool {
         matches!(self.source, Source::Below { job: Some(_), .. })
     }
-    fn is_open(&self) -> bool {
+    pub(super) fn is_open(&self) -> bool {
         self.answer.is_none()
     }
     /// Whether it asks the same. The rest may differ from one time to the next.

@@ -16,12 +16,15 @@ use crate::contract::{
 };
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
 use crate::group::{Status, Trouble, Wanted};
+use crate::panel::Panel;
 use crate::step::{Coglet, Cx, Input, Message, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
+
+mod panel;
 
 pub const CONFIG_PATH: &str = "/code/optimizer.json";
 /// The member every request can go to.
@@ -387,6 +390,10 @@ impl<P: Promotion + DeserializeOwned> Coglet for Optimizer<P> {
         self.review(state, cx)?;
         self.group(state).refresh(&mut state.group, cx);
         Ok(())
+    }
+
+    fn panel(&self, state: &State, now: u64) -> Option<Panel> {
+        Some(panel::show(state, now))
     }
 }
 

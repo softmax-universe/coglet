@@ -641,3 +641,55 @@ fn two_questions_that_are_said_again_keep_their_pauses() {
     assert_eq!(lane.beat(600 * SECOND), []);
     assert_eq!(lane.beat(SECOND), again("/a", "e2"));
 }
+
+/// The panel, and the value and level of the number with this name in it.
+fn shown(lane: &Lane, name: &str) -> (Value, Value) {
+    let panel = lane.group.panel(&lane.state, lane.now).unwrap();
+    let panel = serde_json::to_value(panel).unwrap();
+    let items = panel["sections"][0]["items"].as_array().unwrap();
+    let item = items.iter().find(|i| i["name"] == name).unwrap();
+    (item["value"].clone(), item["level"].clone())
+}
+
+#[test]
+fn the_panel_shows_who_is_up_and_what_waits() {
+    let mut lane = Lane::new(json!({"policy": {"failures": 0, "replacements": 0}}));
+    let rows = |lane: &Lane| {
+        let panel = lane.group.panel(&lane.state, lane.now).unwrap();
+        let panel = serde_json::to_value(panel).unwrap();
+        // Whoever sees it may not be allowed to see why something failed.
+        assert!(!panel.to_string().contains("trap"), "{panel}");
+        panel["sections"][1]["rows"].clone()
+    };
+    lane.job("x");
+    assert_eq!(shown(&lane, "up"), (json!(2), json!("ok")));
+    assert_eq!(shown(&lane, "open").0, 1);
+    let all_well = json!([
+        ["a", "up", 1, 0, 0],
+        ["b", "up", 0, 0, 0],
+        ["/desk", "up", null, 0, 0]
+    ]);
+    assert_eq!(rows(&lane), all_well);
+
+    lane.fail("a", 1);
+    lane.fail("desk", 2);
+    assert_eq!(shown(&lane, "up"), (json!(1), json!("bad")));
+    assert_eq!(shown(&lane, "raised").0, 2);
+    assert_eq!(shown(&lane, "failures").0, 2);
+    // The job went to the other member.
+    let two_down = json!([
+        ["a", "given up", 0, 1, 0],
+        ["b", "up", 1, 0, 0],
+        ["/desk", "given up", null, 1, 0]
+    ]);
+    assert_eq!(rows(&lane), two_down);
+    lane.now += 3601 * SECOND;
+    assert_eq!(shown(&lane, "failures").0, 0);
+}
+
+#[test]
+fn the_panel_warns_of_a_member_that_is_not_up_yet() {
+    let mut lane = Lane::new(json!({}));
+    lane.state.members.get_mut("a").unwrap().status = Status::Starting;
+    assert_eq!(shown(&lane, "up"), (json!(1), json!("warn")));
+}
