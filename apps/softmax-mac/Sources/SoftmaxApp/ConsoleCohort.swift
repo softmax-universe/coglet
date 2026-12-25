@@ -281,8 +281,9 @@ extension ConsoleCohort {
         case .noTool: "Install cloudflared to see your coglets on Cogora"
         case .signedOut: "Sign in to see your coglets on Cogora"
         case .signingIn: "Finish signing in, in your browser"
-        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora" : "Can't read Cogora now. This is what was there last"
-        case .loaded: "\(running) of \(cloudCoglets.count) running" + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
+        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora"
+            : "Can't read Cogora now. This is what was there last" + (cloudHasMore ? ". \(shown)" : "")
+        case .loaded: counted + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
         }
         let status = switch cloud {
         case .loaded: "healthy"
