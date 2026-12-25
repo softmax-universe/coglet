@@ -440,6 +440,7 @@ class ReleasePolicyTests(unittest.TestCase):
             tagged = git('rev-parse', 'HEAD')
             git('tag', 'softmax-mac-v0.0.1-rc2')
             git('tag', 'v1.0.0')
+            git('tag', 'softmax-mac-v0.0.1')
             git('commit', '-q', '--allow-empty', '-m', 'two')
             main = git('rev-parse', 'HEAD')
             git('checkout', '-q', '-b', 'side')
@@ -453,9 +454,11 @@ class ReleasePolicyTests(unittest.TestCase):
 
             self.assertEqual(check()[:2], (0, f'commit={tagged}\n'))
             self.assertEqual(check(actor='github-actions[bot]')[0], 0)  # the cut
+            self.assertEqual(check(tag='softmax-mac-v0.0.1')[0], 0)
             for refused, reason in (({'tag': 'v1.0.0'}, 'expected softmax-mac-v'),
                                     ({'tag': 'softmax-mac-v0.0.1-rc4'}, 'no such tag'),
                                     ({'tag': 'softmax-mac-v0.0.1-rc3'}, 'not on main'),
+                                    ({'tag': 'softmax-mac-v0.0.1', 'actor': 'github-actions[bot]'}, 'only a person'),
                                     ({'actor': 'app[bot]'}, 'only release with cut_rc')):
                 with self.subTest(refused):
                     code, out, err = check(**refused)

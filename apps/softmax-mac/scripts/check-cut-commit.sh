@@ -13,13 +13,13 @@ released=$(git tag --list 'softmax-mac-v*' --contains "$commit" | tr '\n' ' ')
 [[ -z "$released" ]] || refuse "already released in $released"
 # GitHub denies the workflow token a ref whose workflow files differ from main's.
 git diff --quiet "$commit" "$main" -- .github/workflows ||
-  refuse "workflow files changed on main since. Choose a newer commit, or have a person push the tag and start its release."
+  refuse "workflow files changed on main since. Choose a newer commit."
 # A release installs itself on every Mac that follows the preview feed, so an app or bot may
 # cut one a day. Releases that failed count too.
 if [[ "${ACTOR:?}" == *'[bot]' ]]; then
   since=$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400)))')
   recent=$(gh api "repos/$repo/actions/workflows/softmax-mac-release.yml/runs?created=%3E%3D$since&per_page=100" --paginate \
-    --jq '.workflow_runs[] | select(.display_title | startswith("Release softmax-mac-v")) | .display_title' | tr '\n' ' ')
+    --jq '.workflow_runs[] | select((.display_title | startswith("Release softmax-mac-v")) or (.head_branch // "" | startswith("softmax-mac-v"))) | "\(.display_title) (\(.head_branch))"' | tr '\n' ' ')
   [[ -z "${recent// }" ]] || refuse "$ACTOR may cut one release in 24 hours, and there was $recent"
 fi
 # A run that skipped its Mac jobs proves nothing about the app.
