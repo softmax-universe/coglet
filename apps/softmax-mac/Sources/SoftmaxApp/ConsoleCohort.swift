@@ -185,7 +185,8 @@ extension ConsoleCohort {
         }
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
                  "status": hub == nil ? "unknown" : "healthy",
-                 "subtitle": hub == nil ? "Softmax's hub isn't answering" : "connected to the hub, and other coglet programs",
+                 "subtitle": hub != nil ? "connected to the hub, and other coglet programs"
+                    : macRead ? "Softmax's hub isn't answering" : "Reading this Mac…",
                  "children": children], edges)
     }
 
