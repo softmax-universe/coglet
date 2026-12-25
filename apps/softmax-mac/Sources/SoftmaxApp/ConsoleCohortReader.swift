@@ -17,6 +17,8 @@ final class ConsoleCohortReader {
     private var cloud: Task<Void, Never>?
     /// The running `cloudflared access login`, if a sign-in is under way.
     private var login: Process?
+    /// Counts the sign-ins, to tell the end of an old one from the end of the running one.
+    private var attempt = 0
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
     private let toolPath: String?
