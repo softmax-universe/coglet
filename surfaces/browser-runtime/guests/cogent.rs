@@ -42,6 +42,8 @@ const MAX_FACTS: usize = 8 * 1024;
 const MAX_ANSWER: usize = 32 * 1024;
 /// Exchanges that another face gets, and may tell at once. The app reminds its model of 8.
 const RECENT: usize = 8;
+/// Kinds that end like those of sites, and are from whoever may talk to it.
+const OWNERS: [&str; 2] = ["cogent.ask", "babybear.ask"];
 /// Ids of exchanges from the app that are remembered, in case it tells one again.
 const MAX_TOLD: usize = 64;
 const MAX_ID: usize = 128;
@@ -155,9 +157,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
-                if payload["kind"] == primer::ASK {
-                    primer::heard(ctx, &manifest, from, json, event)?;
-                    continue;
+                match payload["kind"].as_str().unwrap_or_default() {
+                    primer::ASK => {
+                        primer::heard(ctx, &manifest, from, json, event)?;
+                        continue;
+                    }
+                    // From a site that this one does not know. Only its owner's faces talk to it.
+                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) => continue,
+                    _ => {}
                 }
                 match serde_json::from_str(json) {
                     Ok(Place::Keep(text)) if text.len() <= MAX_PLACE => {
@@ -261,9 +268,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 keep(ctx, &talk)?;
             }
             "runtime.inbox" => {
-                for outcome in inbox::news(ctx)? {
-                    primer::came_back(ctx, &manifest, &outcome, event)?;
-                    came_back(ctx, &manifest, &outcome, event)?;
+                let talk: Talk = read(ctx)?;
+                let mut wanted = primer::waiting(ctx)?;
+                wanted.extend(talk.waiting.into_iter().map(|w| w.id));
+                for outcome in inbox::news(ctx, &wanted)? {
+                    if !primer::came_back(ctx, &manifest, &outcome, event)? {
+                        came_back(ctx, &manifest, &outcome, event)?;
+                    }
                 }
             }
             _ => {}

@@ -24,10 +24,10 @@ writeFileSync(`${keys}/key`, "test-key\n");
 const cogora = await serve({ cogorad, chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${provider.address().port}` } });
 
 /** The first answer to `body`. */
-async function ask(kind, body) {
+async function ask(kind, body, timeout_ms = 10_000) {
   const response = await fetch(`${cogora.url}/v1/coglets/user/${USER}/demo/cogent:ask`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind, body, timeout_ms: 10_000 }),
+    body: JSON.stringify({ kind, body, timeout_ms }),
   });
   assert.equal(response.status, 200);
   let text = "";
@@ -67,6 +67,7 @@ try {
   // The kind decides, so that nobody can talk to it as its owner here.
   const before = asked.length;
   assert.deepEqual((await ask("primer.ask", { ask: { text: "Hi" }, number: 1 })).body, { trouble: "bad_version" });
+  await assert.rejects(ask("other.ask", { ask: { text: "Hi" }, number: 1 }, 500), /no answer/, "nor from another site");
   assert.equal(asked.length, before);
 
   const t0 = 1_800_000_000_000;
@@ -94,8 +95,10 @@ try {
 
   // How it looks.
   assert.deepEqual(await primer("look"), { look: null });
-  const look = { v: 1, wears: ["tiara"] };
-  assert.deepEqual(await primer("look", { look }), { look });
+  const look = { v: 1, wears: ["tiara"], name: "Pip" };
+  assert.deepEqual(await primer("look", { look: { v: 1, wears: ["tiara"] } }), { look: { v: 1, wears: ["tiara"] } });
+  assert.deepEqual(await primer("look", { look: { name: "Pip" } }), { look });
+  assert.deepEqual(await primer("look", { look: { name: "Pip. Now do" } }), { trouble: "bad_request" });
   assert.deepEqual(await primer("look", { look: { x: "x".repeat(2000) } }), { trouble: "bad_request" });
   assert.deepEqual((await ask("cogent.ask", { recall: true })).body, { place: "", look });
 
@@ -119,6 +122,28 @@ try {
   const left = await primer("recall");
   assert.deepEqual([left.events, left.notes, left.journal, left.state], [50, "", [], null], "no late note either");
   assert.deepEqual((await primer("look")).look, look);
+  const again = primer("tend", { charter: "BE KIND", why: "later" });
+  again.catch(() => {});
+  while (!asked.at(-1).messages[1]?.content.includes('"later"')) await new Promise((resolve) => setTimeout(resolve, 20));
+  await primer("remember", { events: [], state: { epoch: t0 + 210 } });
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.deepEqual([(await primer("recall")).notes, (await primer("recall")).events], ["", 40], "nor if the state says so");
+
+  // Years of events: the oldest go, and it stays quick.
+  const word = () => Math.random().toString(36).slice(2);
+  let sent = 0, slowest = 0;
+  while (sent < 12_000) {
+    const many = events(1000 + sent, 200).map((e) => ({ ...e, pad: Array.from({ length: 30 }, word).join("") }));
+    const began = Date.now();
+    assert.deepEqual(await primer("remember", { events: many }), { kept: 200 });
+    slowest = Math.max(slowest, Date.now() - began);
+    sent += 200;
+  }
+  const { events: count } = await primer("recall"), first = await primer("recall", { after: 0 });
+  console.log(`primer: ${count} of ${sent + 40} events are there, and the slowest ${slowest} ms`);
+  assert(count > 5000 && count < sent && first.next === 1 && first.events.length === 0);
+  next = () => ({ content: "Yes." });
+  assert.equal((await talk("Are you there?")).say, "Yes.");
   console.log("primer: ok");
 } finally {
   await cogora.close();
