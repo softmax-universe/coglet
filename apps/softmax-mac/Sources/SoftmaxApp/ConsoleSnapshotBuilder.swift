@@ -170,10 +170,11 @@ enum ConsoleSnapshotBuilder {
 
             let shortLabel = shortCogletName(baseId)
             let ownedActions = actions.filter { $0.owner == coglet.id }
-            let events: [[String: Any]] = ownedActions.suffix(20).reversed().enumerated().map { idx, act in
+            let events: [[String: Any]] = ownedActions.suffix(20).reversed().map { act in
                 [
                     "ts": "epoch \(act.epoch)",
-                    "ageMin": Double(idx),
+                    // Actions carry no observation time, so no age is claimed; array order is newest first.
+                    "ageMin": 0.0,
                     "kind": "signal",
                     "type": act.capability,
                     "source": "Softmax.Runtime.\(shortLabel)",
