@@ -37,14 +37,14 @@ fn allowed(url: &str) -> bool {
         && (url.scheme() == "https" || (url.scheme() == "http" && local))
 }
 
-fn exchange(
-    request: reqwest::blocking::RequestBuilder,
-    want: Option<u64>,
-) -> Result<Reply, Error> {
+fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Result<Reply, Error> {
     let broken = |e: &dyn std::fmt::Display| Error::Broken(e.to_string());
     let response = request.send().map_err(|e| broken(&e.without_url()))?;
     if !response.status().is_success() {
-        return Err(Error::Broken(format!("HTTP {}", response.status().as_u16())));
+        return Err(Error::Broken(format!(
+            "HTTP {}",
+            response.status().as_u16()
+        )));
     }
     let header = |name: &str| {
         response

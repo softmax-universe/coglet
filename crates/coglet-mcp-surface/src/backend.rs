@@ -4,8 +4,8 @@ use crate::approval::{Approver, Denied, Tty};
 use crate::config::{self, Config, Effect, Server, Transport};
 use crate::schema;
 use crate::worker::{Conn, Job, MAX_JSON, Shared, View, Worker, lock, pinned};
-use coglet_surface_rust::backend::{ActionRequest, Backend, ReadSnapshot, Sink};
 use coglet_surface_rust::ApiError;
+use coglet_surface_rust::backend::{ActionRequest, Backend, ReadSnapshot, Sink};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -145,7 +145,12 @@ impl McpBackend {
         schema::validate(&arguments, &found.schema).map_err(ApiError::invalid)?;
         Ok(Call {
             key,
-            job: (effect, tool.to_owned(), arguments, text("summary").to_owned()),
+            job: (
+                effect,
+                tool.to_owned(),
+                arguments,
+                text("summary").to_owned(),
+            ),
         })
     }
 

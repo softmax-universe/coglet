@@ -151,8 +151,8 @@ fn name(s: &str, max: usize) -> bool {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let config: Self = serde_json::from_slice(&read_private(path)?)
-            .map_err(|e| format!("config: {e}"))?;
+        let config: Self =
+            serde_json::from_slice(&read_private(path)?).map_err(|e| format!("config: {e}"))?;
         config.validate()?;
         Ok(config)
     }
@@ -175,9 +175,10 @@ impl Config {
                 return Err("config: invalid accounts".into());
             }
             let stdio = matches!(s.transport, Transport::LocalStdio { .. });
-            if s.accounts.iter().any(|a| {
-                (stdio && a.bearer_file.is_some()) || (!stdio && !a.secret_env.is_empty())
-            }) {
+            if s.accounts
+                .iter()
+                .any(|a| (stdio && a.bearer_file.is_some()) || (!stdio && !a.secret_env.is_empty()))
+            {
                 return Err("config: account secret does not fit the transport".into());
             }
         }

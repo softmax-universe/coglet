@@ -45,11 +45,8 @@ mod run {
         } else {
             McpBackend::new(servers)?
         };
-        let mut surface = Surface::open(
-            config,
-            &PathBuf::from(value("--state")?),
-            backend.clone(),
-        )?;
+        let mut surface =
+            Surface::open(config, &PathBuf::from(value("--state")?), backend.clone())?;
         if reset {
             surface.reset_kill()?;
         }

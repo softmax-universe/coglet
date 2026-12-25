@@ -62,9 +62,7 @@ fn private(path: &Path, bytes: &[u8]) {
 
 fn pins(path: &Path) {
     let digest = schema::digest(&json!({"type":"object"}));
-    let pin = |tool: &str, digest: &str, effect: &str, approval: &str| {
-        json!({"server":"fake","tool":tool,"schema_sha256":digest,"effect":effect,"approval":approval})
-    };
+    let pin = |tool: &str, digest: &str, effect: &str, approval: &str| json!({"server":"fake","tool":tool,"schema_sha256":digest,"effect":effect,"approval":approval});
     let manifest = json!({"pins":[
         pin("echo", &digest, "read", "none"),
         pin("post", &digest, "write", "person"),
@@ -104,10 +102,12 @@ impl Env {
             json!({"id":id,"label":format!("account {id}"),
                 "secret_env":{"TOKEN": self.path(&format!("token-{id}"))}})
         };
-        serde_json::from_value(json!({"servers":[{"server":"fake","pins":self.path("pins.json"),
+        serde_json::from_value(
+            json!({"servers":[{"server":"fake","pins":self.path("pins.json"),
             "transport":{"kind":"local_stdio","command":sh,"sha256":sha256,
                 "args":[self.path("server.sh")],"env":{"LOG":self.path("log")}},
-            "accounts":[account("a"), account("b")]}]}))
+            "accounts":[account("a"), account("b")]}]}),
+        )
         .unwrap()
     }
     fn state(&self) -> Value {
@@ -125,7 +125,8 @@ fn id(n: usize) -> String {
 }
 
 fn call(n: usize, op: &str, tool: &str, account: Option<&str>, text: &str) -> Value {
-    let mut args = json!({"server":"fake","tool":tool,"args_json":json!({"text":text}).to_string()});
+    let mut args =
+        json!({"server":"fake","tool":tool,"args_json":json!({"text":text}).to_string()});
     if let Some(account) = account {
         args["account"] = json!(account);
     }
@@ -266,9 +267,13 @@ fn pinned_reads_run_and_everything_else_fails_closed() {
         call(6, "mcp.write_call", "post", Some("a"), "x"),
     ];
     let backend = McpBackend::new(env.config()).unwrap();
-    let state = drive(&env, backend, &actions, |_| {}, |s| {
-        (1..=6).all(|n| finished(s, n)) && changed_event(s).is_some()
-    });
+    let state = drive(
+        &env,
+        backend,
+        &actions,
+        |_| {},
+        |s| (1..=6).all(|n| finished(s, n)) && changed_event(s).is_some(),
+    );
 
     let read = &state["dispatches"][id(1)]["outcome"];
     assert_eq!(read["status"], "succeeded", "{read:#}");
@@ -323,11 +328,18 @@ fn each_write_needs_its_own_approval_of_the_exact_invocation() {
     let recorder = Recorder::default();
     let seen = recorder.0.clone();
     let backend = McpBackend::with_approver(env.config(), Box::new(recorder)).unwrap();
-    let state = drive(&env, backend, &actions, |_| {}, |s| {
-        (1..=2).all(|n| finished(s, n))
-    });
+    let state = drive(
+        &env,
+        backend,
+        &actions,
+        |_| {},
+        |s| (1..=2).all(|n| finished(s, n)),
+    );
     let status = |n| state["dispatches"][id(n)]["outcome"]["status"].clone();
-    assert_eq!((status(1), status(2)), (json!("succeeded"), json!("failed")));
+    assert_eq!(
+        (status(1), status(2)),
+        (json!("succeeded"), json!("failed"))
+    );
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "approval is never remembered");
     assert_eq!(
@@ -402,14 +414,9 @@ fn http_server() -> String {
             let result = |r: Value| json!({"jsonrpc":"2.0","id":message["id"],"result":r});
             let (status, kind, reply) = match message["method"].as_str().unwrap() {
                 _ if !authorized => ("401 Unauthorized", "text/plain", String::new()),
-                "initialize" => (
-                    "200 OK",
-                    "application/json",
-                    result(json!({})).to_string(),
-                ),
+                "initialize" => ("200 OK", "application/json", result(json!({})).to_string()),
                 "tools/list" => {
-                    let tools =
-                        json!({"tools":[{"name":"echo","inputSchema":{"type":"object"}}]});
+                    let tools = json!({"tools":[{"name":"echo","inputSchema":{"type":"object"}}]});
                     let data = format!("event: message\ndata: {}\n\n", result(tools));
                     ("200 OK", "text/event-stream", data)
                 }

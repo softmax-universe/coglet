@@ -16,7 +16,13 @@ pub(super) struct Pending {
 
 impl Surface {
     /// Commit a backend result; one that violates the output schema fails the action.
-    fn succeed(&mut self, now: u64, id: &str, value: Json, out: &mut Vec<Json>) -> Result<(), String> {
+    fn succeed(
+        &mut self,
+        now: u64,
+        id: &str,
+        value: Json,
+        out: &mut Vec<Json>,
+    ) -> Result<(), String> {
         let Some(op) = self.pending.get(id).map(|p| p.op.clone()) else {
             return Ok(());
         };

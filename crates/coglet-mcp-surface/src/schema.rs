@@ -73,8 +73,8 @@ pub fn check(schema: &Value, depth: usize) -> Result<(), String> {
     }
     for (key, rule) in object {
         let ok = match key.as_str() {
-            "$schema" | "$comment" | "title" | "description" | "default" | "examples" | "format"
-            | "enum" | "const" => true,
+            "$schema" | "$comment" | "title" | "description" | "default" | "examples"
+            | "format" | "enum" | "const" => true,
             "type" => match rule {
                 Value::String(s) => is_type(&Value::Null, s).is_ok(),
                 Value::Array(a) => a
@@ -156,7 +156,12 @@ pub fn validate(value: &Value, schema: &Value) -> Result<(), String> {
         return Err("number out of bounds".into());
     }
     if let Some(object) = value.as_object() {
-        for key in s.get("required").and_then(Value::as_array).into_iter().flatten() {
+        for key in s
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             if !object.contains_key(key.as_str().unwrap_or_default()) {
                 return Err(format!("missing property {key}"));
             }

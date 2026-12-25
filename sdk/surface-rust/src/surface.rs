@@ -31,11 +31,11 @@ use std::sync::{Arc, Mutex};
 mod advertise;
 mod kill;
 mod pending;
-use pending::Pending;
 pub use advertise::Advertisement;
 use advertise::advertise;
 use kill::KillInner;
 pub use kill::KillSwitch;
+use pending::Pending;
 
 const MAX_REASON_BYTES: usize = 1024;
 
