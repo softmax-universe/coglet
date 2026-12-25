@@ -25,6 +25,8 @@ import CogletTypes
     private var runtimeGeneration: UInt64?
     private var providerGeneration: String?
     private var consumed = false
+    /// Provider route of the last start refused for its credential, never the secret.
+    private var rejectedRoute: String?
     private var pump: Task<Void, Never>?
     private var authentication: LAContext?
     private enum Input { case media(RealtimeNativeCommand), observation(SpeechSessionEvent) }
@@ -50,7 +52,7 @@ import CogletTypes
         directory.allowsMultipleSelection = false
         directory.message = "Select the independently provisioned browser-work runtime directory. Existing histories are never reset."
         guard directory.runModal() == .OK, let consumer = directory.url else { return }
-        let current = UUID(); epoch = current; busy = true
+        let current = UUID(); epoch = current; busy = true; rejectedRoute = nil
         Task { [weak self] in
             guard let self else { return }
             defer { if epoch == current { busy = false; authentication = nil } }
@@ -80,12 +82,14 @@ import CogletTypes
         let lease = try shell.browserService.authenticatedRuntimeLease()
         await shell.runtime.stop()
         guard epoch == expected, selected, lease.isCurrent, !shell.runtime.isTerminating else { throw HubError.unavailable }
-        await shell.runtime.startInstalledBrowser(configURL: config, browserDirectory: consumer, receiverConfigURL: receiverConfig,
-            bootstrap: .init(provider: token.route == .openaiRealtime ? "openai" : "gemini",
+        let route = token.route == .openaiRealtime ? "openai" : "gemini"
+        let result = await shell.runtime.startInstalledBrowser(configURL: config, browserDirectory: consumer, receiverConfigURL: receiverConfig,
+            bootstrap: .init(provider: route,
                              token: token.token, model: token.model, session: id)) { [self] mailbox in
                 guard epoch == expected, selected, lease.isCurrent, !Task.isCancelled else { throw HubError.unavailable }
                 try browser.attach(mailbox: mailbox, adapter: shell.browserService.adapter, authenticated: lease)
             }
+        startFinished(result, route: route, epoch: expected)
         guard epoch == expected, selected, lease.isCurrent, shell.runtime.state == .running else {
             if epoch == expected { browser.detach() }; throw HubError.unavailable
         }
@@ -94,6 +98,16 @@ import CogletTypes
         pump = Task { [weak self] in await self?.run(epoch: expected) }
         return RealtimeNativeMediaLease(current: { [weak self] in self?.epoch == expected },
             send: { [weak self] in self?.enqueue($0) }, fence: { [weak self] in self?.retire() })
+    }
+
+    func startFinished(_ result: RuntimeBrowserStartResult, route: String, epoch expected: UUID) {
+        // The child's exit may already have retired this selection; never overwrite a newer one.
+        guard result == .credentialRejected, epoch == expected || (!selected && !busy) else { return }
+        rejectedRoute = route; status = retiredStatus
+    }
+    private var retiredStatus: String {
+        guard let rejectedRoute else { return "Off — original browser session retired; explicit selection required" }
+        return "Off — credential_rejected: the \(rejectedRoute) provider refused the session credential; explicit selection required"
     }
 
     func enqueue(_ command: RealtimeNativeCommand) {
@@ -170,7 +184,7 @@ import CogletTypes
         browser.detach() // synchronously retire mailbox and reap original child
         pump?.cancel(); pump = nil; execution = []; disclosure = []; selected = false
         authentication?.invalidate(); authentication = nil
-        status = "Off — original browser session retired; explicit selection required"
+        status = retiredStatus
     }
     func retire() {
         epoch = UUID(); busy = false; fifo.retire(); fence()
@@ -179,7 +193,7 @@ import CogletTypes
     func disable() { retire(); session.clearNativeMedia() }
 }
 
-private struct BrowserPreviewTokens: RealtimeTokenSource {
+struct BrowserPreviewTokens: RealtimeTokenSource {
     func mint(route: VoiceRoute) async throws -> EphemeralRealtimeToken { throw HubError.unavailable }
 }
 

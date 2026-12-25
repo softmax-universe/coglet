@@ -356,6 +356,10 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
   This delta retains native symbol/material placeholders; `Design/` assets and
   `docs/cogent-design/softmax-app.md` are the design of record and win over these placeholders.
 
+If the provider refuses the installed session's WebSocket upgrade with 401 or 403, the host writes a
+`credential_rejected` startup record and the browser-work status names the provider route. This reports
+a failed start. It is not an idle health probe.
+
 ## Browser bridge (S4a native half)
 
 `BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the

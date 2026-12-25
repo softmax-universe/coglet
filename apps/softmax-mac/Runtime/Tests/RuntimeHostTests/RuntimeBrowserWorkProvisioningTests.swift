@@ -139,6 +139,23 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
         })
         XCTAssertFalse(try XCTUnwrap(original).isAlive)
     }
+    func testRejectedCredentialRecordSurvivesImmediateHostExit() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selection = try installedSelection(root)
+        var original: RuntimeHelperProcess?
+        XCTAssertThrowsError(try RuntimeInstalledBrowserProcess(selection: selection,
+            bootstrap: .init(provider: "openai", token: "fixture", model: "m", session: "s")) { input, output, control, surface, admin in
+            let child = try RuntimeHelperProcess.spawn(executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "read bootstrap; printf '{\"stage\":\"credential_rejected\"}\\n'; exit 1"],
+                root: root, log: root.appendingPathComponent("child.log"), lockFD: nil,
+                stdoutPipeWriteFD: output.child, stdinFD: input.child, browserControl: control,
+                browserSurface: surface, browserAdministrator: admin, onExit: { _ in })
+            original = child; return child
+        }) { XCTAssertTrue($0 is RuntimeBrowserCredentialRejected, "\($0)") }
+        XCTAssertFalse(try XCTUnwrap(original).isAlive)
+    }
     func testExplicitV2FaceCompositionDoesNotGrantConsumerOperations() throws {
         let p = try RuntimeSurfaceProvision(configuration: bytes(configuration(face: true)))
         XCTAssertNotNil(p.faceWork?.browser); XCTAssertNotNil(p.browserWork)
