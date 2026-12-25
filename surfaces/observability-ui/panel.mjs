@@ -26,7 +26,7 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 
-function button(attrs, text, onClick) {
+function buttonEl(attrs, text, onClick) {
   const b = el('button', { type: 'button', ...attrs }, text);
   b.addEventListener('click', onClick);
   return b;
@@ -343,7 +343,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   const header = el('div', { class: 'sp-header' });
   const eyebrow = el('div', { class: 'sp-eyebrow' });
   const addrEl = el('span', { class: 'sp-address' });
-  const closeBtn = button({ class: 'sp-close', 'aria-label': 'Close details panel' }, '×', () => callbacks.onClearSelection());
+  const closeBtn = buttonEl({ class: 'sp-close', 'aria-label': 'Close details panel' }, '×', () => callbacks.onClearSelection());
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
   const roleEl = el('p', { class: 'sp-role' });
@@ -356,11 +356,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
-  const modeBtns = ['sparklines', 'graph'].map(m => button({ 'data-mview': m, class: m === 'sparklines' ? 'active' : '' },
+  const modeBtns = ['sparklines', 'graph'].map(m => buttonEl({ 'data-mview': m, class: m === 'sparklines' ? 'active' : '' },
     m === 'sparklines' ? 'Sparklines' : 'Graph', () => { state.metricMode = m; syncToolbar(); rerender(); }));
   modeGroup.append(...modeBtns);
   const rangeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Time range' });
-  const rangeBtns = TIME_RANGES.map(r => button({ 'data-range': r, class: r === state.timeRange ? 'active' : '' },
+  const rangeBtns = TIME_RANGES.map(r => buttonEl({ 'data-range': r, class: r === state.timeRange ? 'active' : '' },
     r, () => { state.timeRange = r; syncToolbar(); rerender(); }));
   rangeGroup.append(...rangeBtns);
   toolbar.append(modeGroup, rangeGroup);
@@ -459,7 +459,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const { shown, total } = failedBelow(model, node.id);
     if (!total) return null;
     const sec = listSection(`Failed inside (${total})`, shown.map((f) => {
-      const open = button({ class: 'peer-open', title: 'Select this node and bring it into view' }, undefined, () => callbacks.onFocusAndSelect(f.id));
+      const open = buttonEl({ class: 'peer-open', title: 'Select this node and bring it into view' }, undefined, () => callbacks.onFocusAndSelect(f.id));
       open.append(el('span', {}, f.address));
       if (f.reason) open.append(el('br'), el('span', { class: 'ev-payload' }, f.reason));
       return [open];
@@ -499,7 +499,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const panel = el('div', { class: 'graph-panel' });
     const tabs = el('div', { class: 'graph-series-tabs' });
     for (const m of telemetry.metrics) {
-      tabs.append(button({ class: m.key === active.key ? 'active' : '' }, m.shortLabel, () => { state.selectedMetricKey = m.key; rerender(); }));
+      tabs.append(buttonEl({ class: m.key === active.key ? 'active' : '' }, m.shortLabel, () => { state.selectedMetricKey = m.key; rerender(); }));
     }
     const pts = active.windows[state.timeRange] || [];
     const nums = pts.map(p => p.v).filter(v => v !== null);
@@ -549,7 +549,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
     for (const [k, lbl] of filters) {
-      pills.append(button({ class: state.eventFilter === k ? 'active' : '' }, lbl, () => { state.eventFilter = k; rerender(); }));
+      pills.append(buttonEl({ class: state.eventFilter === k ? 'active' : '' }, lbl, () => { state.eventFilter = k; rerender(); }));
     }
     const rangeMaxMin = RANGE_MINUTES[state.timeRange] ?? 60;
     const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
@@ -842,10 +842,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const now = n.subtitle || '';
       stateEl.textContent = now === descEl.textContent || now === role ? '' : now;
       stateEl.hidden = !stateEl.textContent;
-      actionsEl.append(button({}, 'Zoom Inside ↗', () => callbacks.onZoomToNode(n.id)));
+      actionsEl.append(buttonEl({}, 'Zoom Inside ↗', () => callbacks.onZoomToNode(n.id)));
       if (n.parentId && model.nodes.has(n.parentId)) {
         const parent = model.nodes.get(n.parentId);
-        actionsEl.append(button({}, `Up to ${parent.label} ↖`, () => callbacks.onSelectSingle(parent.id)));
+        actionsEl.append(buttonEl({}, `Up to ${parent.label} ↖`, () => callbacks.onSelectSingle(parent.id)));
       }
       renderHostActions(n);
       if (state.tab === 'overview') {
@@ -866,7 +866,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
         const pill = el('div', { class: 'multi-pill' });
-        pill.append(el('span', {}, n.address), button({ 'aria-label': `Remove ${n.label}` }, '×', () => callbacks.onToggleMulti(n.id)));
+        pill.append(el('span', {}, n.address), buttonEl({ 'aria-label': `Remove ${n.label}` }, '×', () => callbacks.onToggleMulti(n.id)));
         pills.append(pill);
       }
       sec.append(pills);
@@ -887,8 +887,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     }
     if (peerIds.size) {
       body.append(listSection(`Connected Peers (${peerIds.size})`, [...peerIds].filter(pid => model.nodes.has(pid)).map(pid => [
-        button({ class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
-        button({ class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
+        buttonEl({ class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
+        buttonEl({ class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
       ])));
     }
   }
