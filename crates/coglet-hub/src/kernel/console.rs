@@ -2,7 +2,12 @@
 //! operator explicitly selects targets; event payloads, code and prompts never
 //! leave the router. Manage bytes still use ADR-0047's disclosure gate.
 use super::*;
-use std::{collections::BTreeSet, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
 // Nested in a `#[cfg(unix)]` module, so the tests inherit the unix gate.
 #[cfg(test)]
 #[path = "console_publish_tests.rs"]
@@ -80,8 +85,38 @@ impl Kernel {
     }
 }
 
+/// One publication. A failure leaves any earlier export in place.
+fn publish(root: &Path, raw: &[u8]) -> std::io::Result<()> {
+    if raw.len() > 2 * 1024 * 1024 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "console export bound",
+        ));
+    }
+    // The root is service-owned 0700; create_new refuses stale/symlink staging.
+    let staging = root.join(format!(
+        ".console-{}.pending",
+        iroh::SecretKey::generate().public()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&staging)?;
+    let published = file
+        .write_all(raw)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&staging, root.join("console.json")));
+    if published.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    published
+}
+
 /// Called only by the router host. Publication is private and atomic in its
 /// already-locked 0700 state directory. Browser freshness is independently timed.
+/// A failed publication is retried on the next tick; meanwhile the last export
+/// ages out.
 pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::Result<()> {
     settings.validate().map_err(std::io::Error::other)?;
     kernel
@@ -91,6 +126,7 @@ pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::
     let session = iroh::SecretKey::generate().public().to_string();
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut failing = false;
     loop {
         interval.tick().await;
         let mut value = match kernel.console_metadata(settings.clone()).await {
@@ -106,21 +142,14 @@ pub async fn run(kernel: Kernel, settings: Settings, root: PathBuf) -> std::io::
                 .as_secs()
         );
         let raw = serde_json::to_vec(&value)?;
-        if raw.len() > 2 * 1024 * 1024 {
-            return Err(std::io::Error::other("console export bound"));
+        match publish(&root, &raw) {
+            Ok(()) => failing = false,
+            // Once per run of failures, and only the kind: no paths or content.
+            Err(error) if !failing => {
+                failing = true;
+                eprintln!("console export failed, retrying: {:?}", error.kind());
+            }
+            Err(_) => {}
         }
-        // The root is service-owned 0700; create_new refuses stale/symlink staging.
-        let staging = root.join(format!(
-            ".console-{}.pending",
-            iroh::SecretKey::generate().public()
-        ));
-        let mut file = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&staging)?;
-        file.write_all(&raw)?;
-        file.sync_all()?;
-        std::fs::rename(&staging, root.join("console.json"))?;
     }
 }
