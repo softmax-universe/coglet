@@ -129,14 +129,12 @@ mod tests {
             account: None,
             tool: "send".into(),
             summary: "Привет, café 日本".into(),
-            args: "a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f".into(),
+            args: "a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f\u{fe0f}g\u{e0101}h\u{3164}".into(),
         };
         let prompt = super::prompt(&request, "abc123");
         assert!(prompt.contains("Привет, café 日本"), "{prompt}");
-        assert!(
-            prompt.contains(r"a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f"),
-            "{prompt}"
-        );
+        let shown = r"a\u{202e}b\u{200b}c\u{2066}d\ne\u{9b}f\u{fe0f}g\u{e0101}h\u{3164}";
+        assert!(prompt.contains(shown), "{prompt}");
     }
 
     #[test]
