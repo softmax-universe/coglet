@@ -769,7 +769,9 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function drawModel(nextModel, refit, before = model) {
     const keepFocusId = refit ? undefined : focusedNodeId();
-    cancelDrag();
+    // A gesture goes on over an update of the same scope, unless the card it moves is gone.
+    if (refit || (drag?.mode === 'node' && !nextModel.nodes.has(drag.nodeId))) cancelDrag();
+    else if (drag) drag.redrawn = true;
     refreshViewportRect();
     defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
