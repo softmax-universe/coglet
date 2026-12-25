@@ -81,7 +81,6 @@ final class MCPSettingsOwner: ObservableObject {
                 let verified = try MCPSignedBundle.verify()
                 guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
                 guard let control = runtime.mcpControl() else { throw MCPProvisioningError.unavailable }
-                let runtimeGeneration = runtime.generation
                 let installed = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
                 _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
                 guard try MCPSignedBundle.managedDeployment() == reviewedDeployment else {
