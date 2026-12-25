@@ -57,7 +57,7 @@ created: 2026-12-11
 
 Criterion 3 stays unchecked.
 
-- Criterion 2: `runtime_dispatch_gate_blocks_tainted_exfiltration` (`--test session_taint`) drives a coglet with a sensitive read grant and an external action grant through `RuntimeService` and a `SurfaceSession`. Enforce mode refuses the dispatch; declassification or host approval allows it. No shipped host enables the gate yet, and the only production `Pipeline` is the hub gateway worker's opt-in LLM budget.
+- Criterion 2: `runtime_dispatch_gate_blocks_tainted_exfiltration` (`--test session_taint`) drives a coglet with a sensitive read grant and an external action grant through `RuntimeService` and a `SurfaceSession`. The static grant flag comes from the session's adapter grants, and trusted host configuration classifies reads and sinks. Enforce mode refuses the dispatch; declassification or host approval allows it. No shipped host enables the gate yet, and the only production `Pipeline` is the hub gateway worker's opt-in LLM budget.
 - Criterion 3: `observe_vs_enforce_audit` (same target) and `observe_audits_would_deny_then_enforce_blocks_the_same_call` (`--test intercept_modes`) show observe passing and enforce blocking the same call, with both decisions recorded. The events are not signed: `SessionTaint` writes plain events to a host journal, and `intercept_chain` signs only a chain head through a host-supplied trait, with no concrete algorithm or key.
 
 ## Evidence & Outcome

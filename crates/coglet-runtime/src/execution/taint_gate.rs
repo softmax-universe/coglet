@@ -1,8 +1,9 @@
 //! Opt-in [`SessionTaint`] gate on surface adapter dispatch. Off unless the
 //! trusted host calls [`RuntimeService::enable_session_taint`].
 //!
-//! Gated: the first preparation of a surface dispatch (`prepare_dispatch`, the
-//! session dispatch pump and the browser paths built on them). Retained bytes
+//! Gated: the first preparation of a surface dispatch. The session dispatch
+//! pump and the browser router's `next_act` hold a refused call; direct
+//! preparation, including the browser APIs, returns the refusal. Retained bytes
 //! were decided already and are reconciled unchanged. Not gated: hosted
 //! `take_dispatches` and receiver actions.
 //!
