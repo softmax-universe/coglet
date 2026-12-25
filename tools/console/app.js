@@ -263,6 +263,16 @@ viewport.onpointerdown=e=>{
 };
 viewport.addEventListener('wheel',e=>{e.preventDefault();const bounds=viewport.getBoundingClientRect();scaleAt(Math.exp(-e.deltaY*.001),e.clientX-bounds.left,e.clientY-bounds.top);},{passive:false});
 window.addEventListener('resize',fit);
+// Redraws replace map nodes. Call before one; call the result afterwards.
+function holdNodeFocus(){
+  const held=document.activeElement,id=held?.dataset?.node;
+  if(id===undefined)return ()=>{};
+  const view=held.closest('.region').dataset.region;
+  return ()=>{
+    const nodes=regions.find(r=>r.id===view)?.element.querySelectorAll('[data-node]');
+    [...nodes??[]].find(n=>n.dataset.node===id)?.focus({preventScroll:true});
+  };
+}
 function followLive(){
   if(!liveToken)return;
   mode(true);const generation=++epoch;clear();selected=null;liveSession=null;seenEvents.clear();activity.clear();
