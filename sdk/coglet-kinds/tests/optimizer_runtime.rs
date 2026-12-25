@@ -167,6 +167,117 @@ fn promoted_code_that_fails_later_is_taken_back() {
 }
 
 #[test]
+fn code_that_a_group_takes_back_from_its_members_is_not_live() {
+    let group = |member: &str| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, _) = lane([
+        ("o1", optimizer("g1", None)),
+        ("g1", group("w1")),
+        ("g2", group("w2")),
+        ("w1", worker("one", "never")),
+        ("w2", worker("two", "late")),
+    ]);
+    jobs(&mut host, "a", 4, "job");
+    assert_eq!(judged(&mut host, "g2")["promoted"], true);
+    host.until(|h| h.state("/lane/live")["members"]["a"]["have"] == "w2");
+    // The group stays well, and only its member goes back.
+    assert_eq!(jobs(&mut host, "b", 1, "late")[0]["ok"]["by"], "one");
+    host.until(|h| live(h) == "g1");
+    host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == "g1");
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w1");
+    }
+    assert!(host.faults.iter().all(|(_, revision)| revision == "w2"));
+}
+
+#[test]
+fn the_optimizer_goes_back_past_all_code_with_the_same_fault() {
+    let group = |member: &str, proof: u32| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {"proof": proof}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, id) = lane([
+        ("o1", optimizer("g1", None)),
+        ("o2", optimizer("g2", None)),
+        ("o3", optimizer("g3", None)),
+        ("g1", group("w1", 1)),
+        ("g2", group("w2", 50)),
+        ("g3", group("w2", 51)),
+        ("w1", worker("one", "never")),
+        ("w2", worker("two", "late")),
+    ]);
+    jobs(&mut host, "a", 6, "job");
+    for (owner, given) in [("o2", "g2"), ("o3", "g3")] {
+        host.set_code(&id, owner);
+        jobs(&mut host, owner, 1, "job");
+        host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == given);
+        jobs(&mut host, given, 2, "job");
+    }
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w2");
+    }
+    // The owner's last change is only another setting, and the fault was there before.
+    assert_eq!(jobs(&mut host, "b", 1, "late")[0]["ok"]["by"], "one");
+    host.until(|h| live(h) == "g1");
+    for name in ["a", "b"] {
+        host.until(|h| h.state("/lane/live")["members"][name]["have"] == "w1");
+    }
+}
+
+#[test]
+fn a_job_that_no_code_can_do_does_not_undo_code_that_another_member_proved() {
+    let group = |member: &str| {
+        let members = json!([{"name": "a", "revision": member}, {"name": "b", "revision": member}]);
+        let config = json!({"members": members, "reports_to": LANE, "policy": {}});
+        code(group_wasm(), "worker", "group.json", config)
+    };
+    let (mut host, id) = lane([
+        ("o1", optimizer("g1", None)),
+        ("o2", optimizer("g2", None)),
+        ("g1", group("w1")),
+        ("g2", group("w2")),
+        ("w1", worker("one", "late")),
+        ("w2", worker("two", "late")),
+    ]);
+    // The first free member gets a job, so `b` gets one only while `a` is busy.
+    let at_once = |host: &mut Host, name: &str, specs: &[&str]| {
+        for (n, spec) in specs.iter().enumerate() {
+            let job = json!({"id": format!("{name}{n}"), "spec": spec});
+            host.send("/caller", LANE, "worker.job", job);
+        }
+        for n in 0..specs.len() {
+            let id = format!("{name}{n}");
+            host.until(|h| find(h, "/caller", "worker.done", &id).is_some());
+        }
+    };
+    let member = |h: &Host, name: &str| h.state("/lane/live")["members"][name].clone();
+    jobs(&mut host, "first", 1, "job");
+    for n in 0..30 {
+        if member(&host, "b")["good"] == "w1" {
+            break;
+        }
+        at_once(&mut host, &format!("p{n}-"), &["late", "job", "job", "job"]);
+    }
+    assert_eq!(member(&host, "b")["good"], "w1");
+    host.set_code(&id, "o2");
+    jobs(&mut host, "o2", 1, "job");
+    host.until(|h| h.state(LANE)["group"]["members"]["live"]["have"] == "g2");
+    jobs(&mut host, "g2", 9, "job");
+    let (a, b) = (member(&host, "a"), member(&host, "b"));
+    assert_eq!((&a["good"], &b["good"]), (&json!("w2"), &json!("w1")));
+    assert_eq!(b["have"], "w2");
+    at_once(&mut host, "poison", &["job", "late"]);
+    jobs(&mut host, "after", 3, "job");
+    assert_eq!(member(&host, "b")["have"], "w1");
+    assert_eq!(member(&host, "a")["have"], "w2");
+    assert_eq!(live(&host), "g2");
+}
+
+#[test]
 fn a_proposal_can_heal_code_that_was_given_up() {
     let mut o1 = optimizer("w1", None);
     o1.files["optimizer.json"]["policy"]["recovery"] =

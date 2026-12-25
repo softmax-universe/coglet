@@ -7,12 +7,16 @@
 //! not have either: the live coglet is measured, gets the new code, and is measured
 //! again. A trial that fails once is over: it gets nothing more, what it has said
 //! nothing about goes to the live code, and it finishes the rest if it can go on.
+//! So it does after any other verdict, if it can be told to leave a request alone.
 //! Whoever serves requests below it goes on too, and nobody else could tell them to stop.
 //! So it is stopped only once it has heard what was taken from it.
 //! Its answers are real ones: when it answers with an error, that is the answer. Only
 //! `unavailable` says that nobody there could do it, so the live code gets that request.
 //! So does it when the trial says that it is stuck. If the live code says so, somebody
 //! has to help, and the request counts as a failure at once like those of the trial.
+//!
+//! A child that is a group may take its own members back to older code. Then it no longer
+//! runs what it was given, so it says so, and that counts as a failure of its code.
 //!
 //! [`Optimizer`] keeps the books, and a [`Promotion`] decides. Restarts and
 //! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
@@ -21,7 +25,7 @@ use crate::contract::{
     CONTRACT_PATH, Contract, Declared, Failure, Handling, JUDGE, Outcome, Raised, Role, Score,
 };
 use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
-use crate::group::{Status, Trouble, Wanted};
+use crate::group::{NOT_KEPT, Status, Trouble, Wanted};
 use crate::panel::Panel;
 use crate::step::{Coglet, Cx, Input, Message, PING, PONG, ReadCode, SECOND, code_json};
 use coglet_guest_rust::HostError;
@@ -40,6 +44,8 @@ const HEARD: &str = "heard";
 /// How often to ask that.
 const PINGS: u32 = 5;
 const MAX_WAITING: usize = 16;
+/// How much code from before is remembered to go back to.
+const MAX_BEFORE: usize = 8;
 /// Answers a judge may owe a score before further ones are not sent to it.
 const MAX_UNSCORED: usize = 64;
 
@@ -369,6 +375,9 @@ struct Unscored {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub live: String,
+    /// Code that was live before, the last at the end, without what failed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    before: Vec<String>,
     /// The child the owner last configured.
     configured: String,
     trial: Option<Trial>,
@@ -410,6 +419,7 @@ impl<P: Promotion + DeserializeOwned> Coglet for Optimizer<P> {
                     t.heard = true;
                 }
             }
+            Input::Message(m) if m.kind == NOT_KEPT => self.not_kept(state, &m, cx)?,
             Input::Undelivered { to, body, .. } if judge(&to) => {
                 state
                     .unscored
@@ -464,6 +474,8 @@ impl<P: Promotion> Optimizer<P> {
                 members,
                 listener: self.config.listener.clone(),
                 raise_to: self.config.raise_to.clone(),
+                reports_to: None,
+                digest: String::new(),
                 heartbeat_us: self.config.heartbeat_us,
                 idle_heartbeat_us: Some(self.config.heartbeat_us),
                 max_bytes: self.config.max_bytes,
@@ -503,7 +515,11 @@ impl<P: Promotion> Optimizer<P> {
         cx: &mut Cx,
     ) -> Result<(), HostError> {
         cx.log(format!("live code is {revision}: {reason}"));
-        state.live.clone_from(&revision);
+        let before = std::mem::replace(&mut state.live, revision.clone());
+        state.before.push(before);
+        state.before.retain(|b| !b.is_empty() && *b != revision);
+        let old = state.before.len().saturating_sub(MAX_BEFORE);
+        state.before.drain(..old);
         state.next += 1;
         let id = state.next.to_string();
         let Some(listener) = &self.config.listener else {
@@ -515,6 +531,52 @@ impl<P: Promotion> Optimizer<P> {
             reason,
         };
         cx.tell(listener, &news)
+    }
+
+    /// The live code failed, so nothing goes back to it either.
+    fn go_back(
+        &self,
+        state: &mut State,
+        to: String,
+        reason: String,
+        cx: &mut Cx,
+    ) -> Result<(), HostError> {
+        let failed = state.live.clone();
+        self.go_live(state, to, reason, cx)?;
+        state.before.retain(|b| *b != failed);
+        self.compare_anew(state, cx)
+    }
+
+    /// The child runs, but no longer with all the code it was given.
+    fn not_kept(&self, state: &mut State, m: &Message, cx: &mut Cx) -> Result<(), HostError> {
+        let members = &mut state.group.members;
+        let Some((name, member)) = members.iter_mut().find(|(_, x)| x.path == m.from) else {
+            cx.log(format!("ignored {} from {}", m.kind, m.from));
+            return Ok(());
+        };
+        cx.log(format!("{name} does not keep {}", m.body));
+        if m.body["since"].as_u64() < Some(member.chosen) {
+            return Ok(()); // That was about the code before.
+        }
+        let code = member.want.clone();
+        let is_trial = state.trial.as_ref().is_some_and(|t| {
+            t.stage != Stage::Draining
+                && t.proposed.revision == code
+                && t.beside.as_deref().unwrap_or(LIVE) == name
+        });
+        if is_trial {
+            member.failed = Some((code, cx.now));
+            return Ok(());
+        }
+        let is_live = name == LIVE && code == state.live;
+        // If that one has the same fault, the child says so again.
+        match state.before.last().cloned().filter(|_| is_live) {
+            Some(before) => {
+                let reason = format!("the code after it was not kept: {}", m.body["reason"]);
+                self.go_back(state, before, reason, cx)
+            }
+            None => Ok(()),
+        }
     }
 
     fn propose(&self, state: &mut State, m: Message, cx: &mut Cx) -> Result<(), HostError> {
@@ -631,8 +693,7 @@ impl<P: Promotion> Optimizer<P> {
         if state.group.rejected.contains(&state.live) {
             let have = state.group.members.get(LIVE).map(|m| m.want.clone());
             if let Some(have) = have.filter(|have| *have != state.live) {
-                self.go_live(state, have, "the code after it failed".into(), cx)?;
-                self.compare_anew(state, cx)?;
+                self.go_back(state, have, "the code after it failed".into(), cx)?;
             }
         }
         while state.trial.is_none() {
@@ -744,8 +805,9 @@ impl<P: Promotion> Optimizer<P> {
         cx.tell(from, &Proposal::Verdict { id, result })
     }
 
-    /// Ends a trial after its verdict. One beside the live coglet finishes what it has.
+    /// Ends a trial after its verdict. One beside the live coglet finishes what it began.
     fn end(&self, state: &mut State, failed: bool) {
+        let nobody = given_up(state);
         state.unscored.clear();
         let Some(t) = &mut state.trial else {
             return;
@@ -762,7 +824,13 @@ impl<P: Promotion> Optimizer<P> {
             let since = t.since;
             state.group.repeat(LIVE, |r| r.given_at >= since);
         }
-        if let (Some(name), true) = (&t.beside, failed) {
+        // Whatever it has said nothing about it may not have begun, and all of it could
+        // take it a day. The code that stays does that sooner. One that can't be told to
+        // leave a request alone keeps it, or two would do the same. So does one while
+        // nobody else runs.
+        let nobody = nobody && t.proposed.revision != state.live;
+        let takes = failed || (!nobody && self.contract.cancel("", true).is_some());
+        if let (Some(name), true) = (&t.beside, takes) {
             state.group.repeat(name, |r| !r.heard);
         }
         if in_place {
