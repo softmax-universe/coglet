@@ -279,7 +279,11 @@ fn optimizer_and_group_bring_each_other_back() {
         jobs(&mut host, "a", 1, "job");
         let group = host.create("/lane/live", "g1", None);
         host.give(&lane, &group);
-        let guarded = |h: &Host| h.state("/lane/live")["members"]["(guarded)"].clone();
+        let guarded = |h: &Host| {
+            let guarded = &h.state("/lane/live")["guarded"];
+            let first = guarded.as_object().and_then(|g| g.values().next());
+            first.cloned().unwrap_or_default()
+        };
         host.until(|h| guarded(h)["good"] == "o1");
 
         host.set_code(&lane, "o2");

@@ -6,10 +6,10 @@
 //! settings of both come from `/code/group.json`. To change a decision, install
 //! new code or a new file on the running group.
 //!
-//! A group can also guard a coglet that is no member: the one that owns the
-//! group. The host reports the faults of that coglet to the group, and the group
-//! brings it back by the same policy, so neither of the two is a single point of
-//! failure. It never replaces a guarded coglet, which would lose its address, and
+//! A group can also guard coglets that are no members, such as the one that owns
+//! the group. The host reports the faults of a guarded coglet to the group, and the
+//! group brings it back by the same policy, so neither of the two is a single point
+//! of failure. It never replaces a guarded coglet, which would lose its address, and
 //! it leaves one alone that somebody stopped.
 use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, Role};
 use crate::manage::{Fault, Info, Manage};
@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod guard;
+use guard::{GUARDED, find, guard, one_or_many};
 mod policy;
 pub use policy::{Candidate, Policy, Recovery, Simple, Trouble};
 
@@ -27,8 +29,6 @@ pub const CONFIG_PATH: &str = "/code/group.json";
 const MAX_BACKOFF: u64 = 64 * SECOND;
 const BEAT: &str = "beat";
 const LOOK: &str = "look:";
-/// Where the guarded coglet is kept among the members.
-const GUARDED: &str = "(guarded)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,10 +53,11 @@ pub struct Config<P> {
     /// bytes of them, new ones are refused.
     #[serde(default = "a_mebibyte")]
     pub max_bytes: usize,
-    /// Path of a coglet to bring back when it fails. The host must have made this
-    /// group its owner.
-    #[serde(default)]
-    pub guards: Option<String>,
+    /// Paths of coglets to bring back when they fail, or the path of the only one.
+    /// The host must have made this group their owner. One that failed before it was
+    /// added here is not brought back: make the group its owner afterwards, or start it.
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub guards: Vec<String>,
     pub policy: P,
 }
 pub(crate) fn a_mebibyte() -> usize {
@@ -107,6 +108,9 @@ pub struct Member {
     pub(crate) failed: Option<(String, u64)>,
     failures: Vec<u64>,
     replacements: Vec<u64>,
+    /// Only of a guarded coglet: somebody stopped it, so it is not asked anything.
+    #[serde(default)]
+    stopped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -156,6 +160,10 @@ impl Request {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub members: BTreeMap<String, Member>,
+    /// The guarded coglets by id. Not among the members, because code that knows
+    /// only one of them would take the others for members to stop.
+    #[serde(default)]
+    guarded: BTreeMap<String, Member>,
     /// Open requests, oldest first. The key is the id members see.
     requests: BTreeMap<u64, Request>,
     /// Stream items whose member has no address yet, as (kind, body).
@@ -230,7 +238,7 @@ impl<P: Policy + DeserializeOwned> Coglet for Group<P> {
 impl<P: Policy> Group<P> {
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
         let asked = |state: &State| {
-            let mut members = state.members.values();
+            let mut members = state.members.values().chain(state.guarded.values());
             members.any(|m| m.status == Status::Up && m.unanswered > 0)
         };
         let waited = asked(state);
@@ -296,15 +304,18 @@ impl<P: Policy> Group<P> {
         if state.next_beat == 0 || cx.now >= state.next_beat.saturating_add(busy) {
             next_beat(state, busy, cx);
         }
-        let guarded = state.members.get(GUARDED).map(|m| &m.path);
-        if guarded.is_some_and(|path| self.config.guards.as_ref() != Some(path)) {
-            state.members.remove(GUARDED);
+        if let Some(only) = state.members.remove(GUARDED) {
+            state.guarded.insert(only.coglet.clone(), only);
         }
+        let guards = &self.config.guards;
+        state
+            .guarded
+            .retain(|_, m| m.path.is_empty() || guards.contains(&m.path));
         let wanted: BTreeSet<_> = self.config.members.iter().map(|w| &w.name).collect();
         let gone: Vec<_> = state
             .members
             .keys()
-            .filter(|n| !wanted.contains(n) && *n != GUARDED)
+            .filter(|n| !wanted.contains(n))
             .cloned()
             .collect();
         for name in gone {
@@ -343,26 +354,30 @@ impl<P: Policy> Group<P> {
     }
 
     fn message(&self, state: &mut State, m: Message, cx: &mut Cx) {
-        if self.config.guards.as_ref() == Some(&m.from) {
-            self.guard(state, m.from_id.clone());
-        }
-        let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
-        if m.kind == PONG {
-            if let Some((name, member)) = member {
+        if self.config.guards.contains(&m.from) {
+            let member = guard(state, &m.from_id, &m.from);
+            if m.kind == PONG {
                 member.unanswered = 0;
                 // It answers no requests of this group, so living has to prove its
-                // code. The first pong can still be from the code before.
-                if name == GUARDED {
+                // code. The first pong can still be from the code before, and what
+                // code it has is not known before it was read.
+                if !member.have.is_empty() {
                     member.proved += 1;
-                    if member.proved > self.config.policy.proof() {
-                        member.good = Some(member.have.clone());
-                    }
                 }
+                if member.proved > self.config.policy.proof() {
+                    member.good = Some(member.have.clone());
+                }
+                return;
+            }
+        }
+        // A guarded coglet may ask for work like any other caller.
+        let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
+        if m.kind == PONG {
+            if let Some((_, member)) = member {
+                member.unanswered = 0;
             }
             return;
         }
-        // The guarded coglet may ask for work like any other caller.
-        let member = member.filter(|(name, _)| *name != GUARDED);
         let role = self.contract.role(&m.kind);
         let Some(id) = m.body["id"].as_str().map(str::to_owned) else {
             return cx.log(format!("{} from {} has no id", m.kind, m.from));
@@ -452,25 +467,11 @@ impl<P: Policy> Group<P> {
         }
     }
 
-    /// Starts to guard the coglet with this id, unless it already does.
-    fn guard(&self, state: &mut State, coglet: String) {
-        let known = state.members.get(GUARDED);
-        if known.is_none_or(|m| m.coglet != coglet) {
-            let member = Member {
-                status: Status::Up,
-                path: self.config.guards.clone().unwrap_or_default(),
-                coglet,
-                ..Member::default()
-            };
-            state.members.insert(GUARDED.into(), member);
-        }
-    }
-
     /// The member that keeps the stream a message is about, if it is about one.
     fn keeper(&self, members: &BTreeMap<String, Member>, body: &Value) -> Option<String> {
         let names: Vec<_> = members
             .iter()
-            .filter(|(name, m)| m.status != Status::GivenUp && *name != GUARDED)
+            .filter(|(_, m)| m.status != Status::GivenUp)
             .map(|(name, _)| name.as_str())
             .collect();
         let i = self.config.policy.keep(&names, body["stream"].as_str()?)?;
@@ -496,7 +497,7 @@ impl<P: Policy> Group<P> {
         let mut candidates: Vec<_> = state
             .members
             .iter()
-            .filter(|(name, m)| m.status == Status::Up && *name != GUARDED)
+            .filter(|(_, m)| m.status == Status::Up)
             .map(|(name, _)| Candidate {
                 name,
                 open_requests: load.get(name.as_str()).copied().unwrap_or(0),
@@ -570,21 +571,21 @@ impl<P: Policy> Group<P> {
     }
 
     fn fault(&self, state: &mut State, fault: Fault, cx: &mut Cx) {
-        // The coglet to guard can fail before it ever sent anything.
-        let unknown = !state.members.contains_key(GUARDED)
-            && !state.members.values().any(|m| m.coglet == fault.coglet)
-            && !state.stopping.contains(&fault.coglet);
-        if self.config.guards.is_some() && unknown {
-            self.guard(state, fault.coglet.clone());
+        let mut members = state.members.iter();
+        let name = members.find(|(_, m)| m.coglet == fault.coglet);
+        let name = name.map(|(name, _)| name.clone());
+        let guarded = name.is_none();
+        if guarded && !state.guarded.contains_key(&fault.coglet) {
+            if self.config.guards.is_empty() || state.stopping.contains(&fault.coglet) {
+                return cx.log(format!("fault of {}, not a member", fault.coglet));
+            }
+            // A coglet to guard can fail before it ever sent anything. Its path shows
+            // whether it is one, and is not known before it was read.
+            guard(state, &fault.coglet, "");
         }
-        let found = state
-            .members
-            .iter_mut()
-            .find(|(_, m)| m.coglet == fault.coglet);
-        let Some((name, member)) = found else {
-            return cx.log(format!("fault of {}, not a member", fault.coglet));
-        };
-        let name = name.clone();
+        let name = name.unwrap_or_else(|| format!("{GUARDED}{}", fault.coglet));
+        let member = find(&name, &mut state.members, &mut state.guarded);
+        let member = member.expect("found or added above");
         let event_failures = match &member.fault {
             Some((id, _, _)) if *id == fault.fault_id => return,
             Some((_, event, n)) if *event == fault.event_id => n + 1,
@@ -601,7 +602,6 @@ impl<P: Policy> Group<P> {
         member.failures.drain(..excess);
         member.have.clone_from(&fault.revision);
         member.proved = 0;
-        let guarded = name == GUARDED;
         if guarded {
             // Its code is its owner's business until that code fails.
             member.want.clone_from(&fault.revision);
@@ -684,7 +684,8 @@ impl<P: Policy> Group<P> {
             }
             return;
         }
-        let Some(member) = state.members.get_mut(name) else {
+        let guarded = name.starts_with(GUARDED);
+        let Some(member) = find(name, &mut state.members, &mut state.guarded) else {
             // Taken out of the configuration while it was being created.
             if let ("create", Some(coglet)) = (step, result.ok().and_then(|v| info(&v))) {
                 stop(&mut state.stopping, coglet.coglet, cx);
@@ -706,11 +707,16 @@ impl<P: Policy> Group<P> {
                 let Some(info) = info(&v).filter(|i| i.coglet == member.coglet) else {
                     return;
                 };
-                if name == GUARDED {
-                    if info.path != member.path {
+                if guarded {
+                    if !self.config.guards.contains(&info.path) {
                         // The late report of a former member led here.
-                        state.members.remove(GUARDED);
+                        state.guarded.remove(&info.coglet);
                         return;
+                    }
+                    member.path = info.path;
+                    member.stopped = info.state == "stopped";
+                    if member.stopped {
+                        member.unanswered = 0;
                     }
                     member.status = Status::Starting;
                     if info.state != "faulted" {
@@ -764,9 +770,16 @@ impl<P: Policy> Group<P> {
                     read(name, member, cx);
                 }
             }
-            // Somebody else owns it. Every beat asks again.
-            ("read", Err(f)) if name == GUARDED && refused(&f) => {
-                member.status = Status::GivenUp;
+            ("read", Err(f)) if guarded && refused(&f) => {
+                if member.path.is_empty() || f.code == "not_found" {
+                    // Gone, or never one to guard. If there is another one at the
+                    // path, the next beat finds it.
+                    let coglet = member.coglet.clone();
+                    state.guarded.remove(&coglet);
+                } else {
+                    // Somebody else owns it. Every beat asks again.
+                    member.status = Status::GivenUp;
+                }
             }
             ("create" | "start" | "code" | "read" | "keep", Err(f)) => {
                 cx.log(format!("{step} {name}: {}", f.message));
@@ -786,7 +799,7 @@ impl<P: Policy> Group<P> {
 
     /// Finds out from the host how a member is doing and brings it back.
     fn look(&self, state: &mut State, name: &str, cx: &mut Cx) {
-        let Some(member) = state.members.get_mut(name) else {
+        let Some(member) = find(name, &mut state.members, &mut state.guarded) else {
             return;
         };
         match member.status {
@@ -806,18 +819,20 @@ impl<P: Policy> Group<P> {
             idle_heartbeat_us: idle,
             ..
         } = self.config;
-        // Beats have to prove the guarded coglet's code and find out when it is free.
-        let well = |(name, m): (&String, &Member)| match m.status {
-            Status::Up => {
-                m.unanswered == 0 && (name != GUARDED || m.good.as_ref() == Some(&m.have))
-            }
-            Status::GivenUp => name != GUARDED,
+        let well = |m: &Member| match m.status {
+            Status::Up => m.unanswered == 0,
+            Status::GivenUp => true,
             Status::Creating | Status::Starting => false,
+        };
+        // Beats have to prove a guarded coglet's code and find out when it is free.
+        let guarded_well = |m: &Member| {
+            m.stopped || (m.status == Status::Up && well(m) && m.good.as_ref() == Some(&m.have))
         };
         let quiet = !state.active
             && state.items.is_empty()
             && state.stopping.is_empty()
-            && state.members.iter().all(well);
+            && state.members.values().all(well)
+            && state.guarded.values().all(guarded_well);
         if !quiet {
             return busy;
         }
@@ -838,16 +853,32 @@ impl<P: Policy> Group<P> {
         let late = |_, r: &Request| r.member.is_some() && now - r.given_at > patience;
         self.take_back(state, late, cx);
         let mut stuck = Vec::new();
-        for (name, member) in &mut state.members {
+        let ping = |path: &str, cx: &mut Cx| cx.send(path, PING, serde_json::json!({"id": BEAT}));
+        let mut ask = |name: String, member: &mut Member, cx: &mut Cx| {
             member.unanswered += 1;
             if member.unanswered > 2 {
                 member.unanswered = 0;
-                stuck.push(name.clone());
+                stuck.push(name);
             } else if member.status == Status::Up {
-                cx.send(&member.path, PING, serde_json::json!({"id": BEAT}));
+                ping(&member.path, cx);
             }
-            if name == GUARDED {
-                read(name, member, cx);
+        };
+        for (name, member) in &mut state.members {
+            ask(name.clone(), member, cx);
+        }
+        // The answer of one that has said nothing yet tells which coglet it is. One that
+        // may not be read can be gone, with another one in its place.
+        for path in &self.config.guards {
+            let here = |m: &Member| m.path == *path && m.status != Status::GivenUp;
+            if !state.guarded.values().any(here) {
+                ping(path, cx);
+            }
+        }
+        for (coglet, member) in &mut state.guarded {
+            let name = format!("{GUARDED}{coglet}");
+            read(&name, member, cx);
+            if !member.stopped {
+                ask(name, member, cx);
             }
         }
         for name in stuck {
