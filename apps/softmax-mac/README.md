@@ -141,6 +141,9 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
 
 ## Try the shell
 
+- Softmax Console reopens with its last window size and place. Its page stores nothing on disk;
+  Softmax keeps only the page's layout choices (the `coglet-console*` keys in `ConsoleLayoutStore`)
+  under `consoleLayout` in the app's defaults.
 - First launch opens **Welcome to Softmax**. Walk through microphone permission,
   Input Monitoring, then optional launch at login. OS requests happen only on
   explicit button presses. Denied permissions do not prevent finishing onboarding.
