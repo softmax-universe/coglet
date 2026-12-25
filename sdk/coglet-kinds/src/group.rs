@@ -573,7 +573,6 @@ impl<P: Policy> Group<P> {
             (Some(Role::Follow), Some((key, request))) => {
                 let mut body = m.body;
                 body["id"] = request.name(*key).into();
-                self.contract.hand_on(&m.kind, &mut body);
                 if let Some((name, _)) = &request.member {
                     cx.send(&state.members[name].path, &m.kind, body.clone());
                 }

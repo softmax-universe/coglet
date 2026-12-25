@@ -284,31 +284,6 @@ fn a_request_stays_with_a_member_that_lost_an_event() {
     assert_eq!(drop_one(&mut state), moved);
 }
 
-#[test]
-fn a_job_that_leaves_the_whole_group_is_said_to_be_away() {
-    let mut state = up();
-    let job = json!({"id": "x", "spec": 1});
-    feed(&mut state, message("/me", "worker.job", job));
-    for (said, handed_on) in [
-        (json!({"id": "x"}), json!({"id": "0"})),
-        (
-            json!({"id": "x", "moved": true}),
-            json!({"id": "0", "moved": true, "away": true}),
-        ),
-    ] {
-        let told = sent(feed(&mut state, message("/me", "worker.cancel", said)));
-        let expect = ("/a".to_owned(), "worker.cancel".to_owned(), handed_on);
-        assert_eq!(told, [expect]);
-    }
-    // Whoever gets the job next hears it too.
-    let next = lose(&mut state, "/a", "0");
-    let last = &next.last().unwrap().2;
-    assert_eq!(
-        (&last["moved"], &last["away"]),
-        (&json!(true), &json!(true))
-    );
-}
-
 /// The job of a member goes to another one, because a message to it was not delivered.
 fn lose(state: &mut State, from: &str, id: &str) -> Vec<(String, String, Value)> {
     // Those that were looked at after the last time run.
