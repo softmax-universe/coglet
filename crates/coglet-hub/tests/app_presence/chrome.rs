@@ -378,6 +378,190 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
 }
 
+/// Where the time of a request about the page in Chrome goes, from the conversation log.
+/// The model and the app answer with delays like real ones, so runs can be compared:
+/// `cargo test -p coglet-hub --features chrome-coglets --test app_presence
+/// chrome_request_times -- --ignored --nocapture`
+#[cfg(feature = "chrome-coglets")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a measurement: it prints times and takes half a minute"]
+async fn chrome_request_times() {
+    const MODEL: Duration = Duration::from_millis(1500);
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let root = tempfile::Builder::new()
+        .prefix("times-")
+        .tempdir_in(".")
+        .unwrap();
+    let root = Path::new(root.path().file_name().unwrap());
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let logs = tempfile::tempdir().unwrap();
+    let folder = logs.path().to_str().unwrap();
+    std::fs::write(root.join("conversation-log-dir"), folder).unwrap();
+    let lock = StateLock::acquire(root).unwrap();
+    let hub = endpoint(vec![conversation::ALPN.to_vec()]).await;
+    let device = endpoint(vec![]).await;
+    let sample = clock::resume(root).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root, hub.id(), Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
+    let llm = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let runtime = Runtime::start(
+        root,
+        &lock,
+        kernel,
+        &hub,
+        Settings {
+            paired_device: device.id().to_string(),
+            face_coglet: format!("coglet:{}", SecretKey::generate().public()),
+            openai_scope: "openai.inference".into(),
+            model: "gpt-5.4".into(),
+            cleaner_model: "off".into(),
+            cogent: None,
+            language: Some("en-US".into()),
+            tts_endpoint: "http://127.0.0.1:1/v1/audio/speech".into(),
+            llm_endpoint: format!("http://{}/v1/chat/completions", llm.local_addr().unwrap()),
+        },
+        sample,
+        Some("hermetic-fixture-key".into()),
+    )
+    .await
+    .unwrap();
+    let catalog: Vec<Value> = coglet_llm::computer::CAPABILITIES
+        .iter()
+        .copied()
+        .chain(["browser.press"])
+        .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
+        .collect();
+    let id = hub.id().to_string();
+    let mut app = register(
+        root,
+        json!({"kind":"register","domain":"computer","device":id,"match_rules":[],"catalog":catalog}),
+    )
+    .await;
+    let pairing = runtime.face.handle().pairing().clone();
+    let service = runtime.face.clone();
+    let accept = tokio::spawn(async move {
+        let connection = hub.accept().await.unwrap().await.unwrap();
+        service.serve_connection(connection).await;
+    });
+    let addresses = pairing.addresses.iter();
+    let addr = iroh::EndpointAddr::from_parts(
+        pairing.hub.parse().unwrap(),
+        addresses.map(|a| iroh::TransportAddr::Ip(a.parse().unwrap())),
+    );
+    let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3])
+        .await
+        .unwrap();
+
+    let task = json!({"task":"What is on this page?","page":"front","whole":true});
+    let hand_over = json!({"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function",
+        "function":{"name":"chrome_task","arguments":task.to_string()}}]});
+    let says = |text: &str| json!({"role":"assistant","content":text});
+    let plain = "It is a form with a Send button.";
+    // A number from a task that changed nothing is checked before it is said.
+    let priced = "It costs 41 euros.";
+    let cases = [
+        ("Chrome in front", true, plain),
+        ("Chrome in front, checked answer", true, priced),
+        ("another app in front", false, plain),
+    ];
+    for (n, (name, chrome, answer)) in (1..).zip(cases) {
+        let (bundle, app_name) = if chrome {
+            ("com.google.Chrome", "Chrome")
+        } else {
+            ("com.apple.Notes", "Notes")
+        };
+        let foreground = Message::ForegroundChanged {
+            seq: n,
+            app_bundle_id: bundle.into(),
+            app_name: app_name.into(),
+            executable_name: app_name.into(),
+            process_tag: None,
+        };
+        conversation::write(&mut c.send, &foreground).await.unwrap();
+        let turn = format!("t{n}");
+        let spoken = Message::ConversationTurn {
+            text: "What is on this page?".into(),
+            turn_id: turn.clone(),
+            source: Source::Voice,
+            focus_seq: Some(n),
+        };
+        conversation::write(&mut c.send, &spoken).await.unwrap();
+        let mut script = vec![hand_over.clone(), says(answer)];
+        if answer == priced {
+            script.push(says("{\"ok\":true}"));
+        }
+        // One call too many would have no reply, and the turn would not end.
+        let model = async {
+            for message in script {
+                let (stream, _) = request(&llm, "/v1/chat/completions").await;
+                tokio::time::sleep(MODEL).await;
+                let reply = json!({"choices":[{"message":message}]}).to_string();
+                response(stream, "application/json", reply.as_bytes()).await;
+            }
+            std::future::pending::<()>().await;
+        };
+        let answering = async {
+            loop {
+                let call: Value = socket::read(&mut app).await.unwrap();
+                let (wait, result) = match call["capability"].as_str().unwrap() {
+                    "context.now" => (
+                        50,
+                        json!({"app_in_front":app_name,"chrome":{"in_front":chrome,"tab":"open","site":"a.example"}}),
+                    ),
+                    "browser.use_open_tab" => (
+                        150,
+                        json!({"tab_id":1,"nav_seq":4,"url":"https://a.example/","title":"A",
+                            "truncated":false,"owned":false,"nodes":[]}),
+                    ),
+                    "browser.extract" => (
+                        100,
+                        json!({"tab_id":1,"nav_seq":4,"text":"Total 41 euros. Send","truncated":false}),
+                    ),
+                    other => panic!("unexpected call: {other}"),
+                };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                let reply = json!({"kind":"tool_result","id":call["id"],"result":result});
+                socket::write(&mut app, &reply).await.unwrap();
+            }
+        };
+        let said = tokio::select! {
+            () = model => unreachable!(),
+            () = answering => unreachable!(),
+            said = finish(&mut c, &turn) => said,
+        };
+        assert_eq!(said, answer);
+        // The log has its own writer, which may still be finishing.
+        let entry = loop {
+            let entry = std::fs::read_dir(logs.path())
+                .unwrap()
+                .flat_map(|f| std::fs::read_to_string(f.unwrap().path()))
+                .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
+                .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
+                .find(|entry| entry["turn"] == turn.as_str());
+            if let Some(entry) = entry {
+                break entry;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        println!("{name}: {} ms", entry["ms"]);
+        for step in entry["steps"].as_array().unwrap() {
+            let text = |key: &str| step[key].as_str().unwrap_or("");
+            println!(
+                "  at {:>5} ms  {} {}  took {} ms",
+                step["at_ms"],
+                text("step"),
+                text("tool"),
+                step["took_ms"]
+            );
+        }
+    }
+    c.connection.close(0u32.into(), b"done");
+    accept.await.unwrap();
+    runtime.shutdown().await;
+    device.close().await;
+}
+
 /// The app offers `browser.task`, so the coglets do the task: from the request to a
 /// press with the app's card, and an answer that says it was sent. The person speaks, and
 /// then turns the setting off.
