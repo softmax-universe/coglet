@@ -1,5 +1,4 @@
 use crate::ContractProfileExt;
-use crate::ContractProfileExt;
 use super::*;
 
 struct NeverEnterGuest;
