@@ -143,11 +143,15 @@ final class MCPSettingsOwner: ObservableObject {
             } catch MCPProvisioningError.unsafeFilesystem {
                 guard generation == current else { return }
                 startup.emit(.failed)
-                fail("Off — the Softmax support directory and any existing run directory must be private")
+                startEnded(MCPProvisioningError.unsafeFilesystem,
+                    reason: "Off — the Softmax support directory and any existing run directory must be private",
+                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
             } catch {
                 guard generation == current else { return }
                 startup.emit(.failed)
-                fail("Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.")
+                startEnded(error,
+                    reason: "Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.",
+                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
             }
         }
     }
