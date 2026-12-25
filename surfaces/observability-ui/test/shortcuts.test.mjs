@@ -6,7 +6,8 @@ import { createDemoSnapshot } from '../demo-fixture.mjs';
 //   f/F fit, '/', Cmd/Ctrl+K and Cmd/Ctrl+F find, Escape closes search, or else clears the selection,
 //   '/' with Ctrl/Meta/Alt and f/F with Alt, Cmd+Ctrl or Shift+Cmd/Ctrl are left to the browser,
 //   f/F does nothing while the Find dialog is open,
-//   and all but Escape are ignored while typing in an input/textarea or on a select.
+//   and all but Escape are ignored while typing in an input/textarea or on a select,
+//   +, - and the arrows move the camera of the map (canvas.zoomBy / panBy), and are left alone elsewhere.
 // The DOM stub below is a copy of the installDom()/Stub* pattern from lifecycle.test.mjs.
 
 class StubEvent {
