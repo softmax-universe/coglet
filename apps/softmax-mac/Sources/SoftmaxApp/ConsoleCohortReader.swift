@@ -288,15 +288,22 @@ final class ConsoleCohortReader {
             .first(where: FileManager.default.isExecutableFile(atPath:))
     }
 
-    /// Runs a tool to its end, at most `seconds` long. Nil if it failed. Blocks, so never on the main actor.
-    private nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Int, keepOutput: Bool) -> Data? {
+    /// A tool to run, which reads nothing and whose output goes nowhere.
+    private nonisolated static func command(_ tool: String, _ arguments: [String]) -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
-        let pipe = Pipe()
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = keepOutput ? pipe : FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        return process
+    }
+
+    /// Runs a tool to its end, at most `seconds` long, for what it prints. Nil if it failed. Blocks, so never on the main actor.
+    private nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Int) -> Data? {
+        let process = command(tool, arguments)
+        let pipe = Pipe()
+        process.standardOutput = pipe
         do { try process.run() } catch { return nil }
         let deadline = DispatchSource.makeTimerSource(queue: .global())
         deadline.schedule(deadline: .now() + .seconds(seconds))
