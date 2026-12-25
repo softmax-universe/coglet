@@ -203,6 +203,29 @@ test('a branch stands where all that is in it puts it, folded or not', () => {
   assert.deepEqual(ids(states, view({ sort: 'word', down: false, tree: true, collapsed: new Set(['a', 'b']) })), ['root', 'b', 'a'], 'by the state that is shown');
 });
 
+test('by state the failures come first, then what to look at, and reversing reverses', () => {
+  // Listed out of order. The time of each breaks the ties, the same way in both directions.
+  const states = ['idle', 'healthy', 'stopped', 'error', 'odd', 'running', 'faulted', 'paused', 'attention', 'degraded'];
+  const coglets = states.map((status, i) => coglet(status, { busySeconds: states.length - i }, { status }));
+  const { rows } = polled(coglets);
+  const sorted = (rows, more) => ids(rows, view({ sort: 'word', down: false, ...more }));
+  const worstFirst = [['error', 'faulted', 'degraded'], ['attention'], ['odd'], ['paused'], ['healthy', 'running'], ['idle'], ['stopped']];
+  assert.deepEqual(sorted(rows), worstFirst.flat());
+  assert.deepEqual(sorted(rows, { down: true }), worstFirst.toReversed().flat());
+  assert.deepEqual(sorted(rows).map(id => rows.get(id).word), ['ERROR', 'FAULT', 'FAULT', 'check', '?', 'paused', 'ok', 'run', 'idle', 'stop']);
+
+  // In the tree a branch, here folded, stands where its branch state puts it.
+  const folders = polled(states.map((status, i) => folder(`in ${status}`, [coglet(status, { busySeconds: states.length - i }, { status })]))).rows;
+  const collapsed = new Set(states.map(status => `in ${status}`));
+  // A folder has no time of its own, so those that are alike go by name, in both directions.
+  const byName = worstFirst.map(alike => alike.toSorted());
+  const inTree = order => ['root', ...order.flat().map(status => `in ${status}`)];
+  assert.deepEqual(sorted(folders, { tree: true, collapsed }), inTree(byName));
+  assert.deepEqual(sorted(folders, { tree: true, collapsed, down: true }), inTree(byName.toReversed()));
+  // Unfolded, what is in a branch stays below it.
+  assert.deepEqual(sorted(folders, { tree: true }), ['root', ...byName.flat().flatMap(status => [`in ${status}`, status])]);
+});
+
 test('a branch says that something in it fails, and a folder what runs in it', () => {
   const kid = (id, status) => coglet(id, { steps: 1 }, { status });
   const word = (folderStatus, ...kids) => polled([folder('f', kids.map((s, i) => kid(`k${i}`, s)), { status: folderStatus })]).rows.get('f').branch.word;

@@ -90,7 +90,8 @@ such list, so that no number is there twice. With either list or cards, the pane
 were reported. An `update()` that changes only these values writes them in place, so what is typed or open in the
 panel stays. A selection of several nodes does not list them.
 
-Click a heading to sort, a count above the table to see only those rows, and a row for its panel. Keys:
+Click a heading to sort, a count above the table to see only those rows, and a row for its panel. STATE sorts by
+severity: ERROR and FAULT, then check, `?`, paused, run and ok, idle, stop. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
 `←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
 

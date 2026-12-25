@@ -181,6 +181,9 @@ const STATES = {
 };
 export const GROUPS = Object.freeze(['running', 'failing', 'paused', 'idle', 'stopped', 'unknown']);
 export const stateOf = status => (Object.hasOwn(STATES, status) ? STATES[status] : ['?', 'unknown']);
+/** The words of the table, the worst first; those in one list sort alike. */
+const SEVERITY = [['ERROR', 'FAULT'], ['check'], ['?'], ['paused'], ['run', 'ok'], ['idle'], ['stop']];
+const severity = word => SEVERITY.findIndex(alike => alike.includes(word));
 
 // ----------------------------------------------------------------------- rows
 
@@ -340,7 +343,8 @@ export function shownRows(rows, view) {
   const narrowed = isNarrowed(view);
   const column = COLUMNS.find(c => c.key === view.sort) ?? COLUMNS[0];
   // A branch stands where all that is in it puts it, so it does not jump when it is folded.
-  const valueIn = r => (!view.tree ? column.value(r, r.own) : column.key === 'word' ? r.branch.word : column.value(r, r.sum));
+  // STATE goes by how bad it is, not by the letters of the word.
+  const valueIn = r => (column.key === 'word' ? severity(view.tree ? r.branch.word : r.word) : column.value(r, view.tree ? r.sum : r.own));
   const compare = (a, b) => {
     if (view.held) {
       const d = (view.held.get(a.id) ?? Infinity) - (view.held.get(b.id) ?? Infinity);
