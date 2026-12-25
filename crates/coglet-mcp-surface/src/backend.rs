@@ -144,14 +144,14 @@ impl McpBackend {
             .ok_or_else(|| ApiError::invalid("args_json is not a JSON object"))?;
         let key = (name.to_owned(), account);
         let view = lock(&self.shared.view);
-        let tools = view
-            .conns
-            .get(&key)
-            .and_then(|c| c.tools.as_ref())
-            .ok_or_else(|| ApiError::unavailable("server has not listed its tools yet"))?;
-        let found = pinned(pin, effect, tools, tool)?;
-        schema::check(&found.schema, 0).map_err(ApiError::denied)?;
-        schema::validate(&arguments, &found.schema).map_err(ApiError::invalid)?;
+        // Before the first listing, the worker's check before dispatch decides:
+        // a refusal here would be recorded for this action id for good.
+        if let Some(tools) = view.conns.get(&key).and_then(|c| c.tools.as_ref()) {
+            let found = pinned(pin, effect, tools, tool)?;
+            schema::check(&found.schema, 0).map_err(ApiError::denied)?;
+            schema::validate(&arguments, &found.schema).map_err(ApiError::invalid)?;
+        }
+        drop(view);
         Ok(Call {
             key,
             job: (
