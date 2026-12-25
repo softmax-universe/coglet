@@ -162,7 +162,7 @@ test('a selected card that the drawn map does not have leaves the camera where i
   assert.deepEqual(canvas.getCamera(), before);
 });
 
-test('Zoom Inside, which shows the map and zooms at once, glides from where the camera was', () => {
+test('Zoom Inside, which shows the map and zooms at once, glides from where the camera was', async () => {
   const { canvas, zoomTo, place } = setup();
   zoomTo(1);
   place(ID, -2000, 100);
