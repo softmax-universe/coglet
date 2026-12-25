@@ -215,7 +215,8 @@ visible Console's main frame on `softmax-console://app`, requires the exact keys
 `unavailable`, and the page never sends queries while showing imported JSON; there
 are no actor/owner/path selectors and no write kind). The live `scope` does not change with the
 generation, so a runtime start, stop or fault keeps the selection, camera and folds; the page calls
-`ui.dropAnswers()` then, so that no patch history or memory answer of the old generation stays. It, bounds request (8 KiB) and reply (50 records, clipped fields), and
+`ui.dropAnswers()` then, so that no patch history or memory answer of the old generation stays. The host bounds
+request (8 KiB) and reply (50 records, clipped fields), and
 only serves addresses it published in `ConsoleInspectionAuthority`. Patch
 history is read-only: the host fetches it from its `ConsoleInspectionProvider`
 when the Console is shown or authority changes (never on the snapshot poll) and
