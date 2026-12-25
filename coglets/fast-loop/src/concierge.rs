@@ -336,6 +336,9 @@ impl Router {
         if let Some(activity) = s.owner.context(ctx.logical_time) {
             data["owner_activity"] = json!(activity);
         }
+        if s.concierge.prompt.is_none() {
+            compact(ctx, &s.concierge.exchanges, &mut data)?;
+        }
         // A supplied prompt is complete: no factory summary may be loaded into it.
         let (system, data, loaded) = match &s.concierge.prompt {
             Some((system, user)) => (Some(system.clone()), user.clone(), true),
