@@ -30,6 +30,8 @@ struct Fake {
     log: Mutex<String>,
     grown: AtomicBool,
     mute: AtomicBool,
+    /// Listing takes a second, and the link does not wait for it.
+    slow: AtomicBool,
 }
 
 impl Fake {
