@@ -245,14 +245,35 @@ final class MCPSettingsOwner: ObservableObject {
         failure = reason
     }
 
-    /// The helper and its channels also end when the finite approval runs out, which is no failure.
-    func connectionEnded(_ reason: String, deadline: UInt64) {
+    /// A start that the person cancelled, or that a Stop or Restart of the runtime cut off, is no failure.
+    func startEnded(_ error: any Error, reason: String, runtimeTurnedOff: Bool) {
+        let cancelled: [LAError.Code] = [.userCancel, .appCancel, .systemCancel]
+        if runtimeTurnedOff || (error as? LAError).map({ cancelled.contains($0.code) }) == true {
+            shutdown()
+        } else {
+            fail(reason)
+        }
+    }
+
+    /// The helper and its channels also end when the finite approval runs out or the runtime is
+    /// stopped or restarted, which is no failure.
+    func connectionEnded(_ reason: String, deadline: UInt64, runtimeTurnedOff: Bool) {
         guard clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {
             shutdown()
             status = "Off — finite MCP approval expired"
             return
         }
-        fail(reason)
+        if runtimeTurnedOff { shutdown() } else { fail(reason) }
+    }
+
+    /// A runtime in `error` has faulted. Otherwise stopping, restarting or a new generation was asked for.
+    static func turnedOff(_ state: RuntimeState, transitioning: Bool, generationChanged: Bool) -> Bool {
+        state != .error && (state == .stopped || transitioning || generationChanged)
+    }
+
+    private func runtimeTurnedOff(since generation: UInt64) -> Bool {
+        Self.turnedOff(runtime.state, transitioning: runtime.isTransitioning,
+                       generationChanged: runtime.generation != generation)
     }
 
     func shutdown() {
