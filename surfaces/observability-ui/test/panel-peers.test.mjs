@@ -40,7 +40,8 @@ class StubNode {
       && (sel.startsWith('.') ? n.className.split(/\s+/).includes(sel.slice(1)) : n.localName === sel));
   }
 }
-globalThis.document = { createElement: tag => new StubNode(tag), createElementNS: (ns, tag) => new StubNode(tag) };
+globalThis.document = { createElement: tag => new StubNode(tag), createElementNS: (ns, tag) => new StubNode(tag),
+  createTextNode: t => Object.assign(new StubNode('#text'), { _text: String(t) }) };
 
 const { createPanel } = await import('../panel.mjs');
 
