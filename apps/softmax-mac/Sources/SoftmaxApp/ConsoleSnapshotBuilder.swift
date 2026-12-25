@@ -41,7 +41,7 @@ enum ConsoleSnapshotBuilder {
                     "label": "Runtime",
                     "kind": "group",
                     "status": runtimeStatus,
-                    "subtitle": runtime.errorMessage ?? "cogletd · \(runtime.state.rawValue)",
+                    "subtitle": oneLine(runtime.errorMessage) ?? "cogletd · \(runtime.state.rawValue)",
                     "children": runtimeChildren,
                 ] as [String: Any],
                 [
