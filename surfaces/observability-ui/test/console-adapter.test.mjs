@@ -64,6 +64,34 @@ test('an honest idle zero is distinct from unknown', () => {
   assert.equal(c1.telemetry.metrics[0].windows['1h'][0].v, 0);
 });
 
+test('pending becomes stats.waiting only where a fresh status reports it', () => {
+  const model = normalizeSnapshot(at(fixture()));
+  const c1 = model.nodes.get(C1);
+  assert.equal(c1.stats.waiting, 0);
+  assert.equal(c1.stats.at, NOW * 1000);
+  assert.equal(c1.stats.steps, null);
+  assert.equal(model.nodes.get(C2).stats, null);
+  assert.equal(model.nodes.get(`hub:${H}`).stats, null);
+  assert.equal(model.nodes.get(`device:${D}`).stats, null);
+  for (const pending of [undefined, null, -1, '2', Number.NaN, Number.POSITIVE_INFINITY]) {
+    const raw = fixture();
+    raw.targets[0].status.pending = pending;
+    assert.equal(normalizeSnapshot(at(raw)).nodes.get(C1).stats, null, String(pending));
+  }
+});
+
+test('the table shows WAIT per coglet and summed on the device and hub', () => {
+  const raw = fixture();
+  raw.targets[0].status.pending = 2;
+  raw.targets[1].status = { state: 'paused', step: '1', pending: 3 };
+  const rows = rowsOf(normalizeSnapshot(at(raw)), new Rates());
+  assert.equal(rows.get(C1).own.waiting, 2);
+  assert.equal(rows.get(`device:${D}`).sum.waiting, 5);
+  assert.equal(rows.get(`hub:${H}`).sum.waiting, 5);
+  assert.ok(rows.get(`hub:${H}`).container && rows.get(`device:${D}`).container);
+  assert.ok(tellingColumns(rows).some(c => c.key === 'waiting'));
+});
+
 test('rejects negative, non-finite and non-numeric numerics as unknown', () => {
   const raw = fixture();
   raw.process = { cpu_pct: -1, rss_bytes: 'big' };
