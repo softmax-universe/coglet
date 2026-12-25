@@ -506,14 +506,18 @@ def main():
                     const before = card(), cameraBefore = camera();
                     before.focus();
                     window.__obsUI.update(snapshot);
+                    const same = card() === before && document.activeElement === before;
+                    snapshot.root.status = 'attention';  // drawn on the map, so this one draws it again
+                    window.__obsUI.update(snapshot);
                     const kept = card() !== before && document.activeElement === card();
                     const still = camera() === cameraBefore;
                     const outside = document.querySelector('#import-btn');
                     outside.focus();
+                    snapshot.root.status = 'healthy';
                     window.__obsUI.update(snapshot);
-                    return { kept, still, outside: document.activeElement === outside };
+                    return { same, kept, still, outside: document.activeElement === outside };
                 }""")
-                assert focus == {'kept': True, 'still': True, 'outside': True}, focus
+                assert focus == {'same': True, 'kept': True, 'still': True, 'outside': True}, focus
 
                 # 10. A live update leaves the reader where they were in the panel.
                 reading = page.evaluate("""async () => {

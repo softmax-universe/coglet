@@ -535,6 +535,20 @@ final class ShellModel: ObservableObject {
     }
     @Published var overlayVisible: Bool = false
     lazy var screenAdapter = ScreenCaptureAdapter()
+    /// Read-only mirror of the adapter's opt-in for the synchronous Console builder.
+    /// The adapter stays the source of truth; this never authorizes capture.
+    @Published private(set) var screenCaptureEnabled = false
+    private var screenCaptureObservation: Task<Void, Never>?
+    func observeScreenCapture() {
+        guard screenCaptureObservation == nil else { return }
+        let adapter = screenAdapter
+        screenCaptureObservation = Task { [weak self] in
+            for await enabled in await adapter.captureEnabledUpdates() {
+                guard let self else { return }
+                screenCaptureEnabled = enabled
+            }
+        }
+    }
     private var overlayAdapterStorage: OverlayAdapter?
     var overlayAdapter: OverlayAdapter {
         if let existing = overlayAdapterStorage { return existing }

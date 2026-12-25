@@ -275,6 +275,19 @@ export function summaryOf(rows) {
   return { count, groups, sum };
 }
 
+/** What a state's chip says. The paused group also has the rows to check, which it names apart. */
+export function chipText(rows, group) {
+  const words = new Map();
+  for (const r of rows.values()) {
+    if (!r.counted || r.group !== group) continue;
+    const word = r.word === 'check' ? r.word : group;
+    words.set(word, (words.get(word) ?? 0) + 1);
+  }
+  // A chosen chip stays when its last row is gone.
+  if (!words.size) return `0 ${group}`;
+  return [...words].sort(([a], [b]) => a.localeCompare(b)).map(([word, n]) => `${n} ${word}`).join(', ');
+}
+
 const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r.own.tokens > 0
   || r.group === 'failing' || (r.own.steps === null && r.own.time === null && r.group === 'running');
 

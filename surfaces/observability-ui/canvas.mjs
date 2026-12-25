@@ -169,6 +169,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let selectedIds = new Set();
   let rafId = 0, animRafId = 0, interactTimer = 0;
   let lastT1 = -1, lastT2 = -1, lastZoomPct = -1, lastFlowTier = -1, lastBreadcrumbId = '';
+  let sceneKey = null, crumbsKey = ''; // what the map and the breadcrumbs on the page were drawn from
   let minimapRect = null;
   let routingContext = null;
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
@@ -246,6 +247,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     offsets.clear();
     for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
     buildScene(model);
+    sceneKey = drawnKey(model); // on a hidden map this draws an update ahead of time
     resetBtn.hidden = true;
     applyCamera(); syncSelection();
   }
@@ -358,6 +360,10 @@ export function createCanvas(rootEl, instId, callbacks) {
     const chain = [];
     let cur = targetId;
     while (cur && model.nodes.has(cur)) { chain.unshift(model.nodes.get(cur)); cur = model.parentMap.get(cur); }
+    // The same trail keeps its buttons, and with them hover and keyboard focus.
+    const key = JSON.stringify(chain.map(n => [n.id, n.segment]));
+    if (key === crumbsKey) return;
+    crumbsKey = key;
     crumbsEl.replaceChildren();
     chain.forEach((n, idx) => {
       if (idx > 0) {
@@ -484,6 +490,32 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (n) { showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
   }
 
+  /**
+   * Everything the map is drawn from, as one string: cards with their places before any drag, wires and card
+   * badges. Stats and telemetry are not on the map. Null if it cannot be told, so that the map is drawn.
+   */
+  function drawnKey(m) {
+    try {
+      return JSON.stringify([m.rootId, m.externals, m.substrates, m.worldW, m.worldH,
+        [...m.nodes.values()].map(n => [n.id, n.parentId, n.kind, n.depth, n.label, n.segment, n.address, n.status,
+          n.subtitle, n.load, n.x, n.y, n.w, n.h, !!n._lod2Container, callbacks.cardBadges?.(n)]),
+        m.edges.map(e => [e.id, e.source, e.target, e.stream, e.label, e.active, e.tier])],
+      (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? `${v}` : v)); // not the same as null on a badge
+    } catch { return null; }
+  }
+
+  /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */
+  function holdModel(nextModel) {
+    model = nextModel;
+    routingContext = createRoutingContext(model);
+    const edges = new Map(model.edges.map(e => [e.id, e]));
+    for (const item of refs.wireItems) item.edge = edges.get(item.edge.id);
+    for (const entry of [...refs.lod1Bounds, ...refs.lod2Bounds]) {
+      entry.nodes = entry.nodes.map(n => model.nodes.get(n.id));
+      if (entry.box.id) entry.box = model.nodes.get(entry.box.id); // a box without id was measured after a drag
+    }
+  }
+
   function buildScene(nextModel) {
     model = nextModel;
     scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
@@ -494,7 +526,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     refs.wireItems = [];
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
     refs.lod2Interiors = []; refs.loadBars = []; refs.lod1Bounds = []; refs.lod2Bounds = [];
-    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = '';
+    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = ''; crumbsKey = '';
 
     const nodesLayer = sEl('g');
     const wiresLayer = sEl('g');
@@ -864,10 +896,12 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function drawModel(nextModel, refit, before = model) {
-    const keepFocusId = refit ? undefined : focusedNodeId();
+    const key = drawnKey(nextModel); // before the drag offsets move its nodes
+    const unchanged = !refit && key !== null && key === sceneKey;
+    const keepFocusId = refit || unchanged ? undefined : focusedNodeId();
     // A gesture goes on over an update of the same scope, unless the card it moves is gone.
     if (refit || (drag?.mode === 'node' && !nextModel.nodes.has(drag.nodeId))) cancelDrag();
-    else if (drag) drag.redrawn = true;
+    else if (drag && !unchanged) drag.redrawn = true;
     refreshViewportRect();
     defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
@@ -876,7 +910,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     }
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
-    buildScene(nextModel);
+    if (unchanged) holdModel(nextModel);
+    else buildScene(nextModel);
+    sceneKey = key;
     const outgrown = callbacks.overview && grown && showsWhole;
     // An overview does not move under a gesture: it catches up on release.
     if (refit || (outgrown && !drag?.moved)) fitWholePicture(false);
@@ -931,7 +967,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null; undrawn = null;
+      model = null; undrawn = null; sceneKey = null; crumbsKey = '';
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();

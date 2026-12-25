@@ -689,6 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.runtime.installMacOSSurface(MacOSAutomationSurface())
         model.runtime.installScreenSurface(ScreenSurfaceOwner(adapter: model.screenAdapter))
+        model.observeScreenCapture()
         model.runtime.installOverlaySurface(OverlaySurfaceOwner { [weak self] in
             guard let self else { return OverlayAdapter() }
             return self.model.overlayAdapter

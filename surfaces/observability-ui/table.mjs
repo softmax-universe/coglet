@@ -11,7 +11,7 @@
  *   w               the next time window of the sparklines    c   what each column shows
  */
 import {
-  COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, columnsFor, foldToFit, isHistory, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
+  COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, chipText, columnsFor, foldToFit, isHistory, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
 } from './rows.mjs';
 
 const ROW_PX = 22;
@@ -296,7 +296,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   function drawSummary() {
     const { count, groups, sum } = summaryOf(rows);
-    const wanted = [['', `${count} total`], ...GROUPS.filter(g => groups[g] || g === view.group).map(g => [g, `${groups[g]} ${g}`])];
+    const wanted = [['', `${count} total`], ...GROUPS.filter(g => groups[g] || g === view.group).map(g => [g, chipText(rows, g)])];
     // The buttons stay the same ones, so that the focus and a click under way are not lost.
     for (const [i, [group, text]] of wanted.entries()) {
       let b = chips.children[i];
