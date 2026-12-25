@@ -26,8 +26,11 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 
-function buttonEl(attrs, text, onClick) {
+// The class draws the state, aria-pressed tells it to screen readers.
+export const setPressed = (b, on) => { b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); };
+function buttonEl({ pressed, ...attrs }, text, onClick) {
   const b = el('button', { type: 'button', ...attrs }, text);
+  if (pressed !== undefined) setPressed(b, pressed);
   b.addEventListener('click', onClick);
   return b;
 }
@@ -162,7 +165,7 @@ export function renderDescriptors(descriptors, node, options = {}) {
       const pts = (Array.isArray(d.values) ? d.values : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
       section.append(sparklineSvg(pts, safeHexColor(d.color)));
     } else {
-      const button = el('button', { type: 'button' }, scalar(d.label) || 'Action');
+      const button = el('button', { type: 'button', 'data-focus': `action:${d.id}` }, scalar(d.label) || 'Action');
       // Actions are symbolic host dispatches; no function or URL from the descriptor runs.
       const enabled = typeof options.onViewAction === 'function' && typeof d.id === 'string';
       button.disabled = !enabled;
@@ -356,11 +359,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
-  const modeBtns = ['sparklines', 'graph'].map(m => buttonEl({ 'data-mview': m, class: m === 'sparklines' ? 'active' : '' },
+  const modeBtns = ['sparklines', 'graph'].map(m => buttonEl({ 'data-mview': m, pressed: m === state.metricMode },
     m === 'sparklines' ? 'Sparklines' : 'Graph', () => { state.metricMode = m; syncToolbar(); rerender(); }));
   modeGroup.append(...modeBtns);
   const rangeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Time range' });
-  const rangeBtns = TIME_RANGES.map(r => buttonEl({ 'data-range': r, class: r === state.timeRange ? 'active' : '' },
+  const rangeBtns = TIME_RANGES.map(r => buttonEl({ 'data-range': r, pressed: r === state.timeRange },
     r, () => { state.timeRange = r; syncToolbar(); rerender(); }));
   rangeGroup.append(...rangeBtns);
   toolbar.append(modeGroup, rangeGroup);
@@ -404,8 +407,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
   rootEl.append(searchDlg);
 
   function syncToolbar() {
-    modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mview === state.metricMode));
-    rangeBtns.forEach(b => b.classList.toggle('active', b.dataset.range === state.timeRange));
+    modeBtns.forEach(b => setPressed(b, b.dataset.mview === state.metricMode));
+    rangeBtns.forEach(b => setPressed(b, b.dataset.range === state.timeRange));
   }
 
   function renderIoContract(node) {
@@ -418,7 +421,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const reqs = io?.requests || [];
     const resps = io?.responses || [];
     const alarms = io?.alarms || [];
-    const sum = el('summary');
+    const sum = el('summary', { 'data-focus': 'io' });
     const left = el('span', { class: 'io-sum-left' });
     left.append(el('span', { class: 'io-caret' }, '▸'), document.createTextNode(' I/O Contract & Schemas'));
     sum.append(left, el('span', { class: 'io-sum-counts' }, `${reqs.length} in · ${resps.length} resp · ${alarms.length} alarms`));
@@ -459,7 +462,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const { shown, total } = failedBelow(model, node.id);
     if (!total) return null;
     const sec = listSection(`Failed inside (${total})`, shown.map((f) => {
-      const open = buttonEl({ class: 'peer-open', title: 'Select this node and bring it into view' }, undefined, () => callbacks.onFocusAndSelect(f.id));
+      const open = buttonEl({ class: 'peer-open', 'data-focus': `failed:${f.id}`, title: 'Select this node and bring it into view' }, undefined, () => callbacks.onFocusAndSelect(f.id));
       open.append(el('span', {}, f.address));
       if (f.reason) open.append(el('br'), el('span', { class: 'ev-payload' }, f.reason));
       return [open];
@@ -498,9 +501,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     state.selectedMetricKey = active.key;
     const panel = el('div', { class: 'graph-panel' });
     const tabs = el('div', { class: 'graph-series-tabs' });
-    for (const m of telemetry.metrics) {
-      tabs.append(buttonEl({ class: m.key === active.key ? 'active' : '' }, m.shortLabel, () => { state.selectedMetricKey = m.key; rerender(); }));
-    }
+    tabs.append(...telemetry.metrics.map(m => buttonEl({ pressed: m.key === active.key, 'data-focus': `series:${m.key}` }, m.shortLabel,
+      () => { state.selectedMetricKey = m.key; rerender(); })));
     const pts = active.windows[state.timeRange] || [];
     const nums = pts.map(p => p.v).filter(v => v !== null);
     const readout = el('div', { class: 'graph-readout' });
@@ -548,9 +550,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!telemetry.events.length) { const sec = headed('Events (0)'); sec.append(el('div', { class: 'obs-empty' }, 'No events reported.')); return sec; }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
-    for (const [k, lbl] of filters) {
-      pills.append(buttonEl({ class: state.eventFilter === k ? 'active' : '' }, lbl, () => { state.eventFilter = k; rerender(); }));
-    }
+    pills.append(...filters.map(([k, lbl]) => buttonEl({ pressed: state.eventFilter === k, 'data-focus': `events:${k}` }, lbl,
+      () => { state.eventFilter = k; rerender(); })));
     const rangeMaxMin = RANGE_MINUTES[state.timeRange] ?? 60;
     const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
       || (state.eventFilter === 'signal' && (e.kind === 'signal' || e.kind === 'policy' || e.kind === 'lifecycle'))
@@ -577,7 +578,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!telemetry.logs.length) { sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.')); return sec; }
     const row = el('div', { class: 'log-filter-row' });
     const inp = el('input', { type: 'search', class: 'log-filter-input', placeholder: 'Filter logs…', value: state.logQuery });
-    const warnBtn = el('button', { type: 'button', class: `btn-outline${state.logWarnOnly ? ' active' : ''}` }, 'WARN only');
+    const warnBtn = buttonEl({ class: 'btn-outline', 'data-focus': 'warn', pressed: state.logWarnOnly }, 'WARN only', () => { state.logWarnOnly = !state.logWarnOnly; setPressed(warnBtn, state.logWarnOnly); drawLogs(); });
     const list = el('div', { class: 'log-list' });
     const drawLogs = () => {
       list.replaceChildren();
@@ -593,7 +594,6 @@ export function createPanel(rootEl, callbacks, options = {}) {
       }
     };
     inp.addEventListener('input', () => { state.logQuery = inp.value; drawLogs(); });
-    warnBtn.addEventListener('click', () => { state.logWarnOnly = !state.logWarnOnly; warnBtn.classList.toggle('active', state.logWarnOnly); drawLogs(); });
     row.append(inp, warnBtn);
     sec.append(row, list, logsEdge);
     drawLogs();
@@ -606,7 +606,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, telemetry.patches ? 'No patches' : 'Patch history not provided by host'));
     for (const p of telemetry.patches || []) {
       const details = el('details', { 'data-key': JSON.stringify([p.id, p.ts, p.summary]) });
-      details.append(el('summary', {}, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
+      details.append(el('summary', { 'data-focus': `patch:${details.dataset.key}` }, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
         el('pre', { class: 'patch-diff' }, p.diff));
       sec.append(details);
     }
@@ -732,7 +732,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       actionsEl.append(kept.drawer);
     }
     if (typeof options.onJoinSession === 'function') for (const session of node.sessions) {
-      const button = el('button', { type: 'button', title: `${session.model} · ${session.state} · ${session.tokPerMin ?? '—'} tok/m · ${session.startedAt}` }, `Join Session · ${session.id}`);
+      const button = el('button', { type: 'button', 'data-focus': `join:${session.id}`, title: `${session.model} · ${session.state} · ${session.tokPerMin ?? '—'} tok/m · ${session.startedAt}` }, `Join Session · ${session.id}`);
       const status = el('span', { role: 'status' });
       const key = dispatchKey('join', node, session.id);
       hostPending(options, key, button);
@@ -777,10 +777,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
     const caret = filter && filter === body.getRootNode?.().activeElement ? [filter.selectionStart, filter.selectionEnd] : null;
-    const onEdge = logsEdge === body.getRootNode?.().activeElement;
     // Kept elements are put back into new sections, which takes the focus from them.
     const active = body.getRootNode?.().activeElement;
-    const held = [state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
+    const focusKey = within(active, aside) ? active.getAttribute?.('data-focus') : null; // names a control that is made anew
+    const held = [logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
     const range = held && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
@@ -788,7 +788,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     draw(model, selectedIds, key);
     if (!same || tab !== state.tab || aside.hidden) return;
     for (const d of body.querySelectorAll('details[data-key]')) d.open = opened.has(d.dataset.key);
-    if (onEdge) logsEdge.focus({ preventScroll: true });
+    if (focusKey) [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey)?.focus({ preventScroll: true });
     if (held) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
@@ -842,10 +842,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const now = n.subtitle || '';
       stateEl.textContent = now === descEl.textContent || now === role ? '' : now;
       stateEl.hidden = !stateEl.textContent;
-      actionsEl.append(buttonEl({}, 'Zoom Inside ↗', () => callbacks.onZoomToNode(n.id)));
+      actionsEl.append(buttonEl({ 'data-focus': 'zoom' }, 'Zoom Inside ↗', () => callbacks.onZoomToNode(n.id)));
       if (n.parentId && model.nodes.has(n.parentId)) {
         const parent = model.nodes.get(n.parentId);
-        actionsEl.append(buttonEl({}, `Up to ${parent.label} ↖`, () => callbacks.onSelectSingle(parent.id)));
+        actionsEl.append(buttonEl({ 'data-focus': 'up' }, `Up to ${parent.label} ↖`, () => callbacks.onSelectSingle(parent.id)));
       }
       renderHostActions(n);
       if (state.tab === 'overview') {
@@ -866,7 +866,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
         const pill = el('div', { class: 'multi-pill' });
-        pill.append(el('span', {}, n.address), buttonEl({ 'aria-label': `Remove ${n.label}` }, '×', () => callbacks.onToggleMulti(n.id)));
+        pill.append(el('span', {}, n.address), buttonEl({ 'aria-label': `Remove ${n.label}`, 'data-focus': `remove:${n.id}` }, '×', () => callbacks.onToggleMulti(n.id)));
         pills.append(pill);
       }
       sec.append(pills);
@@ -887,8 +887,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     }
     if (peerIds.size) {
       body.append(listSection(`Connected Peers (${peerIds.size})`, [...peerIds].filter(pid => model.nodes.has(pid)).map(pid => [
-        buttonEl({ class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
-        buttonEl({ class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
+        buttonEl({ class: 'peer-open', 'data-open-peer': pid, 'data-focus': `open:${pid}`, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
+        buttonEl({ class: 'btn-outline', 'data-add-peer': pid, 'data-focus': `add:${pid}`, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
       ])));
     }
   }

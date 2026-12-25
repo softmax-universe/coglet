@@ -6,16 +6,10 @@
 
 import { createCanvas } from './canvas.mjs';
 import { normalizeSnapshot } from './model.mjs';
-import { createPanel, renderDescriptors, viewDescriptors } from './panel.mjs';
+import { createPanel, renderDescriptors, setPressed, viewDescriptors } from './panel.mjs';
 import { createTable } from './table.mjs';
 
 let instanceSeq = 0;
-
-// The class draws the state, aria-pressed tells it to screen readers.
-function setPressed(button, on) {
-  button.classList.toggle('active', on);
-  button.setAttribute('aria-pressed', String(on));
-}
 
 export function createObservabilityUI(container, options = {}) {
   if (!container) throw new Error('Container element is required');
