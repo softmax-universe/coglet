@@ -368,6 +368,65 @@ final class ConsoleCohortTests: XCTestCase {
                        "Can't read Cogora now. This is what was there last. Only the first 3 are shown")
     }
 
+    func testOnlyA403IsARefusal() {
+        func thrown(_ status: Int) -> ConsoleCohortReader.CloudError? {
+            do { _ = try ConsoleCohortReader.answer(status: status, data: Data("<html>".utf8)) }
+            catch { return error as? ConsoleCohortReader.CloudError }
+            return nil
+        }
+        XCTAssertEqual(thrown(403), .refused)
+        for status in [302, 401] { XCTAssertEqual(thrown(status), .signedOut, "\(status)") }
+        for status in [0, 200, 404, 500] { XCTAssertEqual(thrown(status), .failed, "\(status)") }
+        XCTAssertNoThrow(try ConsoleCohortReader.answer(status: 200, data: Data(#"{"coglets":[]}"#.utf8)))
+    }
+
+    func testARefusalIsSaidWithAndWithoutAnOlderList() {
+        let sentence = "Cogora did not allow this account to list coglets"
+        var cohort = ConsoleCohort()
+        cohort.readCloud(.refused, at: 1_000)
+        XCTAssertNil(cohort.cloudReadAt, "a refusal is no read of the list")
+        var read = nodes(snapshot(cohort))
+        XCTAssertEqual(read["cloud"]?["subtitle"] as? String, sentence)
+        XCTAssertEqual(read["cloud"]?["status"] as? String, "attention")
+        XCTAssertEqual(read["softmax"]?["subtitle"] as? String, "Reading this Mac… · cloud not read")
+        XCTAssertEqual(snapshot(cohort)["cloudSignIn"] as? Bool, false, "signing in again grants nothing")
+
+        cohort.readCloud(.loaded, coglets: [cloud("/user/me/a")], at: Date().timeIntervalSince1970 * 1000)
+        let readAt = cohort.cloudReadAt
+        cohort.readCloud(.refused, at: 1_000)
+        XCTAssertEqual(cohort.cloudReadAt, readAt)
+        read = nodes(snapshot(cohort))
+        let subtitle = read["cloud"]?["subtitle"] as? String ?? ""
+        XCTAssertTrue(subtitle.hasPrefix("\(sentence). This is what was there "), subtitle)
+        XCTAssertEqual(read["cloud:/user/me/a"]?["status"] as? String, "unknown")
+        XCTAssertNil(read["cloud:/user/me/a"]?["stats"])
+        XCTAssertEqual(snapshot(cohort)["cloudSignIn"] as? Bool, false)
+
+        cohort.readCloud(.signedOut, at: 1_000)
+        XCTAssertTrue(cohort.cloudCoglets.isEmpty, "without a sign-in no list is kept")
+    }
+
+    func testAnOlderCloudListSaysFromWhen() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_GB")
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        func date(_ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute)))
+        }
+        var cohort = ConsoleCohort()
+        let read = try date(4, 14, 5), sameDay = try date(4, 23, 59), nextDay = try date(5, 0, 1)
+        cohort.readCloud(.loaded, coglets: [cloud("/user/me/a")], at: read.timeIntervalSince1970 * 1000)
+        cohort.readCloud(.failed, at: 1_000)
+        func subtitle(_ now: Date) -> String? {
+            cohort.projection(remoteHub: false, now: now, calendar: calendar).groups.last?["subtitle"] as? String
+        }
+        XCTAssertEqual(subtitle(sameDay), "Can't read Cogora now. This is what was there at 14:05")
+        XCTAssertEqual(subtitle(nextDay), "Can't read Cogora now. This is what was there on 4 Mar 2026 at 14:05")
+        cohort.cloud = .refused
+        XCTAssertEqual(subtitle(sameDay),
+                       "Cogora did not allow this account to list coglets. This is what was there at 14:05")
+    }
+
     func testTheCloudListIsCutOnlyWhereThereIsMore() async throws {
         let most = ConsoleCohort.mostCloudCoglets
         /// Reads `total` coglets in pages of 200.

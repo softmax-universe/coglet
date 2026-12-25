@@ -75,7 +75,8 @@ struct ConsoleCohort: Equatable, Sendable {
         var manager: String?
         var targets: [String] = []
     }
-    enum Cloud: Equatable, Sendable { case loading, noTool, signedOut, signingIn, failed, loaded }
+    /// `refused`: signed in, but Cogora does not let this account list coglets.
+    enum Cloud: Equatable, Sendable { case loading, noTool, signedOut, signingIn, refused, failed, loaded }
 
     /// Whether this Mac was read since the Console opened.
     var macRead = false
@@ -83,7 +84,7 @@ struct ConsoleCohort: Equatable, Sendable {
     var hub: Hub?
     var programs: [Program] = []
     var cloud: Cloud = .loading
-    /// The last list that Cogora gave. After a failed read it stays, with every status unknown.
+    /// The last list that Cogora gave. After a failed or refused read it stays, with every status unknown.
     var cloudCoglets: [CloudCoglet] = []
     /// Cogora had more coglets than the list holds.
     var cloudHasMore = false
@@ -91,6 +92,22 @@ struct ConsoleCohort: Equatable, Sendable {
     var cloudReadAt: Double?
 
     static let mostCloudCoglets = 1_000
+
+    /// What one read of Cogora, which ended at `at`, makes of the cloud part. A list counts only
+    /// if it was loaded. A failed or refused read keeps the last one; without a sign-in none is kept.
+    mutating func readCloud(_ state: Cloud, coglets: [CloudCoglet] = [], hasMore: Bool = false, at: Double) {
+        cloud = state
+        switch state {
+        case .loaded:
+            cloudCoglets = coglets
+            cloudHasMore = hasMore
+            cloudReadAt = at
+        case .failed, .refused: break
+        default:
+            cloudCoglets = []
+            cloudHasMore = false
+        }
+    }
 }
 
 // MARK: - Reading answers
@@ -235,9 +252,10 @@ extension ConsoleCohort {
     }
 
     /// `remoteHub`: this Mac's hub is elsewhere, so the app starts none here.
-    func projection(remoteHub: Bool) -> Projection {
+    /// `now` and `calendar` say how the time of an older cloud list is written.
+    func projection(remoteHub: Bool, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Projection {
         let (local, localEdges) = localGroup(remoteHub: remoteHub)
-        let (cloud, cloudEdges) = cloudGroup()
+        let (cloud, cloudEdges) = cloudGroup(now: now, calendar: calendar)
         let here = local["children"] as? [[String: Any]] ?? []
         let mac = macRead || hub != nil ? "\(here.count) on this Mac" : "Reading this Mac…"
         let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read"
@@ -314,7 +332,19 @@ extension ConsoleCohort {
         }
     }
 
-    private func cloudGroup() -> (group: [String: Any], edges: [[String: Any]]) {
+    /// Says that the list shown is an older one, and from when: the date too if that was not today.
+    private func olderList(now: Date, calendar: Calendar) -> String {
+        guard let cloudReadAt else { return "This is what was there last" }
+        let read = Date(timeIntervalSince1970: cloudReadAt / 1000)
+        func written(_ date: Date.FormatStyle.DateStyle, _ time: Date.FormatStyle.TimeStyle) -> String {
+            read.formatted(Date.FormatStyle(date: date, time: time, locale: calendar.locale ?? .autoupdatingCurrent,
+                                            calendar: calendar, timeZone: calendar.timeZone))
+        }
+        let day = calendar.isDate(read, inSameDayAs: now) ? "" : "on \(written(.abbreviated, .omitted)) "
+        return "This is what was there \(day)at \(written(.omitted, .shortened))"
+    }
+
+    private func cloudGroup(now: Date, calendar: Calendar) -> (group: [String: Any], edges: [[String: Any]]) {
         let top = Folder("")
         var folders = ["": top], byID: [String: String] = [:]
         for coglet in cloudCoglets {
@@ -374,18 +404,20 @@ extension ConsoleCohort {
         let running = cloudCoglets.filter { $0.status == "running" }.count
         let shown = "Only the first \(cloudCoglets.count) are shown"
         let counted = cloudHasMore ? "\(shown) · \(running) of them running" : "\(running) of \(cloudCoglets.count) running"
+        let older = cloudCoglets.isEmpty ? nil : olderList(now: now, calendar: calendar) + (cloudHasMore ? ". \(shown)" : "")
+        let refused = "Cogora did not allow this account to list coglets"
         let subtitle: String = switch cloud {
         case .loading: "Reading your coglets on Cogora…"
         case .noTool: "Install cloudflared to see your coglets on Cogora"
         case .signedOut: "Sign in to see your coglets on Cogora"
         case .signingIn: "Finish signing in, in your browser"
-        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora"
-            : "Can't read Cogora now. This is what was there last" + (cloudHasMore ? ". \(shown)" : "")
+        case .refused: older.map { "\(refused). \($0)" } ?? refused
+        case .failed: older.map { "Can't read Cogora now. \($0)" } ?? "Can't read your coglets on Cogora"
         case .loaded: counted + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
         }
         let status = switch cloud {
         case .loaded: "healthy"
-        case .signedOut, .noTool: "attention"
+        case .signedOut, .noTool, .refused: "attention"
         case .loading, .signingIn, .failed: "unknown"
         }
 
