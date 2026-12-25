@@ -16,7 +16,16 @@ use super::*;
 use crate::session_taint::{AuditEvent, AuditJournal, Call, InterceptError, SessionTaint, Sink};
 use std::collections::BTreeSet;
 
-pub(super) const REFUSED: &str = "permission_denied: session taint refused external dispatch";
+const REFUSED: &str = "permission_denied: session taint refused external dispatch";
+
+/// `None` for a call the gate holds, for dispatchers that keep it queued in
+/// call order until the host decides or its deadline passes.
+pub(super) fn held(prepared: Result<Vec<u8>>) -> Result<Option<Vec<u8>>> {
+    match prepared {
+        Err(e) if e == REFUSED => Ok(None),
+        bytes => bytes.map(Some),
+    }
+}
 
 /// Trusted host classification, by catalog operation or event name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -114,19 +123,30 @@ impl RuntimeService {
         }
     }
 
+    /// Record a successful action result before it reaches the inbox.
+    pub(super) fn taint_outcome(&mut self, outcome: &Value, operation: &str) {
+        if outcome["status"] == "succeeded" {
+            self.taint_observation(operation);
+        }
+    }
+
     pub(super) fn check_session_taint(
         &mut self,
-        surface: &str,
+        session: &crate::SurfaceSession,
         intent: &Value,
-        static_grant: bool,
+        now: u64,
     ) -> Result<()> {
         let Some(taint) = &mut self.taint else {
             return Ok(());
         };
-        let call = taint.call(surface, intent)?;
+        let call = taint.call(session.surface(), intent)?;
         if taint.held.as_ref() == Some(&call) {
             return Err(REFUSED.into());
         }
+        let owner = intent["coglet"].as_str().ok_or("missing owner")?;
+        let static_grant = session
+            .authorize(owner, &call.operation, "action", now)
+            .is_ok();
         match taint
             .gate
             .intercept(&call, static_grant, &mut taint.journal)

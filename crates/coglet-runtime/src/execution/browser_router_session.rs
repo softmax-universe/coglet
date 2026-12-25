@@ -217,10 +217,9 @@ impl BrowserRouterSession {
         let Some(id) = id else {
             return Ok(None);
         };
-        let bytes = match runtime.prepare_dispatch(&self.session, &id, now) {
-            // Held for the host, as in the session dispatch pump.
-            Err(e) if e == super::taint_gate::REFUSED => return Ok(None),
-            bytes => bytes?,
+        let prepared = runtime.prepare_dispatch(&self.session, &id, now);
+        let Some(bytes) = super::taint_gate::held(prepared)? else {
+            return Ok(None);
         };
         let message: Value = coglet_types::decode_profile(&bytes)?
             .deserialized()
