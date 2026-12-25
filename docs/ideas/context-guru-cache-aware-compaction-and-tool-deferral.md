@@ -62,7 +62,12 @@ No criterion is ticked, because each asks for more than the library tests show. 
 
 - **Warm-cache preservation:** [`pre_expiry.rs`](../../sdk/memory/tests/pre_expiry.rs) shows that
   `PrefixController` keeps the warm prefix byte-identical and swaps the staged summary in at expiry
-  or the hard ceiling. Open: a test through the next `llm.complete`. Provider cache hits are not measured.
+  or the hard ceiling.
+  [`prefix_compaction_replay.rs`](../../crates/coglet-cli/tests/prefix_compaction_replay.rs) shows the
+  same through the next `llm.complete` and `llm.chat` of a test guest that holds the controller and
+  composes the prefix itself: warm requests equal a no-summary control, the summary swaps in once at
+  expiry or the ceiling, and `coglet replay` reaches the run's state hash. Open: no SDK prompt path
+  wires the controller, and provider cache hits are not measured.
 - **Deterministic trimming and replay:** [`trim.rs`](../../sdk/memory/tests/trim.rs) shows smaller
   output and an equal state hash across re-runs.
   [`trim_chat_replay.rs`](../../crates/coglet-cli/tests/trim_chat_replay.rs) shows smaller `llm.chat`
