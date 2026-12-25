@@ -10,8 +10,8 @@ script:
 The script starts a Worker, which registers itself with
 [Cogora](https://github.com/softmax-universe/cogora) as a runtime of the
 signed-in user. The user can then launch coglets stored in Cogora on that tab,
-and they run in the tab. It is experimental: tested in Chromium only, and nothing
-is kept when the connection ends.
+and they run in the tab. It is experimental: tested in Chromium, the playground also in
+Firefox and WebKit, and nothing is kept when the connection ends.
 
 ## How it connects
 
@@ -300,7 +300,9 @@ texts to read, and the Cogent can use all of them.
   not renewed meanwhile: the page leaves it only through its own bear.
 - **In a frame of another site** there is only what `connect.js` shows.
 
-`node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it.
+`node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it, in
+the browser that `BROWSER` names: `chromium` if it is not set, `firefox` or `webkit`. WebKit
+needs `openssl` for a certificate, because it keeps the session's cookies only with https.
 
 That test has a stand-in for the model. To try the Cogent's character with the real one,
 `dev/character.mjs` writes down what it is asked in five made-up visits,
@@ -376,4 +378,5 @@ the two `cargo` commands, or change the last argument.
 - ABI 1.2 reads, Work and database coglets are refused.
 - A step takes about 40 ms with a 0.9 MB guest, and more with a larger one, because
   the runtime hashes the whole snapshot, code included.
-- Tested in Chromium only.
+- Tested in Chromium. The playground passes its test in Firefox 155 and WebKit 26.6 too, with
+  stand-ins for the microphone and speech. Safari itself was never tried.

@@ -303,7 +303,7 @@ async function begin() {
   ready = true;
   knows();
   document.body.classList.add("ready");
-  photos();
+  photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;
   if (!away) hello();
 }

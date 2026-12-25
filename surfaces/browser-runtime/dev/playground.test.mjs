@@ -1,9 +1,9 @@
-// The playground, where a visitor plays with a Cogent and adopts it, in Chromium against a
+// The playground, where a visitor plays with a Cogent and adopts it, in a browser against a
 // real cogorad:
 //
-//   node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]
+//   [BROWSER=chromium|firefox|webkit] node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]
 //
-// Run build.sh first. A stand-in for the model answers from a list, and one for
+// WebKit is what Safari is made of. Run build.sh first. A stand-in for the model answers from a list, and one for
 // softmax.com signs people in.
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -13,7 +13,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { serve } from "./server.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
+const playwright = createRequire(import.meta.url)("playwright");
+const kind = process.env.BROWSER ?? "chromium";
 const [cogorad, adapter, pictures] = process.argv.slice(2);
 
 async function site(handler) {
@@ -48,7 +49,7 @@ const softmax = await site((url, body, response, request) => {
 const keys = mkdtempSync(`${tmpdir()}/coglet-key-`);
 writeFileSync(`${keys}/key`, "test-key\n");
 const cogora = await serve({
-  cogorad, accounts: `http://localhost:${softmax.port}`,
+  cogorad, tls: kind === "webkit", accounts: `http://localhost:${softmax.port}`,
   chat: { adapter, key: `${keys}/key`, url: `http://127.0.0.1:${model.port}` },
 });
 
@@ -69,10 +70,10 @@ async function until(test, what, seconds = 8) {
   throw new Error(`timed out: ${what}`);
 }
 
-const browser = await chromium.launch();
+const browser = await playwright[kind].launch();
 /** A browser of its own, where `runs` is what the extension says about the app. */
 async function person(options = {}, runs = false) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ignoreHTTPSErrors: true, ...options });
   await context.addInitScript((runs) => {
     const connect = () => ({ postMessage: (message) => (window.told ??= []).push(message), onDisconnect: { addListener() {} }, onMessage: { addListener(tell) {
       (window.apps ??= []).push(tell);
@@ -89,7 +90,13 @@ async function person(options = {}, runs = false) {
   }, runs);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  page.on("pageerror", (e) => { failed = true; console.error("page error:", e.stack); });
+  page.on("pageerror", (e) => {
+    // WebKit also tells of what is cut off when the page is left: a request, although the page
+    // catches that, and the scripts of the runtime's Worker. It does not say which page that was.
+    if (kind === "webkit" && / due to access control checks|^Importing a module script failed/.test(e.message + e.stack)) return void console.log(`     cut off: ${e.message || e.stack.split("\n")[0]}`);
+    failed = true;
+    console.error("page error:", e.name, e.message, e.stack);
+  });
   await page.goto(`${cogora.publicUrl}/`);
   await page.locator("body.ready").waitFor();
   await page.locator("body[data-bear]").waitFor();
@@ -607,7 +614,7 @@ await check("starting over makes them a stranger again", async () => {
   await ann.context.close();
 });
 await check("on another site it is only the small bear, with its button to put it away", async () => {
-  const context = await browser.newContext(), page = await context.newPage();
+  const context = await browser.newContext({ ignoreHTTPSErrors: true }), page = await context.newPage();
   await page.goto(`http://localhost:${softmax.port}/around?${cogora.publicUrl}/`);
   await page.frameLocator("iframe").locator("#wake").waitFor();
   await context.close();
@@ -615,6 +622,16 @@ await check("on another site it is only the small bear, with its button to put i
 await check("it fits a phone, and works with the keyboard", async () => {
   const eve = await person({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   assert.ok(await eve.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const size of [{ width: 390, height: 844 }, { width: 393, height: 659 }, { width: 360, height: 640 }]) {
+    await eve.page.setViewportSize(size);
+    const covered = () => eve.page.evaluate(() => {
+      const top = Math.min(...[...document.querySelectorAll(".picture")].map((e) => e.getBoundingClientRect().top));
+      const text = [...document.querySelectorAll("#title p")].filter((e) => e.offsetHeight);
+      return text.length ? text[0].getBoundingClientRect().bottom - top : NaN;
+    });
+    assert.ok(await covered() <= 0, `the pictures cover ${await covered()} pixels of the text at ${size.width} x ${size.height}`);
+    if (size.height === 659) await eve.picture("7-short");
+  }
   const [x] = await eve.at("cup");
   await eve.thing("cup").focus();
   await eve.page.keyboard.press("ArrowRight");

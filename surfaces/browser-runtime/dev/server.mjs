@@ -4,10 +4,11 @@
 //
 // Babybear answers if it gets a model: `node dev/server.mjs COGORAD COGORA_ADAPTER
 // KEY_FILE`, with the path of a file that holds an OpenRouter API key.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { createServer as createTls } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { caller, demos, store as storeAt, storeConnect } from "./store.mjs";
 
@@ -24,10 +25,12 @@ const freePort = () => new Promise((resolve) => {
 /** `chat` starts the chat adapter: `{ adapter, key, url, hear }`, its program, the file
  *  with the key, and the addresses of the model, of what turns speech into text and of what
  *  speaks (`speak`) if they are not OpenRouter's. With only `url` nothing hears or speaks. `accounts` is what
- *  stands in for softmax.com, and turns Softmax Connect on, at `publicUrl`. */
-export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
+ *  stands in for softmax.com, and turns Softmax Connect on, at `publicUrl`. With `tls` that is
+ *  https, with a certificate nobody knows: WebKit keeps `Secure` cookies only then. */
+export async function serve({ cogorad, chat, accounts, tls, port, log = "warn" }) {
   port ??= await freePort();
-  const publicPort = accounts && await freePort(), publicUrl = accounts && `http://127.0.0.1:${publicPort}`;
+  const publicPort = accounts && await freePort(), front = tls ? await freePort() : publicPort;
+  const publicUrl = accounts && `http${tls ? "s" : ""}://127.0.0.1:${front}`;
   const url = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(`${tmpdir()}/coglet-cogora-`);
   writeFileSync(`${dir}/key`, "5".repeat(64));
@@ -53,7 +56,7 @@ export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
     daemon.kill();
   });
   let model;
-  const close = () => (model?.kill(), stop()).then(() => rmSync(dir, { recursive: true, force: true }));
+  const close = () => (model?.kill(), secure?.close(), stop()).then(() => rmSync(dir, { recursive: true, force: true }));
 
   const call = caller(url);
   /** Store a coglet that may send to everything of the user when Cogora runs it. */
@@ -63,6 +66,17 @@ export async function serve({ cogorad, chat, accounts, port, log = "warn" }) {
     return path;
   }
 
+  let secure;
+  if (tls) {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+      "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", `${dir}/tls.key`, "-out", `${dir}/tls.crt`], { stdio: "pipe" });
+    secure = createTls({ key: readFileSync(`${dir}/tls.key`), cert: readFileSync(`${dir}/tls.crt`) }, (from) => {
+      const to = connect(publicPort, "127.0.0.1");
+      from.pipe(to).pipe(from);
+      from.on("error", () => to.destroy()).on("close", () => to.destroy());
+      to.on("error", () => from.destroy()).on("close", () => from.destroy());
+    }).listen(front, "127.0.0.1");
+  }
   await start();
   process.once("exit", () => { model?.kill(); daemon.kill(); }); // Also after an error.
   if (chat) {
