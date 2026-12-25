@@ -777,6 +777,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
       model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target)]),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
+      nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
     ], (key, value) => (key.startsWith('_') ? undefined : value)); } catch { return null; }
   }
 
