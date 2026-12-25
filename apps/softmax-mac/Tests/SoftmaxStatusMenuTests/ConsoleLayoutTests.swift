@@ -71,10 +71,10 @@ final class ConsoleLayoutTests: XCTestCase {
         XCTAssertEqual(pressed as? String, "true")
     }
 
-    private func makeController() -> ConsoleWindowController {
+    private func makeController(_ defaults: UserDefaults, frameName: String) -> ConsoleWindowController {
         let controller = ConsoleWindowController(model: ShellModel(testing: true), onVisibilityChanged: {})
         controller.layoutStore = ConsoleLayoutStore(defaults: defaults)
-        controller.frameAutosaveName = suite
+        controller.frameAutosaveName = frameName
         return controller
     }
 
