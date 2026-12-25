@@ -77,8 +77,9 @@ what it did in `stats`; every field is optional, and a column that no node fills
 `node.role` says in one line what a coglet is for. It fills the ROLE column and stands below the name in the panel. If it
 is an empty string, both say that no role is stated. `node.note` takes its place in the column, for example with the
 reason of a fault. Without either the column has `subtitle`. Rates cover the last minute of what the page has
-seen, so the host calls `update()` with every reading. A number that no
-host reported stays blank and is never shown as 0.
+seen, so the host calls `update()` with every reading. If a node's reading comes more than 90 s after its last one, it
+begins again: it has no rate until the next reading, and the sparklines the page draws itself have no bars for the gap.
+A number that no host reported stays blank and is never shown as 0.
 
 The panel of one selected node shows its `subtitle`, what it says it is doing now, on a line of its own, unless the
 description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the

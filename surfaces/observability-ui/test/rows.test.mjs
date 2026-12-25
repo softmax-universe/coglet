@@ -100,6 +100,31 @@ test('other numbers are the most they were, and old bars go', () => {
   assert.equal(seen([0, { waiting: 2 }], [400, { waiting: 0 }], [800, { steps: 1 }])('waiting', '1h').at(-5), 2);
 });
 
+test('after a gap in readings, rates use only the readings since', () => {
+  const at = (s, steps) => [coglet('a', { at: s * 1000, steps, failed: 0, busySeconds: steps / 10 })];
+  const before = [at(0, 0), at(10, 10)], after = 20 * 60;
+  const first = polled(...before, at(after, 9000)).rows.get('a').own;
+  assert.deepEqual([first.rate, first.busy, first.failRate, first.steps], [null, null, null, 9000], 'one reading since the gap');
+  const { own } = polled(...before, at(after, 9000), at(after + 10, 9005)).rows.get('a');
+  assert.equal(own.rate, 30);
+  assert.equal(own.busy, 0.05);
+  assert.equal(polled(at(0, 0), at(90, 30)).rows.get('a').own.rate, 20, 'as long as rates keep is no gap');
+  assert.equal(polled(at(0, 0), at(90.001, 30)).rows.get('a').own.rate, null);
+});
+
+test('a sparkline has nothing in a gap, and keeps the bars from before it', () => {
+  const reading = steps => ({ steps, waiting: 3, tokensPerMin: 50, rssBytes: 100 });
+  for (const every of [2, 10]) {
+    const after = 4 * 60; // the 17th of the 20 bars of 15 s
+    const of = seen([0, reading(0)], [every, reading(4)], [after, reading(9000)], [after + every, reading(9006)]);
+    const bars = (before, since) => [0, 0, 0, before, ...Array(15).fill(0), since];
+    // The window ends with the bar of the last reading, so the first one is in its fourth bar.
+    assert.deepEqual(of('steps'), bars(4, 6), `growth, every ${every} s`);
+    for (const [key, n] of [['waiting', 3], ['tokensPerMin', 50], ['rssBytes', 100]]) assert.deepEqual(of(key), bars(n, n), `${key}, every ${every} s`);
+  }
+  assert.deepEqual(seen([0, { waiting: 1 }], [90, { waiting: 2 }])('waiting').slice(-7), Array(7).fill(2), 'no gap yet');
+});
+
 const column = key => COLUMNS.find(c => c.key === key);
 
 test('a line has rates, adds up a branch, and is empty where nothing is known', () => {
