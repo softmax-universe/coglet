@@ -418,7 +418,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     let top = n;
     while (top.depth > 1 && model.nodes.has(top.parentId)) top = model.nodes.get(top.parentId);
     const folded = compact ? cam.z < 2.25
-      : top !== n && top.kind !== 'external' && top.kind !== 'substrate' && insides(cam.z) <= 0.45;
+      : top !== n && top.kind !== 'external' && top.kind !== 'substrate' && insides(cam.z) <= 0.05;
     if (folded) {
       showsWhole = false;
       // The zoom that select() goes to, but never one that leaves the card undrawn.
