@@ -36,7 +36,14 @@ final class ConsoleLayoutTests: XCTestCase {
     }
 
     func testChoiceAndWindowFrameSurviveANewController() async throws {
-        let first = makeController()
+        let suite = "ConsoleLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        // AppKit keeps frames in the standard defaults only, so the test frame has a name of its own.
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            NSWindow.removeFrame(usingName: suite)
+        }
+        let first = makeController(defaults, frameName: suite)
         first.show()
         defer { first.window?.close() }
         let firstPage = try XCTUnwrap(first.window?.contentView as? WKWebView)
