@@ -7,7 +7,7 @@
  */
 
 import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
-import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken } from './model.mjs';
+import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken, needsAttention, statusDotPaint, drawnKey, marqueeHits } from './model.mjs';
 import { resizeEdge } from './panel.mjs';
 import { fitCardTexts } from './cardtext.mjs';
 
@@ -23,15 +23,6 @@ const sEl = (tag, attrs = {}, text) => {
   if (text !== undefined) n.textContent = text;
   return n;
 };
-const statusDotColor = (s) => ({
-  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', paused: 'var(--amber)',
-  error: 'var(--exc-red)', degraded: 'var(--exc-red)', faulted: 'var(--exc-red)', idle: 'var(--cyan)',
-}[s] || 'var(--muted)');
-const needsAttention = (s) => s === 'attention' || s === 'paused';
-// Stopped is a hollow ring so it differs from unknown by shape, not only colour.
-const statusDotPaint = (s) => (s === 'stopped'
-  ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
-  : { fill: statusDotColor(s) });
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -179,7 +170,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     offsets.clear();
     for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
     buildScene(model);
-    sceneKey = drawnKey(model); // on a hidden map this draws an update ahead of time
+    sceneKey = drawnKey(model, callbacks.cardBadges); // on a hidden map this draws an update ahead of time
     resetBtn.hidden = true;
     applyCamera(); syncSelection();
   }
@@ -464,20 +455,6 @@ export function createCanvas(rootEl, instId, callbacks) {
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
     if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
-  }
-
-  /**
-   * Everything the map is drawn from, as one string: cards with their places before any drag, wires and card
-   * badges. Stats and telemetry are not on the map. Null if it cannot be told, so that the map is drawn.
-   */
-  function drawnKey(m) {
-    try {
-      return JSON.stringify([m.rootId, m.externals, m.substrates, m.worldW, m.worldH,
-        [...m.nodes.values()].map(n => [n.id, n.parentId, n.kind, n.depth, n.label, n.segment, n.address, n.status,
-          n.subtitle, n.load, n.x, n.y, n.w, n.h, !!n._lod2Container, callbacks.cardBadges?.(n)]),
-        m.edges.map(e => [e.id, e.source, e.target, e.stream, e.label, e.active, e.tier])],
-      (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? `${v}` : v)); // not the same as null on a badge
-    } catch { return null; }
   }
 
   /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */
@@ -841,14 +818,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const x1 = (Math.max(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
       const y1 = (Math.max(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
       const t1 = insides(cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
-      const hits = [];
-      for (const n of model.nodes.values()) {
-        if (n.depth === 0) continue;
-        if (n.depth >= 4 && t2 <= 0.05) continue;
-        if (n.depth >= 2 && n.kind !== 'external' && n.kind !== 'substrate' && t1 <= 0.05) continue;
-        if (n.x <= x1 && n.x + n.w >= x0 && n.y <= y1 && n.y + n.h >= y0) hits.push(n.id);
-      }
-      const picked = new Set(hits.filter(id => !hits.some(other => other !== id && belongsTo(model, other, id))));
+      const picked = marqueeHits(model, { x0, y0, x1, y1 }, t1, t2);
       if (picked.size) { selectedIds = picked; syncSelection(); }
     } else if (!prev.moved && prev.redrawn && prev.nodeId) {
       // An update replaced the pressed card, so the browser's click reaches no card: select it here.
@@ -923,7 +893,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function drawModel(nextModel, refit, before = model) {
-    const key = drawnKey(nextModel); // before the drag offsets move its nodes
+    const key = drawnKey(nextModel, callbacks.cardBadges); // before the drag offsets move its nodes
     const unchanged = !refit && key !== null && key === sceneKey;
     const keepFocusId = refit || unchanged ? undefined : focusedNodeId();
     // A gesture goes on over an update of the same scope, unless the card it moves is gone.
