@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSnapshot } from '../model.mjs';
-import { COLUMNS, NO_ROLE, Rates, Trends, bytes, clock, columnsFor, foldToFit, isHistory, linesOf, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
+import { COLUMNS, NO_ROLE, Rates, Trends, bytes, chipText, clock, columnsFor, foldToFit, isHistory, linesOf, rowsOf, short, shownRows, summaryOf } from '../rows.mjs';
 
 const coglet = (id, stats, more = {}) => ({ id, label: id, kind: 'coglet', status: 'running', stats, ...more });
 const folder = (id, children, more = {}) => ({ id, label: id, kind: 'group', status: 'idle', children, ...more });
@@ -261,6 +261,18 @@ test('the summary counts coglets by state and adds up their numbers', () => {
   assert.deepEqual(groups, { running: 3, failing: 1, paused: 1, idle: 0, stopped: 0, unknown: 0 });
   assert.equal(sum.waiting, 2);
   assert.equal(sum.tokens, null);
+});
+
+test('a chip names rows to check and paused rows, and counts what a click on it shows', () => {
+  const chip = (...statuses) => {
+    const { rows } = polled([folder('f', statuses.map((status, i) => coglet(`k${i}`, null, { status })), { status: 'attention' })]);
+    return [chipText(rows, 'paused'), ids(rows, view({ group: 'paused' })).length, summaryOf(rows).groups.paused];
+  };
+  assert.deepEqual(chip('attention', 'running'), ['1 check', 1, 1], 'the folder to check is no coglet');
+  assert.deepEqual(chip('paused', 'paused'), ['2 paused', 2, 2]);
+  assert.deepEqual(chip('paused', 'attention', 'paused'), ['1 check, 2 paused', 3, 3]);
+  assert.deepEqual(chip('running'), ['0 paused', 0, 0], 'a chosen chip stays when its rows are gone');
+  assert.equal(chipText(polled(FLEET).rows, 'running'), '3 running');
 });
 
 test('what is outside is listed and not counted as a coglet', () => {
