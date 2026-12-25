@@ -817,6 +817,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
         const btn = el('button', { type: 'button', class: 'obs-search-item', role: 'option', id: `${rootEl.id}-search-${i}` });
         btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
         btn.addEventListener('click', () => { searchDlg.close(); callbacks.onFocusAndSelect(n.id); });
+        // Tab still reaches each row; the mark goes along, so that no two rows look chosen.
+        btn.addEventListener('focus', () => mark(i));
         searchResults.append(btn);
       }
       if (!matches.length) searchNote.textContent = 'No matches';
