@@ -589,11 +589,17 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     private func startObserving() {
         guard observation == nil else { return }
+        // Nothing reaches a hidden app, so it is sent the current state as it comes back.
+        let unhidden = NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification).map { _ in () }
         observation = model.objectWillChange
             .merge(with: model.runtime.objectWillChange, model.mcpSettings.objectWillChange)
             .throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)
+            .merge(with: unhidden)
             .sink { [weak self] _ in self?.pushSnapshot() }
     }
+
+    /// What changed while the window was minimized was not sent.
+    func windowDidDeminiaturize(_ notification: Notification) { pushSnapshot() }
 
     private func pushSnapshot() {
         // `inspectionProvider` is weak: if the owner went away, `didSet` never fires. Drop any
