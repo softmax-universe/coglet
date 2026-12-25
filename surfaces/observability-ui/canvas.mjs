@@ -463,8 +463,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n && cameraAsShown) { cam = cameraAsShown; cameraAsShown = null; }
-    if (n) { showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
+    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
   }
 
   /**
