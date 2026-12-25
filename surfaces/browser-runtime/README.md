@@ -255,6 +255,11 @@ does, they click "I have a Softmax account" once on each.
 Cogora's `deploy/README.md` §8 says how to set up the host. This stores what the
 Cogents are made from:
 `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs connect /user/ME/connect`.
+With `--only adopted` (or `visitor`, or `face`) it stores one of the three. Those that are
+there already get new code and adapters, but keep their limits. So it refuses to store
+anything if one of them would use an adapter without a limit, for all together or for each,
+or one that is not registered. It first prints the old revision and how to put it back. Keep
+that: a second run prints the new one.
 
 ## The playground
 
@@ -347,6 +352,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart.
 
+`node dev/store.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` stores its templates again,
+without a browser.
 `node dev/extension.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests pages of an
 extension, one of them hidden, behind a stand-in for Cloudflare Access.
 
