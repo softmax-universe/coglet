@@ -26,6 +26,30 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 
+function button(attrs, text, onClick) {
+  const b = el('button', { type: 'button', ...attrs }, text);
+  b.addEventListener('click', onClick);
+  return b;
+}
+/** A section that starts with its heading, and what stands beside it. */
+function headed(title, beside = [], cls = '') {
+  const sec = el('section', { class: `sp-section${cls}` }), head = el('div', { class: 'sp-section-head' });
+  head.append(el('h3', {}, title), ...beside);
+  sec.append(head);
+  return sec;
+}
+/** A headed list; each row is the elements in it. */
+function listSection(title, rows, cls) {
+  const sec = headed(title, [], cls), list = el('div', { class: 'peer-list' });
+  for (const parts of rows) {
+    const row = el('div', { class: 'peer-row' });
+    row.append(...parts);
+    list.append(row);
+  }
+  sec.append(list);
+  return sec;
+}
+
 // Host functions may produce data, never DOM. Unknown / malformed descriptors are ignored.
 export function viewDescriptors(options, node, slot) {
   try {
@@ -195,19 +219,14 @@ function reportedNumbers(node, views) {
 const FAILED_SHOWN = 8;
 /** The nodes below a node that report that they failed, in the order of the tree: the first ones and how many there are. */
 function failedBelow(model, id) {
-  const shown = [];
-  let total = 0;
-  const walk = (parent) => {
-    for (const kid of model.childrenMap?.get(parent) || []) {
-      const n = model.nodes.get(kid);
-      if (isBroken(n.status) && ++total <= FAILED_SHOWN) {
-        shown.push({ id: kid, address: n.address, status: n.status, reason: n.note || n.subtitle || '' });
-      }
-      walk(kid);
-    }
-  };
+  const all = [];
+  const walk = parent => (model.childrenMap?.get(parent) || []).forEach((kid) => {
+    const n = model.nodes.get(kid);
+    if (isBroken(n.status)) all.push({ id: kid, address: n.address, status: n.status, reason: n.note || n.subtitle || '' });
+    walk(kid);
+  });
   walk(id);
-  return { shown, total };
+  return { shown: all.slice(0, FAILED_SHOWN), total: all.length };
 }
 
 /**
@@ -327,8 +346,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   const header = el('div', { class: 'sp-header' });
   const eyebrow = el('div', { class: 'sp-eyebrow' });
   const addrEl = el('span', { class: 'sp-address' });
-  const closeBtn = el('button', { type: 'button', class: 'sp-close', 'aria-label': 'Close details panel' }, '×');
-  closeBtn.addEventListener('click', () => callbacks.onClearSelection());
+  const closeBtn = button({ class: 'sp-close', 'aria-label': 'Close details panel' }, '×', () => callbacks.onClearSelection());
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
   const roleEl = el('p', { class: 'sp-role' });
@@ -341,19 +359,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
-  const modeBtns = ['sparklines', 'graph'].map(m => {
-    const b = el('button', { type: 'button', 'data-mview': m, class: m === 'sparklines' ? 'active' : '' }, m === 'sparklines' ? 'Sparklines' : 'Graph');
-    b.addEventListener('click', () => { state.metricMode = m; syncToolbar(); rerender(); });
-    modeGroup.append(b);
-    return b;
-  });
+  const modeBtns = ['sparklines', 'graph'].map(m => button({ 'data-mview': m, class: m === 'sparklines' ? 'active' : '' },
+    m === 'sparklines' ? 'Sparklines' : 'Graph', () => { state.metricMode = m; syncToolbar(); rerender(); }));
+  modeGroup.append(...modeBtns);
   const rangeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Time range' });
-  const rangeBtns = TIME_RANGES.map(r => {
-    const b = el('button', { type: 'button', 'data-range': r, class: r === state.timeRange ? 'active' : '' }, r);
-    b.addEventListener('click', () => { state.timeRange = r; syncToolbar(); rerender(); });
-    rangeGroup.append(b);
-    return b;
-  });
+  const rangeBtns = TIME_RANGES.map(r => button({ 'data-range': r, class: r === state.timeRange ? 'active' : '' },
+    r, () => { state.timeRange = r; syncToolbar(); rerender(); }));
+  rangeGroup.append(...rangeBtns);
   toolbar.append(modeGroup, rangeGroup);
 
   const body = el('div', { class: 'sp-body' });
@@ -449,28 +461,18 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function renderFailedInside(model, node) {
     const { shown, total } = failedBelow(model, node.id);
     if (!total) return null;
-    const sec = el('section', { class: 'sp-section failed-inside' });
-    sec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Failed inside (${total})`)).parentNode);
-    const list = el('div', { class: 'peer-list' });
-    for (const f of shown) {
-      const row = el('div', { class: 'peer-row' });
-      const button = el('button', { type: 'button', class: 'peer-open', title: 'Select this node and bring it into view' });
-      button.append(el('span', {}, f.address));
-      if (f.reason) button.append(el('br'), el('span', { class: 'ev-payload' }, f.reason));
-      button.addEventListener('click', () => callbacks.onFocusAndSelect(f.id));
-      row.append(button);
-      list.append(row);
-    }
-    sec.append(list);
+    const sec = listSection(`Failed inside (${total})`, shown.map((f) => {
+      const open = button({ class: 'peer-open', title: 'Select this node and bring it into view' }, undefined, () => callbacks.onFocusAndSelect(f.id));
+      open.append(el('span', {}, f.address));
+      if (f.reason) open.append(el('br'), el('span', { class: 'ev-payload' }, f.reason));
+      return [open];
+    }), ' failed-inside');
     if (total > shown.length) sec.append(el('div', { class: 'obs-empty' }, `${total - shown.length} more not listed`));
     return sec;
   }
 
   function renderMetrics(telemetry) {
-    const sec = el('section', { class: 'sp-section' });
-    const head = el('div', { class: 'sp-section-head' });
-    head.append(el('h3', {}, `Metrics (last ${state.timeRange.toUpperCase()})`), el('span', { class: 'ev-ts' }, 'coglet.metrics'));
-    sec.append(head);
+    const sec = headed(`Metrics (last ${state.timeRange.toUpperCase()})`, [el('span', { class: 'ev-ts' }, 'coglet.metrics')]);
     if (!telemetry.metrics.length) {
       sec.append(el('div', { class: 'obs-empty' }, 'No metrics reported.'));
       return sec;
@@ -503,9 +505,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const panel = el('div', { class: 'graph-panel' });
     const tabs = el('div', { class: 'graph-series-tabs' });
     for (const m of telemetry.metrics) {
-      const b = el('button', { type: 'button', class: m.key === active.key ? 'active' : '' }, m.shortLabel);
-      b.addEventListener('click', () => { state.selectedMetricKey = m.key; rerender(); });
-      tabs.append(b);
+      tabs.append(button({ class: m.key === active.key ? 'active' : '' }, m.shortLabel, () => { state.selectedMetricKey = m.key; rerender(); }));
     }
     const pts = active.windows[state.timeRange] || [];
     const nums = pts.map(p => p.v).filter(v => v !== null);
@@ -551,26 +551,21 @@ export function createPanel(rootEl, callbacks, options = {}) {
   }
 
   function renderEvents(telemetry) {
-    const sec = el('section', { class: 'sp-section' });
-    const head = el('div', { class: 'sp-section-head' });
     if (!telemetry.events.length) {
-      head.append(el('h3', {}, 'Events (0)'));
-      sec.append(head, el('div', { class: 'obs-empty' }, 'No events reported.'));
+      const sec = headed('Events (0)');
+      sec.append(el('div', { class: 'obs-empty' }, 'No events reported.'));
       return sec;
     }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
     for (const [k, lbl] of filters) {
-      const b = el('button', { type: 'button', class: state.eventFilter === k ? 'active' : '' }, lbl);
-      b.addEventListener('click', () => { state.eventFilter = k; rerender(); });
-      pills.append(b);
+      pills.append(button({ class: state.eventFilter === k ? 'active' : '' }, lbl, () => { state.eventFilter = k; rerender(); }));
     }
     const rangeMaxMin = RANGE_MINUTES[state.timeRange] ?? 60;
     const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
       || (state.eventFilter === 'signal' && (e.kind === 'signal' || e.kind === 'policy' || e.kind === 'lifecycle'))
       || e.kind === state.eventFilter));
-    head.append(el('h3', {}, `Events (${filtered.length})`), pills);
-    sec.append(head);
+    const sec = headed(`Events (${filtered.length})`, [pills]);
     if (!filtered.length) { sec.append(el('div', { class: 'obs-empty' }, 'No matching events.')); return sec; }
     const list = el('div', { class: 'event-list' });
     for (const ev of filtered) {
@@ -588,8 +583,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   }
 
   function renderLogs(telemetry) {
-    const sec = el('section', { class: 'sp-section' });
-    sec.append(el('div', { class: 'sp-section-head' }, '').appendChild(el('h3', {}, 'Logs')).parentNode);
+    const sec = headed('Logs');
     if (!telemetry.logs.length) {
       sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.'));
       return sec;
@@ -865,14 +859,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const now = n.subtitle || '';
       stateEl.textContent = now === descEl.textContent || now === role ? '' : now;
       stateEl.hidden = !stateEl.textContent;
-      const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
-      zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
-      actionsEl.append(zoomBtn);
+      actionsEl.append(button({}, 'Zoom Inside ↗', () => callbacks.onZoomToNode(n.id)));
       if (n.parentId && model.nodes.has(n.parentId)) {
         const parent = model.nodes.get(n.parentId);
-        const upBtn = el('button', { type: 'button' }, `Up to ${parent.label} ↖`);
-        upBtn.addEventListener('click', () => callbacks.onSelectSingle(parent.id));
-        actionsEl.append(upBtn);
+        actionsEl.append(button({}, `Up to ${parent.label} ↖`, () => callbacks.onSelectSingle(parent.id)));
       }
       renderHostActions(n);
       if (state.tab === 'overview') {
@@ -893,9 +883,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
         const pill = el('div', { class: 'multi-pill' });
-        const rm = el('button', { type: 'button', 'aria-label': `Remove ${n.label}` }, '×');
-        rm.addEventListener('click', () => callbacks.onToggleMulti(n.id));
-        pill.append(el('span', {}, n.address), rm);
+        pill.append(el('span', {}, n.address), button({ 'aria-label': `Remove ${n.label}` }, '×', () => callbacks.onToggleMulti(n.id)));
         pills.append(pill);
       }
       sec.append(pills);
@@ -915,22 +903,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       if (selectedIds.has(e.target) && !selectedIds.has(e.source)) peerIds.add(e.source);
     }
     if (peerIds.size) {
-      const pSec = el('section', { class: 'sp-section' });
-      pSec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Connected Peers (${peerIds.size})`)).parentNode);
-      const list = el('div', { class: 'peer-list' });
-      for (const pid of peerIds) {
-        const pn = model.nodes.get(pid);
-        if (!pn) continue;
-        const row = el('div', { class: 'peer-row' });
-        const openBtn = el('button', { type: 'button', class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, pn.address);
-        openBtn.addEventListener('click', () => callbacks.onFocusAndSelect(pid));
-        const addBtn = el('button', { type: 'button', class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+');
-        addBtn.addEventListener('click', () => callbacks.onToggleMulti(pid));
-        row.append(openBtn, addBtn);
-        list.append(row);
-      }
-      pSec.append(list);
-      body.append(pSec);
+      body.append(listSection(`Connected Peers (${peerIds.size})`, [...peerIds].filter(pid => model.nodes.has(pid)).map(pid => [
+        button({ class: 'peer-open', 'data-open-peer': pid, title: 'Select only this peer and bring it into view' }, model.nodes.get(pid).address, () => callbacks.onFocusAndSelect(pid)),
+        button({ class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+', () => callbacks.onToggleMulti(pid)),
+      ])));
     }
   }
 
