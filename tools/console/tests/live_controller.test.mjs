@@ -45,7 +45,8 @@ function stubElement(tag = 'div') {
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     // draw() looks up its interior svg through the region element it created.
     querySelector: sel => el.children.find(c => c.tag === sel) ?? stubElement(),
-    querySelectorAll: () => [], closest: () => stubElement(),
+    querySelectorAll: sel => { const found = []; if (sel === '[data-node]') walk(el, e => { if (e !== el && e.dataset?.node) found.push(e); }); return found; },
+    closest: sel => { for (let e = el; e; e = e.parent) if (sel === '.region' && e.getAttribute('class') === 'region') return e; return stubElement(); },
     getBoundingClientRect: () => ({left: 0, top: 0}), setPointerCapture() {}, matches: () => false,
   };
   return el;
