@@ -398,6 +398,30 @@ fn pinned_reads_run_and_everything_else_fails_closed() {
     assert_eq!(tools, [("echo", "read"), ("post", "write")]);
 }
 
+#[test]
+fn an_action_before_the_first_listing_is_decided_by_the_listing() {
+    let env = Env::new();
+    env.fake.slow.store(true, Ordering::SeqCst);
+    let actions = [
+        call(1, "mcp.call", "echo", Some("a"), "x"),
+        call(2, "mcp.call", "drift", Some("a"), "x"),
+        call(3, "mcp.call", "peek", Some("a"), "x"),
+    ];
+    let backend = env.backend();
+    let state = drive(
+        &env,
+        backend,
+        &actions,
+        |_| {},
+        |s| (1..=3).all(|n| finished(s, n)),
+    );
+    let outcome = |n| &state["dispatches"][id(n)]["outcome"];
+    assert_eq!(outcome(1)["status"], "succeeded", "{:#}", outcome(1));
+    assert_eq!(outcome(2)["error"]["code"], "permission_denied", "drifted");
+    assert_eq!(refusal(&state, 3), "permission_denied", "unpinned");
+    assert_eq!(env.log().matches("call ").count(), 1, "{}", env.log());
+}
+
 #[derive(Default)]
 struct Recorder(Arc<Mutex<Vec<Request>>>);
 impl Approver for Recorder {
