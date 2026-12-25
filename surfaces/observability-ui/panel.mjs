@@ -844,7 +844,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pSec = el('section', { class: 'sp-section' });
       pSec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Connected Peers (${peerIds.size})`)).parentNode);
       const list = el('div', { class: 'peer-list' });
-      for (const pid of [...peerIds].slice(0, 8)) {
+      for (const pid of peerIds) {
         const pn = model.nodes.get(pid);
         if (!pn) continue;
         const row = el('div', { class: 'peer-row' });
