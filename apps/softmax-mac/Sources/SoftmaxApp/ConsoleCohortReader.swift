@@ -211,10 +211,21 @@ final class ConsoleCohortReader {
             // Not 403: signing in again gives nobody a right they don't have.
             if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
             guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
-            all += page.coglets
-            cursor = page.next == cursor ? nil : page.next
+            return page
+        }
+    }
+
+    /// Reads page after page, up to `ConsoleCohort.mostCloudCoglets`, and says whether that cut the list.
+    nonisolated static func list(
+        page: @Sendable (String?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], next: String?)
+    ) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
+        var all: [ConsoleCohort.CloudCoglet] = [], cursor: String?
+        repeat {
+            let read = try await page(cursor)
+            all += read.coglets
+            cursor = read.next == cursor ? nil : read.next
         } while cursor != nil && all.count < ConsoleCohort.mostCloudCoglets
-        return Array(all.prefix(ConsoleCohort.mostCloudCoglets))
+        return (Array(all.prefix(ConsoleCohort.mostCloudCoglets)), cursor != nil || all.count > ConsoleCohort.mostCloudCoglets)
     }
 
     nonisolated static func page(after cursor: String?) -> URL {
