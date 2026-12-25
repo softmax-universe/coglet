@@ -211,6 +211,7 @@ final class MCPSettingsOwner: ObservableObject {
 
     private func watch(_ control: RuntimeMCPControl, attempt: UUID, child: RuntimeMCPHelper,
                        deadline: UInt64, epoch: UUID) {
+        let runtimeGeneration = runtime.generation
         monitor = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, generation == epoch {
                 if clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline || !child.isAlive ||
