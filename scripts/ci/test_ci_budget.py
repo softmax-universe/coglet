@@ -48,6 +48,42 @@ def budgeted_jobs() -> list[tuple[str, str, str]]:
     ]
 
 
+def stamp_step(name: str, variable: str) -> str:
+    return f'name: {name}\nrun: echo "{variable}=$(date +%s)" >> "$GITHUB_ENV"'
+
+
+START_STEP = stamp_step("Record job start time for <60s CI budget", "CI_JOB_START_EPOCH")
+DONE_STEP = stamp_step("Record checkout end time (left out of the CI budget)", "CI_CHECKOUT_DONE_EPOCH")
+# The one step allowed ahead of the start stamp: it only launches a background process.
+PRELOAD_STEPS = {"swift-codegen": r"""name: Read the Swift toolchain into memory in the background
+run: |
+swiftc="$(command -v swiftc)" || exit 0
+usr="$(dirname "$(dirname "$(readlink -f "$swiftc")")")"
+nohup bash -c "find '$usr'/bin/{swift-frontend,swift-build,swift-package,clang*} '$usr'/lib/swift/{linux,pm,host} -type f -print0 | xargs -0 -P4 -n20 cat" > /dev/null 2>&1 &"""}
+
+
+def step_lines(step: str) -> str:
+    """A step's lines without indentation, comments or blank lines."""
+    lines = (line.strip() for line in step.splitlines())
+    # go.yml runs its stamps from the root, which changes nothing they do.
+    return "\n".join(line for line in lines
+                     if line and not line.startswith("#") and line != "working-directory: .")
+
+
+def only_checkout_is_left_out(job_name: str, job: str) -> bool:
+    """Whether no work can run before the start stamp or between the two stamps but checkout."""
+    steps = re.split(r"^      - ", job, flags=re.M)[1:]
+    if job_name in PRELOAD_STEPS and steps and step_lines(steps[0]) == PRELOAD_STEPS[job_name]:
+        steps = steps[1:]
+    return (len(steps) > 2
+            and step_lines(steps[0]) == START_STEP
+            and steps[1].startswith("uses: actions/checkout@")
+            and step_lines(steps[2]) == DONE_STEP
+            and sum("actions/checkout@" in step for step in steps) == 1
+            and job.count("CI_JOB_START_EPOCH=") == 1
+            and job.count("CI_CHECKOUT_DONE_EPOCH=") == 1)
+
+
 def parse_job_text(text: str) -> dict[str, str]:
     body = text.split("\njobs:\n", 1)[1]
     jobs = dict(re.findall(r"^  ([\w-]+):[ ]*(?:#.*)?\n((?:^ {4}.*\n|^ *(?:#.*)?\n)*)", body, re.M))
@@ -106,15 +142,8 @@ class CiBudgetTests(unittest.TestCase):
             with self.subTest(workflow=wf_name, job=job_name):
                 self.assertIn("runs-on: ubuntu-24.04", job)
                 self.assertIn("CI_JOB_START_EPOCH", job)
-                # Only the checkout runs between the two stamps, so nothing else is left out.
+                self.assertTrue(only_checkout_is_left_out(job_name, job))
                 steps = re.split(r"^      - ", job, flags=re.M)
-                at = [i for i, step in enumerate(steps) if "actions/checkout@" in step]
-                self.assertEqual(len(at), 1)
-                self.assertTrue(steps[at[0]].startswith("uses: actions/checkout@"))
-                self.assertIn('echo "CI_JOB_START_EPOCH=$(date +%s)"', steps[at[0] - 1])
-                self.assertIn('echo "CI_CHECKOUT_DONE_EPOCH=$(date +%s)"', steps[at[0] + 1])
-                self.assertEqual(job.count("CI_JOB_START_EPOCH="), 1)
-                self.assertEqual(job.count("CI_CHECKOUT_DONE_EPOCH="), 1)
                 # The check is the last step and runs whenever the job succeeds.
                 last = steps[-1]
                 self.assertRegex(last, rf"check_ci_budget\.py --job {job_name} --budget 55\n")
@@ -123,6 +152,31 @@ class CiBudgetTests(unittest.TestCase):
                 timeout = re.search(r"^    timeout-minutes:\s*(\d+)\s*$", job, re.M)
                 self.assertIsNotNone(timeout, f"missing timeout-minutes in {wf_name}:{job_name}")
                 self.assertLessEqual(int(timeout[1]), 3)
+
+    def test_no_work_can_be_left_out_of_the_budget(self):
+        for wf_name, job_name, job in budgeted_jobs():
+            start = re.search(r'^ +run: echo "CI_JOB_START_EPOCH=.*\n', job, re.M)[0]
+            done = re.search(r'^ +run: echo "CI_CHECKOUT_DONE_EPOCH=.*\n', job, re.M)[0]
+            slow = "      - run: cargo build\n"
+            mutations = {
+                "step before the start stamp": job.replace("    steps:\n", "    steps:\n" + slow),
+                "step after checkout": job.replace(
+                    "      - name: Record checkout end", slow + "      - name: Record checkout end"),
+            }
+            for label, run in (("start", start), ("done", done)):
+                indent, command = run.rstrip("\n").split("run: ")
+                for where, commands in (("before", ["cargo build", command]),
+                                        ("after", [command, "cargo build"])):
+                    block = "".join(f"{indent}  {line}\n" for line in commands)
+                    mutations[f"work {where} the {label} echo"] = job.replace(run, f"{indent}run: |\n{block}")
+                mutations[f"work chained to the {label} echo"] = job.replace(
+                    run, run.rstrip("\n") + " && cargo build\n")
+            if job_name in PRELOAD_STEPS:
+                mutations["preload in the foreground"] = job.replace("2>&1 &\n", "2>&1\n")
+            for label, mutated in mutations.items():
+                with self.subTest(workflow=wf_name, job=job_name, mutation=label):
+                    self.assertNotEqual(mutated, job)
+                    self.assertFalse(only_checkout_is_left_out(job_name, mutated))
 
     def test_slow_jobs_cannot_slip_past_discovery(self):
         self.assertTrue(is_push_only("    if: github.event_name == 'push'\n"))
