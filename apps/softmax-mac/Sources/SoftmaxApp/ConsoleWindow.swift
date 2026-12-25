@@ -68,14 +68,15 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
       brand: 'Softmax', allowFreeformEvents: false, overview: true,
       toolbar: document.getElementById('host-controls'),
     };
-    if (bridge) {
-      options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
-      options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
-    }
     let importedMode = false;
     let lastLive = null;
+    const actions = {};
+    if (bridge) {
+      actions.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
+      actions.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
+    }
     if (inspect) {
-      options.onQueryMemories = async (address, query) => {
+      actions.onQueryMemories = async (address, query) => {
         // Imported JSON is untrusted data: never let it drive a live memory query.
         // Queries are bound to the live snapshot scope (which embeds the runtime generation).
         if (importedMode || !lastLive || typeof lastLive.scope !== 'string') throw new Error('memory query failed');
@@ -83,16 +84,41 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         catch { throw new Error('memory query failed'); }
       };
     }
-    const ui = createObservabilityUI(document.getElementById('app'), options);
+    const app = document.getElementById('app');
+    const ui = createObservabilityUI(app, options);
+    // Which actions the native side can carry out, as said with its last push. The panel looks at
+    // `options` each time it draws, so a callback is there only while its action can work, and never
+    // for a file.
+    let granted;
+    let offered = Object.keys(options).join();
+    const offer = () => {
+      for (const [name, action] of Object.entries(actions)) {
+        if (!importedMode && granted?.[name] === true) options[name] = action; else delete options[name];
+      }
+      const now = Object.keys(options).join();
+      // An update that changes no node leaves the panel as it is: close it, so no old control stays.
+      if (now !== offered) { offered = now; ui.clearSelection(); }
+    };
+    // The pause button reads `Live`, so it is hidden while a file is on the page. A paused page holds
+    // back updates, the file among them, so it is resumed first.
+    const markFile = (isFile) => {
+      const pause = app.querySelector('.obs-topbar > button[aria-pressed]');
+      if (!pause) return;
+      if (isFile && pause.getAttribute('aria-pressed') === 'false') pause.click();
+      pause.hidden = isFile;
+    };
+    const showLive = () => { markFile(false); ui.update(lastLive); };
     const importBtn = document.getElementById('import-btn');
     const liveBtn = document.getElementById('live-btn');
     const importFile = document.getElementById('import-file');
     const signInBtn = document.getElementById('signin-btn');
     const showSignIn = () => { signInBtn.hidden = importedMode || lastLive?.cloudSignIn !== true; };
 
-    window.__softmaxConsoleUpdate = (snapshot) => {
+    window.__softmaxConsoleUpdate = (snapshot, grants) => {
       lastLive = snapshot;
-      if (!importedMode) ui.update(snapshot);
+      granted = grants;
+      offer();
+      if (!importedMode) showLive();
       showSignIn();
     };
     signInBtn.addEventListener('click', () => { cohort?.postMessage({ kind: 'signIn' }).catch(() => {}); });
@@ -101,25 +127,30 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     liveBtn.addEventListener('click', () => {
       importedMode = false;
       liveBtn.hidden = true;
-      if (lastLive) ui.update(lastLive);
+      offer();
+      if (lastLive) showLive();
       showSignIn();
     });
+    // `problem` says why there is no data, in place of what the page says about `null`.
+    const showFile = (data, problem) => {
+      importedMode = true;
+      liveBtn.hidden = false;
+      offer();
+      markFile(true);
+      ui.update(data);
+      const banner = problem && app.querySelector('.obs-error-banner');
+      if (banner) banner.textContent = problem;
+    };
     importFile.addEventListener('change', async () => {
       const file = importFile.files?.[0];
       importFile.value = '';
       if (!file) return;
       signInBtn.hidden = true;
-      if (file.size > 2 * 1024 * 1024) { importedMode = true; liveBtn.hidden = false; ui.update(null); return; }
-      try {
-        const parsed = JSON.parse(await file.text());
-        importedMode = true;
-        liveBtn.hidden = false;
-        ui.update(parsed);
-      } catch {
-        importedMode = true;
-        liveBtn.hidden = false;
-        ui.update(null);
-      }
+      if (file.size > 2 * 1024 * 1024) { showFile(null, 'The file is over 2 MiB'); return; }
+      let parsed;
+      try { parsed = JSON.parse(await file.text()); }
+      catch (err) { showFile(null, err instanceof SyntaxError ? 'The file is not JSON' : 'The file could not be read'); return; }
+      showFile(parsed);
     });
     // Softmax sends the first snapshot only now: one sent before this module ran is lost.
     cohort?.postMessage({ kind: 'ready' }).catch(() => {});
@@ -208,11 +239,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private let cohortReader = ConsoleCohortReader()
     /// Host-owned inspectable nodes. Empty by default: inspection fails closed.
     var inspectionAuthority: ConsoleInspectionAuthority = .none {
-        didSet { if inspectionAuthority != oldValue { refreshPatchHistory() } }
+        didSet { if inspectionAuthority != oldValue { refreshPatchHistory(); pushSnapshot() } }
     }
     /// Installed only by an owner that really holds ADR-0047/0048 read authority.
     weak var inspectionProvider: (any ConsoleInspectionProvider)? {
-        didSet { refreshPatchHistory() }
+        didSet { refreshPatchHistory(); pushSnapshot() }
     }
     /// Patch history already fetched under the provider's own authority, by node address.
     private var patchHistory: [String: [ConsolePatchRecord]] = [:]
@@ -225,7 +256,20 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         didSet { if operatorAuthority != oldValue { pushSnapshot() } }
     }
     /// Installed by the owner that can really deliver events / join sessions.
-    weak var operatorDispatcher: (any ConsoleOperatorDispatcher)?
+    weak var operatorDispatcher: (any ConsoleOperatorDispatcher)? {
+        didSet { pushSnapshot() }
+    }
+
+    /// Which actions the page may offer, under the names of its callbacks: each needs a grant and
+    /// the owner that carries it out. The bridges still check every request.
+    var offeredActionsJSON: String {
+        let operators = operatorDispatcher == nil ? [] : Array(operatorAuthority.nodes.values)
+        let inspectable = inspectionProvider == nil ? [] : Array(inspectionAuthority.nodes.values)
+        let send = operators.contains { !$0.eventTypes.isEmpty }
+        let join = operators.contains { !$0.sessionIDs.isEmpty }
+        let query = inspectable.contains { $0.memoryQuery }
+        return "{\"onJoinSession\":\(join),\"onQueryMemories\":\(query),\"onSendEvent\":\(send)}"
+    }
 
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
@@ -487,10 +531,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
               let json = ConsoleSnapshotBuilder.jsonString(model: model, authority: operatorAuthority,
                                                            inspection: inspectionAuthority,
                                                            patches: patchHistory,
-                                                           cohort: cohortReader.cohort),
-              json != lastPushed else { return }
-        lastPushed = json
-        webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(json));")
+                                                           cohort: cohortReader.cohort) else { return }
+        let update = "\(json), \(offeredActionsJSON)"
+        guard update != lastPushed else { return }
+        lastPushed = update
+        webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(update));")
     }
 
     func windowWillClose(_ notification: Notification) {

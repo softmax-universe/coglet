@@ -48,9 +48,14 @@ function stubElement(id) {
     id, hidden: false, value: '', files: undefined, clicks: 0, listeners,
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     click() { el.clicks++; },
+    querySelector: () => null,
   };
   return el;
 }
+
+// What the native side says with each push: it can carry out every action.
+const ALL = {onSendEvent: true, onJoinSession: true, onQueryMemories: true};
+const push = (snapshot, grants = ALL) => globalThis.window.__softmaxConsoleUpdate(snapshot, grants);
 
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 
@@ -60,10 +65,10 @@ async function boot({inspect = null, operator = null, cohort = null} = {}) {
   const els = Object.fromEntries(['app', 'host-controls', 'import-btn', 'live-btn', 'import-file', 'signin-btn'].map(id => [id, stubElement(id)]));
   const updates = [];
   const rec = {
-    options: undefined, root: undefined, updates, destroyed: 0,
+    options: undefined, root: undefined, updates, destroyed: 0, cleared: 0,
     create(root, options) {
       rec.root = root; rec.options = options;
-      return {update: v => updates.push(v), destroy: () => { rec.destroyed++; }};
+      return {update: v => updates.push(v), clearSelection: () => { rec.cleared++; }, destroy: () => { rec.destroyed++; }};
     },
   };
   const handlers = {};
@@ -119,6 +124,7 @@ test('window.webkit present but with no known handler also yields no callbacks',
 test('softmaxOperator: onSendEvent / onJoinSession post the expected messages and resolve on exactly "ok"', async () => {
   const operator = spyHandler();
   const h = await boot({operator});
+  push({scope: 's'});
   assert.equal(typeof h.options.onSendEvent, 'function');
   assert.equal(typeof h.options.onJoinSession, 'function');
   assert.equal('onQueryMemories' in h.options, false, 'no inspect handler => no memory query');
@@ -133,15 +139,18 @@ test('softmaxOperator: onSendEvent / onJoinSession post the expected messages an
 test('softmaxOperator: any non-"ok" reply or thrown error rejects with a generic error', async () => {
   for (const reply of ['OK', 'ok ', 'denied', '', undefined, null, true, 1, {ok: true}]) {
     const h = await boot({operator: spyHandler(async () => reply)});
+    push({scope: 's'});
     await assert.rejects(() => h.options.onSendEvent('a', 't', {}), e => e instanceof Error && e.message === 'operator request failed',
       `reply ${JSON.stringify(reply)} must reject`);
     await assert.rejects(() => h.options.onJoinSession('a', 's'), {message: 'operator request failed'});
   }
   const h = await boot({operator: spyHandler(async () => { throw new Error('secret native detail'); })});
+  push({scope: 's'});
   for (const call of [() => h.options.onSendEvent('a', 't', {}), () => h.options.onJoinSession('a', 's')]) {
     await assert.rejects(call, e => e.message === 'operator request failed' && !/secret/.test(e.message));
   }
   const sync = await boot({operator: {postMessage() { throw new Error('sync native detail'); }}});
+  push({scope: 's'});
   await assert.rejects(() => sync.options.onSendEvent('a', 't', {}), {message: 'operator request failed'});
 });
 
@@ -150,13 +159,13 @@ test('softmaxInspect: __softmaxConsoleUpdate forwards to ui.update and onQueryMe
   const result = [{id: 1}];
   const inspect = spyHandler(async () => result);
   const h = await boot({inspect});
-  assert.equal('onSendEvent' in h.options, false, 'no operator handler => no operator callbacks');
-  assert.equal(typeof h.options.onQueryMemories, 'function');
   assert.equal(typeof window.__softmaxConsoleUpdate, 'function');
   const snap = {scope: 'gen-1', nodes: []};
-  window.__softmaxConsoleUpdate(snap);
+  push(snap);
+  assert.equal(typeof h.options.onQueryMemories, 'function');
   assert.deepEqual(h.updates, [snap]);
   assert.equal(h.updates[0], snap);
+  assert.equal('onSendEvent' in h.options, false, 'no operator handler => no operator callbacks');
   assert.equal(await h.options.onQueryMemories('hub.memory', 'foo'), result);
   await h.options.onQueryMemories('hub.memory', undefined);
   await h.options.onQueryMemories('hub.memory', null);
@@ -168,7 +177,7 @@ test('softmaxInspect: __softmaxConsoleUpdate forwards to ui.update and onQueryMe
     {kind: 'queryMemories', address: 'hub.memory', query: '42', scope: 'gen-1'},
   ]);
   // The scope follows the most recent live snapshot, never a stale one.
-  window.__softmaxConsoleUpdate({scope: 'gen-2'});
+  push({scope: 'gen-2'});
   await h.options.onQueryMemories('hub.memory', 'x');
   assert.equal(inspect.calls.at(-1).scope, 'gen-2');
 });
@@ -176,14 +185,15 @@ test('softmaxInspect: __softmaxConsoleUpdate forwards to ui.update and onQueryMe
 test('onQueryMemories rejects without posting before any update or when scope is not a string', async () => {
   const inspect = spyHandler();
   const h = await boot({inspect});
+  push(null);
   await assert.rejects(() => h.options.onQueryMemories('a', 'q'), {message: 'memory query failed'});
   for (const bad of [{}, {scope: 5}, {scope: null}, {scope: ['x']}, null]) {
-    window.__softmaxConsoleUpdate(bad);
+    push(bad);
     await assert.rejects(() => h.options.onQueryMemories('a', 'q'), {message: 'memory query failed'});
   }
   assert.equal(inspect.calls.length, 0, 'postMessage never called');
   // An empty-string scope is still a string and is forwarded as-is (pins current behaviour).
-  window.__softmaxConsoleUpdate({scope: ''});
+  push({scope: ''});
   await h.options.onQueryMemories('a', 'q');
   assert.equal(inspect.calls.length, 1);
   assert.equal(inspect.calls[0].scope, '');
@@ -192,7 +202,7 @@ test('onQueryMemories rejects without posting before any update or when scope is
 test('a native inspect rejection or sync throw is mapped to the generic error', async () => {
   for (const postMessage of [async () => { throw new Error('native secret'); }, () => { throw new Error('sync secret'); }]) {
     const h = await boot({inspect: {postMessage}});
-    window.__softmaxConsoleUpdate({scope: 's'});
+    push({scope: 's'});
     await assert.rejects(() => h.options.onQueryMemories('a', 'q'), e => e.message === 'memory query failed');
   }
 });
@@ -208,9 +218,10 @@ test('valid imported JSON enters imported mode: live frames are buffered and mem
   const inspect = spyHandler(async () => ['m']);
   const h = await boot({inspect});
   const live1 = {scope: 'live-1'};
-  window.__softmaxConsoleUpdate(live1);
+  push(live1);
   assert.deepEqual(h.updates, [live1]);
   h.els['live-btn'].hidden = true; // as in index.html: hidden until an import happens
+  const query = h.options.onQueryMemories;
   const imported = {scope: 'attacker-scope', nodes: [1]};
   await chooseFile(h, fileOf(JSON.stringify(imported)));
   assert.equal(h.els['import-file'].value, '', 'file input reset so the same file can be re-imported');
@@ -219,10 +230,11 @@ test('valid imported JSON enters imported mode: live frames are buffered and mem
   assert.equal(h.updates.length, 2);
   // Live frames while imported: remembered but not shown.
   const live2 = {scope: 'live-2'};
-  window.__softmaxConsoleUpdate(live2);
+  push(live2);
   assert.equal(h.updates.length, 2, 'ui.update not called for live frame while imported');
   // Memory queries must not run, even though a live scope exists (and never use imported scope).
-  await assert.rejects(() => h.options.onQueryMemories('a', 'q'), {message: 'memory query failed'});
+  assert.equal('onQueryMemories' in h.options, false, 'a file offers no query');
+  await assert.rejects(() => query('a', 'q'), {message: 'memory query failed'});
   assert.equal(inspect.calls.length, 0);
   // Back to live: re-applies the newest buffered live frame and re-enables queries.
   h.els['live-btn'].listeners.click[0]();
@@ -233,7 +245,7 @@ test('valid imported JSON enters imported mode: live frames are buffered and mem
   assert.deepEqual(inspect.calls, [{kind: 'queryMemories', address: 'a', query: 'q', scope: 'live-2'}]);
   // And live frames flow again.
   const live3 = {scope: 'live-3'};
-  window.__softmaxConsoleUpdate(live3);
+  push(live3);
   assert.equal(h.updates.at(-1), live3);
 });
 
@@ -244,21 +256,23 @@ test('Live Softmax with no live snapshot yet only hides the button and does not 
   h.els['live-btn'].listeners.click[0]();
   assert.equal(h.els['live-btn'].hidden, true);
   assert.equal(h.updates.length, 1);
-  await assert.rejects(() => h.options.onQueryMemories('a', 'q'), {message: 'memory query failed'});
+  assert.equal('onQueryMemories' in h.options, false, 'nothing live yet => nothing to query');
 });
 
 test('invalid JSON imports as ui.update(null) in imported mode with the live button visible', async () => {
   const h = await boot({inspect: spyHandler()});
   h.els['live-btn'].hidden = true;
-  window.__softmaxConsoleUpdate({scope: 'live-1'});
+  push({scope: 'live-1'});
+  const query = h.options.onQueryMemories;
   await chooseFile(h, fileOf('{not json'));
   assert.equal(h.updates.length, 2);
   assert.equal(h.updates.at(-1), null);
   assert.equal(h.els['live-btn'].hidden, false);
   assert.equal(h.els['import-file'].value, '');
-  window.__softmaxConsoleUpdate({scope: 'live-2'});
+  push({scope: 'live-2'});
   assert.equal(h.updates.length, 2, 'still imported mode after a failed parse');
-  await assert.rejects(() => h.options.onQueryMemories('a', 'q'), {message: 'memory query failed'});
+  assert.equal('onQueryMemories' in h.options, false);
+  await assert.rejects(() => query('a', 'q'), {message: 'memory query failed'});
 });
 
 test('a file whose text() rejects is treated like a parse error', async () => {
@@ -281,7 +295,7 @@ test('2 MiB cap: an oversized file is never read and imports as ui.update(null)'
   // Pins current behaviour: the input value is reset before the size check, so the >2 MiB
   // path resets it too (the reset is the first thing after reading `files[0]`).
   assert.equal(h.els['import-file'].value, '');
-  window.__softmaxConsoleUpdate({scope: 'x'});
+  push({scope: 'x'});
   assert.equal(h.updates.length, 1, 'imported mode entered');
 });
 
@@ -308,8 +322,9 @@ test('a change event with no file is a no-op that leaves live mode intact', asyn
   assert.equal(h.updates.length, 0);
   assert.equal(h.els['live-btn'].hidden, true);
   const snap = {scope: 'live'};
-  window.__softmaxConsoleUpdate(snap);
+  push(snap);
   assert.deepEqual(h.updates, [snap], 'not in imported mode');
+  assert.equal(typeof h.options.onQueryMemories, 'function');
   await h.options.onQueryMemories('a', 'q');
 });
 
@@ -319,7 +334,7 @@ test('a change event with files undefined is also a no-op', async () => {
   input.files = undefined;
   for (const fn of input.listeners.change) await fn({});
   assert.equal(h.updates.length, 0);
-  window.__softmaxConsoleUpdate({scope: 'l'});
+  push({scope: 'l'});
   assert.equal(h.updates.length, 1);
 });
 
@@ -336,16 +351,84 @@ test('the sign-in button shows only for a live snapshot that asks for it, and po
   const cohort = spyHandler();
   const h = await boot({cohort});
   const button = h.els['signin-btn'];
-  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: true});
+  push({scope: 's', cloudSignIn: true});
   assert.equal(button.hidden, false);
   for (const fn of button.listeners.click) fn({});
   assert.deepEqual(cohort.calls.at(-1), {kind: 'signIn'});
   await chooseFile(h, fileOf('{"scope":"imported","cloudSignIn":true}'));
   assert.equal(button.hidden, true, 'an imported file never asks for a sign-in');
-  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: true});
+  push({scope: 's', cloudSignIn: true});
   assert.equal(button.hidden, true);
   for (const fn of h.els['live-btn'].listeners.click) fn({});
   assert.equal(button.hidden, false);
-  h.win.__softmaxConsoleUpdate({scope: 's', cloudSignIn: false});
+  push({scope: 's', cloudSignIn: false});
   assert.equal(button.hidden, true);
+});
+
+// ---- offered actions --------------------------------------------------------
+const offered = h => ['onSendEvent', 'onJoinSession', 'onQueryMemories'].filter(name => name in h.options);
+const everyHandler = () => ({operator: spyHandler(), inspect: spyHandler(async () => [])});
+
+test('an action is offered only while the native side says it can carry it out', async () => {
+  const h = await boot(everyHandler());
+  const options = h.options;
+  assert.deepEqual(offered(h), [], 'nothing before the first push');
+  push({scope: 's'}, {onSendEvent: false, onJoinSession: false, onQueryMemories: false});
+  assert.deepEqual(offered(h), []);
+  for (const name of Object.keys(ALL)) {
+    push({scope: 's'}, {[name]: true});
+    assert.deepEqual(offered(h), [name]);
+  }
+  push({scope: 's'});
+  assert.deepEqual(offered(h), ['onSendEvent', 'onJoinSession', 'onQueryMemories']);
+  assert.equal(h.options, options, 'the panel keeps reading the same object');
+  const cleared = h.rec.cleared;
+  push({scope: 's'});
+  assert.equal(h.rec.cleared, cleared, 'the same grants again leave the selection alone');
+  push({scope: 's'}, {});
+  assert.equal(h.rec.cleared, cleared + 1);
+  for (const grants of [undefined, null, {}, {onSendEvent: 'true'}]) {
+    window.__softmaxConsoleUpdate({scope: 's'}, grants);
+    assert.deepEqual(offered(h), [], JSON.stringify(grants));
+  }
+});
+
+test('a shown file offers no action, and Live Softmax brings back what the last push granted', async () => {
+  for (const file of [fileOf('{"scope":"s"}'), fileOf('{not json'), {size: 2 * 1024 * 1024 + 1, text: async () => '{}'}]) {
+    const h = await boot(everyHandler());
+    push({scope: 's'});
+    await chooseFile(h, file);
+    assert.deepEqual(offered(h), []);
+    push({scope: 's'}, {onJoinSession: true});
+    assert.deepEqual(offered(h), [], 'a push while a file is shown offers nothing');
+    h.els['live-btn'].listeners.click[0]();
+    assert.deepEqual(offered(h), ['onJoinSession']);
+  }
+});
+
+test('the pause button is hidden while a file is shown, and the file says what is wrong with it', async () => {
+  const h = await boot();
+  let pressed = 'true', banner = null;
+  const pause = {
+    hidden: false, getAttribute: () => pressed,
+    click: () => { pressed = pressed === 'true' ? 'false' : 'true'; },
+  };
+  h.els.app.querySelector = selector => (selector === '.obs-error-banner' ? banner : pause);
+  const load = async file => { banner = {textContent: 'Invalid snapshot: Snapshot must be an object'}; await chooseFile(h, file); };
+
+  pause.click(); // paused
+  await load(fileOf('{"scope":"s"}'));
+  assert.equal(pause.hidden, true);
+  assert.equal(pressed, 'true', 'resumed, so that the page takes the file');
+  await load(fileOf('{not json'));
+  assert.equal(banner.textContent, 'The file is not JSON');
+  await load({size: 2 * 1024 * 1024 + 1, text: async () => '{}'});
+  assert.equal(banner.textContent, 'The file is over 2 MiB');
+  await load({size: 1, text: async () => { throw new Error('private detail'); }});
+  assert.equal(banner.textContent, 'The file could not be read');
+  assert.equal(pause.hidden, true);
+  h.els['live-btn'].listeners.click[0]();
+  assert.equal(pause.hidden, true, 'no live snapshot yet: the file is still on the page');
+  push({scope: 's'});
+  assert.equal(pause.hidden, false);
 });
