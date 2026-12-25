@@ -292,6 +292,17 @@ enum ConsoleSnapshotBuilder {
         let screen = screenNode(captureEnabled: model.screenCaptureEnabled,
                                 permission: model.settingsConsent.screenRecording)
         let mcpReason = oneLine(model.mcpSettings.status)
+        let mcpFailure = oneLine(model.mcpSettings.failure)
+        var mcp: [String: Any] = [
+            "id": "surface.mcp",
+            "segment": "MCP",
+            "label": "MCP Host",
+            "kind": "coglet",
+            "status": mcpFailure != nil ? "error" : model.mcpSettings.enabled ? "healthy" : "idle",
+            "subtitle": mcpReason ?? (model.mcpSettings.enabled ? "enabled" : "disabled"),
+            "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
+        ]
+        if let mcpFailure { mcp["note"] = mcpFailure }
         return [
             [
                 "id": "surface.face",
@@ -329,15 +340,7 @@ enum ConsoleSnapshotBuilder {
                 "subtitle": model.overlayVisible ? "visible" : "hidden",
                 "description": "Isolated sketch/figure overlay surface.",
             ],
-            [
-                "id": "surface.mcp",
-                "segment": "MCP",
-                "label": "MCP Host",
-                "kind": "coglet",
-                "status": model.mcpSettings.enabled ? "healthy" : "idle",
-                "subtitle": mcpReason ?? (model.mcpSettings.enabled ? "enabled" : "disabled"),
-                "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
-            ],
+            mcp,
         ]
     }
 

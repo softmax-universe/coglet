@@ -1,5 +1,7 @@
 import Combine
+import LocalAuthentication
 import XCTest
+@testable import SoftmaxRuntime
 @testable import SoftmaxCore
 @testable import Softmax
 
@@ -148,6 +150,78 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         // The test runner is not the signed app, so the installation check fails.
         model.mcpSettings.loadReviewInventory()
         try assertMCP("Off — a signed app and a pinned MCP runtime installation are required")
+    }
+
+    private func assertMCPState(_ model: ShellModel, _ status: String, _ text: String, note: String? = nil,
+                                file: StaticString = #filePath, line: UInt = #line) throws {
+        let snapshot = ConsoleSnapshotBuilder.build(model: model)
+        let root = try XCTUnwrap(snapshot["root"] as? [String: Any], file: file, line: line)
+        let node = try XCTUnwrap(find("surface.mcp", in: root), file: file, line: line)
+        XCTAssertEqual(node["status"] as? String, status, file: file, line: line)
+        XCTAssertEqual(node["subtitle"] as? String, text, file: file, line: line)
+        XCTAssertEqual(node["note"] as? String, note, file: file, line: line)
+        XCTAssertEqual(node["description"] as? String, "\(text) · Sandboxed SoftmaxMCPHost adapter.",
+                       file: file, line: line)
+    }
+
+    func testMCPNodeShowsAFailedStartOrALostConnectionAsAnError() throws {
+        let model = ShellModel(testing: true)
+        let off = "Off — local MCP is disabled"
+        let startup = "Off — MCP startup failed at review. Diagnostic category: mcp-startup. No access was retained."
+        model.mcpSettings.fail(startup)
+        try assertMCPState(model, "error", startup, note: startup)
+
+        // Switching MCP off clears the failure.
+        model.mcpSettings.shutdown()
+        try assertMCPState(model, "idle", off)
+
+        for lost in ["Off — MCP connection ended", "Off — MCP account status channel ended"] {
+            model.mcpSettings.connectionEnded(lost, deadline: .max, runtimeTurnedOff: false)
+            try assertMCPState(model, "error", lost, note: lost)
+        }
+
+        // A new check of the installation replaces the old failure with its own idle result.
+        model.mcpSettings.loadReviewInventory()
+        try assertMCPState(model, "idle", "Off — a signed app and a pinned MCP runtime installation are required")
+    }
+
+    func testMCPNodeStaysIdleWhenTheApprovalExpires() throws {
+        let model = ShellModel(testing: true)
+        model.mcpSettings.connectionEnded("Off — MCP connection ended", deadline: 0, runtimeTurnedOff: false)
+        XCTAssertNil(model.mcpSettings.failure)
+        try assertMCPState(model, "idle", "Off — finite MCP approval expired")
+    }
+
+    func testMCPNodeStaysIdleWhenTheAuthenticationIsCancelled() throws {
+        let model = ShellModel(testing: true)
+        let reason = "Off — MCP startup failed at ownerAuthentication. Diagnostic category: mcp-startup. No access was retained."
+        for code in [LAError.Code.userCancel, .appCancel, .systemCancel] {
+            model.mcpSettings.startEnded(LAError(code), reason: reason, runtimeTurnedOff: false)
+            XCTAssertNil(model.mcpSettings.failure)
+            try assertMCPState(model, "idle", "Off — local MCP is disabled")
+        }
+        // A refused authentication is a real failure.
+        model.mcpSettings.startEnded(LAError(.authenticationFailed), reason: reason, runtimeTurnedOff: false)
+        try assertMCPState(model, "error", reason, note: reason)
+    }
+
+    func testMCPNodeStaysIdleWhenTheRuntimeIsStoppedOrRestarted() throws {
+        let model = ShellModel(testing: true)
+        let off = "Off — local MCP is disabled"
+        model.mcpSettings.connectionEnded("Off — MCP connection ended", deadline: .max, runtimeTurnedOff: true)
+        try assertMCPState(model, "idle", off)
+        model.mcpSettings.startEnded(CancellationError(), reason: "Off — MCP startup failed at review",
+                                     runtimeTurnedOff: true)
+        try assertMCPState(model, "idle", off)
+
+        typealias Owner = MCPSettingsOwner
+        // Stop, a Restart under way and a Restart that already finished.
+        XCTAssertTrue(Owner.turnedOff(.stopped, transitioning: false, generationChanged: true))
+        XCTAssertTrue(Owner.turnedOff(.stopped, transitioning: true, generationChanged: true))
+        XCTAssertTrue(Owner.turnedOff(.running, transitioning: false, generationChanged: true))
+        // An unchanged running runtime, or a faulted one, leaves a lost connection a failure.
+        XCTAssertFalse(Owner.turnedOff(.running, transitioning: false, generationChanged: false))
+        XCTAssertFalse(Owner.turnedOff(.error, transitioning: false, generationChanged: true))
     }
 
     func testScreenNodeNeedsBothTheOptInAndThePermission() {

@@ -12,6 +12,9 @@ import Darwin
 @MainActor
 final class MCPSettingsOwner: ObservableObject {
     @Published private(set) var status = "Off — local MCP is disabled"
+    /// Why the last start or connection failed; nil when MCP is simply off. The Console shows it,
+    /// so only fixed texts (at most with a startup stage name) go here, never an error.
+    @Published private(set) var failure: String?
     @Published private(set) var enabled = false
     @Published private(set) var installationChecked = false
     var canReview: Bool { installationChecked && !enabled && !busy && runtime.state == .running }
@@ -39,6 +42,7 @@ final class MCPSettingsOwner: ObservableObject {
 
     func loadReviewInventory() {
         guard !enabled, !busy else { return }
+        failure = nil
         installationChecked = false
         managedServerIDs = []; selectedManagedIDs = []; allowManagedWrites = false; deploymentBytes = nil
         do {
@@ -63,10 +67,12 @@ final class MCPSettingsOwner: ObservableObject {
     func reviewAndEnable() {
         guard canReview else { return }
         busy = true
+        if failure != nil { failure = nil; status = "Off — local MCP is disabled" }
         let selectedIDs = selectedManagedIDs.sorted()
         let writes = allowManagedWrites
         let reviewedDeployment = deploymentBytes
         let current = UUID(); generation = current
+        let runtimeGeneration = runtime.generation
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if generation == current { busy = false; authentication = nil } }
@@ -75,7 +81,6 @@ final class MCPSettingsOwner: ObservableObject {
                 let verified = try MCPSignedBundle.verify()
                 guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
                 guard let control = runtime.mcpControl() else { throw MCPProvisioningError.unavailable }
-                let runtimeGeneration = runtime.generation
                 let installed = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
                 _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
                 guard try MCPSignedBundle.managedDeployment() == reviewedDeployment else {
@@ -138,13 +143,15 @@ final class MCPSettingsOwner: ObservableObject {
             } catch MCPProvisioningError.unsafeFilesystem {
                 guard generation == current else { return }
                 startup.emit(.failed)
-                shutdown()
-                status = "Off — the Softmax support directory and any existing run directory must be private"
+                startEnded(MCPProvisioningError.unsafeFilesystem,
+                    reason: "Off — the Softmax support directory and any existing run directory must be private",
+                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
             } catch {
                 guard generation == current else { return }
                 startup.emit(.failed)
-                shutdown()
-                status = "Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained."
+                startEnded(error,
+                    reason: "Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained.",
+                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
             }
         }
     }
@@ -204,13 +211,14 @@ final class MCPSettingsOwner: ObservableObject {
 
     private func watch(_ control: RuntimeMCPControl, attempt: UUID, child: RuntimeMCPHelper,
                        deadline: UInt64, epoch: UUID) {
+        let runtimeGeneration = runtime.generation
         monitor = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, generation == epoch {
-                let expired = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline
-                if expired || !child.isAlive || runtime.mcpControl() !== control ||
+                if clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline || !child.isAlive ||
+                   runtime.mcpControl() !== control ||
                    (try? control.poll(attempt)) != .pending {
-                    shutdown()
-                    status = expired ? "Off — finite MCP approval expired" : "Off — MCP connection ended"
+                    connectionEnded("Off — MCP connection ended", deadline: deadline,
+                                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
                     return
                 }
                 do {
@@ -222,11 +230,50 @@ final class MCPSettingsOwner: ObservableObject {
                         }
                     }
                 } catch {
-                    shutdown(); status = "Off — MCP account status channel ended"; return
+                    connectionEnded("Off — MCP account status channel ended", deadline: deadline,
+                                    runtimeTurnedOff: runtimeTurnedOff(since: runtimeGeneration))
+                    return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
+    }
+
+    func fail(_ reason: String) {
+        shutdown()
+        status = reason
+        failure = reason
+    }
+
+    /// A start that the person cancelled, or that a Stop or Restart of the runtime cut off, is no failure.
+    func startEnded(_ error: any Swift.Error, reason: String, runtimeTurnedOff: Bool) {
+        let cancelled: [LAError.Code] = [.userCancel, .appCancel, .systemCancel]
+        if runtimeTurnedOff || (error as? LAError).map({ cancelled.contains($0.code) }) == true {
+            shutdown()
+        } else {
+            fail(reason)
+        }
+    }
+
+    /// The helper and its channels also end when the finite approval runs out or the runtime is
+    /// stopped or restarted, which is no failure.
+    func connectionEnded(_ reason: String, deadline: UInt64, runtimeTurnedOff: Bool) {
+        guard clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {
+            shutdown()
+            status = "Off — finite MCP approval expired"
+            return
+        }
+        if runtimeTurnedOff { shutdown() } else { fail(reason) }
+    }
+
+    /// A runtime in `error` has faulted. Otherwise stopping, restarting or a new generation was asked for.
+    static func turnedOff(_ state: RuntimeState, transitioning: Bool, generationChanged: Bool) -> Bool {
+        state != .error && (state == .stopped || transitioning || generationChanged)
+    }
+
+    private func runtimeTurnedOff(since generation: UInt64) -> Bool {
+        Self.turnedOff(runtime.state, transitioning: runtime.isTransitioning,
+                       generationChanged: runtime.generation != generation)
     }
 
     func shutdown() {
@@ -244,6 +291,7 @@ final class MCPSettingsOwner: ObservableObject {
         sessionDirectory = nil
         enabled = false; busy = false
         accountStatus = []
+        failure = nil
         status = "Off — local MCP is disabled"
     }
 }
