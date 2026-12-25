@@ -250,8 +250,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     private(set) var window: NSWindow?
     /// Where the layout choices and the window frame are kept. Set before the first `show()`; a
     /// testing shell keeps neither.
-    lazy var layoutStore = ConsoleLayoutStore(defaults: model.testing ? nil : .standard)
-    lazy var frameAutosaveName: String? = model.testing ? nil : "softmax.console"
+    lazy var layoutStore: ConsoleLayoutStore = ConsoleLayoutStore(defaults: self.model.testing ? nil : .standard)
+    lazy var frameAutosaveName: String? = self.model.testing ? nil : "softmax.console"
     private var webView: WKWebView?
     /// The page said that it can take snapshots. `didFinish` can come before its modules have run.
     private(set) var isPageReady = false
