@@ -413,10 +413,9 @@ fn pin_policy(path: &Path, s: &Settings, hub: iroh::EndpointId) -> Result<()> {
     // add it to an existing ledger and move it from observe to enforce.
     let mut pinned_settings = s.clone();
     pinned_settings.intercept = None;
-    let policy = serde_json::to_vec(
-        &json!({"version":1,"hub":hub.to_string(),"settings":pinned_settings}),
-    )
-        .map_err(|_| "gateway policy encoding")?;
+    let policy =
+        serde_json::to_vec(&json!({"version":1,"hub":hub.to_string(),"settings":pinned_settings}))
+            .map_err(|_| "gateway policy encoding")?;
     let existed = path.try_exists().map_err(|_| "gateway policy storage")?;
     let mut sql = rusqlite::Connection::open(path).map_err(|_| "gateway policy storage")?;
     sql.pragma_update(None, "synchronous", "FULL")
