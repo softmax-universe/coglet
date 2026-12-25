@@ -54,10 +54,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "cli-trim-guest"
+name = "cli-prefix-guest"
 version = "0.1.0"
 dependencies = [
  "coglet-guest-rust",
+ "coglet-memory",
  "serde_json",
 ]
 
@@ -79,7 +80,6 @@ version = "0.1.0"
 dependencies = [
  "coglet-decision-core",
  "coglet-guest-macros",
- "coglet-memory",
  "coglet-types",
  "serde",
  "serde_json",
