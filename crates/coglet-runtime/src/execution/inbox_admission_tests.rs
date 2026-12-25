@@ -554,7 +554,7 @@ fn measure_capacity(committed_target: usize) {
     let large = stage_until_refused(&mut service.state, &mut next, 10, ROW);
     let large_bytes = materialized(&service.state);
     // Small rows take up what is left, so the step runs at the admission edge.
-    let small = stage_until_refused(&mut service.state, &mut next, 1);
+    let small = stage_until_refused(&mut service.state, &mut next, 10, 1);
     println!(
         "committed_inbox_bytes={committed} rows_60k={large} materialized_bytes={large_bytes} \
          more_1b_rows={small} final_materialized_bytes={}",
