@@ -233,6 +233,9 @@ const all = (root, pred) => {
 const streamBtn = (rootEl, key) => all(rootEl, n => n.localName === 'button' && n.dataset.stream === key)[0];
 const textBtn = (rootEl, text) => all(rootEl, n => n.localName === 'button' && n.textContent === text)[0];
 const btnStartingWith = (rootEl, prefix) => all(rootEl, n => n.localName === 'button' && n.textContent.startsWith(prefix))[0];
+// The class that draws a button and the aria-pressed that screen readers hear, together.
+const shown = b => [b.classList.contains('active'), b.getAttribute('aria-pressed')];
+const ON = [true, 'true'], OFF = [false, 'false'];
 const wiresOfStream = (rootEl, model, stream) => {
   const ids = new Set(model.edges.filter(e => e.stream === stream).map(e => e.id));
   return all(rootEl, n => n.classList.contains('wire-base') && ids.has(n.dataset.edgeId));
@@ -256,7 +259,7 @@ test('stream pills: order, group label, initial active set, and click toggling',
   assert.equal(group.getAttribute('role'), 'group');
   const btns = group.children.filter(c => c.localName === 'button');
   assert.deepEqual(btns.map(b => b.dataset.stream), ['data', 'policy', 'patches', 'exceptions']);
-  assert.deepEqual(btns.map(b => b.classList.contains('active')), [true, true, true, false]);
+  assert.deepEqual(btns.map(shown), [ON, ON, ON, OFF]);
 
   const snapshot = createDemoSnapshot();
   ui.update(snapshot);
@@ -269,19 +272,19 @@ test('stream pills: order, group label, initial active set, and click toggling',
 
   const excBtn = streamBtn(rootEl, 'exceptions');
   excBtn.click();
-  assert.ok(excBtn.classList.contains('active'));
+  assert.deepEqual(shown(excBtn), ON);
   assert.ok(exc().every(w => !w.classList.contains('wire-hidden')), 'exceptions now visible');
 
   const dataBtn = streamBtn(rootEl, 'data');
   dataBtn.click();
-  assert.ok(!dataBtn.classList.contains('active'));
+  assert.deepEqual(shown(dataBtn), OFF);
   assert.ok(data().every(w => w.classList.contains('wire-hidden')), 'data now hidden');
 
   dataBtn.click();
-  assert.ok(dataBtn.classList.contains('active'));
+  assert.deepEqual(shown(dataBtn), ON);
   assert.ok(data().every(w => !w.classList.contains('wire-hidden')), 'data visible again');
   excBtn.click();
-  assert.ok(!excBtn.classList.contains('active'));
+  assert.deepEqual(shown(excBtn), OFF);
   assert.ok(exc().every(w => w.classList.contains('wire-hidden')));
 }));
 
@@ -294,8 +297,7 @@ test('Load/Pure lens buttons are mutually exclusive and drive load-bar visibilit
   const loadBtn = textBtn(group, 'Load');
   const pureBtn = textBtn(group, 'Pure');
   assert.ok(loadBtn && pureBtn);
-  assert.ok(loadBtn.classList.contains('active'));
-  assert.ok(!pureBtn.classList.contains('active'));
+  assert.deepEqual([loadBtn, pureBtn].map(shown), [ON, OFF]);
 
   ui.update(createDemoSnapshot());
   const bars = loadBarGroups(rootEl);
@@ -303,13 +305,11 @@ test('Load/Pure lens buttons are mutually exclusive and drive load-bar visibilit
   assert.ok(bars.every(g => g.style.display === ''), 'load bars shown initially');
 
   pureBtn.click();
-  assert.ok(pureBtn.classList.contains('active'));
-  assert.ok(!loadBtn.classList.contains('active'));
+  assert.deepEqual([loadBtn, pureBtn].map(shown), [OFF, ON]);
   assert.ok(bars.every(g => g.style.display === 'none'), 'Pure hides load bars');
 
   loadBtn.click();
-  assert.ok(loadBtn.classList.contains('active'));
-  assert.ok(!pureBtn.classList.contains('active'));
+  assert.deepEqual([loadBtn, pureBtn].map(shown), [ON, OFF]);
   assert.ok(bars.every(g => g.style.display === ''), 'Load restores load bars');
 }));
 
@@ -331,8 +331,7 @@ test('Load/Pure shows only while the drawn snapshot has load, and keeps the choi
   assert.equal(group.style.display, 'none');
   ui.update(withLoad());
   assert.equal(group.style.display, '');
-  assert.ok(textBtn(group, 'Pure').classList.contains('active'));
-  assert.ok(!textBtn(group, 'Load').classList.contains('active'));
+  assert.deepEqual([textBtn(group, 'Load'), textBtn(group, 'Pure')].map(shown), [OFF, ON]);
   const bars = loadBarGroups(rootEl);
   assert.ok(bars.length > 0 && bars.every(g => g.style.display === 'none'), 'still Pure');
 
