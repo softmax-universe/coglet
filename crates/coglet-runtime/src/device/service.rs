@@ -1,4 +1,5 @@
 //! Shared service custody and configured target admission.
+use crate::ContractProfileExt;
 use super::*;
 
 impl DeviceHandler {

@@ -1,3 +1,4 @@
+use crate::ContractProfileExt;
 use crate::phase_evidence::{Phase, mark};
 use crate::{Result, cbor, digest, profile_value};
 use coglet_types::Value as V;

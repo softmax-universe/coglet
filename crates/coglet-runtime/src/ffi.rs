@@ -5,6 +5,7 @@
 //! Export stable C names only from ordinary library builds. Unit-test binaries
 //! can also link the ordinary runtime through coglet-hub; their local copy is
 //! called by Rust tests, not C consumers, and must not duplicate those exports.
+use crate::ContractProfileExt;
 use crate::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},

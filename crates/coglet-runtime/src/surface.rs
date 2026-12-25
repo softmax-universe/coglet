@@ -1,5 +1,6 @@
 //! Shared surface-message boundary: catalog/grants, private events/reads,
 //! durable receipt authority and native committed-dispatch pumping.
+use crate::ContractProfileExt;
 use crate::{Result, cbor, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

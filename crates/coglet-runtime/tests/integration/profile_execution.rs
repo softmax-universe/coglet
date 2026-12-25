@@ -1,4 +1,5 @@
 //! Host/runtime profile proof, not qualification of live surface negotiation.
+use coglet_runtime::ContractProfileExt;
 use coglet_runtime::{MockEngine, Runtime};
 use serde_json::{Value, json};
 

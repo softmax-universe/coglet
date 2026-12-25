@@ -1,4 +1,5 @@
 //! Authority established only by authenticated, negotiated surface messages.
+use crate::ContractProfileExt;
 use super::*;
 
 // This admission path exists only in native-engine builds. Keep its proof

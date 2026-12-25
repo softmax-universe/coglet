@@ -1,4 +1,5 @@
 //! Local profile shape proofs. These do not qualify surface wire 0.2 dispatch.
+use coglet_runtime::ContractProfileExt;
 use coglet_runtime::ContractProfile;
 use serde_json::{Value, json};
 

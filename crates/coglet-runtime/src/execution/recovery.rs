@@ -1,4 +1,5 @@
 //! Queue-side recovery constraints in addition to journal host reconstruction.
+use crate::ContractProfileExt;
 use super::*;
 use crate::phase_evidence::{Phase, mark};
 use std::collections::BTreeSet;

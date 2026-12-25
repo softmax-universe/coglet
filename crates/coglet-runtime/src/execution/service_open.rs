@@ -1,5 +1,6 @@
 //! Service construction and pinned WAL admission.
 
+use crate::ContractProfileExt;
 use super::*;
 
 impl RuntimeService {

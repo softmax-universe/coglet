@@ -1,3 +1,4 @@
+use crate::ContractProfileExt;
 use crate::{ContractProfile, Result, Snapshot, cbor};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,5 +1,6 @@
 //! Guest attempt execution and step journal construction.
 
+use crate::ContractProfileExt;
 use super::*;
 
 impl Runtime {

@@ -1,5 +1,6 @@
 //! Opt-in single fixed-origin local runtime gateway. No daemon is launched.
 //! One blocking task owns its database, provider and dedicated sender sequence.
+use coglet_runtime::ContractProfileExt;
 use crate::{operator::service::Service, session_inbox::SessionInbox};
 use coglet_llm::{
     Call, Completion, Gateway, Provider, Route,

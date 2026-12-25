@@ -1,6 +1,7 @@
 //! Offline archive validation is NOT guest re-execution or archive authentication.
 //! It calculates host calls/ledgers and checks attributed guest filesystem deltas.
 //! Use Runtime::replay with an independently pinned engine/program for replay.
+use crate::ContractProfileExt;
 use super::*;
 
 /// An observed transition checker, never a Wasm engine. Only private recovery

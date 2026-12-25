@@ -1,4 +1,5 @@
 //! Journal commits with explicit log custody.
+use crate::ContractProfileExt;
 use super::*;
 use std::borrow::Cow;
 

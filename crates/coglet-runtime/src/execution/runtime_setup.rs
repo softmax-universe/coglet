@@ -1,5 +1,6 @@
 //! Fixture setup and initial runtime validation.
 
+use crate::ContractProfileExt;
 use super::*;
 
 impl Runtime {
