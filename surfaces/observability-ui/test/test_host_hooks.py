@@ -59,7 +59,7 @@ def main():
 
             page.evaluate("mount(false, false, true); select('alpha.mgr')")
             page.get_by_role('tab', name='Patches', exact=True).click()
-            expect(page.locator('.patches-panel')).to_contain_text('No patches')
+            expect(page.locator('.patches-panel')).to_contain_text('Patch history not provided by host')
             page.get_by_role('tab', name='Memories', exact=True).click()
             expect(page.locator('.memories-panel')).to_contain_text('Memory access not enabled by host')
 

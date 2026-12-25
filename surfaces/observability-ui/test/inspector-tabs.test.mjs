@@ -455,6 +455,24 @@ test('patches: no patches -> "No patches"', () => {
   assert.equal(sec.querySelectorAll('details').length, 0);
 });
 
+test('patches: absent history -> the host does not provide it, not "No patches"', () => {
+  const h = setup([makeNode(1, { patches: undefined })]);
+  h.select('n1'); h.open('patches');
+  const sec = h.body.querySelector('.patches-panel');
+  assert.equal(sec.querySelector('.obs-empty').textContent, 'Patch history not provided by host');
+  assert.equal(sec.querySelectorAll('details').length, 0);
+});
+
+test('patches: multi-select with any absent history never says "No patches" and still lists given ones', () => {
+  const patch = { id: 'a', ts: '', summary: '', author: '', status: '', diff: 'd1' };
+  const h = setup([makeNode(1, { patches: [] }), makeNode(2, { patches: undefined }), makeNode(3, { patches: [patch] })]);
+  h.select('n1', 'n2'); h.open('patches');
+  assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty').textContent, 'Patch history not provided by host');
+  h.select('n2', 'n3'); h.open('patches');
+  assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty'), null);
+  assert.deepEqual(h.body.querySelector('.patches-panel').querySelectorAll('summary').map(s => s.textContent), ['a']);
+});
+
 test('patches: each patch renders details>summary joined with " · " (empties skipped) and raw diff in pre.patch-diff', () => {
   const diffA = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-<b>old</b>\n+new\n';
   const h = setup([makeNode(1, {

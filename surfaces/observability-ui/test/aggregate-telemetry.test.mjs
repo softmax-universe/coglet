@@ -159,15 +159,17 @@ test('aggregateTelemetry rounds sums to 2 decimals, treats all-null points as nu
   assert.equal(byKey(aggregateTelemetry([e, f]), 'p99').windows['1h'][0].v, -2);
 });
 
-test('aggregateTelemetry concatenates patches in selection order and treats missing patches as empty', () => {
+test('aggregateTelemetry concatenates patches in selection order and keeps an absent history apart from an empty one', () => {
   const p = id => ({ id, ts: '', summary: '', author: '', status: '', diff: '' });
   const a = node({ patches: [p('a1'), p('a2')] });
   const none = node({}); // patches undefined
   const b = node({ patches: [p('b1')] });
   assert.deepEqual(aggregateTelemetry([a, none, b]).patches.map(x => x.id), ['a1', 'a2', 'b1']);
   assert.deepEqual(aggregateTelemetry([b, none, a]).patches.map(x => x.id), ['b1', 'a1', 'a2']);
-  assert.deepEqual(aggregateTelemetry([none, node({})]).patches, []);
-  assert.deepEqual(aggregateTelemetry([none, node({ patches: [] })]).patches, []);
+  assert.equal(aggregateTelemetry([none, node({})]).patches, undefined);
+  assert.equal(aggregateTelemetry([none, node({ patches: [] })]).patches, undefined);
+  assert.equal(aggregateTelemetry([node({ patches: [] }), none]).patches, undefined);
+  assert.deepEqual(aggregateTelemetry([node({ patches: [] }), node({ patches: [] })]).patches, []);
 });
 
 test('aggregateTelemetry concatenates memories only when every node supplies an array', () => {

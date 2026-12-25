@@ -137,7 +137,7 @@ def main():
                 page.evaluate('mountLive(true)')
                 node(page, 'c1').click()
                 page.get_by_role('tab', name='Patches', exact=True).click()
-                expect(page.locator('.patches-panel')).to_contain_text('No patches')
+                expect(page.locator('.patches-panel')).to_contain_text('Patch history not provided by host')
                 page.get_by_role('tab', name='Memories', exact=True).click()
                 expect(page.locator('.memories-panel')).to_contain_text('Memory access not enabled by host')
                 page.get_by_role('searchbox', name='Memory query').fill('policy')

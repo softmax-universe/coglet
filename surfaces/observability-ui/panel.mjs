@@ -583,7 +583,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function renderPatches(telemetry) {
     const sec = el('section', { class: 'sp-section patches-panel' });
     sec.append(el('h3', {}, 'Patches'));
-    if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, 'No patches'));
+    if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, telemetry.patches ? 'No patches' : 'Patch history not provided by host'));
     for (const p of telemetry.patches || []) {
       const details = el('details', { 'data-key': JSON.stringify([p.id, p.ts, p.summary]) });
       details.append(el('summary', {}, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
