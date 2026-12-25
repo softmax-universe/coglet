@@ -154,9 +154,10 @@ and Logs. **Patches** shows optional `telemetry.patches` entries with
 `{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
 `pre` blocks. An absent list displays “Patch history not provided by host”; an
 empty list displays “No patches”. A multi-selection lists the patches it was
-given; with none to list, one absent history makes it absent. **Memories** shows optional `telemetry.memories` entries shaped
-`{ id, ts, summary, content }`. An absent list displays “Memory access not enabled
-by host”; an empty list displays “No memories”. Selection changes reset Overview.
+given; with none to list, one absent history makes it absent. **Memories** shows
+optional `telemetry.memories` entries shaped `{ id, ts, summary, content }`. An
+absent list displays “Memory access not enabled by host”; an empty list displays
+“No memories”. Selection changes reset Overview.
 
 All network, authorization and transport work remains the host's responsibility.
 No option below adds fetches, sockets or credentials to this package:
