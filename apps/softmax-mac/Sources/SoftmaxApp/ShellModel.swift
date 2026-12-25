@@ -568,6 +568,7 @@ final class ShellModel: ObservableObject {
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
     private var browserConnectionSubscription: AnyCancellable?
+    private var browserEnabledSubscription: AnyCancellable?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
         // Render the real controls in tests without reading/writing the person's
