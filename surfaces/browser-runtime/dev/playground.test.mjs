@@ -92,8 +92,8 @@ async function person(options = {}, runs = false) {
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => {
     // WebKit also tells of what is cut off when the page is left: a request, although the page
-    // catches that, and the scripts of the runtime's Worker.
-    if (kind === "webkit" && / due to access control checks|^Importing a module script failed/.test(e.message + e.stack)) return;
+    // catches that, and the scripts of the runtime's Worker. It does not say which page that was.
+    if (kind === "webkit" && / due to access control checks|^Importing a module script failed/.test(e.message + e.stack)) return void console.log(`     cut off: ${e.message || e.stack.split("\n")[0]}`);
     failed = true;
     console.error("page error:", e.name, e.message, e.stack);
   });
@@ -622,6 +622,15 @@ await check("on another site it is only the small bear, with its button to put i
 await check("it fits a phone, and works with the keyboard", async () => {
   const eve = await person({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   assert.ok(await eve.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const size of [{ width: 390, height: 844 }, { width: 393, height: 659 }, { width: 360, height: 640 }]) {
+    await eve.page.setViewportSize(size);
+    const covered = () => eve.page.evaluate(() => {
+      const top = Math.min(...[...document.querySelectorAll(".picture")].map((e) => e.getBoundingClientRect().top));
+      return document.querySelector("#title p").getBoundingClientRect().bottom - top;
+    });
+    assert.ok(await covered() <= 0, `the pictures cover ${await covered()} pixels of the text at ${size.width} x ${size.height}`);
+    if (size.height === 659) await eve.picture("7-short");
+  }
   const [x] = await eve.at("cup");
   await eve.thing("cup").focus();
   await eve.page.keyboard.press("ArrowRight");

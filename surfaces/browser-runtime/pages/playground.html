@@ -53,7 +53,7 @@
   .bulb { fill: #6d6f7c; }
   .lit .bulb { fill: #ffe08a; }
   /* Not a filter on the bulb: WebKit has none inside of an image, and others cut it off at the image's edge. */
-  .lit #lamp::before { content: ""; position: absolute; left: 50%; top: 9%; width: 260%; aspect-ratio: 1; transform: translate(-50%, -50%); background: radial-gradient(closest-side, #ffd86baa, #ffd86b33 55%, transparent); }
+  .lit #lamp::before { content: ""; position: absolute; left: 50%; top: 9%; width: 260%; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; background: radial-gradient(closest-side, #ffd86baa, #ffd86b33 55%, transparent); }
   #lamp svg { position: relative; }
   #glow { position: absolute; left: 78%; top: 36%; width: 70vw; height: 70vw; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 110;
     background: radial-gradient(#ffdd8a66, #ffc65a24 34%, transparent 62%); mix-blend-mode: screen; }
@@ -207,7 +207,7 @@
     #controls { padding: 1rem var(--edge) calc(var(--bear) + 40px) !important; }
     #try { display: none; }
     #title h1 { font-size: 1.75rem; }
-    #tree { left: 14%; top: 74%; } #line { left: 18%; top: 43%; width: 72%; } #lamp, #glow { left: 90%; } #lamp { top: 75%; } #glow { top: 47%; }
+    #tree { left: 14%; } #line { left: 18%; width: 72%; } #lamp, #glow { left: 90%; }
     .picture { min-width: 84px; }
     .papers coglet-babybear::part(bubble), .papers coglet-babybear::part(form) { display: none; }
     #reading > div, #hand > div, #homes li { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -216,6 +216,10 @@
     coglet-babybear { bottom: 26px !important; } coglet-babybear::part(bear) { margin-right: 14px; }
     #hat { bottom: calc(26px + var(--bear) * .84); right: calc(var(--edge) + 14px + var(--bear) / 2); } .thing.worn { width: 48px; }
     #deeds { columns: 1; }
+  }
+  /* So that the pictures do not cover the text. */
+  @media (max-width: 860px) and (max-height: 740px) {
+    #title { top: 14px; } #title h1 { font-size: 1.4rem; } #title h1 br { display: none; } #title p { margin-top: .3rem; font-size: .85rem; line-height: 1.4; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 </style>
