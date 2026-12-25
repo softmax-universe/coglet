@@ -68,6 +68,12 @@ export function createObservabilityUI(container, options = {}) {
   const loadBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'active', textContent: 'Load' });
   const pureBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Pure' });
   lensGroup.append(loadBtn, pureBtn);
+  // The lens only changes load bars, so it shows once the drawn snapshot has load. An inline style, since the
+  // class sets `display`; '' leaves the table view and narrow windows to the stylesheet.
+  const offerLens = (model) => {
+    lensGroup.style.display = model && [...model.nodes.values()].some(n => n.load) ? '' : 'none';
+  };
+  offerLens(null);
 
   const findBtn = document.createElement('button');
   findBtn.type = 'button';
@@ -217,6 +223,7 @@ export function createObservabilityUI(container, options = {}) {
     currentScope = next.scope;
     brandTitle.textContent = next.brand.toUpperCase();
     canvas.setModel(next, isNewScope);
+    offerLens(next);
   }
 
   /** Nothing of an earlier snapshot stays on the page, paused or not. */
@@ -225,6 +232,7 @@ export function createObservabilityUI(container, options = {}) {
     currentModel = null;
     currentScope = null;
     canvas.clear();
+    offerLens(null);
     table.render(null);
     panel.resetState();
     panel.render(null, new Set());
