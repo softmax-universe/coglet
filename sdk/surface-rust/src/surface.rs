@@ -30,10 +30,10 @@ use std::sync::{Arc, Mutex};
 
 mod advertise;
 mod kill;
-use kill::KillInner;
-pub use kill::KillSwitch;
 pub use advertise::Advertisement;
 use advertise::advertise;
+use kill::KillInner;
+pub use kill::KillSwitch;
 
 const MAX_REASON_BYTES: usize = 1024;
 
