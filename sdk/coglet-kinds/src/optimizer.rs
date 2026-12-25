@@ -291,6 +291,10 @@ impl<P: Policy> Policy for Split<P> {
         members.iter().position(|m| *m == LIVE)
     }
     fn recover(&self, failure: &Trouble<'_>) -> Recovery {
+        // The trial is over, so its code must not run again.
+        if self.unproven && failure.good.is_some() {
+            return Recovery::RollBack;
+        }
         self.inner.recover(failure)
     }
     fn proof(&self) -> u32 {

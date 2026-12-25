@@ -130,6 +130,18 @@ fn failed(event: &str, n: usize) -> Fault {
 }
 
 #[test]
+fn code_is_taken_back_before_an_event_is_dropped() {
+    let mut state = up();
+    state.members.get_mut("a").unwrap().good = Some("old".into());
+    let mut group = group();
+    group.config.policy.event_failures = 1;
+    let mut cx = Cx::at(SECOND);
+    let fault = Input::Fault(failed("e", 0));
+    group.handle(&mut state, fault, &mut cx).unwrap();
+    assert_eq!(state.members["a"].want, "old");
+}
+
+#[test]
 fn code_that_fails_all_the_time_is_taken_back() {
     let mut state = up();
     state.members.get_mut("a").unwrap().good = Some("old".into());
@@ -139,6 +151,12 @@ fn code_that_fails_all_the_time_is_taken_back() {
         feed(&mut state, Input::Fault(failed(&format!("e{n}"), n)));
     }
     assert_eq!(state.members["a"].want, "old");
+    // The old code answers for its own failures only, so it keeps its state.
+    let coglet = state.members["a"].coglet.clone();
+    let mut fault = failed("x", 9);
+    fault.revision = "old".into();
+    feed(&mut state, Input::Fault(fault));
+    assert_eq!(state.members["a"].coglet, coglet);
 }
 
 #[test]

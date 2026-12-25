@@ -256,8 +256,7 @@ fn code_with_a_history_is_tried_in_place() {
     assert_eq!(ask(&mut host, "c"), json!({"items": 2, "content": 9}));
     assert_eq!(verdict(&host, "a3").unwrap()["promoted"], false);
     assert_eq!(live(&host), "a2");
-    let fault = ("/lane/live".to_owned(), "a3".to_owned());
-    assert_eq!(host.faults, [fault.clone(), fault]);
+    assert_eq!(host.faults, [("/lane/live".to_owned(), "a3".to_owned())]);
 }
 
 #[test]

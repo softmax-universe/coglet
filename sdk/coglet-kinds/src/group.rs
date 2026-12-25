@@ -127,6 +127,9 @@ pub struct Member {
     /// The code that failed last, and when. A replacement keeps it.
     pub(crate) failed: Option<(String, u64)>,
     failures: Vec<u64>,
+    /// When its code was taken back. The failures until then were not of the code since.
+    #[serde(default)]
+    back: u64,
     replacements: Vec<u64>,
     /// Only of a guarded coglet: somebody stopped it, so it is not asked anything.
     #[serde(default)]
@@ -373,6 +376,7 @@ impl<P: Policy> Group<P> {
             };
             if member.want != w.revision && !state.rejected.contains(&w.revision) {
                 member.want.clone_from(&w.revision);
+                member.lent = false;
                 if member.status == Status::GivenUp {
                     member.status = Status::Starting;
                     member.failures.clear();
@@ -609,7 +613,7 @@ impl<P: Policy> Group<P> {
             fault: &fault,
             good: member.good.as_deref().filter(|g| *g != fault.revision),
             event_failures,
-            failures: &member.failures,
+            failures: &member.failures[member.failures.partition_point(|at| *at <= member.back)..],
             replacements: &member.replacements,
             now: cx.now,
         });
@@ -630,6 +634,7 @@ impl<P: Policy> Group<P> {
                 if let Some(good) = member.good.clone() {
                     state.rejected.insert(fault.revision);
                     member.want = good;
+                    member.back = cx.now;
                 }
                 member.owed = Some(Owed::new(event_id, true));
                 bring_back(&name, member, cx);

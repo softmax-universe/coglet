@@ -48,7 +48,8 @@ pub struct Trouble<'a> {
     pub good: Option<&'a str>,
     /// Failures of this very event so far, this one included.
     pub event_failures: usize,
-    /// Failures and replacements of this member, this one included, by time.
+    /// Failures and replacements of this member, this one included, by time. Failures of
+    /// code that was taken back since are not among them.
     pub failures: &'a [u64],
     pub replacements: &'a [u64],
     pub now: u64,
@@ -78,7 +79,8 @@ pub struct Simple {
     pub capacity: usize,
     pub proof: u32,
     pub attempts: u32,
-    /// An event that fails this often is dropped.
+    /// An event that fails this often is dropped. Before that, and at its second failure at
+    /// the latest, the member goes back to its last good code.
     pub event_failures: usize,
     /// A member that fails more often than this within the window goes back to its last
     /// good code. Without any it is replaced.
@@ -125,7 +127,8 @@ impl Policy for Simple {
         let often = recent(t.failures) > self.failures;
         // Failures now and then can be chance, and to go back for them would cost code
         // that is good.
-        if t.good.is_some() && (t.event_failures > 1 || often) {
+        let again = t.event_failures >= self.event_failures.min(2);
+        if t.good.is_some() && (again || often) {
             Recovery::RollBack
         } else if often {
             if recent(t.replacements) < self.replacements {
