@@ -37,6 +37,7 @@ fn member(path: &str, relay_to: Value, may: &[&str], knows: &[&str]) -> Member {
         files: BTreeMap::from([("relay.json".into(), relay_to)]),
         may: list(may),
         knows: list(knows),
+        ready: false,
     }
 }
 fn pair(may: &[&str], knows: &[&str]) -> Graph<coglet_runtime::NativeEngine> {
