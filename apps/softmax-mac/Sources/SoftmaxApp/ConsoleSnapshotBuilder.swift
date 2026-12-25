@@ -90,22 +90,9 @@ enum ConsoleSnapshotBuilder {
         ]
 
         let isRunning = runtime.state == .running
-        var edges: [[String: Any]] = [
-            edge("e.op.face", "ext.operator", "surface.face", "data", "voice.utterance", active: model.talkState != .idle, tier: 0),
-            edge("e.face.rt", "surface.face", "softmax.runtime", "data", "surface.event", active: isRunning, tier: 0),
-            edge("e.rt.face", "softmax.runtime", "surface.face", "data", "speech.speak", active: model.talkState == .speaking, tier: 1),
-            edge("e.rt.browser", "softmax.runtime", "surface.browser", "data", "browser.action", active: isRunning && model.browserBridgeActive, tier: 1),
-            edge("e.rt.screen", "softmax.runtime", "surface.screen", "data", "screen.read", active: isRunning, tier: 1),
-            edge("e.rt.overlay", "softmax.runtime", "surface.overlay", "data", "overlay.render", active: model.overlayVisible, tier: 1),
-            edge("e.rt.mcp", "softmax.runtime", "surface.mcp", "data", "mcp.call", active: model.mcpSettings.enabled, tier: 1),
-            edge("e.rt.hub", "softmax.runtime", "sub.hub", "data", "hub.events", active: isRunning && hubConnected, tier: 0),
-            edge("e.hub.policy", "sub.hub", "softmax.runtime", "policy", "hub.grants", active: hubConnected, tier: 0),
-            edge("e.surf.mac", "softmax.surfaces", "sub.macos", "data", "os.ipc", active: isRunning, tier: 0),
-        ]
-
-        if runtime.state == .error || model.attentionMessage != nil {
-            edges.append(edge("e.rt.exc", "softmax.runtime", "ext.operator", "exceptions", "exception.runtime_attention", active: true, tier: 0))
-        }
+        var edges = Self.edges(runtimeState: runtime.state, talkState: model.talkState,
+                               overlayVisible: model.overlayVisible,
+                               needsAttention: model.attentionMessage != nil)
 
         edges += elsewhere?.edges ?? []
 
@@ -127,6 +114,28 @@ enum ConsoleSnapshotBuilder {
             "substrates": substrates,
             "edges": edges,
         ]
+    }
+
+    /// The app's own wires. `active` animates the wire as a flow, so it is true only where current app
+    /// state shows something passing: a running runtime, a connection or an enabled surface is not traffic.
+    static func edges(runtimeState: RuntimeState, talkState: AppState, overlayVisible: Bool,
+                      needsAttention: Bool) -> [[String: Any]] {
+        var edges: [[String: Any]] = [
+            edge("e.op.face", "ext.operator", "surface.face", "data", "voice.utterance", active: talkState == .listening, tier: 0),
+            edge("e.face.rt", "surface.face", "softmax.runtime", "data", "surface.event", active: false, tier: 0),
+            edge("e.rt.face", "softmax.runtime", "surface.face", "data", "speech.speak", active: talkState == .speaking, tier: 1),
+            edge("e.rt.browser", "softmax.runtime", "surface.browser", "data", "browser.action", active: false, tier: 1),
+            edge("e.rt.screen", "softmax.runtime", "surface.screen", "data", "screen.read", active: false, tier: 1),
+            edge("e.rt.overlay", "softmax.runtime", "surface.overlay", "data", "overlay.render", active: overlayVisible, tier: 1),
+            edge("e.rt.mcp", "softmax.runtime", "surface.mcp", "data", "mcp.call", active: false, tier: 1),
+            edge("e.rt.hub", "softmax.runtime", "sub.hub", "data", "hub.events", active: false, tier: 0),
+            edge("e.hub.policy", "sub.hub", "softmax.runtime", "policy", "hub.grants", active: false, tier: 0),
+            edge("e.surf.mac", "softmax.surfaces", "sub.macos", "data", "os.ipc", active: false, tier: 0),
+        ]
+        if runtimeState == .error || needsAttention {
+            edges.append(edge("e.rt.exc", "softmax.runtime", "ext.operator", "exceptions", "exception.runtime_attention", active: true, tier: 0))
+        }
+        return edges
     }
 
     static func jsonString(model: ShellModel, authority: ConsoleOperatorAuthority = .none,

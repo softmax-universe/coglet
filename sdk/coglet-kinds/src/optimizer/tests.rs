@@ -373,17 +373,25 @@ fn the_panel_shows_the_trial_and_the_group() {
     sim.ask("1");
     let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
     sim.answer(&format!("/{trial}"));
+    sim.state.trial.as_mut().unwrap().trial.time_us = 2500;
     let trying = panel(&sim);
     assert_eq!(trying[0]["items"][0]["value"], "trying new code");
     assert_eq!(trying[0]["items"][1]["value"], 1);
     let tally = &sim.state.trial.as_ref().unwrap().trial;
-    let ms = tally.mean_time_us() / 1000;
     let rows = json!([
         ["live", "w1", 0, null, null],
-        ["trial", "w2", 1, tally.mean_score(), ms]
+        ["trial", "w2", 1, tally.mean_score(), 2.5]
     ]);
     assert_eq!(trying[1]["rows"], rows);
     assert_eq!(trying[3]["rows"].as_array().unwrap().len(), 2);
+
+    // Once it is decided the live code may be the new one, which the results of the old
+    // one must not be shown for.
+    sim.state.trial.as_mut().unwrap().stage = Stage::Draining;
+    sim.state.live = "w2".into();
+    let ending = panel(&sim);
+    assert_eq!(ending[0]["items"][0]["value"], "ending a trial");
+    assert_eq!(ending[1]["items"], json!([["Live", "w2"]]));
 }
 
 #[test]

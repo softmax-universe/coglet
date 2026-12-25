@@ -1,7 +1,6 @@
 //! What an optimizer shows of itself: the trial that runs, and its group. Revisions
 //! are shown, the reasons of a verdict are not: they go to whoever proposed the code.
 use super::{Stage, State, Tally, given_up};
-use crate::group;
 use crate::panel::{Level, Metric, Panel};
 use serde_json::{Value, json};
 
@@ -9,10 +8,15 @@ use serde_json::{Value, json};
 const SHORT: usize = 12;
 
 fn short(revision: &str) -> String {
-    revision.chars().take(SHORT).collect()
+    let digits = revision.rsplit(':').next().unwrap_or_default();
+    match digits {
+        "" => "none yet".into(),
+        _ => digits.chars().take(SHORT).collect(),
+    }
 }
 
-pub(super) fn show(state: &State, now: u64) -> Panel {
+/// The optimizer's own sections. Those of its group go behind them.
+pub(super) fn show(state: &State) -> Panel {
     let stage = state.trial.as_ref().map_or("no trial", |t| match t.stage {
         Stage::Before => "measuring the live code",
         Stage::Trying => "trying new code",
@@ -27,8 +31,10 @@ pub(super) fn show(state: &State, now: u64) -> Panel {
         Metric::new("unscored", state.unscored.len()).label("Answers without a score"),
     ];
     let live = short(&state.live);
-    let mut panel = Panel::new().metrics("Optimizer", items);
-    panel = match &state.trial {
+    let panel = Panel::new().metrics("Optimizer", items);
+    // Once it is decided, the live code may be the one that was on trial.
+    let trial = state.trial.as_ref().filter(|t| t.stage != Stage::Draining);
+    match trial {
         None => panel.facts("Code", [("Live", live)]),
         Some(t) => {
             let row = |side: &str, code: String, tally: &Tally| -> Vec<Value> {
@@ -36,7 +42,7 @@ pub(super) fn show(state: &State, now: u64) -> Panel {
                     0 => (Value::Null, Value::Null),
                     _ => (
                         json!(tally.mean_score()),
-                        json!(tally.mean_time_us() / 1000),
+                        json!((tally.mean_time_us() as f64 / 100.0).round() / 10.0),
                     ),
                 };
                 vec![json!(side), json!(code), json!(tally.count), score, ms]
@@ -48,6 +54,5 @@ pub(super) fn show(state: &State, now: u64) -> Panel {
             let columns = ["Side", "Code", "Results", "Mean score", "Mean time, ms"];
             panel.table("Trial", &columns, rows)
         }
-    };
-    group::panel::show(panel, &state.group, now)
+    }
 }

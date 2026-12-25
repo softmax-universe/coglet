@@ -53,7 +53,13 @@ impl Lane {
             result: Ok(info),
         })
     }
-    fn say(&mut self, id: &str, path: &str, kind: &str, body: Value) -> Sent {
+    fn say(&mut self, id: &str, path: &str, kind: &str, mut body: Value) -> Sent {
+        // Members name a job as it was told to them last.
+        let job = body["about"]["job"].as_str().and_then(|n| n.parse().ok());
+        let request = job.and_then(|key: u64| Some((key, self.state.requests.get(&key)?)));
+        if let Some((key, request)) = request.filter(|(_, r)| r.is_with(id)) {
+            body["about"]["job"] = request.name(key).into();
+        }
         self.feed(Input::Message(Message {
             from: path.into(),
             from_id: id.into(),
@@ -163,7 +169,8 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
     let id = up[0].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
     let late = lane.feed(Input::Timer(BEAT.into()));
-    let late: Vec<_> = late.iter().map(|m| m.2["id"].as_str().unwrap()).collect();
+    let to_me = late.iter().filter(|m| m.0 == "/me");
+    let late: Vec<_> = to_me.map(|m| m.2["id"].as_str().unwrap()).collect();
     assert_eq!(late, ["2", "3"], "these two took too long");
     lane.gate(&id, &yes());
     lane.now += patience;
@@ -191,6 +198,25 @@ fn the_answer_reaches_the_member_that_took_the_job_over() {
     // The first one has no say in the job any more.
     let late = lane.raise("a", "e2", json!({"job": "0"}));
     assert_eq!(late[0].2["result"]["error"]["code"], "not_found");
+}
+
+#[test]
+fn an_exception_about_waiting_work_is_not_answered_yet() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("1");
+    // It was taken back and nobody can have it now. The member may get it again, and
+    // would give it up if it heard that the job is not its own.
+    let request = lane.state.requests.get_mut(&0).unwrap();
+    request.member = None;
+    request.had = Some(("/a".into(), "a".into()));
+    for member in lane.state.members.values_mut() {
+        member.status = Status::Starting;
+    }
+    assert_eq!(lane.raise("a", "e1", json!({"job": "0"})), []);
+    lane.state.members.get_mut("a").unwrap().status = Status::Up;
+    lane.feed(Input::Timer(BEAT.into()));
+    let up = lane.raise("a", "e1", json!({"job": "0"}));
+    assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
 }
 
 #[test]
@@ -547,7 +573,8 @@ fn tries_are_those_of_the_job_and_not_of_the_member() {
         lane.trouble("a", "e1", "stuck", json!({})),
         again("/a", "e1")
     );
-    assert_eq!(kinds(&lane.lose("a", &job)), [("/b", "worker.job")]);
+    let moved = [("/a", "worker.cancel"), ("/b", "worker.job")];
+    assert_eq!(kinds(&lane.lose("a", &job)), moved);
     // The same trouble at the next member is the second try.
     assert_eq!(lane.trouble("b", "e1", "stuck", json!({})), []);
     assert_eq!(lane.beat(60 * SECOND), again("/b", "e1"));
@@ -642,27 +669,38 @@ fn two_questions_that_are_said_again_keep_their_pauses() {
     assert_eq!(lane.beat(SECOND), again("/a", "e2"));
 }
 
-/// The panel, and the value and level of the number with this name in it.
-fn shown(lane: &Lane, name: &str) -> (Value, Value) {
+fn panel(lane: &Lane) -> Value {
     let panel = lane.group.panel(&lane.state, lane.now).unwrap();
     let panel = serde_json::to_value(panel).unwrap();
+    // Whoever sees it may not be allowed to see what was asked and why it failed.
+    for secret in ["trap", "secret", "/me", "may I"] {
+        assert!(!panel.to_string().contains(secret), "{panel}");
+    }
+    panel
+}
+/// The value and level of the number with this name in the panel.
+fn shown(lane: &Lane, name: &str) -> (Value, Value) {
+    let panel = panel(lane);
     let items = panel["sections"][0]["items"].as_array().unwrap();
-    let item = items.iter().find(|i| i["name"] == name).unwrap();
+    let item = items.iter().find(|i| i["name"] == name);
+    let item = item.unwrap_or_else(|| panic!("no {name} in {panel}"));
     (item["value"].clone(), item["level"].clone())
+}
+fn rows(lane: &Lane) -> Value {
+    panel(lane)["sections"][1]["rows"].clone()
 }
 
 #[test]
 fn the_panel_shows_who_is_up_and_what_waits() {
     let mut lane = Lane::new(json!({"policy": {"failures": 0, "replacements": 0}}));
-    let rows = |lane: &Lane| {
-        let panel = lane.group.panel(&lane.state, lane.now).unwrap();
-        let panel = serde_json::to_value(panel).unwrap();
-        // Whoever sees it may not be allowed to see why something failed.
-        assert!(!panel.to_string().contains("trap"), "{panel}");
-        panel["sections"][1]["rows"].clone()
-    };
-    lane.job("x");
+    lane.say(
+        "me",
+        "/me",
+        "worker.job",
+        json!({"id": "x", "spec": "secret"}),
+    );
     assert_eq!(shown(&lane, "up"), (json!(2), json!("ok")));
+    assert_eq!(shown(&lane, "guarded"), (json!(1), json!("ok")));
     assert_eq!(shown(&lane, "open").0, 1);
     let all_well = json!([
         ["a", "up", 1, 0, 0],
@@ -674,6 +712,7 @@ fn the_panel_shows_who_is_up_and_what_waits() {
     lane.fail("a", 1);
     lane.fail("desk", 2);
     assert_eq!(shown(&lane, "up"), (json!(1), json!("bad")));
+    assert_eq!(shown(&lane, "guarded"), (json!(0), json!("bad")));
     assert_eq!(shown(&lane, "raised").0, 2);
     assert_eq!(shown(&lane, "failures").0, 2);
     // The job went to the other member.
@@ -692,4 +731,65 @@ fn the_panel_warns_of_a_member_that_is_not_up_yet() {
     let mut lane = Lane::new(json!({}));
     lane.state.members.get_mut("a").unwrap().status = Status::Starting;
     assert_eq!(shown(&lane, "up"), (json!(1), json!("warn")));
+}
+
+#[test]
+fn the_panel_keeps_the_failures_of_a_member_that_was_replaced() {
+    let mut lane = Lane::new(json!({"policy": {"failures": 1, "replacements": 1}}));
+    lane.fail("a", 1);
+    assert_eq!(rows(&lane)[0], json!(["a", "starting", 0, 1, 0]));
+    lane.fail("a", 2);
+    assert_eq!(rows(&lane)[0], json!(["a", "creating", 0, 0, 1]));
+    assert_eq!(shown(&lane, "failures").0, 2);
+}
+
+#[test]
+fn the_panel_shows_a_guarded_coglet_that_is_down_or_missing() {
+    let mut lane = Lane::new(json!({"guards": ["/desk", "/gone"]}));
+    let gone = json!(["/gone", "not found", null, null, null]);
+    assert_eq!(rows(&lane)[3], gone);
+    assert_eq!(shown(&lane, "guarded"), (json!(1), json!("warn")));
+    assert_eq!(shown(&lane, "up"), (json!(2), json!("ok")));
+
+    lane.group.config.guards.pop();
+    lane.fail("desk", 1);
+    assert_eq!(rows(&lane)[2], json!(["/desk", "starting", null, 1, 0]));
+    assert_eq!(shown(&lane, "guarded"), (json!(0), json!("warn")));
+    // One that somebody stopped is as it should be.
+    let desk = lane.state.guarded.get_mut("desk").unwrap();
+    desk.stopped = true;
+    assert_eq!(rows(&lane)[2][1], "stopped");
+    assert_eq!(shown(&lane, "guarded").1, "ok");
+}
+
+#[test]
+fn the_panel_ignores_a_fault_of_a_coglet_that_nobody_knows() {
+    let mut lane = Lane::new(json!({"policy": {"failures": 0}}));
+    lane.fail("other", 1);
+    assert_eq!(rows(&lane).as_array().unwrap().len(), 3);
+    assert_eq!(shown(&lane, "failures").0, 0);
+    assert_eq!(shown(&lane, "guarded").1, "ok");
+}
+
+#[test]
+fn the_panel_does_not_alarm_once_a_person_left_it_down() {
+    let mut lane = Lane::new(json!({"policy": {"failures": 0, "replacements": 0}}));
+    let raised = lane.fail("a", 1);
+    let id = raised[0].2["id"].as_str().unwrap().to_owned();
+    assert_eq!(shown(&lane, "up").1, "bad");
+    lane.gate(&id, &json!({"ok": {"do": "give_up", "by": "a person"}}));
+    assert_eq!(rows(&lane)[0][1], "left down");
+    assert_eq!(shown(&lane, "up"), (json!(1), json!("ok")));
+}
+
+#[test]
+fn the_panel_says_that_new_code_was_refused() {
+    let mut lane = Lane::new(json!({}));
+    lane.group.config.members[0].revision = "r2".into();
+    lane.state.rejected.insert("r2".into());
+    assert_eq!(shown(&lane, "refused"), (json!(1), json!("warn")));
+    let member = lane.state.members.get_mut("a").unwrap();
+    (member.status, member.want) = (Status::Creating, "r2".into());
+    assert_eq!(rows(&lane)[0][1], "refused");
+    assert_eq!(shown(&lane, "up").1, "bad");
 }

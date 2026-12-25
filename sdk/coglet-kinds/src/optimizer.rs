@@ -393,7 +393,9 @@ impl<P: Promotion + DeserializeOwned> Coglet for Optimizer<P> {
     }
 
     fn panel(&self, state: &State, now: u64) -> Option<Panel> {
-        Some(panel::show(state, now))
+        let group = self.group(state).config;
+        let panel = panel::show(state);
+        Some(group::panel::show(panel, &group, &state.group, now))
     }
 }
 

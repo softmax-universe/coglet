@@ -1,6 +1,6 @@
 //! What the coglets of a group cannot deal with, and what the group itself cannot:
 //! handled by the policy, or raised further, and the answer brought back.
-use super::{Group, Member, Policy, State, Status, find, guard::GUARDED, read};
+use super::{Group, Member, Policy, State, Status, find, guard::GUARDED, read, requests::meant};
 use crate::contract::{self, About, Do, EXCEPTION, Failure, Handling, Outcome};
 use crate::step::{Cx, Message, SECOND};
 use serde::{Deserialize, Serialize};
@@ -61,8 +61,12 @@ impl Raised {
     fn is_about_a_request(&self) -> bool {
         matches!(self.source, Source::Below { job: Some(_), .. })
     }
-    pub(super) fn is_open(&self) -> bool {
+    fn is_open(&self) -> bool {
         self.answer.is_none()
+    }
+    /// Whether somebody above has to answer it, and not the policy after a while.
+    pub(super) fn is_asked(&self) -> bool {
+        self.is_open() && self.ours.is_none()
     }
     /// Whether it asks the same. The rest may differ from one time to the next.
     fn asks(&self, body: &Value) -> bool {
@@ -157,8 +161,12 @@ impl<P: Policy> Group<P> {
         let mut job = None;
         if let (About::Job(theirs), None) = (&read.about, &read.caller) {
             if let Some(name) = &member {
-                let key = theirs.parse::<u64>().ok();
+                let key = meant(&state.requests, theirs);
                 let request = key.and_then(|key| state.requests.get(&key));
+                if request.is_some_and(|r| r.member.is_none()) {
+                    // It was taken from it and may come back, so that is no answer yet.
+                    return cx.log(format!("{} from {name} about waiting work", m.kind));
+                }
                 let Some(request) = request.filter(|r| r.is_with(name)) else {
                     return refuse(cx, &m.from, id, "not_found", "not a job of this coglet");
                 };
