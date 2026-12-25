@@ -1,6 +1,26 @@
 import Foundation
 import XCTest
+@testable import SoftmaxCore
 @testable import Softmax
+
+@MainActor
+private final class CohortHubStore: HubStore {
+    private let saved: HubPairing?
+    init(saved: HubPairing?) { self.saved = saved }
+    func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
+    func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
+    func deleteKey() throws { XCTFail("Unexpected identity deletion") }
+    func loadHub() throws -> HubPairing? { saved }
+    func saveHub(_ value: HubPairing?) throws { XCTFail("Unexpected hub write") }
+}
+
+/// Never answers.
+@MainActor
+private final class CohortHubLink: HubLink {
+    func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {}
+    func connect(_ pairing: HubPairing) throws {}
+    func stop() {}
+}
 
 /// The coglets outside this app's runtime: what is read from the hub and Cogora, and how the Console shows it.
 @MainActor
@@ -160,6 +180,50 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["status"] as? String, "unknown", "an old answer is not shown as current")
         XCTAssertEqual(nodes(snapshot(cohort))["cloud:/user/me/a"]?["subtitle"] as? String, "last seen running")
         XCTAssertNil(nodes(ConsoleSnapshotBuilder.build(model: ShellModel(testing: true)))["cloud"])
+    }
+
+    /// A Mac paired with a remote hub starts none of its own, so hearing none is no fault there.
+    func testTheLocalHubIsMissedOnlyWhereThisMacShouldRunOne() throws {
+        let remote = try HubPairing.parse("""
+            {"name":"Remote router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        var silent = ConsoleCohort()
+        silent.programs = [.init(pid: 7, path: "/x/reachy/bin/cogletd")]
+        func local(pairedWith saved: HubPairing?, _ cohort: ConsoleCohort) throws -> [String: Any] {
+            let connection = HubConnection(account: HubAccount(store: CohortHubStore(saved: saved)), link: CohortHubLink())
+            connection.expectsLocalManagedHub = true
+            connection.start()
+            defer { connection.stop() }
+            XCTAssertEqual(connection.isLocalManaged, saved == nil)
+            let model = ShellModel(testing: true, testingHubConnection: connection)
+            return try XCTUnwrap(nodes(ConsoleSnapshotBuilder.build(model: model, cohort: cohort))["local"])
+        }
+        func ids(_ group: [String: Any]) -> [String] {
+            (group["children"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        }
+
+        let unread = try local(pairedWith: remote, silent)
+        XCTAssertEqual(unread["subtitle"] as? String, "Reading this Mac…", "nothing is said before the first read")
+        XCTAssertEqual(unread["status"] as? String, "unknown")
+        silent.macRead = true
+        var answering = silent
+        answering.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a", domains: [])
+
+        let elsewhere = try local(pairedWith: remote, silent)
+        XCTAssertEqual(elsewhere["subtitle"] as? String, "This Mac uses a remote hub, so no local one runs here")
+        XCTAssertEqual(elsewhere["status"] as? String, "idle")
+        XCTAssertEqual(ids(elsewhere), ["local.program.7"])
+
+        let missing = try local(pairedWith: nil, silent)
+        XCTAssertEqual(missing["subtitle"] as? String, "Softmax's hub isn't answering")
+        XCTAssertEqual(missing["status"] as? String, "unknown")
+
+        for saved in [nil, remote] {
+            let heard = try local(pairedWith: saved, answering)
+            XCTAssertEqual(heard["subtitle"] as? String, "connected to the hub, and other coglet programs")
+            XCTAssertEqual(heard["status"] as? String, "healthy")
+            XCTAssertEqual(ids(heard), ["local.face", "local.attention", "local.program.7"])
+        }
     }
 
     func testAHubNotYetAskedIsNotSaidToBeSilent() {
