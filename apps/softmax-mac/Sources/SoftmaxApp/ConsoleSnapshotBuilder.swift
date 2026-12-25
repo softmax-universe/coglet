@@ -242,8 +242,16 @@ enum ConsoleSnapshotBuilder {
         }
     }
 
+    /// Capture needs both the app's opt-in and the macOS permission; neither implies the other.
+    static func screenNode(captureEnabled: Bool, permission: String) -> (status: String, subtitle: String) {
+        (captureEnabled && permission == "granted" ? "healthy" : "idle",
+         "capture \(captureEnabled ? "on" : "off") · permission: \(permission)")
+    }
+
     private static func buildSurfaceChildren(model: ShellModel) -> [[String: Any]] {
-        [
+        let screen = screenNode(captureEnabled: model.screenCaptureEnabled,
+                                permission: model.settingsConsent.screenRecording)
+        return [
             [
                 "id": "surface.face",
                 "segment": "Face",
@@ -267,8 +275,8 @@ enum ConsoleSnapshotBuilder {
                 "segment": "Screen",
                 "label": "Screen Awareness",
                 "kind": "coglet",
-                "status": model.settingsConsent.screenRecording == "granted" ? "healthy" : "idle",
-                "subtitle": "permission: \(model.settingsConsent.screenRecording)",
+                "status": screen.status,
+                "subtitle": screen.subtitle,
                 "description": "Opt-in screen perception surface with Softmax window exclusion.",
             ],
             [
