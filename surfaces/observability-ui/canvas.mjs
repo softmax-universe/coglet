@@ -33,6 +33,77 @@ const statusDotPaint = (s) => (s === 'stopped'
   ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
   : { fill: statusDotColor(s) });
 
+// SVG text has no width limit of its own, so card text is cut to its card here, once per scene build.
+const WIDE_CHAR = /[\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uff60]/u;
+const emOf = (ch, mono) => {
+  if (WIDE_CHAR.test(ch)) return 1;
+  if (mono) return 0.61;
+  if (/[iIjl.,:;'!|]/.test(ch)) return 0.3;
+  if (/[ frt()[\]-]/.test(ch)) return 0.42;
+  if (/[mwMW@%…—]/.test(ch)) return 0.92;
+  return /[A-Z]/.test(ch) ? 0.72 : 0.6;
+};
+
+/** How wide a text element draws, whole or only its first (`tail`: last) `count` characters. Estimated where the browser cannot measure. */
+function textRuler(el, chars) {
+  const size = Number(el.getAttribute('font-size')), mono = el.classList.contains('mono');
+  const measured = el.getComputedTextLength?.();
+  if (measured > 0) {
+    const units = chars.join('').length;
+    return {
+      full: measured, ellipsis: size * (mono ? 0.61 : 1),
+      part: (count, tail) => {
+        const length = chars.slice(tail ? chars.length - count : 0, tail ? chars.length : count).join('').length;
+        return el.getSubStringLength(tail ? units - length : 0, length);
+      },
+    };
+  }
+  const sum = [0];
+  for (const ch of chars) sum.push(sum[sum.length - 1] + emOf(ch, mono) * size);
+  const full = sum[chars.length];
+  return { full, ellipsis: emOf('…', mono) * size, part: (count, tail) => (tail ? full - sum[chars.length - count] : sum[count]) };
+}
+
+/** The longest cut of a text that fits `max`, or null if the whole text does. */
+function cutText({ chars, ruler, max, tail }) {
+  if (ruler.full <= max + 0.5) return null;
+  let lo = 0, hi = chars.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ruler.part(mid, tail) + ruler.ellipsis <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return tail ? `…${chars.slice(chars.length - lo).join('').trimStart()}` : `${chars.slice(0, lo).join('').trimEnd()}…`;
+}
+
+/**
+ * Cut every card text that is too long and keep the whole of it in a tooltip on its card's frame
+ * (the texts themselves take no pointer). A title and an address `beside` it share one line.
+ */
+function fitCardTexts(items) {
+  for (const item of items) {
+    item.chars = Array.from(item.el.textContent);
+    item.ruler = textRuler(item.el, item.chars);
+  }
+  for (const item of items) {
+    if (!item.beside) continue;
+    const room = item.max - 12, address = item.beside;
+    const addressW = Math.min(address.ruler.full, Math.max(room * 0.4, room - item.ruler.full));
+    item.max = room - addressW;
+    address.max = room - Math.min(item.ruler.full, item.max);
+  }
+  // Measure everything before the first write, so that the browser lays out only once.
+  const cuts = items.map(cutText);
+  const hidden = new Map();
+  items.forEach((item, i) => {
+    if (cuts[i] === null) return;
+    item.el.textContent = cuts[i];
+    if (!hidden.has(item.frame)) hidden.set(item.frame, new Set());
+    hidden.get(item.frame).add(item.full);
+  });
+  for (const [frame, texts] of hidden) frame.append(sEl('title', {}, [...texts].join('\n')));
+}
+
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
   viewport.className = 'obs-viewport';
@@ -456,6 +527,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       });
     };
 
+    const texts = [];
     function drawNode(id, parentSvg) {
       const n = model.nodes.get(id);
       const kids = model.childrenMap.get(id) || [];
@@ -467,28 +539,40 @@ export function createCanvas(rootEl, instId, callbacks) {
         : n.kind === 'external' || n.kind === 'substrate' ? 'var(--plate-ext)'
         : n.depth >= 4 ? 'var(--plate-sub)' : 'var(--plate-cog)';
       const stroke = needsAttention(n.status) ? 'var(--card-stroke-attn)' : isBroken(n.status) ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
-      g.append(sEl('rect', {
+      const frame = sEl('rect', {
         class: 'frame', width: n.w, height: n.h, rx: isRoot ? 10 : n.depth >= 4 ? 4 : 7,
         fill, stroke, 'stroke-width': isRoot ? 1.4 : 1.1,
         ...(needsAttention(n.status) ? { 'stroke-dasharray': '6 4' } : {}),
-      }));
+      });
+      g.append(frame);
+      /** One line of card text, at most `max` units wide. */
+      const line = (parent, attrs, value, max, full = value) => {
+        const el = sEl('text', attrs, value.replace(/[\t\n\r ]+/g, ' ').trim());
+        parent.append(el);
+        const item = { el, frame, max, full };
+        texts.push(item);
+        return item;
+      };
 
       // Header: status dot + full name + non-overlapping dotted address
       g.append(sEl('circle', { cx: n.depth >= 4 ? 9 : 12, cy: 17, r: n.depth >= 4 ? 2.4 : 3.4, ...statusDotPaint(n.status) }));
-      g.append(sEl('text', { x: n.depth >= 4 ? 17 : 22, y: 20.5, 'font-size': isRoot ? 15 : n.depth === 1 ? 14 : n.depth >= 4 ? 9.2 : 12.5, 'font-weight': 600 }, n.label));
+      const titleX = n.depth >= 4 ? 17 : 22;
+      const title = line(g, { x: titleX, y: 20.5, 'font-size': isRoot ? 15 : n.depth === 1 ? 14 : n.depth >= 4 ? 9.2 : 12.5, 'font-weight': 600 }, n.label, n.w - titleX - (n.depth >= 4 ? 6 : 10));
+      // A cut address keeps its end, which tells the cards apart.
       if (n.w >= 340) {
-        g.append(sEl('text', { x: n.w - 10, y: 19, 'text-anchor': 'end', 'font-size': 9.5, fill: 'var(--muted)', class: 'mono' }, n.address));
+        title.beside = line(g, { x: n.w - 10, y: 19, 'text-anchor': 'end', 'font-size': 9.5, fill: 'var(--muted)', class: 'mono' }, n.address, 0);
+        title.beside.tail = true;
       } else if (n.depth < 4 && n.w >= 170) {
         const segs = n.address.split('.');
         const shortAddr = segs.length > 2 ? segs.slice(-2).join('.') : n.address;
-        g.append(sEl('text', { x: 12, y: 34, 'font-size': 9, fill: 'var(--muted)', class: 'mono' }, shortAddr));
+        line(g, { x: 12, y: 34, 'font-size': 9, fill: 'var(--muted)', class: 'mono' }, shortAddr, n.w - 24, n.address).tail = true;
       }
 
       if (n.depth === 1 && kids.length > 0 && n.kind !== 'external' && n.kind !== 'substrate') {
         // Depth-1 Coglet container: LOD0 compact summary cross-fading into LOD1 children
         const lod0 = sEl('g');
         const subNames = kids.slice(0, 6).map(k => model.nodes.get(k)?.label).filter(Boolean).join(' · ');
-        lod0.append(sEl('text', { x: 14, y: 42, 'font-size': 11, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle || subNames));
+        line(lod0, { x: 14, y: 42, 'font-size': 11, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle || subNames, n.w - 28);
         if (n.load) {
           const barW = Math.max(80, n.w - 28);
           const tokPct = clamp((n.load.tokensPerMin || 0) / n.load.maxTokens, 0, 1);
@@ -521,7 +605,7 @@ export function createCanvas(rootEl, instId, callbacks) {
           refs.loadBars.push(lb);
           compact.append(lb);
         } else if (n.subtitle) {
-          compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10, fill: 'var(--muted)', class: 'mono' }, n.subtitle));
+          line(compact, { x: 12, y: 56, 'font-size': 10, fill: 'var(--muted)', class: 'mono' }, n.subtitle, n.w - 24);
         }
         refs.lod1Compact.push(compact);
         const lod2 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
@@ -531,7 +615,9 @@ export function createCanvas(rootEl, instId, callbacks) {
         g.append(compact, lod2);
       } else {
         if (n.subtitle && !kids.length) {
-          g.append(sEl('text', { x: 12, y: 54, 'font-size': 10.2, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle));
+          // A small sub-card has room for a second line only just under its title.
+          const small = n.h < 60;
+          line(g, { x: 12, y: small ? n.h - 3 : 54, 'font-size': small ? 8 : 10.2, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle, n.w - (small ? 18 : 24));
         }
         if (n.load && !kids.length && n.h >= 66) {
           const lb = sEl('g');
@@ -558,6 +644,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     drawNode(model.rootId, nodesLayer);
     for (const id of model.externals) drawNode(id, nodesLayer);
     for (const id of model.substrates) drawNode(id, nodesLayer);
+    fitCardTexts(texts); // now that the cards are in the document and can be measured
 
     // Draw typed wires
     for (const edge of model.edges) {
