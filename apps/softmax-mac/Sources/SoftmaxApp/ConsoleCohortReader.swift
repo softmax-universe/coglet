@@ -197,7 +197,7 @@ final class ConsoleCohortReader {
         return false
     }
 
-    private nonisolated static func coglets(_ token: String?) async throws -> [ConsoleCohort.CloudCoglet] {
+    private nonisolated static func coglets(_ token: String?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.httpShouldSetCookies = false
