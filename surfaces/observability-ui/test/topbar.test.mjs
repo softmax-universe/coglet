@@ -105,6 +105,7 @@ class StubElement extends StubNode {
     else if (k === 'hidden') this.hidden = true;
   }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
   hasPointerCapture() { return false; }
   setPointerCapture() {}
   releasePointerCapture() {}
