@@ -136,6 +136,14 @@ pub fn check_executable(path: &Path, sha256: &str) -> Result<(), String> {
     {
         return Err("command is not a canonical, trusted executable".into());
     }
+    // Nobody else may swap the file between this check and exec.
+    for dir in path.ancestors().skip(1) {
+        let meta = std::fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+        let sticky = meta.mode() & 0o1000 != 0;
+        if (meta.uid() != uid && meta.uid() != 0) || (meta.mode() & 0o022 != 0 && !sticky) {
+            return Err("command has a directory that others can change".into());
+        }
+    }
     let mut hash = Sha256::new();
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
