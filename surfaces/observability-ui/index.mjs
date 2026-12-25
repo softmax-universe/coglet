@@ -157,6 +157,12 @@ export function createObservabilityUI(container, options = {}) {
   showTable(options.overview === true);
   viewBtn.addEventListener('click', () => showTable(!showsTable));
   rootEl.append(statusbar);
+  // The bar wraps when one row is too narrow for it. The stylesheet starts what is below where the bar ends.
+  // A frame later: moving the map while sizes are being reported would make the browser report a resize loop.
+  const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => requestAnimationFrame(() => {
+    if (topbar.offsetHeight) rootEl.style.setProperty('--topbar-h', `${topbar.offsetHeight}px`);
+  })) : null;
+  barObserver?.observe(topbar);
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
   for (const [key, b] of streamBtns) {
@@ -253,6 +259,7 @@ export function createObservabilityUI(container, options = {}) {
     },
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
+      barObserver?.disconnect();
       canvas.destroy();
       table.destroy();
       panel.destroy();

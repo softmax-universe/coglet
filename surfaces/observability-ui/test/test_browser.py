@@ -3,12 +3,14 @@ import argparse
 import functools
 import http.server
 import os
+import re
 import shutil
 import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
+MAC_HOST = ROOT.parents[1] / 'apps/softmax-mac/Sources/SoftmaxApp/ConsoleWindow.swift'
 
 
 def launch_browser(p):
@@ -28,6 +30,65 @@ def start_server():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server
+
+
+def check_host_toolbar(browser, url, errors, screenshots):
+    """With the Mac host's own buttons, every top-bar control stays inside a narrow window."""
+    swift = MAC_HOST.read_text(encoding='utf-8')
+    buttons = re.findall(r'<button id="([\w-]+)" type="button"[^>]*>([^<]+)</button>', swift)
+    assert [text for _, text in buttons] == ['Import JSON', 'Live Softmax', 'Sign in to the cloud'], buttons
+    page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(url, wait_until='networkidle')
+    page.add_style_tag(content='\n'.join(re.findall(r'^\s*(#host-controls\b.*)$', swift, re.M)))
+    # All buttons at once, the hidden ones too: more than the Mac shows together.
+    page.evaluate("""async buttons => {
+        const { createObservabilityUI } = await import('./index.mjs');
+        const { createDemoSnapshot } = await import('./demo-fixture.mjs');
+        __obsUI.destroy();
+        document.getElementById('import-wrap').remove();
+        const toolbar = Object.assign(document.createElement('div'), { id: 'host-controls' });
+        for (const [id, textContent] of buttons) toolbar.append(Object.assign(document.createElement('button'), { id, type: 'button', textContent }));
+        window.__obsUI = createObservabilityUI(document.getElementById('app'), { brand: 'Softmax', overview: true, toolbar });
+        __obsUI.update(createDemoSnapshot());
+    }""", buttons)
+    below = """view => Math.abs(document.querySelector(view).getBoundingClientRect().top
+        - document.querySelector('.obs-topbar').getBoundingClientRect().bottom) < 1"""
+    # The controls that are cut off or covered.
+    lost = """() => {
+        const bar = document.querySelector('.obs-topbar'), end = bar.getBoundingClientRect().bottom;
+        return [...bar.querySelectorAll('button, input')].filter(e => e.getClientRects().length).filter(e => {
+            const r = e.getBoundingClientRect();
+            return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > end
+                || !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }).map(e => e.id || e.textContent || e.className);
+    }"""
+    fits = "() => { const b = document.querySelector('.obs-topbar'); return b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight; }"
+
+    def check(width, view):
+        page.set_viewport_size({'width': width, 'height': 680})
+        page.wait_for_function(below, arg=view)
+        assert page.evaluate(fits), (width, view)
+        assert page.evaluate(lost) == [], (width, view, page.evaluate(lost))
+        for _, text in buttons:
+            expect(page.get_by_role('button', name=text, exact=True)).to_be_visible()
+        if screenshots:
+            page.screenshot(path=str(screenshots / f'host_{width}_{view[5:]}.png'))
+
+    page.locator('.tp-grid').focus()
+    page.keyboard.press('i')  # "Active only" stays in a narrow bar while it is on
+    page.locator('.obs-topbar > button[aria-pressed]').click()  # "Paused" is wider than "Live"
+    for view in ('.obs-table', '.obs-viewport'):
+        for width in (720, 760, 1000):
+            check(width, view)
+        if view == '.obs-table':  # the filter narrows before the bar wraps
+            assert page.evaluate("() => document.querySelector('.obs-topbar').offsetHeight") == 46
+        # A wide window keeps the one row.
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        page.wait_for_function("() => document.querySelector('.obs-topbar').offsetHeight === 46")
+        page.wait_for_function(below, arg=view)
+        page.locator('.obs-view-toggle').click()
+    page.close()
 
 
 def main():
@@ -328,7 +389,7 @@ def main():
                     const orig = Element.prototype.getBoundingClientRect;
                     let reads = 0;
                     Element.prototype.getBoundingClientRect = function() { reads++; return orig.call(this); };
-                    const dispatch = (type, px, py) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: px, clientY: py }));
+                    const dispatch = (type, px, py) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: px, clientY: py }));
                     const times = [], raf = window.requestAnimationFrame;
                     window.requestAnimationFrame = cb => raf.call(window, t => {
                         const start = performance.now(); cb(t); times.push(performance.now() - start);
@@ -616,6 +677,8 @@ def main():
                 side.dblclick()
                 assert size('.obs-panel', 'width') == 420
                 assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
+
+                check_host_toolbar(browser, url, errors, args.screenshots)
 
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
