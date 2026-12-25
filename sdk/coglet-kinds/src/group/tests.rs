@@ -107,6 +107,23 @@ fn steering_follows_a_request_to_its_next_member() {
 }
 
 #[test]
+fn a_member_without_good_code_goes_back_to_that_of_another() {
+    for (proved, want) in [("old", "old"), ("r", "r")] {
+        let mut state = up();
+        state.members.get_mut("b").unwrap().good = Some(proved.into());
+        let fault = Fault {
+            coglet: "a".into(),
+            revision: "r".into(),
+            reason: "?".into(),
+            event_id: "e".into(),
+            fault_id: "f".into(),
+        };
+        feed(&mut state, Input::Fault(fault));
+        assert_eq!(state.members["a"].want, want);
+    }
+}
+
+#[test]
 fn a_request_stays_with_a_member_that_lost_an_event() {
     let mut state = up();
     let job = json!({"id": "x", "spec": 1});
@@ -243,14 +260,14 @@ fn work_handed_out_once_more_keeps_its_name_at_the_same_member() {
     feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
     let r = state.requests.get_mut(&0).unwrap();
     (r.heard, r.again, r.repeats) = (true, true, 2);
-    state.repeat("a", 0);
+    state.repeat("a", |_| true);
     let r = &state.requests[&0];
     assert_eq!((r.heard, r.again, r.repeats), (false, false, 0));
     // The oldest member with the least to do is the same one.
     let again = sent(feed(&mut state, message("/a", PONG, json!({}))));
     let job = ("/a".to_owned(), "worker.job".to_owned(), json!({"id": "0"}));
     assert_eq!(again, [job]);
-    state.repeat("a", 0);
+    state.repeat("a", |_| true);
     state.members.get_mut("a").unwrap().status = Status::GivenUp;
     let next = sent(feed(&mut state, message("/a", PONG, json!({}))));
     let job = (

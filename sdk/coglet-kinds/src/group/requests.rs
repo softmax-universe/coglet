@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(super) struct Request {
+pub(crate) struct Request {
     pub(super) from: String,
     pub(super) id: String,
     pub(super) kind: String,
@@ -19,14 +19,14 @@ pub(super) struct Request {
     /// How many exceptions of a kind the policy has answered.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) handled: BTreeMap<contract::Trouble, usize>,
-    pub(super) given_at: u64,
+    pub(crate) given_at: u64,
     /// Its member has to hear it once more: an event was dropped there that may have
     /// been about it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) again: bool,
     /// Its member has said something about it since it was told, so it can work on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) heard: bool,
+    pub(crate) heard: bool,
     /// How often its member has heard it once more.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) repeats: u32,
@@ -88,13 +88,13 @@ impl Request {
 }
 
 impl State {
-    /// Has the requests this member got since then handed out once more. A member
-    /// that still works on one ignores the repetition.
-    pub(crate) fn repeat(&mut self, name: &str, since: u64) {
+    /// Has these requests of a member handed out once more. A member that still works on
+    /// one ignores the repetition.
+    pub(crate) fn repeat(&mut self, name: &str, which: impl Fn(&Request) -> bool) {
         let member = self.members.get(name);
         let had = member.map(|m| (m.path.clone(), m.coglet.clone()));
         for r in self.requests.values_mut() {
-            if r.is_with(name) && r.given_at >= since {
+            if r.is_with(name) && which(r) {
                 r.member = None;
                 r.had.clone_from(&had);
                 r.again = false;

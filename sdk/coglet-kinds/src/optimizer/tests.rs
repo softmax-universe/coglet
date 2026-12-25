@@ -35,7 +35,17 @@ impl Sim {
             self.optimizer.handle(state, input, &mut cx).unwrap();
             for effect in cx.effects {
                 match effect {
-                    Effect::Send(s) => self.sent.push((s.to, s.kind, s.body)),
+                    Effect::Send(s) => {
+                        if s.kind == PING {
+                            inputs.push_back(Input::Message(Message {
+                                from: s.to.clone(),
+                                from_id: s.to.trim_start_matches('/').into(),
+                                kind: PONG.into(),
+                                body: s.body.clone(),
+                            }));
+                        }
+                        self.sent.push((s.to, s.kind, s.body));
+                    }
                     Effect::Call {
                         tag,
                         capability,
@@ -234,6 +244,54 @@ fn a_trial_does_not_use_up_the_only_attempt() {
     sim.fault(&trial, "w2", "e");
     assert_eq!(sim.verdicts(), [("w2", false)]);
     assert_eq!((sim.count("/live"), sim.count("/me")), (1, 0));
+}
+
+#[test]
+fn a_trial_that_fails_goes_on_with_what_it_works_on() {
+    let recovery = json!({"share": 1000, "recovery": {"capacity": 2}});
+    let mut sim = Sim::new(&WORKER, "w1", recovery);
+    sim.propose("w2");
+    let name = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{name}");
+    sim.ask("1");
+    let id = sim.sent.iter().find(|m| m.0 == trial).unwrap().2["id"].clone();
+    sim.message(&trial, "worker.progress", json!({"id": id, "update": {}}));
+    sim.ask("2");
+    assert_eq!((sim.count(&trial), sim.count("/live")), (2, 0));
+    sim.fault(&name, "w2", "e");
+    assert_eq!(sim.verdicts(), [("w2", false)]);
+    // Only what it has said nothing about goes to the live code.
+    let live = sim
+        .sent
+        .iter()
+        .filter(|m| m.0 == "/live" && m.1 == "worker.job");
+    assert_eq!(live.count(), 1);
+    assert!(sim.state.group.members.contains_key(&name));
+    let done = json!({"id": id, "result": {"ok": 1}});
+    sim.message(&trial, "worker.done", done);
+    let done = sim.sent.iter().filter(|m| m.1 == "worker.done");
+    assert_eq!(done.map(|m| m.2["id"].clone()).collect::<Vec<_>>(), ["1"]);
+    assert!(!sim.state.group.members.contains_key(&name));
+}
+
+#[test]
+fn what_nobody_in_a_trial_could_do_goes_to_the_live_code() {
+    let recovery = json!({"share": 1000, "recovery": {"attempts": 1}});
+    let mut sim = Sim::new(&WORKER, "w1", recovery);
+    sim.propose("w2");
+    let trial = sim.state.trial.as_ref().unwrap().beside.clone().unwrap();
+    let trial = format!("/{trial}");
+    let error = |code: &str| json!({"error": {"code": code, "message": "", "retryable": false}});
+    for (id, code, live) in [("1", "unavailable", 1), ("2", "failed", 1)] {
+        sim.ask(id);
+        let last = sim.sent.iter().rev().find(|m| m.0 == trial).unwrap();
+        let body = json!({"id": last.2["id"], "result": error(code)});
+        sim.message(&trial, "worker.done", body);
+        assert_eq!(sim.count("/live"), live);
+    }
+    let done = sim.sent.iter().filter(|m| m.1 == "worker.done");
+    assert_eq!(done.map(|m| m.2["id"].clone()).collect::<Vec<_>>(), ["2"]);
+    assert_eq!(sim.state.trial.as_ref().unwrap().trial.count, 2);
 }
 
 #[test]

@@ -505,7 +505,8 @@ impl<H: Host> Desk<'_, '_, H> {
                 if !failure.retryable || sign || blocked.tries > TRIES {
                     if was_probe && !blocked.waiting.is_empty() && failure.retryable && !sign {
                         // It is the path rather than this message, so the next one waits too.
-                        let at = self.ctx.logical_time + (SECOND << 6);
+                        // Not for long, or more comes in than goes out.
+                        let at = self.ctx.logical_time + SECOND;
                         blocked.due = at;
                         self.alarm(Alarm::Resend(send.to.clone()), at)?;
                     } else if was_probe && !blocked.waiting.is_empty() {
@@ -591,8 +592,9 @@ impl<H: Host> Desk<'_, '_, H> {
             self.blocked.remove(to);
         } else {
             blocked.probe = now.last().map(|(n, _)| *n);
-            // Its outcome may get lost too. One that is only late does no harm.
-            blocked.due = self.ctx.logical_time.saturating_add(LOST_AFTER);
+            // Its outcome may get lost too. One that comes later than this doesn't release
+            // the rest, so if all outcomes are that late, one message goes out at a time.
+            blocked.due = self.ctx.logical_time.saturating_add(10 * LOST_AFTER);
         }
         for (n, send) in now {
             self.emit(n, send)?;

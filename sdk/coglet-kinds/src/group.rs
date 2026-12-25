@@ -246,7 +246,15 @@ impl<P: Policy> Group<P> {
         let waiting = raise::waiting(state);
         let late = |at: u64| now.saturating_sub(at) > self.config.policy.patience();
         let mut its = state.requests.iter().filter(|(_, r)| r.is_with(name));
+        // It has yet to hear that one was taken from it.
+        let path = state.members.get(name).map(|m| m.path.as_str());
+        let had = |r: &Request| {
+            r.had
+                .as_ref()
+                .is_some_and(|(p, _)| Some(p.as_str()) == path)
+        };
         its.any(|(key, r)| !waiting.contains(key) || !late(r.given_at))
+            || state.requests.values().any(had)
     }
 
     pub(crate) fn take(&self, state: &mut State, input: Input, cx: &mut Cx) {
@@ -429,6 +437,12 @@ impl<P: Policy> Group<P> {
             let Some(request) = request else {
                 return cx.log(format!("{} from {name} matches no request", m.kind));
             };
+            // Nobody there could do it, which this member does not decide.
+            let nobody = m.body["result"]["error"]["code"] == "unavailable";
+            if role == Some(Role::Close) && nobody && !self.config.policy.counts(name) {
+                let name = name.clone();
+                return self.take_back(state, |k, r| k == key && r.is_with(&name), cx);
+            }
             let mut body = m.body;
             body["id"] = request.id.as_str().into();
             let answer = (role == Some(Role::Close)).then(|| body.clone());
@@ -527,8 +541,23 @@ impl<P: Policy> Group<P> {
             guard(state, &fault.coglet, "");
         }
         let name = name.unwrap_or_else(|| format!("{GUARDED}{}", fault.coglet));
+        // What another member had before this code, if this one has proved none yet and no
+        // other one has proved this code.
+        let same = |m: &&Member| {
+            let failed = m.failed.as_ref().map(|(code, _)| code);
+            [Some(&m.have), Some(&m.want), failed].contains(&Some(&fault.revision))
+        };
+        let others = state.members.values().filter(same);
+        let mut others: Vec<_> = others.filter_map(|m| m.good.clone()).collect();
+        let known = match others.contains(&fault.revision) {
+            true => None,
+            false => others.pop(),
+        };
         let member = find(&name, &mut state.members, &mut state.guarded);
         let member = member.expect("found or added above");
+        if !guarded && member.good.is_none() {
+            member.good = known;
+        }
         let event_failures = match &member.fault {
             Some((id, _, _)) if *id == fault.fault_id => return,
             Some((_, event, n)) if *event == fault.event_id => n + 1,
