@@ -4,7 +4,8 @@ import { createDemoSnapshot } from '../demo-fixture.mjs';
 
 // Pins the window-level keyboard shortcuts wired in index.mjs (onKeyDown):
 //   f/F fit, '/' and Cmd/Ctrl+K open search, Escape closes search + clears selection,
-//   and all but Escape are ignored while typing in an input/textarea.
+//   f/F and '/' with Ctrl/Meta/Alt are left to the browser,
+//   and all but Escape are ignored while typing in an input/textarea or on a select.
 // The DOM stub below is a copy of the installDom()/Stub* pattern from lifecycle.test.mjs.
 
 class StubEvent {
@@ -235,6 +236,21 @@ test("'f' and 'F' preventDefault and fit the whole picture", () => {
   });
 });
 
+test("'f', 'F' and '/' with ctrl, meta or alt are left to the browser", () => {
+  withUi((env) => {
+    const before = env.raf.calls;
+    const chords = [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { ctrlKey: true, metaKey: true }];
+    for (const init of chords) {
+      for (const key of ['f', 'F', '/']) {
+        const e = env.press(key, init);
+        assert.equal(e.defaultPrevented, false, `${key} ${JSON.stringify(init)} not prevented`);
+      }
+    }
+    assert.equal(env.raf.calls, before, 'no fit animation');
+    assert.equal(env.dlg.open, false, 'search stays closed');
+  });
+});
+
 test("'f' still preventDefaults before any model is supplied (fit is a no-op)", () => {
   withUi((env) => {
     const before = env.raf.calls;
@@ -292,9 +308,9 @@ test('search does not open after an invalid snapshot clears the model', () => {
   });
 });
 
-test("typing in an <input> or <textarea> ignores '/', 'f' and ctrl+k (no preventDefault, no side effects)", () => {
+test("an <input>, <textarea> or <select> target ignores '/', 'f' and ctrl+k (no preventDefault, no side effects)", () => {
   withUi((env) => {
-    for (const target of [new StubInputElement(), new StubTextAreaElement()]) {
+    for (const target of [new StubInputElement(), new StubTextAreaElement(), new StubElement('select')]) {
       const before = env.raf.calls;
       for (const [key, init] of [['/', {}], ['f', {}], ['F', {}], ['k', { ctrlKey: true }], ['k', { metaKey: true }]]) {
         const e = env.press(key, init, target);
@@ -306,15 +322,15 @@ test("typing in an <input> or <textarea> ignores '/', 'f' and ctrl+k (no prevent
   });
 });
 
-test('Escape while typing in an input/textarea closes search but keeps the selection', () => {
-  for (const Target of [StubInputElement, StubTextAreaElement]) {
+test('Escape on an input/textarea/select closes search but keeps the selection', () => {
+  for (const newTarget of [() => new StubInputElement(), () => new StubTextAreaElement(), () => new StubElement('select')]) {
     withUi((env) => {
       select(env);
       assert.equal(env.panelEl.hidden, false, 'a node is selected');
       env.press('/');
       assert.equal(env.dlg.open, true);
 
-      const e = env.press('Escape', {}, new Target());
+      const e = env.press('Escape', {}, newTarget());
       assert.equal(env.dlg.open, false, 'search closed');
       assert.equal(e.defaultPrevented, false, 'Escape is never prevented');
       assert.equal(env.panelEl.hidden, false, 'selection is NOT cleared while typing');

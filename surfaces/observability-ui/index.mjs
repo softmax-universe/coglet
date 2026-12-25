@@ -175,12 +175,13 @@ export function createObservabilityUI(container, options = {}) {
   });
 
   const onKeyDown = (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target?.tagName === 'SELECT') {
       if (e.key === 'Escape') panel.closeSearch();
       return;
     }
-    if ((e.key === 'f' || e.key === 'F') && !showsTable) { e.preventDefault(); canvas.fitWholePicture(true); }
-    else if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && (e.key === 'f' || e.key === 'F') && !showsTable) { e.preventDefault(); canvas.fitWholePicture(true); }
+    else if ((plain && e.key === '/') || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
       e.preventDefault(); find();
     } else if (e.key === 'Escape') { panel.closeSearch(); canvas.clearSelection(); }
   };
