@@ -95,7 +95,7 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
     func testNodeFieldsReflectCogletStatusAndVersion() {
         let nodes = project([coglet("a", version: "2.1", status: .stopped), coglet("b", status: .error)])
         XCTAssertEqual(nodes[0]["kind"] as? String, "coglet")
-        XCTAssertEqual(nodes[0]["status"] as? String, "idle")
+        XCTAssertEqual(nodes[0]["status"] as? String, "stopped")
         XCTAssertEqual(nodes[0]["subtitle"] as? String, "v2.1 · stopped")
         XCTAssertEqual(nodes[1]["status"] as? String, "error")
         XCTAssertNil(nodes[0]["ioContract"], "no actions: no ioContract")
