@@ -200,6 +200,8 @@ Everywhere else the element is hidden and its coglet is stopped.
   did and its own notes, and writes changes to the book, when the Primer's server asks it.
   `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
   registered with `--steps`. A cogent without a Primer has nothing of this.
+  `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
+  the others, and a site still needs the key that Cogora gives it when the owner signs in there.
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
   Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
