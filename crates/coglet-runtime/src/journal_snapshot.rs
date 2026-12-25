@@ -11,14 +11,27 @@ pub(super) fn record_basis(state: &Value) -> Value {
     json!({"input_files":files,"output_files":files})
 }
 
-pub(super) fn record_delta(state: &Value, record: &Value) -> Result<V> {
+pub(super) const KEY: &str = "journal_delta_v2";
+/// Its boundary changes are factored against each other, as in `state_delta_v3`.
+pub(super) const CHAINED_KEY: &str = "journal_delta_v3";
+
+/// The key of the frame it goes under, and the delta.
+pub(super) fn record_delta(
+    state: &Value,
+    record: &Value,
+    chain: bool,
+) -> Result<(&'static str, V)> {
     // Recovery materializes the ABI record before validation. Reject over-budget
     // records before append, even when snapshot factoring makes the frame tiny.
     if crate::cbor_size(record)? > MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL record too large".into());
     }
     let Some(fields) = record.as_object() else {
-        return profile_value(&json!([record]), 1);
+        return Ok((KEY, profile_value(&json!([record]), 1)?));
+    };
+    let (key, against) = match chain && state_delta::repeats(fields.get("boundary")) {
+        true => (CHAINED_KEY, Basis::Chain),
+        false => (KEY, Basis::Files),
     };
     // The difference to `record_basis`, without copying either one's files.
     let files = &state["runtime"]["files"];
@@ -36,9 +49,9 @@ pub(super) fn record_delta(state: &Value, record: &Value) -> Result<V> {
         }
         let mut value = value.clone();
         if name == "boundary" {
-            state_delta::boundary_fields(&mut value, files, false)?;
+            state_delta::boundary_fields(&mut value, files, false, against)?;
         }
         edits.insert(name.clone(), Value::Array(vec![value]));
     }
-    profile_value(&Value::Object(edits), 1)
+    Ok((key, profile_value(&Value::Object(edits), 1)?))
 }

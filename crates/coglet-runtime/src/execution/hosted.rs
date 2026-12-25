@@ -212,6 +212,17 @@ impl RuntimeService {
         self.store.min_delta = bytes;
     }
 
+    /// Store the changes that one frame has to the same file relative to each
+    /// other from now on.
+    ///
+    /// Without this, a batch of n events takes n times what it appends to the
+    /// inbox. Any `RuntimeService` of this version reads the result, whatever its
+    /// own setting, but older ones refuse the journal. So a host sets it once every
+    /// runtime that may open its journals can. Not durable: set it on each open.
+    pub fn chain_boundary_changes(&mut self) {
+        self.store.chain = true;
+    }
+
     /// Return every newly committed action the host must perform, in call
     /// order, persisting each dispatch BEFORE returning it.
     ///

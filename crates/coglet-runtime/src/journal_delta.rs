@@ -104,28 +104,73 @@ fn diff(before: &Value, after: &Value, compact: bool) -> Value {
 // and consequently copied every installed binary (including initial_setup).
 pub(super) const STAGED_KEY: &str = "state_delta_v2";
 
+// v3 also factors each boundary change against the change before it to the same
+// file. A batch of n admissions is n changes to the inbox, and in v2 each of them
+// repeats what all earlier ones appended. Written only where
+// it says less, and only if the host allows it.
+pub(super) const CHAINED_KEY: &str = "state_delta_v3";
+
+/// What the before/after of a boundary change is a difference to.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Basis {
+    /// The file in this frame's runtime (v2).
+    Files,
+    /// What the change before left in that file; for the first, the runtime's (v3).
+    Chain,
+}
+
 // Boundary audits carry cumulative before/after files. Factor those fields
 // against this frame's runtime files just like the ABI snapshot pair.
-pub(crate) fn boundary_fields(changes: &mut Value, files: &Value, unpack: bool) -> Result<()> {
-    if let Some(changes) = changes.as_array_mut() {
-        for change in changes {
-            let path = change.get("path").and_then(Value::as_str).unwrap_or("");
-            let basis = files.get(path).unwrap_or(&Value::Null);
-            for key in ["before", "after"] {
-                if let Some(value) = change.get_mut(key) {
-                    *value = if unpack {
-                        apply_compact(basis, value)?
-                    } else {
-                        compact_difference(basis, value)
-                    };
+pub(crate) fn boundary_fields(
+    changes: &mut Value,
+    files: &Value,
+    unpack: bool,
+    against: Basis,
+) -> Result<()> {
+    let Some(changes) = changes.as_array_mut() else {
+        return Ok(());
+    };
+    let mut left = std::collections::HashMap::<String, Value>::new();
+    for change in changes {
+        let path = change.get("path").and_then(Value::as_str).unwrap_or("");
+        let path = path.to_owned();
+        let mut chained = left.remove(&path);
+        for key in ["before", "after"] {
+            if let Some(value) = change.get_mut(key) {
+                let basis = chained.as_ref().or_else(|| files.get(&path));
+                let basis = basis.unwrap_or(&Value::Null);
+                let other = if unpack {
+                    apply_compact(basis, value)?
+                } else {
+                    compact_difference(basis, value)
+                };
+                let factored = std::mem::replace(value, other);
+                if against == Basis::Chain {
+                    chained = Some(if unpack { value.clone() } else { factored });
                 }
             }
+        }
+        if let Some(value) = chained {
+            left.insert(path, value);
         }
     }
     Ok(())
 }
 
-fn packed(state: &Value) -> std::borrow::Cow<'_, Value> {
+/// Whether several of the changes are to the same file. Otherwise v3 is v2.
+pub(super) fn repeats(changes: Option<&Value>) -> bool {
+    let changes = changes.and_then(Value::as_array);
+    let mut seen = std::collections::HashSet::new();
+    let mut paths = changes.into_iter().flatten().map(|c| c.get("path"));
+    !paths.all(|path| seen.insert(path.and_then(Value::as_str)))
+}
+
+const CHANGES: [&str; 2] = [
+    "/staged_boundary/changes",
+    "/runtime/unresolved_attempt/boundary",
+];
+
+fn packed(state: &Value, against: Basis) -> std::borrow::Cow<'_, Value> {
     // Ordinary retained steps have no staged runtime or boundary audit to
     // factor. Borrow their immutable state instead of copying installed code
     // and cumulative files merely to compare them with the next state.
@@ -151,17 +196,16 @@ fn packed(state: &Value) -> std::borrow::Cow<'_, Value> {
         state["staged_boundary"]["runtime"] = delta;
     }
     let files = state["runtime"]["files"].clone();
-    if let Some(changes) = state.pointer_mut("/staged_boundary/changes") {
-        boundary_fields(changes, &files, false).expect("packing is infallible");
-    }
-    if let Some(changes) = state.pointer_mut("/runtime/unresolved_attempt/boundary") {
-        boundary_fields(changes, &files, false).expect("packing is infallible");
+    for at in CHANGES {
+        if let Some(changes) = state.pointer_mut(at) {
+            boundary_fields(changes, &files, false, against).expect("packing is infallible");
+        }
     }
     std::borrow::Cow::Owned(state)
 }
 
-pub(super) fn apply_staged(before: &Value, delta: &Value) -> Result<Value> {
-    let mut state = apply_compact(&packed(before), delta)?;
+pub(super) fn apply_staged(before: &Value, delta: &Value, against: Basis) -> Result<Value> {
+    let mut state = apply_compact(&packed(before, against), delta)?;
     if let Some(staged) = state.get("staged_boundary").and_then(Value::as_object)
         && let Some(delta) = staged.get("runtime")
     {
@@ -172,11 +216,10 @@ pub(super) fn apply_staged(before: &Value, delta: &Value) -> Result<Value> {
         state["staged_boundary"]["runtime"] = runtime;
     }
     let files = state["runtime"]["files"].clone();
-    if let Some(changes) = state.pointer_mut("/staged_boundary/changes") {
-        boundary_fields(changes, &files, true)?;
-    }
-    if let Some(changes) = state.pointer_mut("/runtime/unresolved_attempt/boundary") {
-        boundary_fields(changes, &files, true)?;
+    for at in CHANGES {
+        if let Some(changes) = state.pointer_mut(at) {
+            boundary_fields(changes, &files, true, against)?;
+        }
     }
     // Check the expanded state too: factoring must not bypass the state budget.
     if crate::cbor_size(&state)? > super::MAX_TRANSACTION {
@@ -189,6 +232,7 @@ pub(super) fn encode(
     before: Option<&Value>,
     after: &Value,
     min_delta: usize,
+    chain: bool,
 ) -> Result<(&'static str, coglet_types::Value)> {
     // Retain the full materialized-state budget and profile/depth validation,
     // even when the physical frame is small. Deltas are not a budget escape.
@@ -201,14 +245,23 @@ pub(super) fn encode(
     {
         let staged = before.get("staged_boundary").is_some_and(Value::is_object)
             || after.get("staged_boundary").is_some_and(Value::is_object);
-        let delta = compact_difference(&packed(before), &packed(after));
+        let states = [before, after];
+        let chained = chain
+            && states
+                .iter()
+                .any(|state| CHANGES.iter().any(|at| repeats(state.pointer(at))));
+        let (key, against) = match chained {
+            true => (CHAINED_KEY, Basis::Chain),
+            false => (STAGED_KEY, Basis::Files),
+        };
+        let delta = compact_difference(&packed(before, against), &packed(after, against));
         // A replacement wrapper can exceed the profile depth at its limit;
         // use the already validated full state in that case.
         if let Ok(encoded) = crate::profile_value(&delta, 1)
             && let Ok(bytes) = coglet_types::encode_profile(&encoded)
             && (staged || bytes.len() < size / 2)
         {
-            return Ok((STAGED_KEY, encoded));
+            return Ok((key, encoded));
         }
     }
     Ok(("state", crate::profile_value(after, 0)?))
