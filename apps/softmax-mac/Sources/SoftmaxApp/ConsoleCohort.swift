@@ -274,6 +274,8 @@ extension ConsoleCohort {
         let start = top.shortened
         let children = start.coglet == nil ? drawAll(start) : [draw(start, under: "")]
         let running = cloudCoglets.filter { $0.status == "running" }.count
+        let shown = "Only the first \(cloudCoglets.count) are shown"
+        let counted = cloudHasMore ? "\(shown) · \(running) of them running" : "\(running) of \(cloudCoglets.count) running"
         let subtitle: String = switch cloud {
         case .loading: "Reading your coglets on Cogora…"
         case .noTool: "Install cloudflared to see your coglets on Cogora"
