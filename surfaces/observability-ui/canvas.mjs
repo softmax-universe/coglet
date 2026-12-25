@@ -92,7 +92,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let cam = { x: 0, y: 0, z: 0.35 };
   let shown = true, undrawn = null; // while hidden, nothing is drawn: `undrawn` says what to catch up on
   let showsWhole = true; // until the person moves the camera
-  let cameraAsShown = null; // the camera before the map, just shown, moved to the selection
+  let revealOwed = false; // the map was just shown: its selected card is still to be brought into view
   let vp = { left: 0, top: 0, width: 1200, height: 800 };
   let activeStreams = new Set(['data', 'policy', 'patches']);
   let showLoadBars = true;
