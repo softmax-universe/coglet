@@ -174,7 +174,7 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         try assertMCPState(model, "idle", off)
 
         for lost in ["Off — MCP connection ended", "Off — MCP account status channel ended"] {
-            model.mcpSettings.connectionEnded(lost, deadline: .max)
+            model.mcpSettings.connectionEnded(lost, deadline: .max, runtimeTurnedOff: false)
             try assertMCPState(model, "error", lost, note: lost)
         }
 
