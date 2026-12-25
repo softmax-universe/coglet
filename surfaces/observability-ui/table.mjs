@@ -115,7 +115,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { sort: 'busy', down: true, tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const view = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
