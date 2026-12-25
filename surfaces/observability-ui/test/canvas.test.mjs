@@ -521,11 +521,11 @@ for (const flushed of [true, false]) {
     press(ctx, nodeGroup('alpha.exec'), 100, 100);
     moveTo(ctx, 160, 130);
     if (flushed) env.flushRaf();
-    const next = freshModel();
-    canvas.setModel(next, false);
+    canvas.setModel(freshModel(), false);
     moveTo(ctx, 190, 150);
     env.flushRaf();
-    canvas.setModel(next = freshModel(), false);
+    const next = freshModel();
+    canvas.setModel(next, false);
     release(ctx, nodeGroup('alpha.exec'), 190, 150);
 
     for (const id of ['alpha.exec', 'alpha.wd']) {
