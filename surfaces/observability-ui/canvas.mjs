@@ -650,9 +650,13 @@ export function createCanvas(rootEl, instId, callbacks) {
     refs.minimapNodes.clear();
     for (const n of model.nodes.values()) {
       if (n.depth > 1) continue;
+      // A failure's border is in screen pixels, so it stays visible however large the tree.
+      const broken = n.depth === 1 && (isBroken(n.status) || failed.has(n.id));
       const mini = sEl('rect', {
         x: n.x, y: n.y, width: n.w, height: n.h, rx: 14,
-        fill: n.depth === 0 ? 'var(--plate-root)' : 'var(--minimap-node)', stroke: 'var(--minimap-stroke)', 'stroke-width': 8,
+        fill: n.depth === 0 ? 'var(--plate-root)' : 'var(--minimap-node)',
+        ...(broken ? { stroke: 'var(--card-stroke-err)', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }
+          : { stroke: 'var(--minimap-stroke)', 'stroke-width': 8 }),
       });
       refs.minimapNodes.set(n.id, mini); minimapSvg.append(mini);
     }

@@ -876,6 +876,39 @@ test('a failure inside takes the place of an amber border, and joins the tooltip
   assert.ok(tooltips[0].startsWith(long) && tooltips[0].endsWith('\n1 failed inside'), tooltips[0]);
 }));
 
+test('the small map marks a depth-1 card that failed or holds a failure, until it recovers', withCanvas(({ canvas, rootEl }) => {
+  const map = findAll(rootEl, n => n.classList.contains('obs-minimap'))[0].children[0];
+  const model = (cloud, deep, root = 'healthy') => normalizeSnapshot({
+    scope: 'map',
+    root: { id: 'r', label: 'Root', status: root, children: [
+      { id: 'cloud', kind: 'group', label: 'Cloud', status: cloud, children: [
+        { id: 'team', kind: 'group', label: 'Team', children: [{ id: 'k', label: 'k', status: deep }] },
+      ] },
+      { id: 'calm', label: 'Calm', status: 'paused' },
+    ] },
+    externals: [{ id: 'ext', label: 'Ext', status: cloud }],
+  });
+  /** The paint of the root, cloud, calm and external rectangles. */
+  const paint = (next) => {
+    canvas.setModel(next, false);
+    const rects = map.children.slice(0, -1); // the last one is the view
+    const ids = [...next.nodes.values()].filter(n => n.depth <= 1).map(n => n.id);
+    assert.equal(rects.length, ids.length);
+    return Object.fromEntries(ids.map((id, i) => [id,
+      ['stroke', 'stroke-width', 'vector-effect'].map(a => rects[i].getAttribute(a))]));
+  };
+  const plain = ['var(--minimap-stroke)', '8', null];
+  const failed = ['var(--card-stroke-err)', '3', 'non-scaling-stroke'];
+  const calm = { r: plain, cloud: plain, calm: plain, ext: plain };
+  assert.deepEqual(paint(model('idle', 'running')), calm);
+  for (const status of ['error', 'faulted', 'degraded']) {
+    assert.deepEqual(paint(model(status, 'running')), { ...calm, cloud: failed, ext: failed }, `${status} itself`);
+    assert.deepEqual(paint(model('idle', status)), { ...calm, cloud: failed }, `${status} inside`);
+    assert.deepEqual(paint(model('idle', 'running')), calm, `recovered from ${status}`);
+  }
+  assert.deepEqual(paint(model('idle', 'running', 'error')), calm, 'only depth 1 is marked');
+}));
+
 // ---------------------------------------------------------------------------
 // Drag threshold / click suppression
 // ---------------------------------------------------------------------------
