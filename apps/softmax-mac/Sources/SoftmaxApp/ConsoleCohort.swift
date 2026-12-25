@@ -54,12 +54,16 @@ struct ConsoleCohort: Equatable, Sendable {
     }
     enum Cloud: Equatable, Sendable { case loading, noTool, signedOut, signingIn, failed, loaded }
 
-    /// Nil while the hub on this Mac does not answer.
+    /// Whether this Mac was read since the Console opened.
+    var macRead = false
+    /// Nil until it is read, and while the hub on this Mac does not answer.
     var hub: Hub?
     var programs: [Program] = []
     var cloud: Cloud = .loading
     /// The last list that Cogora gave. After a failed read it stays, with every status unknown.
     var cloudCoglets: [CloudCoglet] = []
+    /// Cogora had more coglets than the list holds.
+    var cloudHasMore = false
     /// When that list was read, in milliseconds since 1970.
     var cloudReadAt: Double?
 
@@ -144,8 +148,10 @@ extension ConsoleCohort {
         let (local, localEdges) = localGroup()
         let (cloud, cloudEdges) = cloudGroup()
         let here = local["children"] as? [[String: Any]] ?? []
-        let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read" : "\(cloudCoglets.count) in the cloud"
-        return Projection(summary: "\(here.count) on this Mac · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
+        let mac = macRead || hub != nil ? "\(here.count) on this Mac" : "Reading this Mac…"
+        let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read"
+            : cloudHasMore ? "only the first \(cloudCoglets.count) in the cloud shown" : "\(cloudCoglets.count) in the cloud"
+        return Projection(summary: "\(mac) · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
     }
 
     private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
@@ -179,7 +185,8 @@ extension ConsoleCohort {
         }
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
                  "status": hub == nil ? "unknown" : "healthy",
-                 "subtitle": hub == nil ? "Softmax's hub isn't answering" : "connected to the hub, and other coglet programs",
+                 "subtitle": hub != nil ? "connected to the hub, and other coglet programs"
+                    : macRead ? "Softmax's hub isn't answering" : "Reading this Mac…",
                  "children": children], edges)
     }
 
@@ -245,7 +252,8 @@ extension ConsoleCohort {
             } else {
                 node["cogletType"] = "directory"
                 node["status"] = "idle"
-                node["subtitle"] = folder.count == 1 ? "1 coglet" : "\(folder.count) coglets"
+                // Of a cut list, a folder may hold more than these.
+                node["subtitle"] = (folder.count == 1 ? "1 coglet" : "\(folder.count) coglets") + (cloudHasMore ? " shown" : "")
                 node["description"] = folder.path
             }
             return node
@@ -266,13 +274,16 @@ extension ConsoleCohort {
         let start = top.shortened
         let children = start.coglet == nil ? drawAll(start) : [draw(start, under: "")]
         let running = cloudCoglets.filter { $0.status == "running" }.count
+        let shown = "Only the first \(cloudCoglets.count) are shown"
+        let counted = cloudHasMore ? "\(shown) · \(running) of them running" : "\(running) of \(cloudCoglets.count) running"
         let subtitle: String = switch cloud {
         case .loading: "Reading your coglets on Cogora…"
         case .noTool: "Install cloudflared to see your coglets on Cogora"
         case .signedOut: "Sign in to see your coglets on Cogora"
         case .signingIn: "Finish signing in, in your browser"
-        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora" : "Can't read Cogora now. This is what was there last"
-        case .loaded: "\(running) of \(cloudCoglets.count) running" + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
+        case .failed: cloudCoglets.isEmpty ? "Can't read your coglets on Cogora"
+            : "Can't read Cogora now. This is what was there last" + (cloudHasMore ? ". \(shown)" : "")
+        case .loaded: counted + (start.coglet == nil && !start.path.isEmpty ? " · \(start.path)" : "")
         }
         let status = switch cloud {
         case .loaded: "healthy"

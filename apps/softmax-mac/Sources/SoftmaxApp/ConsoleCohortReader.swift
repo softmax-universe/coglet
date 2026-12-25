@@ -32,6 +32,7 @@ final class ConsoleCohortReader {
                     var next = self.cohort
                     next.hub = hub
                     next.programs = programs
+                    next.macRead = true
                     self.cohort = next
                 }
                 try? await Task.sleep(for: .seconds(2))
@@ -73,9 +74,12 @@ final class ConsoleCohortReader {
         switch outcome.state {
         case .loaded:
             next.cloudCoglets = outcome.coglets
+            next.cloudHasMore = outcome.hasMore
             next.cloudReadAt = Date().timeIntervalSince1970 * 1000
         case .failed: break
-        default: next.cloudCoglets = []
+        default:
+            next.cloudCoglets = []
+            next.cloudHasMore = false
         }
         cohort = next
     }
@@ -153,6 +157,7 @@ final class ConsoleCohortReader {
     private struct Outcome: Sendable {
         var state: ConsoleCohort.Cloud
         var coglets: [ConsoleCohort.CloudCoglet] = []
+        var hasMore = false
         var token: String?
     }
     private enum CloudError: Error { case signedOut, failed }
@@ -166,8 +171,12 @@ final class ConsoleCohortReader {
     }
 
     private nonisolated static func fetchCloud(token known: String?) async -> Outcome {
+        func loaded(_ token: String) async throws -> Outcome {
+            let list = try await coglets(token)
+            return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
+        }
         if let known {
-            do { return Outcome(state: .loaded, coglets: try await coglets(known), token: known) }
+            do { return try await loaded(known) }
             catch CloudError.signedOut { /* It ran out. cloudflared may hold a newer one. */ }
             catch { return Outcome(state: .failed, token: known) }
         }
@@ -178,7 +187,7 @@ final class ConsoleCohortReader {
             // It also fails without a network. Only an answer that asks for a sign-in means that one is missing.
             return Outcome(state: await asksForSignIn() ? .signedOut : .failed)
         }
-        do { return Outcome(state: .loaded, coglets: try await coglets(token), token: token) }
+        do { return try await loaded(token) }
         catch CloudError.signedOut { return Outcome(state: .signedOut) }
         catch { return Outcome(state: .failed, token: token) }
     }
@@ -188,25 +197,35 @@ final class ConsoleCohortReader {
         return false
     }
 
-    private nonisolated static func coglets(_ token: String?) async throws -> [ConsoleCohort.CloudCoglet] {
+    private nonisolated static func coglets(_ token: String?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        var all: [ConsoleCohort.CloudCoglet] = [], cursor: String?
-        repeat {
+        return try await list { cursor in
             var request = URLRequest(url: page(after: cursor))
             request.setValue(token, forHTTPHeaderField: "cf-access-token")
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             // Not 403: signing in again gives nobody a right they don't have.
             if (300..<400).contains(status) || status == 401 { throw CloudError.signedOut }
-            guard status == 200, let page = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
-            all += page.coglets
-            cursor = page.next == cursor ? nil : page.next
+            guard status == 200, let answer = ConsoleCohort.cloudPage(from: data) else { throw CloudError.failed }
+            return answer
+        }
+    }
+
+    /// Reads page after page, up to `ConsoleCohort.mostCloudCoglets`, and says whether that cut the list.
+    nonisolated static func list(
+        page: @Sendable (String?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], next: String?)
+    ) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
+        var all: [ConsoleCohort.CloudCoglet] = [], cursor: String?
+        repeat {
+            let read = try await page(cursor)
+            all += read.coglets
+            cursor = read.next == cursor ? nil : read.next
         } while cursor != nil && all.count < ConsoleCohort.mostCloudCoglets
-        return Array(all.prefix(ConsoleCohort.mostCloudCoglets))
+        return (Array(all.prefix(ConsoleCohort.mostCloudCoglets)), cursor != nil || all.count > ConsoleCohort.mostCloudCoglets)
     }
 
     nonisolated static func page(after cursor: String?) -> URL {
