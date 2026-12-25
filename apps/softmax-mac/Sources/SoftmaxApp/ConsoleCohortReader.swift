@@ -15,9 +15,18 @@ final class ConsoleCohortReader {
     var changed: (() -> Void)?
     private var local: Task<Void, Never>?
     private var cloud: Task<Void, Never>?
-    private var login: Task<Void, Never>?
+    /// The running `cloudflared access login`, if a sign-in is under way.
+    private var login: Process?
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
+    private let toolPath: String?
+    private let signInIsMissing: @Sendable () async -> Bool
+
+    /// Tests pass a stand-in for `cloudflared` and answer for Cogora.
+    init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil) {
+        self.toolPath = toolPath
+        self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
+    }
 
     func start(hubRoot: @escaping @MainActor () -> URL?, isWatched: @escaping @MainActor () -> Bool) {
         guard local == nil else { return }
