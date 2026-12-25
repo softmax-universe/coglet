@@ -63,7 +63,7 @@ fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Re
     };
     let stream = header("content-type").is_some_and(|t| t.starts_with("text/event-stream"));
     let mut body = BufReader::new(response.take(MAX_MESSAGE as u64));
-    let mut accept = |reply: &mut Reply, text: &str| -> Result<(), Error> {
+    let accept = |reply: &mut Reply, text: &str| -> Result<(), Error> {
         match rpc::classify(serde_json::from_str(text).map_err(|e| broken(&e))?) {
             Incoming::Response(id, result) if id == Some(want) => reply.result = Some(result),
             Incoming::ListChanged => reply.changed = true,

@@ -343,6 +343,10 @@ impl Worker {
     }
 
     fn broken(&mut self, error: Error) -> ApiError {
+        if let Error::Broken(why) = &error {
+            let why = self.shared.scrub.text(why);
+            eprintln!("coglet-mcp-surface: {}: {why}", self.server.server);
+        }
         self.drop_wire();
         if matches!(error, Error::Server(_) | Error::Broken(_)) {
             self.status(false);
@@ -362,7 +366,7 @@ impl Worker {
             return;
         }
         let now = Instant::now();
-        let (due, discovered) = match self.wire.as_mut() {
+        let (due, healthy) = match self.wire.as_mut() {
             Some(wire) => {
                 if !wire.drain() {
                     self.status(false);
@@ -383,10 +387,10 @@ impl Worker {
                 lock(&self.shared.view)
                     .conns
                     .get(&self.key())
-                    .is_some_and(|c| c.tools.is_some()),
+                    .is_some_and(|c| c.status == Some(true)),
             ),
         };
-        if due || (!discovered && now >= self.retry_at) {
+        if due || (!healthy && now >= self.retry_at) {
             let shared = self.shared.clone();
             let stop = move || {
                 lock(&shared.sink)
