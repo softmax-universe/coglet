@@ -59,6 +59,28 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     // re-validated natively; the page never learns why a request was refused.
     const bridge = window.webkit?.messageHandlers?.softmaxOperator;
     const cohort = window.webkit?.messageHandlers?.softmaxCohort;
+    // The page's storage is gone when Softmax quits, so the host keeps the layout choices: they are
+    // put back before the UI reads them, and each change is passed on. The host picks what it keeps.
+    const layout = window.webkit?.messageHandlers?.softmaxLayout;
+    if (layout) {
+      try {
+        const kept = await layout.postMessage({ kind: 'load' });
+        for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);
+      } catch { /* the UI then starts with its first choices */ }
+      const { setItem, removeItem } = Storage.prototype;
+      const save = (store, key, value) => {
+        if (store === localStorage) layout.postMessage({ kind: 'save', key, value }).catch(() => {});
+      };
+      // On the prototype: a property set on `localStorage` itself would be stored as an item.
+      Storage.prototype.setItem = function (key, value) {
+        setItem.call(this, key, value);
+        save(this, String(key), String(value));
+      };
+      Storage.prototype.removeItem = function (key) {
+        removeItem.call(this, key);
+        save(this, String(key), null);
+      };
+    }
     const post = async (message) => {
       let result;
       try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
