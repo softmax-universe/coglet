@@ -33,6 +33,26 @@ unchanged.
 
 Novel authenticated requests use the bounded `concierge` gateway route. Status and reflexes stay local. A first-round context request can read one local factory summary. Fast stages `face.say` and may stage a [Slow handoff](../fast-loop-work/README.md).
 
+### Run-aligned compaction (opt-in)
+
+The caller may provide `/data/concierge-compaction.json`, at most 8 KiB:
+
+```json
+{"version":1,"covered":[["user text","reply text"]],"summary":"…","cold_at_us":0}
+```
+
+Each stored exchange is one run. `covered` repeats the oldest stored exchanges
+exactly, and `cold_at_us` is the logical time from which the warm prefix has
+expired. A new request then sends only the later exchanges, plus `summary` as
+`exchange_summary`. Stored history and the system prompt do not change.
+
+The result is ignored, and the request is unchanged, if it is early, stale or
+mismatched, covers every exchange, has an unknown field or another version, has
+a blank summary or one over 512 bytes, or would not shorten the request. It is
+not read when the [attention prompt](#attention-prompt-for-the-router-opt-in)
+is supplied. Nothing in this repository writes the file or checks the summary's
+meaning.
+
 A runnable ABI 1.0 Rust → `wasm32-wasip1` counter coglet using the additive
 `coglet_fast_loop::policy` SDK. The existing `FastLoop`, `Controller`, `Config`,
 `State` (including its serialized bytes) and `Stats` are unchanged. This is a
