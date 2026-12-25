@@ -173,7 +173,7 @@ enum ConsoleSnapshotBuilder {
                 "label": "Runtime Host",
                 "kind": "coglet",
                 "status": mapRuntimeState(state),
-                "subtitle": errorMessage ?? "state: \(state.rawValue)",
+                "subtitle": reason ?? "state: \(state.rawValue)",
                 "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
             ]]
         }
