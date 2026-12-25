@@ -1,6 +1,7 @@
 import Combine
 import LocalAuthentication
 import XCTest
+@testable import SoftmaxRuntime
 @testable import SoftmaxCore
 @testable import Softmax
 
