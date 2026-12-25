@@ -35,14 +35,14 @@ struct ConsoleCohort: Equatable, Sendable {
     /// What the rows have used, from one read to the next. The page takes processor time for a
     /// counter, so a row's must not fall when a worker ends, nor jump when one joins it.
     struct Tally: Equatable, Sendable {
-        struct Process: Hashable, Sendable {
+        struct Key: Hashable, Sendable {
             var pid: Int32
             var started: Double
         }
         /// The processor time of each process when it was last measured.
-        var measured: [Process: Double] = [:]
+        var measured: [Key: Double] = [:]
         /// The processor time of each row: what it began with, and what its processes added since.
-        var rows: [Process: Double] = [:]
+        var rows: [Key: Double] = [:]
         /// When the last read began, in milliseconds since 1970.
         var at: Double?
     }
@@ -174,7 +174,7 @@ extension ConsoleCohort {
         var next = Tally(at: at)
         /// Its use, and how much processor time is new in it.
         func measure(_ process: Running) -> (use: Use, added: Double)? {
-            let key = Tally.Process(pid: process.pid, started: process.started)
+            let key = Tally.Key(pid: process.pid, started: process.started)
             let was: Double? = before.measured[key]
             guard let now = use(process.pid) else {
                 next.measured[key] = was
@@ -189,7 +189,7 @@ extension ConsoleCohort {
         var programs: [Program] = []
         for process in running where connected.contains(process.pid)
             || (coglets[process.pid] != nil && !process.path.hasPrefix(own) && starter(of: process) == nil) {
-            let key = Tally.Process(pid: process.pid, started: process.started)
+            let key = Tally.Key(pid: process.pid, started: process.started)
             let mine = measure(process)
             var lifetime = mine?.use.cpuSeconds ?? 0, added = mine?.added ?? 0, memory = mine?.use.residentBytes ?? 0
             for worker in workers[process.pid] ?? [] {

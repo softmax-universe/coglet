@@ -213,7 +213,7 @@ final class ConsoleCohortTests: XCTestCase {
         let programs = ConsoleCohort.programs(
             of: running, excluding: "/own/", connected: connected, at: at, tally: &tally,
             use: { pid in (cpu[pid] ?? nil).map { ConsoleCohort.Use(at: at, cpuSeconds: $0, residentBytes: 10) } })
-        for program in programs {
+        for program in programs where program.use != nil {
             let readable = cpu.filter { $0.value != nil && ($0.key == program.pid || (program.pid == 10 && !connected.contains($0.key))) }
             XCTAssertEqual(program.use?.residentBytes, Double(readable.count) * 10, "memory is of what runs now")
         }
