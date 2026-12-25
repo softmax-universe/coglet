@@ -781,8 +781,15 @@ export function createCanvas(rootEl, instId, callbacks) {
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
     buildScene(nextModel);
-    if (refit || (callbacks.overview && grown && showsWhole)) fitWholePicture(false);
-    else applyCamera();
+    const outgrown = callbacks.overview && grown && showsWhole;
+    // An overview does not move under a gesture: it catches up on release.
+    if (refit || (outgrown && !drag?.moved)) fitWholePicture(false);
+    else {
+      if (outgrown) drag.fitOwed = true;
+      applyCamera();
+    }
+    // A press that has not moved yet pans from where the camera is now.
+    if (drag && !drag.moved) { drag.cx = cam.x; drag.cy = cam.y; }
     // After the camera pass, so LOD and culling visibility are already settled.
     if (keepFocusId) refs.nodeGroups.get(keepFocusId)?.focus({ preventScroll: true });
   }
