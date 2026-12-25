@@ -47,7 +47,8 @@ final class ConsoleLayoutTests: XCTestCase {
         first.show()
         defer { first.window?.close() }
         let firstPage = try XCTUnwrap(first.window?.contentView as? WKWebView)
-        try await waitUntil("first page") { first.isPageReady }
+        // The headings are there once the first snapshot is.
+        try await waitUntil("first page") { first.isPageReady && first.lastPushed != nil }
 
         _ = try await firstPage.evaluateJavaScript(
             "[...document.querySelectorAll('.tp-shape button')].find(b => b.textContent === 'List').click(); true")
