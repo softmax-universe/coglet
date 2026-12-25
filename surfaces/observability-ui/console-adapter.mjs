@@ -53,6 +53,8 @@ function singleSample(key, label, shortLabel, unit, color, v) {
 function targetNode(t, at) {
   const tokens = num(t.usage?.tokens_per_min);
   const st = t.status && typeof t.status === 'object' ? t.status : null;
+  // `step` is not mapped to `stats.steps`: the runtime also advances it for aborted steps.
+  const waiting = num(st?.pending);
   const events = (Array.isArray(t.events) ? t.events : []).slice(0, 64).map((e, i) => ({
     ts: '', ageMin: 0,
     kind: 'signal',
