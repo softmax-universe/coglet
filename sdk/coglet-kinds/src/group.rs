@@ -128,6 +128,10 @@ pub struct Member {
     /// Whoever was asked said to leave it as it is.
     #[serde(default)]
     left: bool,
+    /// It has been down since then. Until that is seen, it may still run because this
+    /// group started it.
+    #[serde(default)]
+    rests: bool,
     /// Why it failed last.
     #[serde(default)]
     reason: String,
@@ -641,8 +645,9 @@ impl<P: Policy> Group<P> {
         ));
         member.failures.push(cx.now);
         member.failed = Some((fault.revision.clone(), cx.now));
-        // It ran again since somebody said to leave it.
-        member.left = false;
+        // After it was seen down somebody else started it.
+        member.left &= !member.rests && member.have == fault.revision;
+        member.rests = member.left;
         member.reason = fault.reason.chars().take(500).collect();
         let excess = member.failures.len().saturating_sub(32);
         member.failures.drain(..excess);
@@ -768,7 +773,9 @@ impl<P: Policy> Group<P> {
                         member.owed = None;
                     }
                     let changed = member.have != info.revision;
-                    if member.left && member.status == Status::Starting && !changed {
+                    let is_down = member.status == Status::Starting;
+                    if member.left && !changed && (is_down || !member.rests) {
+                        member.rests |= is_down;
                         return;
                     }
                     if member.left {
@@ -935,7 +942,7 @@ impl<P: Policy> Group<P> {
         for (coglet, member) in &mut state.guarded {
             let name = format!("{GUARDED}{coglet}");
             read(&name, member, cx);
-            if !member.stopped && !member.left {
+            if !member.stopped && !(member.left && member.rests) {
                 ask(name, member, cx);
             }
         }

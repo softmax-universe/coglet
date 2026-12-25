@@ -62,7 +62,7 @@ supervisor, the coglet that manages it, keeps the job open and goes on when
   question: take a new one for the next, also for another job.
 - A Group answers by its policy (`Policy::handle`) or raises it further to `raise_to`,
   with the job under the name its own caller gave it, and that caller in `caller`
-  unless it is `raise_to` itself. It repeats that about every ten minutes, so whoever
+  unless the job came from `raise_to`. It repeats that about every ten minutes, so whoever
   gets it may forget one that has not come for an hour.
 - A Group also raises a member that it gave up and a guarded coglet that it cannot
   bring back. `retry` has it try again, `give_up` leaves that coglet alone until it gets

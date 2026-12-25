@@ -417,15 +417,22 @@ fn a_guarded_coglet_is_left_alone_until_something_changes() {
         fault_id: "f2".into(),
     }));
     assert_eq!(kinds(&again), [("/gate", "exception.raised")]);
-    // Left once more, it fails after somebody started it with the same code.
+    // The group had started it before the answer came, so it runs and fails once more.
     lane.gate(again[0].2["id"].as_str().unwrap(), &leave);
-    let fault = Fault {
-        coglet: "desk".into(),
-        revision: "r2".into(),
-        reason: "still".into(),
-        event_id: "e3".into(),
-        fault_id: "f3".into(),
+    let fault = |n: u64| {
+        let (event_id, fault_id) = (format!("e{n}"), format!("f{n}"));
+        Input::Fault(Fault {
+            coglet: "desk".into(),
+            revision: "r2".into(),
+            reason: "still".into(),
+            event_id,
+            fault_id,
+        })
     };
-    let again = lane.feed(Input::Fault(fault));
+    assert_eq!(starts(&mut lane, "r2", "running"), 0);
+    assert_eq!(lane.feed(fault(3)), [], "nobody is asked again");
+    assert_eq!(starts(&mut lane, "r2", "faulted"), 0);
+    // Now somebody else starts it.
+    let again = lane.feed(fault(4));
     assert_eq!(kinds(&again), [("/gate", "exception.raised")]);
 }

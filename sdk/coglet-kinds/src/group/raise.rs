@@ -223,7 +223,10 @@ impl<P: Policy> Group<P> {
                     return;
                 };
                 if what == Do::GiveUp {
-                    return member.left = true;
+                    member.left = true;
+                    // Nobody starts a member that was given up.
+                    member.rests = member.status == Status::GivenUp;
+                    return;
                 }
                 member.failures.clear();
                 member.replacements.clear();

@@ -269,7 +269,7 @@ pub enum Exception {
 pub struct Raised {
     pub id: String,
     pub about: About,
-    /// Who calls the job so, if not the receiver of this.
+    /// Who calls the job so. Without it, that is the receiver of this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<String>,
     pub kind: Trouble,
