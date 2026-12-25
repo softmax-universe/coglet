@@ -63,6 +63,8 @@ function install({hash = '#live=tok'} = {}) {
   focused = null;
   const defineGlobal = (k, v) => Object.defineProperty(globalThis, k, {value: v, configurable: true, writable: true});
   defineGlobal('document', {
+    body,
+    get activeElement() { return connected(focused) ? focused : body; },
     querySelector: sel => (sel.startsWith('#') ? byId(sel.slice(1)) : stubElement()),
     querySelectorAll: () => [],
     createElement: tag => stubElement(tag),
