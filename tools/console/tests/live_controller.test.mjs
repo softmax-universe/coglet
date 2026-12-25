@@ -314,3 +314,91 @@ test('tailBusy blocks a second concurrent readTail', async () => {
   tailButton(h).onclick(); await h.tick();
   assert.equal(tailRequests(h), 2, 'allowed again once the first settled');
 });
+
+// ---- (7) focus survives redraws ---------------------------------------------
+async function nextPoll(h, over) {
+  await h.fire();
+  h.respond('/live', snapshot(over));
+  await h.tick();
+}
+// The demo topology without one node, which forces the install() path.
+function without(id) {
+  const topology = structuredClone(demo);
+  topology.nodes = topology.nodes.filter(n => n.id !== id);
+  for (const n of topology.nodes) n.children = n.children.filter(c => c !== id);
+  topology.edges = topology.edges.filter(e => e.source !== id && e.target !== id);
+  return topology;
+}
+const viewOf = e => e.closest('.region').dataset.region;
+
+test('a focused map node keeps focus, in the same view, across polls', async () => {
+  const h = await live();
+  const old = h.nodeGroup(COGLET);
+  old.focus();
+  for (let i = 0; i < 2; i++) await nextPoll(h);
+  const now = document.activeElement;
+  assert.notEqual(now, old, 'the node was redrawn');
+  assert.equal(now.dataset.node, COGLET);
+  assert.equal(viewOf(now), viewOf(old));
+  assert.deepEqual(now.focusCalls, [{preventScroll: true}]);
+});
+
+test('a focused map node keeps focus when membership or session changes rebuild the views', async () => {
+  for (const over of [{topology: without('hub.verifier')}, {session: 'session-2'}]) {
+    const h = await live();
+    h.nodeGroup(COGLET).focus();
+    await nextPoll(h, over);
+    assert.equal(document.activeElement.dataset.node, COGLET);
+  }
+});
+
+test('a removed map node takes no focus', async () => {
+  const h = await live();
+  h.nodeGroup('hub.verifier').focus();
+  await nextPoll(h, {topology: without('hub.verifier')});
+  assert.equal(document.activeElement, document.body);
+});
+
+test('the focused tail button keeps focus across polls and through a read', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  for (let i = 0; i < 2; i++) await nextPoll(h);
+  assert.equal(document.activeElement, tailButton(h));
+  assert.deepEqual(tailButton(h).focusCalls, [{preventScroll: true}]);
+  tailButton(h).onclick(); await h.tick();
+  await nextPoll(h);
+  assert.equal(document.activeElement, tailButton(h), 'focus held while the read is in flight');
+  assert.equal(tailButton(h).getAttribute('aria-disabled'), 'true');
+  tailButton(h).onclick(); await h.tick();
+  assert.equal(tailRequests(h), 1);
+  h.respond('/tail', tailBody()); await h.tick();
+  assert.equal(document.activeElement, tailButton(h));
+  assert.equal(tailButton(h).getAttribute('aria-disabled'), 'false');
+});
+
+test('a removed tail button takes no focus', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  await nextPoll(h, {tail_enabled: false});
+  assert.equal(document.activeElement, document.body);
+});
+
+test('button focus does not carry over to another node', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  h.nodeGroup('hub.memory').listeners.click[0]({stopPropagation() {}});
+  assert.equal(h.text('detail-title'), 'Memory');
+  assert.equal(document.activeElement, document.body);
+});
+
+test('focus elsewhere is left alone by polls and tail replies', async () => {
+  for (const id of ['fit', 'query']) {
+    const h = await live();
+    tailButton(h).onclick(); await h.tick();
+    h.byId(id).focus();
+    await nextPoll(h);
+    h.respond('/tail', tailBody()); await h.tick();
+    await nextPoll(h, {topology: without('hub.verifier')});
+    assert.equal(document.activeElement, h.byId(id));
+  }
+});
