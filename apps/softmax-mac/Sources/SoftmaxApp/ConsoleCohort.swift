@@ -148,8 +148,10 @@ extension ConsoleCohort {
         let (local, localEdges) = localGroup()
         let (cloud, cloudEdges) = cloudGroup()
         let here = local["children"] as? [[String: Any]] ?? []
-        let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read" : "\(cloudCoglets.count) in the cloud"
-        return Projection(summary: "\(here.count) on this Mac · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
+        let mac = macRead || hub != nil ? "\(here.count) on this Mac" : "Reading this Mac…"
+        let there = cloudCoglets.isEmpty && self.cloud != .loaded ? "cloud not read"
+            : cloudHasMore ? "only the first \(cloudCoglets.count) in the cloud shown" : "\(cloudCoglets.count) in the cloud"
+        return Projection(summary: "\(mac) · \(there)", groups: [local, cloud], edges: localEdges + cloudEdges)
     }
 
     private func localGroup() -> (group: [String: Any], edges: [[String: Any]]) {
