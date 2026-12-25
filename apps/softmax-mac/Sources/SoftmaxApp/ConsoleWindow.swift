@@ -16,6 +16,7 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         "canvas.mjs": "text/javascript; charset=utf-8",
         "cardtext.mjs": "text/javascript; charset=utf-8",
         "panel.mjs": "text/javascript; charset=utf-8",
+        "resize.mjs": "text/javascript; charset=utf-8",
         "routing.mjs": "text/javascript; charset=utf-8",
         "rows.mjs": "text/javascript; charset=utf-8",
         "table.mjs": "text/javascript; charset=utf-8",

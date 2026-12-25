@@ -149,9 +149,14 @@ const selectedTab = h => h.tabBtns.filter(b => b.getAttribute('aria-selected') =
 
 // ---- (1) Memories rendering -------------------------------------------------
 
-test('memories: undefined -> "Memory access not enabled by host"', () => {
-  const h = setup([makeNode(1, { memories: undefined })]);
-  h.select('n1'); h.open('memories');
+test('memories: undefined -> no tab without a query; with one, "Memory access not enabled by host"', () => {
+  const without = setup([makeNode(1, { memories: undefined })]);
+  without.select('n1');
+  assert.equal(without.tab('memories').hidden, true);
+  const h = setup([makeNode(1, { memories: undefined })], { onQueryMemories: async () => [] });
+  h.select('n1');
+  assert.equal(h.tab('memories').hidden, false);
+  h.open('memories');
   assert.equal(h.result().textContent, 'Memory access not enabled by host');
 });
 
@@ -455,20 +460,20 @@ test('patches: no patches -> "No patches"', () => {
   assert.equal(sec.querySelectorAll('details').length, 0);
 });
 
-test('patches: absent history -> the host does not provide it, not "No patches"', () => {
+test('patches: absent history -> no tab, not "No patches"', () => {
   const h = setup([makeNode(1, { patches: undefined })]);
-  h.select('n1'); h.open('patches');
-  const sec = h.body.querySelector('.patches-panel');
-  assert.equal(sec.querySelector('.obs-empty').textContent, 'Patch history not provided by host');
-  assert.equal(sec.querySelectorAll('details').length, 0);
+  h.select('n1');
+  assert.equal(h.tab('patches').hidden, true);
+  assert.equal(h.body.querySelector('.patches-panel'), null);
 });
 
-test('patches: multi-select with any absent history never says "No patches" and still lists given ones', () => {
+test('patches: multi-select with nothing to list and an absent history has no tab; given ones are listed', () => {
   const patch = { id: 'a', ts: '', summary: '', author: '', status: '', diff: 'd1' };
   const h = setup([makeNode(1, { patches: [] }), makeNode(2, { patches: undefined }), makeNode(3, { patches: [patch] })]);
-  h.select('n1', 'n2'); h.open('patches');
-  assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty').textContent, 'Patch history not provided by host');
+  h.select('n1', 'n2');
+  assert.equal(h.tab('patches').hidden, true);
   h.select('n2', 'n3'); h.open('patches');
+  assert.equal(h.tab('patches').hidden, false);
   assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty'), null);
   assert.deepEqual(h.body.querySelector('.patches-panel').querySelectorAll('summary').map(s => s.textContent), ['a']);
 });

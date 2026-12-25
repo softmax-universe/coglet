@@ -28,6 +28,7 @@ pub const FILES: &[File] = files! {
     "index.mjs": "text/javascript; charset=utf-8",
     "model.mjs": "text/javascript; charset=utf-8",
     "panel.mjs": "text/javascript; charset=utf-8",
+    "resize.mjs": "text/javascript; charset=utf-8",
     "routing.mjs": "text/javascript; charset=utf-8",
     "rows.mjs": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
