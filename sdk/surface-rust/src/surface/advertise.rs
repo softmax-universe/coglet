@@ -14,7 +14,11 @@ pub struct Advertisement {
     pub withheld: Vec<(String, &'static str)>,
 }
 
-pub(super) fn advertise(cat: LinkCatalog<'_>, backend: &dyn Backend, sole_owner: bool) -> Advertisement {
+pub(super) fn advertise(
+    cat: LinkCatalog<'_>,
+    backend: &dyn Backend,
+    sole_owner: bool,
+) -> Advertisement {
     let declared = backend.operations();
     let mut adv = Advertisement::default();
     let session_ok =

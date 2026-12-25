@@ -14,9 +14,7 @@
 //! never execute twice. This is deduplication, not exactly-once physical effects.
 
 use crate::backend::{ActionRequest, Backend, BackendHealth, KillFence, Native, Sink, SinkItem};
-use crate::catalog::{
-    Catalog, Direction, LinkCatalog, catalog, required_resources, rule_key,
-};
+use crate::catalog::{Catalog, Direction, LinkCatalog, catalog, required_resources, rule_key};
 use crate::config::{Config, GrantSpec, check_grants_catalog};
 use crate::error::{ApiError, Code};
 use crate::ids::random_id;
