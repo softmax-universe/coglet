@@ -388,6 +388,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         startObserving()
         win.makeKeyAndOrderFront(nil)
         onVisibilityChanged()
+        mayReload = true
+        reloadDeadPage()
         startReadingCohort()
         pushSnapshot()
         refreshPatchHistory()
