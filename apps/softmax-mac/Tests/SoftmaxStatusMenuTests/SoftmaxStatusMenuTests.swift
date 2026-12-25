@@ -238,36 +238,36 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         "Softmax.Runtime.Quiet": .init(patchHistory: false, memoryQuery: false),
     ])
 
-    private let liveBinding = "softmax-mac/3"
+    private let liveScope = "softmax-mac/3"
 
-    private func inspectParsed(_ body: Any, binding: String? = "softmax-mac/3") -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
-        ConsoleInspectionBridge.parse(body, authority: inspectionAuthority, currentBinding: binding)
+    private func inspectParsed(_ body: Any, scope: String? = "softmax-mac/3") -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
+        ConsoleInspectionBridge.parse(body, authority: inspectionAuthority, currentScope: scope)
     }
 
     private func memoryBody(address: String = "Softmax.Runtime.Worker", query: String = "q",
-                            binding: String = "softmax-mac/3") -> [String: Any] {
-        ["kind": "queryMemories", "address": address, "query": query, "binding": binding]
+                            scope: String = "softmax-mac/3") -> [String: Any] {
+        ["kind": "queryMemories", "address": address, "query": query, "scope": scope]
     }
 
     func testInspectionBridgeAcceptsOnlyAuthorizedMemoryQueries() {
         XCTAssertEqual(inspectParsed(memoryBody(query: "queue")),
-            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "queue", binding: liveBinding)))
+            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "queue", scope: liveScope)))
         // An empty query is legal; the provider still authorizes the whole scope.
         XCTAssertEqual(inspectParsed(memoryBody(query: "")),
-            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "", binding: liveBinding)))
+            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "", scope: liveScope)))
         XCTAssertEqual(inspectParsed(memoryBody(address: "Softmax.Runtime.Quiet")), .failure(.unauthorized))
         XCTAssertEqual(inspectParsed(memoryBody(address: "Softmax.Runtime.Unknown")), .failure(.unauthorized))
-        XCTAssertEqual(ConsoleInspectionBridge.parse(memoryBody(), authority: .none, currentBinding: liveBinding),
+        XCTAssertEqual(ConsoleInspectionBridge.parse(memoryBody(), authority: .none, currentScope: liveScope),
                        .failure(.unauthorized))
     }
 
-    func testInspectionBridgeBindsRequestsToTheLiveQueryBinding() {
-        // Stale generation, a made-up binding, or no live binding: never forwarded.
-        XCTAssertEqual(inspectParsed(memoryBody(binding: "softmax-mac/2")), .failure(.unavailable))
-        XCTAssertEqual(inspectParsed(memoryBody(binding: "imported/evil")), .failure(.unavailable))
-        XCTAssertEqual(inspectParsed(memoryBody(), binding: nil), .failure(.unavailable))
-        // A request with no binding at all is malformed.
-        var legacy = memoryBody(); legacy.removeValue(forKey: "binding")
+    func testInspectionBridgeBindsRequestsToTheLiveSnapshotScope() {
+        // Stale generation, imported-snapshot scope, or no live scope: never forwarded.
+        XCTAssertEqual(inspectParsed(memoryBody(scope: "softmax-mac/2")), .failure(.unavailable))
+        XCTAssertEqual(inspectParsed(memoryBody(scope: "imported/evil")), .failure(.unavailable))
+        XCTAssertEqual(inspectParsed(memoryBody(), scope: nil), .failure(.unavailable))
+        // A request with no scope at all is malformed.
+        var legacy = memoryBody(); legacy.removeValue(forKey: "scope")
         XCTAssertEqual(inspectParsed(legacy), .failure(.malformed))
     }
 
@@ -288,17 +288,16 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertNotEqual(after.binding, before.binding)
 
         let spy = InspectionSpy()
-        let old = await ConsoleInspectionBridge.handle(body: memoryBody(binding: before.binding), authority: inspectionAuthority,
-                                                       provider: spy, currentBinding: after.binding)
-        XCTAssertEqual(old, .failure(.unavailable))
-        // The scope, which did not change, is no binding.
-        let scope = await ConsoleInspectionBridge.handle(body: memoryBody(binding: after.scope), authority: inspectionAuthority,
-                                                         provider: spy, currentBinding: after.binding)
-        XCTAssertEqual(scope, .failure(.unavailable))
+        // Neither the old binding nor the scope, which did not change, is accepted.
+        for stale in [before.binding, after.scope] {
+            let refused = await ConsoleInspectionBridge.handle(body: memoryBody(scope: stale), authority: inspectionAuthority,
+                                                               provider: spy, currentScope: after.binding)
+            XCTAssertEqual(refused, .failure(.unavailable), stale)
+        }
         XCTAssertEqual(spy.queries, [])
         XCTAssertFalse(ConsoleWindowController.replyStillAuthorized(
             windowVisible: true, capturedAuthority: inspectionAuthority, currentAuthority: inspectionAuthority,
-            capturedProvider: spy, currentProvider: spy, capturedBinding: before.binding, currentBinding: after.binding))
+            capturedProvider: spy, currentProvider: spy, capturedScope: before.binding, currentScope: after.binding))
     }
 
     func testInspectionBridgeRejectsMalformedRequests() {
@@ -309,7 +308,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(inspectParsed(other), .failure(.malformed))
         other = base; other["query"] = 7
         XCTAssertEqual(inspectParsed(other), .failure(.malformed))
-        other = base; other["binding"] = 7
+        other = base; other["scope"] = 7
         XCTAssertEqual(inspectParsed(other), .failure(.malformed))
         other = base; other["query"] = String(repeating: "a", count: ConsoleInspectionLimits.maxQueryBytes + 1)
         XCTAssertEqual(inspectParsed(other), .failure(.malformed))
@@ -326,47 +325,47 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
     func testInspectionBridgeHandleFailsClosedAndMapsErrorsGenerically() async {
         let body = memoryBody()
-        let none = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: nil, currentBinding: liveBinding)
+        let none = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: nil, currentScope: liveScope)
         XCTAssertEqual(none, .failure(.unavailable))
         let spy = InspectionSpy()
-        let ok = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentBinding: liveBinding)
+        let ok = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
         XCTAssertEqual(ok, .success([["id": "m1", "ts": "", "summary": "s", "content": "<b>x</b>"]]))
         spy.shouldThrow = true
-        let failed = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentBinding: liveBinding)
+        let failed = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
         XCTAssertEqual(failed, .failure(.failed))
-        let denied = await ConsoleInspectionBridge.handle(body: body, authority: .none, provider: spy, currentBinding: liveBinding)
+        let denied = await ConsoleInspectionBridge.handle(body: body, authority: .none, provider: spy, currentScope: liveScope)
         XCTAssertEqual(denied, .failure(.unauthorized))
-        let stale = await ConsoleInspectionBridge.handle(body: memoryBody(binding: "softmax-mac/2"), authority: inspectionAuthority,
-                                                         provider: spy, currentBinding: liveBinding)
+        let stale = await ConsoleInspectionBridge.handle(body: memoryBody(scope: "softmax-mac/2"), authority: inspectionAuthority,
+                                                         provider: spy, currentScope: liveScope)
         XCTAssertEqual(stale, .failure(.unavailable))
         let oversized = memoryBody(query: String(repeating: "a", count: ConsoleInspectionLimits.maxMessageBytes))
-        let big = await ConsoleInspectionBridge.handle(body: oversized, authority: inspectionAuthority, provider: spy, currentBinding: liveBinding)
+        let big = await ConsoleInspectionBridge.handle(body: oversized, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
         XCTAssertEqual(big, .failure(.malformed))
-        XCTAssertEqual(spy.queries, ["q", "q"], "unauthorized, stale-binding or oversized requests must never reach the provider")
+        XCTAssertEqual(spy.queries, ["q", "q"], "unauthorized, stale-scope or oversized requests must never reach the provider")
     }
 
     @MainActor
     func testReplyIsRefusedWhenStateChangesWhileProviderIsInFlight() {
         let provider = InspectionSpy()
         let other = InspectionSpy()
-        let decide = { (visible: Bool, current: ConsoleInspectionAuthority, currentProvider: (any ConsoleInspectionProvider)?, binding: String) in
+        let decide = { (visible: Bool, current: ConsoleInspectionAuthority, currentProvider: (any ConsoleInspectionProvider)?, scope: String) in
             ConsoleWindowController.replyStillAuthorized(
                 windowVisible: visible,
                 capturedAuthority: self.inspectionAuthority, currentAuthority: current,
                 capturedProvider: provider, currentProvider: currentProvider,
-                capturedBinding: self.liveBinding, currentBinding: binding)
+                capturedScope: self.liveScope, currentScope: scope)
         }
-        XCTAssertTrue(decide(true, inspectionAuthority, provider, liveBinding))
-        XCTAssertFalse(decide(false, inspectionAuthority, provider, liveBinding), "Console closed while awaiting")
-        XCTAssertFalse(decide(true, .none, provider, liveBinding), "authority revoked while awaiting")
+        XCTAssertTrue(decide(true, inspectionAuthority, provider, liveScope))
+        XCTAssertFalse(decide(false, inspectionAuthority, provider, liveScope), "Console closed while awaiting")
+        XCTAssertFalse(decide(true, .none, provider, liveScope), "authority revoked while awaiting")
         XCTAssertFalse(decide(true, ConsoleInspectionAuthority(nodes: ["Softmax.Runtime.Worker": .init(memoryQuery: true)]),
-                              provider, liveBinding), "authority changed while awaiting")
-        XCTAssertFalse(decide(true, inspectionAuthority, nil, liveBinding), "provider went away while awaiting")
-        XCTAssertFalse(decide(true, inspectionAuthority, other, liveBinding), "provider replaced while awaiting")
+                              provider, liveScope), "authority changed while awaiting")
+        XCTAssertFalse(decide(true, inspectionAuthority, nil, liveScope), "provider went away while awaiting")
+        XCTAssertFalse(decide(true, inspectionAuthority, other, liveScope), "provider replaced while awaiting")
         XCTAssertFalse(decide(true, inspectionAuthority, provider, "softmax-mac/4"), "runtime generation advanced while awaiting")
         XCTAssertFalse(ConsoleWindowController.replyStillAuthorized(
             windowVisible: true, capturedAuthority: inspectionAuthority, currentAuthority: inspectionAuthority,
-            capturedProvider: nil, currentProvider: nil, capturedBinding: liveBinding, currentBinding: liveBinding),
+            capturedProvider: nil, currentProvider: nil, capturedScope: liveScope, currentScope: liveScope),
             "a reply is never authorized without a live provider")
     }
 
@@ -376,7 +375,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let controller = ConsoleWindowController(model: model, onVisibilityChanged: {})
         XCTAssertNil(controller.window, "no window until show(): a hidden Console cannot answer queries")
         XCTAssertFalse(controller.isReplyStillAuthorized(authority: .none, provider: nil,
-                                                         binding: ConsoleSnapshotBuilder.queryBinding(model: model)))
+                                                         scope: ConsoleSnapshotBuilder.queryBinding(model: model)))
         XCTAssertEqual(controller.inspectionAuthority, .none)
     }
 
