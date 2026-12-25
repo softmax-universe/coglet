@@ -499,6 +499,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
                                                               name: ConsoleOperatorBridge.handlerName)
         config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
                                                               name: ConsoleCohortReader.handlerName)
+        config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleLayoutStore.handlerName)
 
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         wv.navigationDelegate = self
