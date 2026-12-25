@@ -977,7 +977,6 @@ export function createCanvas(rootEl, instId, callbacks) {
       if (undrawn) drawModel(model, undrawn.refit, undrawn.before);
       undrawn = null;
       syncSelection();
-      refreshViewportRect();
       // A zoom asked for right after showing the map (Zoom Inside) glides from where the camera was.
       const before = { ...cam };
       revealSelected();
