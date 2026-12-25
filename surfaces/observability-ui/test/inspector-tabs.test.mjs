@@ -467,9 +467,9 @@ test('patches: multi-select with any absent history never says "No patches" and 
   const patch = { id: 'a', ts: '', summary: '', author: '', status: '', diff: 'd1' };
   const h = setup([makeNode(1, { patches: [] }), makeNode(2, { patches: undefined }), makeNode(3, { patches: [patch] })]);
   h.select('n1', 'n2'); h.open('patches');
-  assert.equal(h.body.querySelector('.patches-panel .obs-empty').textContent, 'Patch history not provided by host');
+  assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty').textContent, 'Patch history not provided by host');
   h.select('n2', 'n3'); h.open('patches');
-  assert.equal(h.body.querySelector('.patches-panel .obs-empty'), null);
+  assert.equal(h.body.querySelector('.patches-panel').querySelector('.obs-empty'), null);
   assert.deepEqual(h.body.querySelector('.patches-panel').querySelectorAll('summary').map(s => s.textContent), ['a']);
 });
 
