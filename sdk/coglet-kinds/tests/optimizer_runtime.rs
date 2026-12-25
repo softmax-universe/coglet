@@ -28,7 +28,7 @@ fn worker(reply: &str, crash_on: &str) -> Code {
 }
 fn config(child: &str, judge: Option<&str>) -> Value {
     json!({"child": child, "judge": judge, "proposers": ["/author"], "listener": "/boss", "raise_to": "/boss",
-        "policy": {"samples": 3, "share": 500, "slowdown": 100_000}})
+        "policy": {"samples": 3, "share": 500, "slowdown": 100_000, "margin": 0, "certainty": 0}})
 }
 fn optimizer(child: &str, judge: Option<&str>) -> Code {
     let config = config(child, judge);
@@ -84,8 +84,10 @@ fn live(host: &Host) -> Value {
 fn better_code_is_promoted_and_worse_code_is_not() {
     for restarts in [false, true] {
         let scores = json!({"reply": "", "crash_on": null, "scores": {"one": 500, "two": 900}});
+        let mut o1 = optimizer("w1", Some("/judge"));
+        o1.files["optimizer.json"]["policy"]["certainty"] = json!(3000);
         let (mut host, _) = lane([
-            ("o1", optimizer("w1", Some("/judge"))),
+            ("o1", o1),
             ("w1", worker("one", "never")),
             ("w2", worker("two", "never")),
             ("j1", code(worker_wasm(), "judge", "worker.json", scores)),

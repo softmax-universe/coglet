@@ -221,3 +221,73 @@ fn a_proposal_replaces_a_child_that_does_not_exist() {
     assert_eq!(sim.verdicts(), [("w2", true)]);
     assert_eq!(sim.state.live, "w2");
 }
+
+/// Results that alternate between two scores and took a second each.
+fn results(count: u64, scores: [u32; 2]) -> Tally {
+    let mut tally = Tally::default();
+    for n in 0..count {
+        tally.add(scores[(n % 2) as usize], SECOND);
+    }
+    tally
+}
+
+#[test]
+fn only_code_that_is_clearly_better_is_kept() {
+    let policy = Standard::default();
+    let live = results(1000, [600, 800]);
+    let decide = |trial: Tally| match policy.decide(Some(&live), &trial, 0) {
+        Decision::Continue => "continue",
+        Decision::Promote(_) => "promote",
+        Decision::Reject(_) => "reject",
+    };
+    // A tie is not enough, however many results there are.
+    assert_eq!(decide(results(20, [600, 800])), "continue");
+    assert_eq!(decide(results(500, [600, 800])), "reject");
+    // A small lead takes more results than a large one, and one below the margin never
+    // gets there.
+    assert_eq!(decide(results(20, [650, 850])), "continue");
+    assert_eq!(decide(results(300, [650, 850])), "promote");
+    assert_eq!(decide(results(20, [950, 1000])), "promote");
+    assert_eq!(decide(results(500, [610, 810])), "reject");
+    // Code that is clearly worse does not get all of its results.
+    assert_eq!(decide(results(20, [300, 500])), "reject");
+    assert_eq!(decide(results(19, [1000, 1000])), "continue");
+}
+
+#[test]
+fn a_few_equal_scores_are_no_certainty() {
+    let policy = Standard {
+        samples: 2,
+        ..Standard::default()
+    };
+    let decide = |n| policy.decide(Some(&results(n, [500; 2])), &results(n, [700; 2]), 0);
+    assert_eq!(decide(2), Decision::Continue);
+    assert!(matches!(decide(30), Decision::Promote(_)));
+}
+
+#[test]
+fn a_trial_that_stays_undecided_ends_with_its_time() {
+    let policy = Standard::default();
+    let side = results(50, [600, 800]);
+    let decide = |age| policy.decide(Some(&side), &side, age);
+    assert_eq!(decide(policy.timeout_us), Decision::Continue);
+    assert!(matches!(decide(policy.timeout_us + 1), Decision::Reject(_)));
+}
+
+#[test]
+fn a_margin_below_zero_keeps_code_that_does_no_harm() {
+    let policy = Standard {
+        margin: -50,
+        ..Standard::default()
+    };
+    let live = results(1000, [1000; 2]);
+    let decide = |trial: Tally| policy.decide(Some(&live), &trial, 0);
+    assert_eq!(decide(results(20, [1000; 2])), Decision::Continue);
+    assert!(matches!(
+        decide(results(200, [1000; 2])),
+        Decision::Promote(_)
+    ));
+    let mut slow = results(200, [1000; 2]);
+    slow.time_us *= 2;
+    assert!(matches!(decide(slow), Decision::Reject(_)));
+}
