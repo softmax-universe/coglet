@@ -34,6 +34,8 @@ pub type Result<T> = std::result::Result<T, String>;
 /// The path that messages from and to the embedding program use.
 pub const OUTSIDE: &str = "/";
 const SEND: &str = "router.send";
+/// The timer that gives a ready member its first step.
+const START: &str = "00000000000000000000000000000001";
 const MESSAGE: &str = "router.message";
 /// Also holds a wake for each malformed call of one step, up to about 150.
 const QUEUE: usize = 1024;
