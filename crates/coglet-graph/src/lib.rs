@@ -71,6 +71,10 @@ pub struct Member {
     pub may: Vec<String>,
     /// Paths it may send messages to.
     pub knows: Vec<String>,
+    /// Takes its first step while the graph opens. A member learns its own address from
+    /// that step, and without it holds its first message or call back for one more. For
+    /// members that send in every task, when the graph opens before it is needed.
+    pub ready: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
