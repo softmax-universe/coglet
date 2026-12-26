@@ -350,10 +350,9 @@ class Babybear extends HTMLElement {
       const deviceOnly = this.hasAttribute("on-device");
       const sooner = this.#listening || performance.now() < this.#awaits ? 0 : early(deviceOnly);
       mine.timer = setTimeout(() => {
-        const can = canListen(deviceOnly);
         if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
-        if (can) mine.listening = this.#listen(true, sooner);
-        else if (can === false && !deviceOnly) this.#bubble.textContent = "Voice input is not available. Click me to type.";
+        // Without ears the line about the voice says so already, and the answer stays.
+        if (canListen(deviceOnly)) mine.listening = this.#listen(true, sooner);
       }, HOLD - sooner);
     }, true);
     addEventListener("keyup", (event) => {

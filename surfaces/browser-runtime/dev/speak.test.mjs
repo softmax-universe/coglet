@@ -76,8 +76,9 @@ async function until(test, what, ms = 15_000) {
   }
   throw new Error(`timed out: ${what}`);
 }
-/** Notes what is heard, from Cogora in `heard`, `{at, seconds}` with when it begins, and
- *  from the browser's own voice in `system`. */
+const NO_SPEECH = "I cannot speak right now. You can type, and read my answers.";
+/** Notes what is heard, from Cogora in `heard`, `{at, seconds}` with when it begins, and in
+ *  `system` whatever the browser's own voice or recognition is asked to do. */
 function prepare() {
   window.heard = []; window.system = []; window.looks = [];
   const start = AudioBufferSourceNode.prototype.start;
@@ -85,7 +86,11 @@ function prepare() {
     window.heard.push({ at, seconds: this.buffer.duration, loud: Math.max(...this.buffer.getChannelData(0)), now: performance.now() });
     return start.call(this, at);
   };
-  const synthesis = { speak(utterance) { window.system.push(utterance.text); utterance.onstart(); setTimeout(() => utterance.onend?.(), 300); }, cancel() {} };
+  const synthesis = { speak(utterance) { window.system.push(utterance.text); }, cancel() {} };
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    static available = async () => { window.system.push("available"); return "available"; };
+    start() { window.system.push("recognition"); }
+  };
   Object.defineProperty(window, "speechSynthesis", { value: synthesis });
   Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
 }
@@ -108,6 +113,8 @@ async function open(attributes = 'cogent="cogent"', also, url = cogora.url) {
     bear, offers,
     ask: async (text) => { await bear.locator("input").fill(text); await bear.locator("input").press("Enter"); },
     bubble: () => bubble.textContent(),
+    /** Waits for the line about the voice to read `text`. */
+    notice: (text, ms) => until(async () => await bear.locator("#voice").textContent() === text, `the voice line reads "${text}"`, ms),
     says: async (text, ms) => {
       try { return await until(async () => await bubble.textContent() === text, `it says "${text}"`, ms); }
       catch (error) { throw new Error(`${error.message}, and not "${await bubble.textContent()}"`); }
@@ -254,10 +261,11 @@ await check("nobody waits long for a voice that takes the text and says nothing"
   await page.ask("Count");
   await until(() => spoken.length, "it is asked");
   const began = performance.now();
-  await until(async () => (await page.get("system")).length, "the browser speaks");
+  await page.notice(NO_SPEECH);
   const ms = performance.now() - began;
   assert.ok(ms < 4500, `it took ${ms} ms`);
-  assert.deepEqual(await page.get("system"), ["Done."]);
+  await page.says("Done."); await page.looks("idle");
+  assert.deepEqual(await page.get("system"), []);
   await page.close();
 });
 await check("an answer that comes while somebody holds Option and says nothing stays", async () => {
@@ -296,56 +304,41 @@ await check("a later sentence may take as long as the one before is heard", asyn
   assert.ok(Math.abs(seconds - 4.5) < 0.01, `${seconds} s are heard`);
   await page.close();
 });
-await check("a voice that fails is left alone, even if Cogora says meanwhile that it speaks", async () => {
-  const page = await open(), system = (n) => until(async () => (await page.get("system")).length === n, `the browser speaks, ${n}`);
+const later = (page) => page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
+await check("a voice that fails is left alone until Cogora says again that it speaks", async () => {
+  const page = await open();
   voice.status = 500;
-  await page.ask("One"); await system(1); await page.looks("idle");
-  await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
-  await page.route("**/v1/runtimes/speak", async (route) => {
-    if (route.request().method() === "GET") await wait(1000);
-    await route.continue();
-  });
-  await page.ask("Two"); await system(2); await page.looks("idle");
-  await until(() => page.offers.length === 2, "Cogora says that it speaks");
-  assert.equal(page.offers[1], 204);
-  await wait(100);
+  await page.ask("One"); await page.notice(NO_SPEECH); await page.says("Done.");
   const before = spoken.length;
-  await page.ask("Three"); await system(3);
-  assert.equal(spoken.length, before);
+  await page.ask("Two"); await page.says("Done."); await page.looks("idle");
+  assert.equal(spoken.length, before, "it does not try again at once");
+  // Using the page is enough to learn that the voice is back.
+  voice.status = 200;
+  await later(page);
+  await page.mouse.move(5, 5); await page.mouse.move(9, 9);
+  await page.notice("");
+  await page.ask("Three"); await page.looks("speaking"); await page.looks("idle");
+  assert.deepEqual(await page.get("system"), []);
   await page.close();
 });
-await check("the browser's voice takes over where Cogora's fails", async () => {
-  for (const [how, wanted] of [[{ status: 500 }, "One. Two."], [{ status: 401 }, "One. Two."], [{ breaks: true }, "One. Two."]]) {
+await check("when Cogora's voice fails or is missing, the answer is text and the browser says nothing", async () => {
+  for (const how of [{ status: 500 }, { status: 401 }, { breaks: true }]) {
     const page = await open();
     Object.assign(voice, { status: 200, breaks: false }, how);
     answers = async (say) => { say("One. "); await wait(200); say("Two."); };
     if (page.offers[0] === 204) {
       await page.ask("Count"); await page.says("One. Two.");
-      await until(async () => (await page.get("system")).length, "the browser speaks");
-      assert.deepEqual(await page.get("system"), [wanted]);
+      await page.notice(NO_SPEECH);
       await page.looks("idle");
-      // It does not try again at once.
-      const before = spoken.length;
-      await page.ask("Again"); await until(async () => (await page.get("system")).length === 2, "it speaks again");
-      assert.equal(spoken.length, before);
-      // Two minutes later the first answer already has Cogora's voice again.
-      if (how.status === 500) {
-        Object.assign(voice, { status: 200 });
-        await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 121_000; });
-        let on;
-        const more = new Promise((resolve) => { on = resolve; });
-        answers = async (say) => { say("One. "); await more; say("Two."); };
-        await page.ask("And now");
-        await until(async () => (await page.get("heard")).length, "Cogora speaks again, before the answer is whole");
-        on(); await page.says("One. Two."); await page.looks("idle");
-        assert.equal((await page.get("system")).length, 2);
-      }
+      assert.deepEqual(await page.get("system"), []);
     }
     await page.close();
   }
   const page = await open(); // Its key was refused.
   assert.deepEqual(page.offers, [404]);
-  await page.ask("Count"); await until(async () => (await page.get("system")).length, "the browser speaks");
+  await page.notice(NO_SPEECH);
+  await page.ask("Count"); await page.says("One. Two."); await page.looks("idle");
+  assert.deepEqual(await page.get("system"), []);
   await page.close();
   await cogora.stop(); await cogora.start(); // It forgets that.
   await until(async () => (await cogora.call("GET", "/v1/runtimes/speak")).status === 204, "the adapter is back", 40_000);

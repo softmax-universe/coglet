@@ -56,20 +56,16 @@ async function until(test, what) {
   }
   throw new Error(`timed out: ${what}`);
 }
-/** A page whose browser recognizes speech too, and writes down when it is asked to. */
+const NO_HEARING = "Voice input is not available. You can type to me.";
+/** A page whose browser recognizes speech too, and writes down when it is asked to. It must
+ *  not be. */
 function prepare() {
   window.recognized = 0;
   window.opened = window.nodes = 0;
   window.AudioWorkletNode = class extends AudioWorkletNode { constructor(...all) { super(...all); window.nodes++; } };
-  window.SpeechRecognition = class {
-    static available = async () => "available";
-    start() { window.recognized++; (window.local ??= []).push(this.processLocally === true); setTimeout(() => this.onaudiostart()); }
-    stop() {
-      if (window.silent) return this.onend();
-      this.onresult({ results: [Object.assign([{ transcript: "By the browser." }], { isFinal: true })] });
-      setTimeout(() => this.onend(), window.slow ? 400 : 0);
-    }
-    abort() {}
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    static available = async () => { window.recognized++; return "available"; };
+    start() { window.recognized++; }
   };
   Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
   const media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
@@ -81,7 +77,7 @@ function prepare() {
   };
   window.hushed = 0;
   Object.defineProperty(window, "speechSynthesis", { value: {
-    speak(utterance) { utterance.onstart(); }, cancel() { window.hushed++; },
+    speak() { window.recognized++; }, cancel() {},
   } });
 }
 async function open(attributes = "", also) {
