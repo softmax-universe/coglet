@@ -316,3 +316,70 @@ test('a page that may keep nothing still works', () => {
     assert.deepEqual(page.lens(), [false, true]);
   });
 });
+
+const ACTIVE = 'coglet-console-active';
+// `busy` reports no numbers and runs, so it is not called idle; `quiet` is.
+const idleAndBusy = {
+  scope: 's', root: { id: 'root', label: 'root', kind: 'group', status: 'idle', children: [
+    { id: 'busy', label: 'busy', kind: 'coglet', status: 'running' },
+    { id: 'quiet', label: 'quiet', kind: 'coglet', status: 'idle' },
+  ] },
+};
+
+/** A new start in the table; `act` also gets what 'Active only' shows. */
+function startTable(storage, act) {
+  start(storage, { overview: true }, page => {
+    page.ui.update(idleAndBusy);
+    const names = () => page.root.querySelectorAll('.tp-name').map(n => n.textContent);
+    act({
+      ...page,
+      active: () => page.button('Active only').getAttribute('aria-pressed'),
+      quiet: () => names().includes('quiet'),
+      press: key => page.root.querySelector('.tp-grid').dispatchEvent(new StubEvent('keydown', { key })),
+    });
+  });
+}
+
+test("'Active only' is kept for the next start", () => {
+  const storage = memory();
+  startTable(storage, page => {
+    assert.equal(page.active(), 'false');
+    assert.equal(page.quiet(), true);
+    assert.equal(storage.map.size, 0, 'the default is not a choice');
+    page.button('Active only').click();
+    assert.equal(storage.map.get(ACTIVE), 'on');
+  });
+  startTable(storage, page => {
+    assert.equal(page.active(), 'true');
+    assert.equal(page.quiet(), false, 'the new table leaves out what is idle');
+    page.press('i');
+    assert.equal(storage.map.get(ACTIVE), 'off');
+  });
+  startTable(storage, page => {
+    assert.equal(page.active(), 'false');
+    assert.equal(page.quiet(), true);
+  });
+});
+
+test("showing a hidden row does not change the kept 'Active only'", () => {
+  const storage = memory({ [ACTIVE]: 'on' });
+  startTable(storage, page => {
+    assert.equal(page.ui.select('quiet'), true);
+    assert.equal(page.active(), 'false');
+    assert.equal(page.quiet(), true);
+    assert.equal(storage.map.get(ACTIVE), 'on');
+  });
+  startTable(storage, page => {
+    assert.equal(page.active(), 'true');
+    assert.equal(page.quiet(), false);
+  });
+});
+
+test("a damaged 'Active only' is off", () => {
+  for (const damaged of ['', 'off', 'true', 'ON', '1', 'null', '"on"']) {
+    startTable(memory({ [ACTIVE]: damaged }), page => {
+      assert.equal(page.active(), 'false', damaged);
+      assert.equal(page.quiet(), true, damaged);
+    });
+  }
+});
