@@ -109,6 +109,9 @@ A selection of several nodes lists them for each node under its address, and add
 `none reported`. If a selected node has `telemetry.metrics`, the panel shows Metrics and no lists. It shows no
 `inspectorSections` then, so nodes with `metrics` cards are listed too.
 
+The filter keeps the rows that have every word typed in their path of names, dotted address (as the panel shows it),
+role, note, state, type, owner, code or process number.
+
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. STATE sorts by
 severity: ERROR and FAULT, then check, `?`, paused, run and ok, idle, stop. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
