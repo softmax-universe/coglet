@@ -58,8 +58,10 @@ final class ReplyBubbleState: ObservableObject {
 final class ReplyBubbleOverlay {
     private let presenter: ReplyPresenter
     private let isSpeaking: () -> Bool
+    private let pasteboard: NSPasteboard
     private let state = ReplyBubbleState()
     private var panel: NSPanel?
+    private var menu: ReplyBubbleMenu?
     private var size = CGSize(width: ReplyBubbleView.width, height: 52)
     private var anchor: CGRect?
     private var hovered = false
