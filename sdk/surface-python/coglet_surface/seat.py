@@ -197,7 +197,9 @@ class Until:
     With ``longest_us``, the wait that follows one that ran out is held twice
     as long as that one, up to ``longest_us``, so that a long quiet spell costs
     few model calls. ``send``, ``finish`` and a wait that ends for another
-    reason start again at ``limit_us``.
+    reason start again at ``limit_us``. A held wait is not in ``pending``;
+    ``SeatHost.wake_at`` is set while there is one, and ``finish`` can end it
+    early with the action's id, for example to cancel it.
     """
     seen: object
     limit_us: int | None = None
@@ -213,6 +215,7 @@ class Until:
 
 @dataclass(frozen=True)
 class _Held:
+    action: dict
     seen: object
     hold_us: int | None
     end: int
@@ -281,7 +284,7 @@ class SeatHost:
 
     @property
     def pending(self) -> list[dict]:
-        """Actions without an outcome yet, held waits too, oldest first."""
+        """Actions waiting for ``finish``, oldest first. Held waits are not here."""
         return list(self._pending.values())
 
     @property
@@ -300,11 +303,12 @@ class SeatHost:
 
     def finish(self, action_id: str, result: Mapping | None = None, *,
                error: Rejection | None = None) -> list[dict]:
-        """Report the outcome of a pending action, then ``resume``."""
-        action = self._pending[action_id]
+        """Report the outcome of a pending action or a held wait, then ``resume``."""
+        held = self._held.get(action_id)
+        action = held.action if held else self._pending[action_id]
         event = (_outcome(action, result=result) if error is None
                  else _outcome(action, error=error.error))
-        del self._pending[action_id]
+        self._pending.pop(action_id, None)
         self._held.pop(action_id, None)
         self._work.append(('event', event))
         self._ran_out_us = 0
@@ -316,7 +320,9 @@ class SeatHost:
 
         Call it on every look at what the guest waits on, and at ``wake_at``.
         ``seen`` is compared with each wait's ``Until.seen``, and ``news`` says
-        that there is new input for the guest, which ends every wait. An ended
+        that there is input the guest has not been shown, which ends every wait.
+        Give such input here rather than to ``send``: the guest is still in the
+        turn that waits. An ended
         wait succeeds with ``result``, such as the new state and the input, and
         ``ended`` added: ``input``, ``changed`` or ``timeout``. A look that
         ends nothing calls neither the guest nor the model.
@@ -327,7 +333,7 @@ class SeatHost:
             why = ('input' if news else 'changed' if seen != held.seen
                    else 'timeout' if now >= held.end else None)
             if why:
-                event = _outcome(self._pending[action_id],
+                event = _outcome(held.action,
                                  result={**(result or {}), 'ended': why})
                 ended.append((action_id, why, event))
         if ended:
@@ -335,7 +341,7 @@ class SeatHost:
             self._ran_out_us = max(
                 self._held[i].hold_us or 0 for i, _, _ in ended) if ran_out else 0
         for action_id, _, event in ended:
-            del self._held[action_id], self._pending[action_id]
+            del self._held[action_id]
             self._work.append(('event', event))
         return self.resume()
 
@@ -414,5 +420,4 @@ class SeatHost:
             if until.longest_us is not None:
                 hold = max(hold, min(2 * self._ran_out_us, until.longest_us))
             end = min(end, self._clock() + hold)
-        self._held[action['id']] = _Held(copy.deepcopy(until.seen), hold, end)
-        self._pending[action['id']] = action
+        self._held[action['id']] = _Held(action, copy.deepcopy(until.seen), hold, end)

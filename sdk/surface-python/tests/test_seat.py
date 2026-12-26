@@ -148,11 +148,11 @@ def test_a_wait_is_held_until_there_is_something_new(seen, news, at, ended):
     observed = ['walking']
     seat, loop, now = waiting(Until(observed, limit_us=100))
     observed[0] = 'changed in place'  # the host's own value, which was copied
-    assert loop.wake_at == 100 and loop.pending
+    assert loop.wake_at == 100 and loop.pending == []
     now[0] = at
     loop.observe(seen, {'at': at}, news=news)
     if ended is None:
-        assert len(seat.events) == 1 and loop.pending
+        assert len(seat.events) == 1 and loop.wake_at == 100
     else:
         assert seat.events[1]['payload']['status'] == 'succeeded'
         assert seat.events[1]['payload']['result'] == {'at': at, 'ended': ended}
@@ -169,7 +169,7 @@ def test_the_action_deadline_bounds_a_wait(limit):
 
 
 def test_waits_that_run_out_are_held_longer():
-    seat, loop, now = waiting(Until(0, limit_us=10, longest_us=35), waits=6)
+    _, loop, now = waiting(Until(0, limit_us=10, longest_us=35), waits=6)
     held = []
     for seen in (0, 0, 0, 0, 1):
         held.append(loop.wake_at - now[0])
@@ -180,7 +180,7 @@ def test_waits_that_run_out_are_held_longer():
 
 
 def test_a_held_wait_can_be_finished():
-    seat, loop, now = waiting(Until(0, limit_us=10))
+    seat, loop, _ = waiting(Until(0, limit_us=10))
     assert loop.finish(action(1)['id'], error=Rejection('cancelled', 'no')) == []
     assert loop.wake_at is None
     loop.observe(1)
@@ -188,10 +188,10 @@ def test_a_held_wait_can_be_finished():
 
 
 def test_an_unusable_wait_result_keeps_the_wait():
-    seat, loop, now = waiting(Until(0))
+    seat, loop, _ = waiting(Until(0))
     with pytest.raises(ValueError):
         loop.observe(1, {'at': 1.5})
-    assert loop.pending
+    assert loop.wake_at == 1_000
     loop.observe(1)
     assert seat.events[1]['payload']['result'] == {'ended': 'changed'}
 

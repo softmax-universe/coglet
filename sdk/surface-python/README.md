@@ -178,15 +178,27 @@ Give it an action for waiting, such as `game.wait`, and have `act` return
 ```python
 from coglet_surface.seat import Until
 
+shown = None             # the status the guest was last given
+
 def act(action):
     if action['capability'] == 'game.wait':
-        return Until(world.status(), limit_us=30_000_000, longest_us=600_000_000)
+        return Until(shown, limit_us=30_000_000, longest_us=600_000_000)
     return world.do(action)
 
-# On every tick, with the host from above:
-chat = world.new_chat()
-host.observe(world.status(), {'status': world.status(), 'chat': chat},
-             news=bool(chat))
+def tick():              # on every tick of the game
+    global shown
+    if host.wake_at is None:
+        return           # no wait is held
+    shown = world.status()
+    chat = world.new_chat()
+    host.observe(shown, {'status': shown, 'chat': chat}, news=bool(chat))
+
+with Seat(library, wasm, manifest, config, seed=1) as seat:
+    host = SeatHost(seat, model=model, act=act)
+    shown = world.status()
+    host.send('game.view', {'status': shown})
+    while world.running():
+        tick()
 ```
 
 The guest gets the wait's outcome only when the status differs, there is new
