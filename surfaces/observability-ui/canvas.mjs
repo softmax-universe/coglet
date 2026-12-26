@@ -10,6 +10,7 @@ import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from 
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken, needsAttention, statusDotPaint, drawnKey, marqueeHits } from './model.mjs';
 import { resizeEdge } from './resize.mjs';
 import { fitCardTexts } from './cardtext.mjs';
+import { createCameraInput } from './camera-input.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -95,9 +96,6 @@ export function createCanvas(rootEl, instId, callbacks) {
   let routingContext = null;
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
   const offsets = new Map();
-  let nodeRaf = 0, pendingMove = null, drag = null;
-  let mapPointer = null; // the pointer that holds the small map
-  let pinchZ = null; // the zoom at the start of a running pinch gesture
   let restoring = false, parked = null; // a rebuild puts the focus back; `parked`: the card that kept it while the window had none
 
   function rerouteWires(changed = null) {
@@ -159,12 +157,6 @@ export function createCanvas(rootEl, instId, callbacks) {
     resetBtn.hidden = false;
   }
 
-  function flushNodeMove() {
-    if (!pendingMove) return;
-    const { id, dx, dy } = pendingMove; pendingMove = null;
-    moveNode(id, dx, dy);
-  }
-
   function resetLayout() {
     cancelDrag();
     offsets.clear();
@@ -189,7 +181,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   };
 
   function refreshViewportRect() {
-    if (drag) return;
+    if (input.drag()) return;
     const r = viewport.getBoundingClientRect();
     vp = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
   }
@@ -204,6 +196,10 @@ export function createCanvas(rootEl, instId, callbacks) {
   function scheduleCameraFrame() {
     if (rafId) return;
     rafId = requestAnimationFrame(() => { rafId = 0; applyCamera(); });
+  }
+
+  function stopAnimation() {
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
   }
 
   /** How much of what is inside groups shows. An overview shows it at every zoom: a big picture is not empty boxes. */
@@ -392,7 +388,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     const dx = shift(cam.x + n.x * cam.z, n.w * cam.z, selectedIds.size ? Math.max(200, vp.width - panelWidth()) : vp.width, 12);
     const dy = shift(cam.y + n.y * cam.z, n.h * cam.z, vp.height, 48);
     if (!dx && !dy) return;
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    stopAnimation();
     markInteracting();
     cam.x += dx; cam.y += dy;
     applyCamera();
@@ -425,7 +421,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    stopAnimation();
     const side = reservePanel ? panelWidth() : 0;
     const availW = Math.max(200, vp.width - side - pad * 2);
     const availH = Math.max(160, vp.height - pad * 2);
@@ -703,179 +699,22 @@ export function createCanvas(rootEl, instId, callbacks) {
     for (const lb of refs.loadBars) lb.style.display = show ? '' : 'none';
   }
 
-  // Pointer pan, cursor-anchored wheel and pinch zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
-  // Pointer capture is deferred until a 4px drag so clicks/dblclicks/Shift-clicks reach node cards.
-  let suppressClick = false;
-  /** Zooms to `z`, within the limits, keeping the point under the pointer in place. */
-  function zoomAtPointer(e, z) {
-    markInteracting();
-    const mx = e.clientX - vp.left, my = e.clientY - vp.top;
-    const nextZ = clamp(z, 0.14, 5.5);
-    const ratio = nextZ / cam.z;
-    cam.x = mx - (mx - cam.x) * ratio;
-    cam.y = my - (my - cam.y) * ratio;
-    cam.z = nextZ;
-    scheduleCameraFrame();
-  }
-  // Camera moves of the keyboard. Each returns false if there is no map to move.
-  function keyMove(move) {
-    if (!model) return false;
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    move();
-    return true;
-  }
-  const zoomBy = factor => keyMove(() => zoomAtPointer({ clientX: vp.left + vp.width / 2, clientY: vp.top + vp.height / 2 }, cam.z * factor));
-  const panBy = (dx, dy) => keyMove(() => { markInteracting(); cam.x += dx; cam.y += dy; scheduleCameraFrame(); });
-  const onWheel = (e) => {
-    if (!model) return;
-    e.preventDefault();
-    if (pinchZ !== null) return; // the gesture already zooms
-    zoomAtPointer(e, cam.z * Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022));
-  };
-  // WebKit on macOS reports a trackpad pinch as gesture events, not as ctrl+wheel.
-  // `scale` counts from the start of the gesture.
-  const onGesture = (e) => {
-    if (!model) return;
-    e.preventDefault();
-    if (e.type === 'gesturestart') {
-      cancelDrag(); // a pan would undo the zoom
-      if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      pinchZ = cam.z;
-    } else if (e.type === 'gestureend') pinchZ = null;
-    else if (pinchZ !== null && e.scale > 0) zoomAtPointer(e, pinchZ * e.scale);
-  };
-  function cancelDrag() {
-    if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
-    pendingMove = null;
-    pinchZ = null;
-    if (drag?.captured && viewport.hasPointerCapture?.(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
-    drag = null;
-    viewport.classList.remove('panning', 'marqueeing');
-    marqueeEl.style.display = 'none';
-  }
-  const onPointerDown = (e) => {
-    pinchZ = null; // should a gestureend ever be lost, a press gives the wheel back
-    if (e.button !== 0 || !model || drag) return;
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    const nodeId = e.target.closest?.('.node-box')?.dataset.nodeId;
-    drag = {
-      mode: e.shiftKey ? 'marquee' : nodeId ? 'node' : 'pan',
-      nodeId, appliedX: 0, appliedY: 0,
-      pointerId: e.pointerId,
-      x0: e.clientX, y0: e.clientY, cx: cam.x, cy: cam.y,
-      moved: false, captured: false,
-    };
-  };
-  const onPointerMove = (e) => {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-    if (!drag.moved) {
-      // Released outside before it became a drag, so no pointerup came: no update ends it now.
-      if (e.buttons === 0) { cancelDrag(); return; }
-      if (Math.hypot(dx, dy) < 4) return;
-      drag.moved = true;
-      drag.captured = true;
-      viewport.setPointerCapture?.(drag.pointerId);
-      viewport.classList.add(drag.mode === 'marquee' ? 'marqueeing' : 'panning');
-    }
-    if (drag.mode === 'node') {
-      markInteracting();
-      const x = dx / cam.z, y = dy / cam.z;
-      pendingMove = { id: drag.nodeId, dx: x - drag.appliedX, dy: y - drag.appliedY };
-      if (!nodeRaf) nodeRaf = requestAnimationFrame(() => {
-        nodeRaf = 0;
-        if (pendingMove && drag) { drag.appliedX += pendingMove.dx; drag.appliedY += pendingMove.dy; }
-        flushNodeMove();
-      });
-    } else if (drag.mode === 'pan') {
-      markInteracting();
-      cam.x = drag.cx + dx; cam.y = drag.cy + dy;
-      scheduleCameraFrame();
-    } else {
-      const lx = Math.min(drag.x0, e.clientX) - vp.left, ty = Math.min(drag.y0, e.clientY) - vp.top;
-      const w = Math.abs(dx), h = Math.abs(dy);
-      marqueeEl.style.display = 'block';
-      marqueeEl.style.left = `${lx}px`; marqueeEl.style.top = `${ty + 46}px`;
-      marqueeEl.style.width = `${w}px`; marqueeEl.style.height = `${h}px`;
-    }
-  };
-  const onPointerUp = (e) => {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
-    flushNodeMove();
-    const prev = drag; drag = null;
-    if (prev.captured) viewport.releasePointerCapture?.(prev.pointerId);
-    viewport.classList.remove('panning', 'marqueeing');
-    marqueeEl.style.display = 'none';
-    if (prev.moved) {
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 0);
-    }
-    if (e.type !== 'pointercancel' && prev.mode === 'marquee' && prev.moved) {
-      marqueeEl.style.display = 'none';
-      const x0 = (Math.min(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
-      const y0 = (Math.min(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
-      const x1 = (Math.max(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
-      const y1 = (Math.max(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
+  const input = createCameraInput({
+    viewport, svg, marqueeEl, minimapCard,
+    model: () => model, camera: () => cam, viewRect: () => vp,
+    markInteracting, scheduleCameraFrame, stopAnimation, moveNode,
+    selectSingle, toggleMulti, clearSelection,
+    /** Selects what a marquee covers, given in world units. */
+    pickBox(box) {
       const t1 = insides(cam.z), t2 = smoothstep(1.65, 2.25, cam.z);
-      const picked = marqueeHits(model, { x0, y0, x1, y1 }, t1, t2);
+      const picked = marqueeHits(model, box, t1, t2);
       if (picked.size) { selectedIds = picked; syncSelection(); }
-    } else if (!prev.moved && prev.redrawn && prev.nodeId) {
-      // An update replaced the pressed card, so the browser's click reaches no card: select it here.
-      if (e.type !== 'pointercancel' && e.target.closest?.('.node-box')?.dataset.nodeId === prev.nodeId) {
-        if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(prev.nodeId);
-        else selectSingle(prev.nodeId);
-      }
-    } else if (!prev.moved && (e.target === svg || e.target === viewport)) {
-      clearSelection();
-    }
-    if (prev.fitOwed && showsWhole) fitWholePicture(false);
-  };
-  viewport.addEventListener('click', (e) => {
-    if (suppressClick) { e.stopPropagation(); suppressClick = false; }
-  }, true);
-
-  // The small map draws the world `xMidYMid meet` inside the card's border: one scale for both axes,
-  // with a margin on two sides where the shapes differ.
-  function centerFromMap(e) {
-    const r = minimapCard.getBoundingClientRect();
-    const width = Math.max(1, minimapCard.clientWidth || r.width);
-    const height = Math.max(1, minimapCard.clientHeight || r.height);
-    const s = Math.min(width / model.worldW, height / model.worldH);
-    const wx = (e.clientX - r.left - (minimapCard.clientLeft || 0) - (width - model.worldW * s) / 2) / s;
-    const wy = (e.clientY - r.top - (minimapCard.clientTop || 0) - (height - model.worldH * s) / 2) / s;
-    showsWhole = false;
-    cam.x = vp.width / 2 - wx * cam.z;
-    cam.y = vp.height / 2 - wy * cam.z;
-    markInteracting();
-    scheduleCameraFrame();
-  }
-  function endMapDrag() {
-    const pointerId = mapPointer;
-    mapPointer = null;
-    if (pointerId !== null && minimapCard.hasPointerCapture?.(pointerId)) minimapCard.releasePointerCapture(pointerId);
-  }
-  minimapCard.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !model || mapPointer !== null) return;
-    e.preventDefault(); // a drag selects no text
-    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-    mapPointer = e.pointerId;
-    minimapCard.setPointerCapture?.(mapPointer);
-    centerFromMap(e);
+    },
+    centered() { showsWhole = false; },
+    released(fitOwed) { if (fitOwed && showsWhole) fitWholePicture(false); },
   });
-  minimapCard.addEventListener('pointermove', (e) => {
-    if (e.pointerId === mapPointer && model) centerFromMap(e);
-  });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    minimapCard.addEventListener(type, (e) => { if (e.pointerId === mapPointer) endMapDrag(); });
-  }
+  const { zoomBy, panBy, cancelDrag, endMapDrag } = input;
 
-  viewport.addEventListener('wheel', onWheel, { passive: false });
-  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) viewport.addEventListener(type, onGesture, { passive: false });
-  viewport.addEventListener('pointerdown', onPointerDown);
-  viewport.addEventListener('pointermove', onPointerMove);
-  viewport.addEventListener('pointerup', onPointerUp);
-  viewport.addEventListener('pointercancel', onPointerUp);
   viewport.addEventListener('pointerenter', refreshViewportRect);
   window.addEventListener('resize', refreshViewportRect);
   window.addEventListener('scroll', refreshViewportRect, { passive: true, capture: true });
@@ -897,8 +736,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     const unchanged = !refit && key !== null && key === sceneKey;
     const keepFocusId = refit || unchanged ? undefined : focusedNodeId();
     // A gesture goes on over an update of the same scope, unless the card it moves is gone.
-    if (refit || (drag?.mode === 'node' && !nextModel.nodes.has(drag.nodeId))) cancelDrag();
-    else if (drag && !unchanged) drag.redrawn = true;
+    if (refit || (input.drag()?.mode === 'node' && !nextModel.nodes.has(input.drag().nodeId))) cancelDrag();
+    const drag = input.drag(); // null once cancelled
+    if (drag && !unchanged) drag.redrawn = true;
     refreshViewportRect();
     defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);

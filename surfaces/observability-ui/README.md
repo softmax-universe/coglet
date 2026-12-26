@@ -261,7 +261,7 @@ else wrote, such as the coglet itself. A host that passes such data on leaves ou
 Values are strings, numbers, or booleans; nested objects/DOM nodes are not
 rendered. Unknown descriptors are ignored. Actions require `onViewAction`;
 descriptor callbacks, HTML, URLs and raw DOM are never executed or inserted.
-The safe builder in `panel.mjs` owns both inspector and compact SVG card content.
+The safe builder in `descriptors.mjs` owns both inspector and compact SVG card content.
 Use compact `pills` for card badges. Examples cover `merge-queue` and `llm-worker`.
 Run `python3 surfaces/observability-ui/test/test_host_hooks.py` after installing
 Playwright Chromium and its system dependencies to exercise these opt-in paths.

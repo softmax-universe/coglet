@@ -125,14 +125,16 @@ targets:
           set -euo pipefail
           DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
           mkdir -p "$DST"
-          for f in index.mjs model.mjs canvas.mjs cardtext.mjs routing.mjs rows.mjs table.mjs panel.mjs resize.mjs styles.css; do
+          for f in index.mjs model.mjs camera-input.mjs canvas.mjs cardtext.mjs descriptors.mjs routing.mjs rows.mjs table.mjs panel.mjs resize.mjs styles.css; do
             cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
           done
         inputFiles:
           - $(SRCROOT)/../../surfaces/observability-ui/index.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/model.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/camera-input.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/canvas.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/cardtext.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/descriptors.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/panel.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/resize.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/routing.mjs
@@ -142,8 +144,10 @@ targets:
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/index.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/model.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/camera-input.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/canvas.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/cardtext.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/descriptors.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/panel.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/resize.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/routing.mjs
