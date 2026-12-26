@@ -77,7 +77,10 @@ enum ConsoleSnapshotBuilder {
         // The connection object outlives its link, so its state decides, not its existence.
         // Both reasons are fixed texts of their owners (at most with a startup stage name), so no
         // token, key or path can reach the page. An owner that starts to quote an error must not be shown.
-        let hub = hubNode(model.hubConnection?.state, errorMessage: model.hubConnection?.errorMessage)
+        // A supervisor can outlive a switch to a remote hub, which its failures say nothing about.
+        let startFailure = model.hubConnection?.isLocalManaged == true ? model.localHubSupervisor?.startFailure : nil
+        let hub = hubNode(model.hubConnection?.state, errorMessage: model.hubConnection?.errorMessage,
+                          startFailure: startFailure)
         var hubEntry: [String: Any] = [
             "id": "sub.hub",
             "segment": "CogletHub",
@@ -431,12 +434,13 @@ enum ConsoleSnapshotBuilder {
         [reason, what].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// A `nil` state means the app has no hub connection object at all.
-    private static func hubNode(_ state: HubConnectionState?, errorMessage: String?)
+    /// A `nil` state means the app has no hub connection object at all. `startFailure` says that the
+    /// bundled hub keeps failing to start; it explains more than what the connection to it ran into.
+    private static func hubNode(_ state: HubConnectionState?, errorMessage: String?, startFailure: String?)
         -> (status: String, subtitle: String, description: String, note: String?) {
-        let reason = oneLine(errorMessage)
+        let reason = startFailure ?? oneLine(errorMessage)
         // Offline with a reason is a failure, which must not look idle or be hidden by "Active only".
-        let failure = state == .offline ? reason : nil
+        let failure = startFailure ?? (state == .offline ? reason : nil)
         let node: (status: String, word: String)
         switch state {
         case .connected: node = ("healthy", "connected")
@@ -444,7 +448,8 @@ enum ConsoleSnapshotBuilder {
         case .offline: node = (failure == nil ? "idle" : "attention", "offline")
         case nil: node = ("idle", "not started")
         }
-        return (node.status, oneLine([node.word, reason].compactMap { $0 }.joined(separator: " · ")) ?? node.word,
+        return (startFailure == nil ? node.status : "attention",
+                oneLine([node.word, reason].compactMap { $0 }.joined(separator: " · ")) ?? node.word,
                 describe("Managed Coglet router & peering hub connection.", reason: reason), failure)
     }
 
