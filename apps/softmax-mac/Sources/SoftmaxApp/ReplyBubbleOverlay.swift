@@ -153,7 +153,10 @@ final class ReplyBubbleOverlay {
         })
         // Only the overlay sizes the panel, as in `OrbOverlay`.
         hosting.sizingOptions = []
-        let content = NSView(frame: created.contentLayoutRect)
+        let content = ReplyBubbleContentView(frame: created.contentLayoutRect)
+        let menu = ReplyBubbleMenu(copy: { [weak self] in self?.copyReply() })
+        content.menu = menu
+        self.menu = menu
         hosting.frame = content.bounds
         hosting.autoresizingMask = [.width, .height]
         content.addSubview(hosting)
