@@ -107,8 +107,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   head.setAttribute('aria-rowindex', '1');
   const body = el('div', 'tp-body');
   body.setAttribute('role', 'rowgroup');
-  const empty = el('p', 'tp-empty');
+  // With no row to show: what there is to say, and the way out if something narrows the list.
+  const empty = el('div', 'tp-empty'), emptyText = el('p', '');
+  const showAll = toggle('Show all', "Switch off 'Active only', the state and the text filter", () => clearNarrowing());
   empty.hidden = true;
+  empty.append(emptyText, showAll);
   const ruler = el('span', 'tp-ruler', '0'.repeat(100));
   ruler.setAttribute('aria-hidden', 'true');
   grid.append(head, body, empty, ruler);
