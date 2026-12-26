@@ -425,7 +425,8 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-pick { display: grid; grid-template-columns: 9ch auto minmax(0, 20ch); align-items: center; gap: 1ch; padding: 2px 0; white-space: nowrap; }
 .tp-pick small { color: var(--muted); }
 .tp-menu > button { margin-top: 6px; }
-.tp-empty { margin: 24px 12px; color: var(--muted); }
+.tp-empty { margin: 24px 12px; color: var(--muted); overflow-wrap: anywhere; }
+.tp-empty p { margin: 0 0 8px; }
 @media (max-width: 860px) { .tp-active:not([aria-pressed="true"]) { display: none; } } /* `i` does the same */
 @media (min-width: 900px) {
   .table-view.has-selection .obs-table { right: min(var(--side, 420px), 100% - 320px); }
