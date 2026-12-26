@@ -5,7 +5,7 @@ import XCTest
 /// Events are made here and handed to the key source, so no event tap is started.
 @MainActor
 final class ShortcutRecordingTests: XCTestCase {
-    private final class Recorder {
+    @MainActor private final class Recorder {
         let key = GlobalTalkKey()
         var allowed = true
         var saved: [[UInt64]] = []
