@@ -28,10 +28,12 @@ final class ConsoleCohortReader {
     private let signInIsMissing: @Sendable () async -> Bool
     private let listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
 
-    /// Tests pass a stand-in for `cloudflared` and answer for Cogora.
+    /// Tests pass a stand-in for `cloudflared` and answer for Cogora and the hub.
     init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil,
-         listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil) {
+         listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil,
+         askHub: (@Sendable (URL) -> ConsoleCohort.Hub?)? = nil) {
         self.toolPath = toolPath
+        self.askHub = askHub ?? { ConsoleCohortReader.readHub(root: $0) }
         self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
         self.listCoglets = listCoglets ?? { try await ConsoleCohortReader.coglets($0) }
     }
