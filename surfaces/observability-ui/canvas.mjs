@@ -173,8 +173,10 @@ export function createCanvas(rootEl, instId, callbacks) {
     minimapNodes: new Map(),
     wireItems: [],
     lod0Summaries: [],
+    lod0Headers: [], // summary lines that show in the header once the insides do, see swapHeaders
     lod1Interiors: [],
     lod1Compact: [],
+    lod1Headers: [],
     lod2Interiors: [],
     loadBars: [],
     lod1Bounds: [],
@@ -206,6 +208,16 @@ export function createCanvas(rootEl, instId, callbacks) {
   /** How much of what is inside groups shows. An overview shows it at every zoom: a big picture is not empty boxes. */
   const insides = (z) => (callbacks.overview ? 1 : smoothstep(0.42, 0.62, z));
 
+  /** A header line and what it cannot show beside (the same words on the collapsed face, badges in its place) change
+   * places half-way through the fade. */
+  function swapHeaders(headers, t) {
+    for (const { header, faces } of headers) {
+      const up = t > (faces.length ? 0.5 : 0); // with nothing to replace, the line shows as soon as the insides do
+      header.style.display = up ? '' : 'none';
+      for (const face of faces) face.style.display = up ? 'none' : '';
+    }
+  }
+
   function applyCamera() {
     if (!model) return;
     worldRoot.setAttribute('transform', `translate(${cam.x.toFixed(2)} ${cam.y.toFixed(2)}) scale(${cam.z.toFixed(4)})`);
@@ -218,6 +230,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         g.style.display = hide0 ? 'none' : '';
         if (!hide0) g.setAttribute('opacity', op0);
       }
+      swapHeaders(refs.lod0Headers, t1);
       const pe1 = t1 > 0.45 ? 'auto' : 'none';
       for (const g of refs.lod1Interiors) { g.setAttribute('opacity', t1); g.style.pointerEvents = pe1; }
       lastT1 = t1;
@@ -238,6 +251,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         g.style.display = hide1 ? 'none' : '';
         if (!hide1) g.setAttribute('opacity', op1);
       }
+      swapHeaders(refs.lod1Headers, t2);
       const pe2 = t2 > 0.5 ? 'auto' : 'none';
       for (const g of refs.lod2Interiors) { g.setAttribute('opacity', t2); g.style.pointerEvents = pe2; }
       lastT2 = t2;
@@ -479,6 +493,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     refs.nodeGroups.clear();
     refs.wireItems = [];
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
+    refs.lod0Headers = []; refs.lod1Headers = [];
     refs.lod2Interiors = []; refs.loadBars = []; refs.lod1Bounds = []; refs.lod2Bounds = [];
     lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = ''; crumbsKey = '';
 
@@ -565,11 +580,14 @@ export function createCanvas(rootEl, instId, callbacks) {
         line(g, { x: 12, y: 34, 'font-size': 9, fill: 'var(--muted)', class: 'mono' }, shortAddr, n.w - 24, n.address).tail = true;
       }
 
+      // The summary line of a card with cards inside, in its header: above their first row, under any badges.
+      const headline = (y, size) => line(g, { x: 12, y, 'font-size': size, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle, n.w - 24).el;
+
       if (n.depth === 1 && kids.length > 0 && n.kind !== 'external' && n.kind !== 'substrate') {
         // Depth-1 Coglet container: LOD0 compact summary cross-fading into LOD1 children
         const lod0 = sEl('g');
         const subNames = kids.slice(0, 6).map(k => model.nodes.get(k)?.label).filter(Boolean).join(' · ');
-        line(lod0, { x: 14, y: 42, 'font-size': 11, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle || subNames, n.w - 28);
+        const summary = line(lod0, { x: 14, y: 42, 'font-size': 11, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle || subNames, n.w - 28);
         if (n.load) {
           const barW = Math.max(80, n.w - 28);
           const tokPct = clamp((n.load.tokensPerMin || 0) / n.load.maxTokens, 0, 1);
@@ -583,6 +601,7 @@ export function createCanvas(rootEl, instId, callbacks) {
           lod0.append(lb);
         }
         refs.lod0Summaries.push(lod0);
+        if (n.subtitle) refs.lod0Headers.push({ header: headline(64, 11), faces: [summary.el] });
         const lod1 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
         for (const k of kids) drawNode(k, lod1);
         refs.lod1Interiors.push(lod1);
@@ -591,6 +610,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       } else if (n._lod2Container && kids.length > 0) {
         // Coglet with internal leaf subparts: LOD1 compact face cross-fading into LOD2 grid
         const compact = sEl('g');
+        let words = null;
         if (n.load) {
           compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10.5, fill: 'var(--ink-soft)', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')} · ${fmtRate(n.load.runsPerMin, 'runs/m')}`));
           const lb = sEl('g');
@@ -602,16 +622,19 @@ export function createCanvas(rootEl, instId, callbacks) {
           refs.loadBars.push(lb);
           compact.append(lb);
         } else if (n.subtitle) {
-          line(compact, { x: 12, y: 56, 'font-size': 10, fill: 'var(--muted)', class: 'mono' }, n.subtitle, n.w - 24);
+          words = line(compact, { x: 12, y: 56, 'font-size': 10, fill: 'var(--muted)', class: 'mono' }, n.subtitle, n.w - 24).el;
         }
         refs.lod1Compact.push(compact);
+        const onFace = n.subtitle ? { card: n.id, header: headline(46, 10), faces: words ? [words] : [] } : null; // its parts start higher
+        if (onFace) refs.lod1Headers.push(onFace);
         const lod2 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
         for (const k of kids) drawNode(k, lod2);
         refs.lod2Interiors.push(lod2);
         refs.lod2Bounds.push({ id: n.id, nodes: [...model.nodes.values()].filter(v => belongsTo(model, v.id, n.id)), box: n, el: lod2 });
         g.append(compact, lod2);
       } else {
-        if (n.subtitle && !kids.length) {
+        if (n.subtitle && kids.length) headline(64, 11);
+        else if (n.subtitle) {
           // A small sub-card has room for a second line only just under its title.
           const small = n.h < 60;
           line(g, { x: 12, y: small ? n.h - 3 : 54, 'font-size': small ? 8 : 10.2, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle, n.w - (small ? 18 : 24));
@@ -631,7 +654,10 @@ export function createCanvas(rootEl, instId, callbacks) {
         const foreign = sEl('foreignObject', { x: 8, y: 37, width: Math.max(1, n.w - 16), height: 16, class: 'card-badges' });
         foreign.append(badges);
         // Match the compact card's LOD visibility when its internals expand.
-        if (n._lod2Container) refs.lod1Compact.push(foreign);
+        if (n._lod2Container) {
+          refs.lod1Compact.push(foreign);
+          refs.lod1Headers.find(h => h.card === n.id)?.faces.push(foreign); // they lie where its header line goes
+        }
         else if (n.depth === 1 && kids.length) refs.lod0Summaries.push(foreign);
         g.append(foreign);
       }
