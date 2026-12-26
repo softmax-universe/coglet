@@ -85,6 +85,8 @@ struct ConsoleCohort: Equatable, Sendable {
     var hub: Hub?
     var programs: [Program] = []
     var cloud: Cloud = .loading
+    /// A sign-in that was asked for ended without one, or could not be started.
+    var signInUnfinished = false
     /// The last list that Cogora gave. After a failed or refused read it stays, with every status unknown.
     var cloudCoglets: [CloudCoglet] = []
     /// Cogora had more coglets than the list holds.
@@ -98,6 +100,7 @@ struct ConsoleCohort: Equatable, Sendable {
     /// if it was loaded. A failed or refused read keeps the last one; without a sign-in none is kept.
     mutating func readCloud(_ state: Cloud, coglets: [CloudCoglet] = [], hasMore: Bool = false, at: Double) {
         cloud = state
+        if state == .loaded || state == .refused { signInUnfinished = false }
         switch state {
         case .loaded:
             cloudCoglets = coglets
@@ -433,7 +436,8 @@ extension ConsoleCohort {
         let subtitle: String = switch cloud {
         case .loading: "Reading your coglets on Cogora…"
         case .noTool: "Install cloudflared to see your coglets on Cogora"
-        case .signedOut: "Sign in to see your coglets on Cogora"
+        case .signedOut: signInUnfinished ? "The sign-in did not finish. You can try again."
+            : "Sign in to see your coglets on Cogora"
         case .signingIn: "Finish signing in, in your browser"
         case .refused: older.map { "\(refused). \($0)" } ?? refused
         case .failed: older.map { "Can't read Cogora now. \($0)" } ?? "Can't read your coglets on Cogora"

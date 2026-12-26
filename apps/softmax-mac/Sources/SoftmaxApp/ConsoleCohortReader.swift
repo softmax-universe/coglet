@@ -19,15 +19,20 @@ final class ConsoleCohortReader {
     private var login: Process?
     /// Counts the sign-ins, to tell the end of an old one from the end of the running one.
     private var attempt = 0
+    /// A sign-in ended, and no read has said since whether there is one now.
+    private var loginToCheck = false
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
     private let toolPath: String?
     private let signInIsMissing: @Sendable () async -> Bool
+    private let listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
 
     /// Tests pass a stand-in for `cloudflared` and answer for Cogora.
-    init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil) {
+    init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil,
+         listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil) {
         self.toolPath = toolPath
         self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
+        self.listCoglets = listCoglets ?? { try await ConsoleCohortReader.coglets($0) }
     }
 
     func start(hubRoot: @escaping @MainActor () -> URL?, isWatched: @escaping @MainActor () -> Bool) {
@@ -66,6 +71,7 @@ final class ConsoleCohortReader {
         local?.cancel(); local = nil
         cloud?.cancel(); cloud = nil
         login?.terminate(); login = nil
+        loginToCheck = false
         token = nil
         changed = nil
         cohort = ConsoleCohort()
@@ -85,7 +91,8 @@ final class ConsoleCohortReader {
     }
 
     private func readCloud() async {
-        let outcome = await Self.fetchCloud(token: token, tool: cloudflaredPath(), signInIsMissing: signInIsMissing)
+        let outcome = await Self.fetchCloud(token: token, tool: cloudflaredPath(),
+                                            signInIsMissing: signInIsMissing, listCoglets: listCoglets)
         guard !Task.isCancelled else { return }
         token = outcome.token
         // A sign-in that began meanwhile stays on show; the list is read again when it ends.
@@ -93,13 +100,19 @@ final class ConsoleCohortReader {
         var next = cohort
         next.readCloud(outcome.state, coglets: outcome.coglets, hasMore: outcome.hasMore,
                        at: Date().timeIntervalSince1970 * 1000)
+        if loginToCheck, outcome.state == .signedOut { next.signInUnfinished = true }
+        // A read that failed without a token doesn't say whether there is a sign-in.
+        if outcome.state != .failed || outcome.token != nil { loginToCheck = false }
         // An older list gets its date at midnight, though nothing that was read changed.
         if next == cohort { changed?() } else { cohort = next }
     }
 
     /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
     func signIn() {
-        guard login == nil, cloud != nil, cohort.cloud == .signedOut, let tool = cloudflaredPath() else { return }
+        guard login == nil, cloud != nil, cohort.cloud == .signedOut else { return }
+        loginToCheck = false
+        cohort.signInUnfinished = false
+        guard let tool = cloudflaredPath() else { cohort.signInUnfinished = true; return }
         // It prints the token: nothing reads or keeps that output.
         let process = Self.command(tool, ["access", "login", Self.cogora])
         attempt += 1
@@ -107,7 +120,7 @@ final class ConsoleCohortReader {
         process.terminationHandler = { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in self?.loginEnded(number) }
         }
-        do { try process.run() } catch { return }
+        do { try process.run() } catch { cohort.signInUnfinished = true; return }
         login = process
         cohort.cloud = .signingIn
         Task {
@@ -120,6 +133,7 @@ final class ConsoleCohortReader {
         // One that `stop()` ended says nothing about a sign-in that began since.
         guard number == attempt, login != nil else { return }
         login = nil
+        loginToCheck = true
         if cloud != nil { watchCloud() }
     }
 
@@ -199,9 +213,11 @@ final class ConsoleCohortReader {
     }
 
     private nonisolated static func fetchCloud(token known: String?, tool: String?,
-                                               signInIsMissing: @Sendable () async -> Bool) async -> Outcome {
+                                               signInIsMissing: @Sendable () async -> Bool,
+                                               listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
+    ) async -> Outcome {
         func loaded(_ token: String) async throws -> Outcome {
-            let list = try await coglets(token)
+            let list = try await listCoglets(token)
             return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
         }
         if let known {
