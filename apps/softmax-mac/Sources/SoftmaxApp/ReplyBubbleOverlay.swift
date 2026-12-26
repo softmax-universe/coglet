@@ -67,10 +67,13 @@ final class ReplyBubbleOverlay {
     private var hovered = false
     private var timer: Timer?
 
-    init(presenter: ReplyPresenter, isSpeaking: @escaping () -> Bool) {
+    init(presenter: ReplyPresenter, isSpeaking: @escaping () -> Bool, pasteboard: NSPasteboard = .general) {
         self.presenter = presenter
         self.isSpeaking = isSpeaking
-        presenter.held = { [weak self] in self?.hovered == true || self?.isSpeaking() == true }
+        self.pasteboard = pasteboard
+        presenter.held = { [weak self] in
+            self?.hovered == true || self?.menu?.isOpen == true || self?.isSpeaking() == true
+        }
     }
 
     var visibleFrame: CGRect? { panel?.isVisible == true ? panel?.frame : nil }
