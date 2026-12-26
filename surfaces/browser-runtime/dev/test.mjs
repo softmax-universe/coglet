@@ -266,7 +266,7 @@ await check("Babybear holds a typed conversation, and says that it has no voice"
   model.answer = (text) => new Promise((resolve) => { late[text] = resolve; });
   await ask("one"); await until(() => late.one, "one is asked");
   await ask("two"); await until(() => late.two, "two is asked");
-  assert.equal(model.asked.length, before + 3, "what was dropped was not asked");
+  assert.equal(model.asked.length, before + 2);
   late.one("first"); late.two("second");
   await says("second");
   model.answer = () => null;
