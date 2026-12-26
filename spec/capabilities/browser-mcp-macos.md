@@ -262,13 +262,13 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      person allows or unblocks a site during the task, the next search asks again.
   4. The person's Stop, a lost connection and the end of the task end the approval.
   5. Results cover allowed origins only, without queries or fragments, one entry per
-     address with its last visit time. The address is the returned URL, so pages that
-     differ only in a query or a fragment share one entry. Its title and time come from
-     the same page: of those that match the search, the one visited last. So that time
-     can be older than the last visit to the address. The search matches only the
-     returned text. The last visit can be later than `end_ms`. The adapter drops any
-     row that breaks these limits. Chrome may include visits from the person's other
-     signed-in devices.
+     address. The address is the returned URL, so pages that differ only in a query or
+     a fragment share one entry. The entry's title and last visit time come from the
+     same page: of those that match the search, the one visited last. So a search can
+     return an older page's title, and a time older than the last visit to the
+     address. The search matches only the returned text. The returned time can be
+     later than `end_ms`. The adapter drops any row that breaks these limits. Chrome
+     may include visits from the person's other signed-in devices.
   6. No operation adds or deletes history.
 - **Cookies (`browser.cookies` and the `delete_cookies` step):** A session cookie is a
   credential, so no operation ever returns a cookie's value, and none sets a cookie.
