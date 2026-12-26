@@ -84,7 +84,7 @@ final class ShellModel: ObservableObject {
         }
         #endif
         return RuntimeHost()
-    }()
+    }
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
