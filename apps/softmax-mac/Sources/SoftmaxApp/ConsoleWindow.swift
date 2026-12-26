@@ -725,16 +725,19 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     }
 }
 
-/// The Console's window: Cmd+M minimizes it. The window takes the key itself, ahead of the page,
-/// so it needs no menu item.
+/// The Console's window: Cmd+M minimizes it and Cmd+H hides Softmax. The window takes these keys
+/// itself, ahead of the page, so they need no menu item.
 private final class ConsoleWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown,
-              event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
-              event.charactersIgnoringModifiers?.lowercased() == "m" else { // Caps Lock
+              event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command else {
             return super.performKeyEquivalent(with: event)
         }
-        performMiniaturize(nil)
+        switch event.charactersIgnoringModifiers?.lowercased() { // Caps Lock
+        case "m": performMiniaturize(nil)
+        case "h": NSApp.hide(nil)
+        default: return super.performKeyEquivalent(with: event)
+        }
         return true
     }
 }
