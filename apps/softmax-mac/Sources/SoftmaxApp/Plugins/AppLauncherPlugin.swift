@@ -119,9 +119,16 @@ extension ShellModel {
         localTurnRecorded = true
         if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
         localReply = reply
-        let turn = UUID().uuidString
-        replies.presenter.set(reply, chunk: 0, turn: turn)
-        replies.presenter.finish(turn)
+        if succeeded {
+            let turn = UUID().uuidString
+            replies.presenter.set(reply, chunk: 0, turn: turn)
+            replies.presenter.finish(turn)
+        } else {
+            // Nothing speaks a local answer, so a failure shows whatever the reply choices are.
+            // A notice keeps a reply already on screen; this answer replaces one that came in meanwhile.
+            replies.presenter.clear()
+            replies.presenter.notice(reply)
+        }
         cues.play(succeeded ? .submit : .error)
     }
 }

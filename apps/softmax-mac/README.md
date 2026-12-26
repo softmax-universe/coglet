@@ -465,6 +465,9 @@ the default output device is muted or at zero volume, voice replies show as text
 with text replies off. Switching voice off stops the current speech and shows the rest.
 A version 1 to 4 router that sends audio only cannot be shown as text, so the bubble
 says that instead. The same rules cover local runtime and realtime provider replies.
+A voice command handled on this Mac is never spoken. Its confirmation follows these
+switches, but when it fails (no single match, or the app or computer would not open) the
+answer shows even with text replies off.
 
 The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
 paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the
