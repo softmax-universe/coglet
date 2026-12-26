@@ -50,6 +50,21 @@ function wireLines(wires) {
   return box;
 }
 
+/** A row for each wire between the selected nodes: from and to, then its stream and label. */
+function betweenSection(model, wires) {
+  const sec = headed(`Wires Between Selected (${wires.length})`, [], ' selected-wires');
+  if (!wires.length) { sec.append(el('div', { class: 'obs-empty' }, 'No wire between the selected nodes.')); return sec; }
+  const list = el('div', { class: 'peer-list' });
+  for (const w of wires) {
+    const row = el('div', { class: 'wire-row' });
+    row.append(el('div', {}, `${model.nodes.get(w.source).address} → ${model.nodes.get(w.target).address}`),
+      el('div', { class: 'peer-wires' }, [w.stream, w.label].filter(Boolean).join(' · ')));
+    list.append(row);
+  }
+  sec.append(list);
+  return sec;
+}
+
 const RANGE_MINUTES = { '5m': 5, '1h': 60, '6h': 360, '24h': 1440 };
 const within = (node, root) => {
   while (node && node !== root) node = node.parentNode;
