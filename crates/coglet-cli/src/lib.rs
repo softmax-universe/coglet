@@ -5,7 +5,7 @@ pub use coglet_common::sqlite;
 pub use coglet_package::{MAX_FILE, checked, private_file, read, read_json, read_private};
 use coglet_runtime::{NativeEngine, Runtime, cbor, digest};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::{path::Path, process::Command};
 
 pub mod backup;
 pub mod dev_surface;
