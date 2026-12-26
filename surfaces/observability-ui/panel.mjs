@@ -336,7 +336,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     }
   }
 
-  function renderEvents(telemetry) {
+  /** With `sourced`, for several nodes in one list, each event says which of them it came from. */
+  function renderEvents(telemetry, sourced) {
     if (!telemetry.events.length) { const sec = headed('Events (0)'); sec.append(el('div', { class: 'obs-empty' }, 'No events reported.')); return sec; }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
