@@ -66,5 +66,12 @@ answer model requests with budgets and recordings, see
 
 ## Guests
 
+To wait for something to happen, a guest stages an action that the game offers
+for that, and the game answers it only when there is something new. The action's
+`deadline`, on the game's clock, is the longest the guest wants to wait, so set it
+well beyond that of an ordinary action. The Python host loop does the holding
+with
+[`Until`](../../sdk/surface-python/README.md#waiting-for-a-change).
+
 Rust guests that run many times a second should use `#[coglet(raw)]` and
 `coglet_guest_rust::cbor`, which read events in place.

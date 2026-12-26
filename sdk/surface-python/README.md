@@ -169,7 +169,31 @@ with Seat(library, wasm, manifest, config, seed=1) as seat:
         host.finish(action['id'], perform(action))  # may return new actions
 ```
 
-`provider`, `perform`, the package and the limits are the caller's. See the
+### Waiting for a change
+
+A guest that watches a long activity should not spend a model call on each look.
+Give it an action for waiting, such as `game.wait`, and have `act` return
+`Until` for it. Then pass each look to `observe`:
+
+```python
+from coglet_surface.seat import Until
+
+def act(action):
+    if action['capability'] == 'game.wait':
+        return Until(world.status(), limit_us=30_000_000, longest_us=600_000_000)
+    return world.do(action)
+
+# On every tick, with the host from above:
+chat = world.new_chat()
+host.observe(world.status(), {'status': world.status(), 'chat': chat},
+             news=bool(chat))
+```
+
+The guest gets the wait's outcome only when the status differs, there is new
+chat, or the time is up, and `ended` in the result says which. A guest limits how
+long it waits with the action's `deadline`, on the host's `clock`.
+
+`provider`, `perform`, `world`, the package and the limits are the caller's. See the
 docstrings for failures, step bounds and logs. `tests/test_seat.py` runs against
 the built library and skips those cases without one.
 

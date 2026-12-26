@@ -13,7 +13,7 @@ import pytest
 from coglet_surface import Rejection
 from coglet_surface.codec import encode_profile, validate
 from coglet_surface.seat import (
-    PENDING, Seat, SeatError, SeatHost, Step, Stopped, step_all,
+    PENDING, Seat, SeatError, SeatHost, Step, Stopped, Until, step_all,
 )
 
 ID = 'coglet:' + 'a' * 64
@@ -127,6 +127,78 @@ def test_a_guest_that_never_rests_is_bounded():
     with pytest.raises(SeatError):
         loop.resume()
     assert len(seat.events) == 6
+
+
+def waiting(until, *, waits=1, deadline=1_000):
+    """A host whose guest has staged a wait, and stages another after each outcome."""
+    seat = Scripted(*[([action(n) | {'deadline': deadline}], []) for n in range(1, waits + 1)])
+    now = [0]
+    loop = SeatHost(seat, model=lambda r: {}, act=lambda a: until, clock=lambda: now[0])
+    loop.send('game.view', {})
+    return seat, loop, now
+
+
+@pytest.mark.parametrize('seen, news, at, ended', [
+    (['walking'], False, 99, None),
+    (['there'], False, 1, 'changed'),
+    (['walking'], True, 1, 'input'),
+    (['walking'], False, 100, 'timeout'),
+])
+def test_a_wait_is_held_until_there_is_something_new(seen, news, at, ended):
+    observed = ['walking']
+    seat, loop, now = waiting(Until(observed, limit_us=100))
+    observed[0] = 'changed in place'  # the host's own value, which was copied
+    assert loop.wake_at == 100 and loop.pending
+    now[0] = at
+    loop.observe(seen, {'at': at}, news=news)
+    if ended is None:
+        assert len(seat.events) == 1 and loop.pending
+    else:
+        assert seat.events[1]['payload']['status'] == 'succeeded'
+        assert seat.events[1]['payload']['result'] == {'at': at, 'ended': ended}
+        assert loop.pending == [] and loop.wake_at is None
+
+
+@pytest.mark.parametrize('limit', [None, 5_000])
+def test_the_action_deadline_bounds_a_wait(limit):
+    seat, loop, now = waiting(Until(0, limit_us=limit), deadline=70)
+    assert loop.wake_at == 70
+    now[0] = 70
+    loop.observe(0)
+    assert seat.events[1]['payload']['result'] == {'ended': 'timeout'}
+
+
+def test_waits_that_run_out_are_held_longer():
+    seat, loop, now = waiting(Until(0, limit_us=10, longest_us=35), waits=6)
+    held = []
+    for seen in (0, 0, 0, 0, 1):
+        held.append(loop.wake_at - now[0])
+        now[0] = loop.wake_at
+        loop.observe(seen)
+    assert held == [10, 20, 35, 35, 35]
+    assert loop.wake_at - now[0] == 10  # the last one ended with a change
+
+
+def test_a_held_wait_can_be_finished():
+    seat, loop, now = waiting(Until(0, limit_us=10))
+    assert loop.finish(action(1)['id'], error=Rejection('cancelled', 'no')) == []
+    assert loop.wake_at is None
+    loop.observe(1)
+    assert len(seat.events) == 2
+
+
+def test_an_unusable_wait_result_keeps_the_wait():
+    seat, loop, now = waiting(Until(0))
+    with pytest.raises(ValueError):
+        loop.observe(1, {'at': 1.5})
+    assert loop.pending
+    loop.observe(1)
+    assert seat.events[1]['payload']['result'] == {'ended': 'changed'}
+
+
+def test_longest_needs_a_limit():
+    with pytest.raises(ValueError):
+        Until(0, longest_us=10)
 
 
 def find_library():
