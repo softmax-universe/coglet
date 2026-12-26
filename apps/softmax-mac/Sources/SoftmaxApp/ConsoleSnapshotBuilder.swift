@@ -29,7 +29,9 @@ enum ConsoleSnapshotBuilder {
 
         // First, because they are what a person opens the Console for.
         // Without a connection object nothing says where the hub is.
-        let elsewhere = cohort?.projection(remoteHub: model.hubConnection?.isLocalManaged == false)
+        let remoteHub = model.hubConnection?.isLocalManaged == false
+        let elsewhere = cohort?.projection(remoteHub: remoteHub)
+        func measured(_ node: [String: Any]) -> [String: Any] { cohort?.measured(node, remoteHub: remoteHub) ?? node }
         var root: [String: Any] = [
             "id": "softmax",
             "segment": "Softmax",
@@ -40,7 +42,7 @@ enum ConsoleSnapshotBuilder {
                 ?? "runtime \(runtime.state.rawValue) · gen \(runtime.generation) · \(runtime.coglets.count) coglets",
             "description": "Local Softmax macOS companion Cogent runtime and surface adapters.",
             "children": (elsewhere?.groups ?? []) + [
-                [
+                measured([
                     "id": "softmax.runtime",
                     "segment": "Runtime",
                     "label": "Runtime",
@@ -48,7 +50,7 @@ enum ConsoleSnapshotBuilder {
                     "status": runtimeStatus,
                     "subtitle": oneLine(runtime.errorMessage) ?? "cogletd · \(runtime.state.rawValue)",
                     "children": runtimeChildren,
-                ] as [String: Any],
+                ]),
                 surfaces,
             ],
         ]
@@ -114,7 +116,7 @@ enum ConsoleSnapshotBuilder {
             "cloudSignIn": cohort?.cloud == .signedOut,
             "root": annotatedRoot,
             "externals": externals,
-            "substrates": substrates,
+            "substrates": substrates.map { measured($0) },
             "edges": edges,
         ]
     }

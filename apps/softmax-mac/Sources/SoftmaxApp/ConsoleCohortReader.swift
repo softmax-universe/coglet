@@ -35,7 +35,9 @@ final class ConsoleCohortReader {
         self.listCoglets = listCoglets ?? { try await ConsoleCohortReader.coglets($0) }
     }
 
-    func start(hubRoot: @escaping @MainActor () -> URL?, isWatched: @escaping @MainActor () -> Bool) {
+    /// `hubPID`: the process of the hub that the app runs on this Mac, if it runs one.
+    func start(hubRoot: @escaping @MainActor () -> URL?, hubPID: @escaping @MainActor () -> Int32? = { nil },
+               isWatched: @escaping @MainActor () -> Bool) {
         guard local == nil else { return }
         self.isWatched = isWatched
         local = Task { [weak self] in
@@ -45,12 +47,15 @@ final class ConsoleCohortReader {
                     let root = hubRoot()
                     let own = Bundle.main.bundlePath + "/"
                     let before = tally
-                    let (hub, programs, after) = await Self.offMain { () -> (ConsoleCohort.Hub?, [ConsoleCohort.Program], ConsoleCohort.Tally) in
-                        let hub = root.flatMap(Self.readHub)
+                    let hub = await Self.offMain { root.flatMap(Self.readHub) }
+                    // Asked right before the processes are listed: a hub that starts in between would
+                    // be taken for the runtime's.
+                    let ownHub = hubPID()
+                    let (programs, after) = await Self.offMain { () -> ([ConsoleCohort.Program], ConsoleCohort.Tally) in
                         let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
                         var tally = before
-                        let programs = Self.readPrograms(excluding: own, connected: connected, tally: &tally)
-                        return (hub, programs, tally)
+                        let programs = Self.readPrograms(excluding: own, connected: connected, hub: ownHub, tally: &tally)
+                        return (programs, tally)
                     }
                     tally = after
                     guard !Task.isCancelled, let self else { return }
@@ -155,10 +160,10 @@ final class ConsoleCohortReader {
         } catch { return nil }
     }
 
-    /// This user's coglet programs, without the ones this app started, and the programs behind the
-    /// app domains (`connected`). See `ConsoleCohort.programs`.
+    /// This user's coglet programs, the programs behind the app domains (`connected`) and this app's
+    /// helpers, of which `hub` is the local hub. See `ConsoleCohort.programs`.
     nonisolated static func readPrograms(excluding own: String, connected: Set<Int32>,
-                                         tally: inout ConsoleCohort.Tally) -> [ConsoleCohort.Program] {
+                                         hub: Int32? = nil, tally: inout ConsoleCohort.Tally) -> [ConsoleCohort.Program] {
         let at = Date().timeIntervalSince1970 * 1000
         var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
@@ -175,7 +180,7 @@ final class ConsoleCohortReader {
             running.append(.init(pid: pid, parent: pid_t(info.pbi_ppid), path: path, started: started))
         }
         return ConsoleCohort.programs(of: running, excluding: own, connected: connected,
-                                      at: at, tally: &tally, use: use(of:))
+                                      app: getpid(), hub: hub, at: at, tally: &tally, use: use(of:))
     }
 
     /// Processor time comes in ticks of the Mac's clock, which are not nanoseconds on Apple silicon.
