@@ -383,3 +383,113 @@ test("a damaged 'Active only' is off", () => {
     });
   }
 });
+
+// ------------------------------------------------- the table with no row to show
+
+const quietOnly = {
+  scope: 's', root: { id: 'root', label: 'root', kind: 'group', status: 'idle', children: [
+    { id: 'quiet', label: 'quiet', kind: 'coglet', status: 'idle' },
+  ] },
+};
+
+/** What an empty table shows and offers, and ways to narrow it. */
+function emptyTable(page) {
+  const table = page.root.querySelector('.obs-table');
+  const empty = table.querySelector('.tp-empty'), filter = page.root.querySelector('.tp-filter');
+  const grid = table.querySelector('.tp-grid');
+  let focused = 0;
+  grid.focus = () => { focused++; };
+  return {
+    message: () => (empty.hidden ? null : empty.querySelector('p').textContent),
+    offer: () => { const b = empty.querySelector('button'); return empty.hidden || b.hidden ? null : b; },
+    type: (text) => { filter.value = text; filter.dispatchEvent(new StubEvent('input')); },
+    state: group => table.querySelector('.tp-chips').querySelector(`[data-group="${group}"]`),
+    names: () => table.querySelectorAll('.tp-name').map(n => n.textContent),
+    filter, focused: () => focused,
+  };
+}
+
+test('an empty table names what hides the rows', () => {
+  start(memory(), { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update(quietOnly);
+    assert.equal(table.message(), null);
+
+    page.button('Active only').click();
+    assert.equal(table.message(), "No row to show with 'Active only'.");
+    assert.equal(table.offer().textContent, 'Show all');
+    page.button('Active only').click();
+
+    table.type('  zzz ');
+    assert.equal(table.message(), 'No row to show with the text “zzz”.');
+    page.button('Active only').click();
+    assert.equal(table.message(), "No row to show with 'Active only' and the text “zzz”.");
+    table.state('idle').click();
+    assert.equal(table.message(), "No row to show with 'Active only', the state “idle” and the text “zzz”.");
+    table.type('');
+    assert.equal(table.message(), "No row to show with 'Active only' and the state “idle”.");
+    page.button('Active only').click();
+    assert.equal(table.message(), null);
+
+    // The chosen state stays when its last row leaves it.
+    page.ui.update(idleAndBusy);
+    table.state('running').click();
+    page.ui.update(quietOnly);
+    assert.equal(table.message(), 'No row to show with the state “running”.');
+    assert.ok(table.offer());
+  });
+});
+
+test("'Show all' brings the rows back and keeps 'Active only' off", () => {
+  const storage = memory({ [ACTIVE]: 'on' });
+  start(storage, { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update(quietOnly);
+    table.state('idle').click();
+    table.type('zzz');
+    table.offer().click();
+    assert.deepEqual(table.names(), ['root', 'quiet']);
+    assert.equal(table.message(), null);
+    assert.equal(table.filter.value, '');
+    assert.equal(table.state('idle').getAttribute('aria-pressed'), 'false');
+    assert.equal(page.button('Active only').getAttribute('aria-pressed'), 'false');
+    assert.equal(storage.map.get(ACTIVE), 'off');
+    assert.equal(table.focused(), 1, 'the focus goes to the table');
+  });
+  start(storage, { overview: true }, page => {
+    page.ui.update(quietOnly);
+    assert.equal(page.button('Active only').getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(emptyTable(page).names(), ['root', 'quiet']);
+  });
+});
+
+test("the focus goes to the table when new data takes 'Show all' away", () => {
+  start(memory({ [ACTIVE]: 'on' }), { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update(quietOnly);
+    document.activeElement = table.offer();
+    page.ui.update(quietOnly);
+    assert.equal(table.focused(), 0, 'the button is still there');
+    page.ui.update(idleAndBusy);
+    assert.equal(table.message(), null);
+    assert.equal(table.focused(), 1);
+  });
+});
+
+test('a table with no data offers nothing to clear', () => {
+  start(memory({ [ACTIVE]: 'on' }), { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update({ scope: 's', root: { id: 'root', label: 'root', kind: 'group', status: 'idle', children: [] } });
+    table.type('zzz');
+    assert.equal(table.message(), 'Nothing is here yet.');
+    assert.equal(table.offer(), null);
+  });
+});
+
+test('a single coglet that is hidden is data, not an empty table', () => {
+  start(memory({ [ACTIVE]: 'on' }), { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update({ scope: 's', root: { id: 'quiet', label: 'quiet', kind: 'coglet', status: 'idle' } });
+    assert.equal(table.message(), "No row to show with 'Active only'.");
+  });
+});

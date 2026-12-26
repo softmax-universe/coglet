@@ -107,8 +107,11 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   head.setAttribute('aria-rowindex', '1');
   const body = el('div', 'tp-body');
   body.setAttribute('role', 'rowgroup');
-  const empty = el('p', 'tp-empty');
+  // With no row to show: what there is to say, and the way out if something narrows the list.
+  const empty = el('div', 'tp-empty'), emptyText = el('p', '');
+  const showAll = toggle('Show all', "Switch off 'Active only', the state and the text filter", () => clearNarrowing());
   empty.hidden = true;
+  empty.append(emptyText, showAll);
   const ruler = el('span', 'tp-ruler', '0'.repeat(100));
   ruler.setAttribute('aria-hidden', 'true');
   grid.append(head, body, empty, ruler);
@@ -225,12 +228,37 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     body.style.height = `${shown.length * ROW_PX}px`;
     grid.setAttribute('role', view.tree ? 'treegrid' : 'grid');
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
-    empty.hidden = shown.length > 0;
-    if (!shown.length) empty.textContent = rows.size > 1 ? 'Nothing matches the filter.' : 'Nothing is here yet.';
     if (!shown.some(r => r.id === cursor)) cursor = shown.find(r => selected.has(r.id))?.id ?? null;
+    drawEmpty();
     drawRows();
     const all = summaryOf(rows).count, seen = shown.reduce((n, r) => n + (r.counted ? 1 : 0) + (isFolded(r) ? r.below : 0), 0);
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
+  }
+
+  /** Says why no row is shown. A table with no data has nothing that a filter could hide. */
+  function drawEmpty() {
+    const focused = (pane.getRootNode?.() ?? document).activeElement === showAll;
+    const causes = [], text = view.query.trim();
+    // A group with nothing in it, alone, is a table with no data.
+    if (!shown.length && (rows.size > 1 || [...rows.values()].some(r => r.type !== 'group'))) {
+      if (view.activeOnly) causes.push("'Active only'");
+      if (view.group) causes.push(`the state “${view.group}”`);
+      if (text) causes.push(`the text “${text}”`);
+    }
+    empty.hidden = shown.length > 0;
+    showAll.hidden = !causes.length;
+    const named = causes.length > 1 ? `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}` : causes[0];
+    put(emptyText, causes.length ? `No row to show with ${named}.` : 'Nothing is here yet.');
+    // New data can take the button away; the keyboard then goes on in the table.
+    if (focused && (empty.hidden || showAll.hidden)) grid.focus({ preventScroll: true });
+  }
+  /** Takes away all that narrows the list. */
+  function clearNarrowing() {
+    view.query = filter.value = ''; view.group = '';
+    grid.scrollTop = 0;
+    drawSummary();
+    if (view.activeOnly) setActiveOnly(false); else keepPlace(arrange);
+    grid.focus({ preventScroll: true });
   }
 
   function fitColumns() {
