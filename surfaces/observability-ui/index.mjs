@@ -315,6 +315,7 @@ export function createObservabilityUI(container, options = {}) {
     currentScope = next.scope;
     brandTitle.textContent = next.brand.toUpperCase();
     canvas.setModel(next, isNewScope);
+    offerStreams(next);
     offerLens(next);
   }
 
