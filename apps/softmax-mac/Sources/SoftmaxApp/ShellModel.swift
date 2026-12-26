@@ -75,7 +75,8 @@ final class ShellModel: ObservableObject {
     }
     lazy var mcpSettings = MCPSettingsOwner(runtime: runtime)
     let updates = UpdateController()
-    let runtime: RuntimeHost = {
+    let runtime: RuntimeHost
+    private static func makeRuntime() -> RuntimeHost {
         let args = ProcessInfo.processInfo.arguments
         #if SOFTMAX_TEST_HOST
         if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
