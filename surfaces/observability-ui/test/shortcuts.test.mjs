@@ -8,6 +8,7 @@ import { createDemoSnapshot } from '../demo-fixture.mjs';
 //   f/F does nothing while the Find dialog is open,
 //   and all but Escape are ignored while typing in an input/textarea or on a select,
 //   +, - and the arrows move the camera of the map (canvas.zoomBy / panBy), and are left alone elsewhere.
+//   closing the details gives the keyboard focus back to the table or to the card, without moving the camera.
 // The DOM stub below is a copy of the installDom()/Stub* pattern from lifecycle.test.mjs.
 
 class StubEvent {
@@ -71,6 +72,13 @@ class StubText extends StubNode {
   set textContent(v) { this.data = String(v); }
 }
 
+// What has the keyboard focus. As in a browser, a hidden element cannot take it or keep it.
+let active = null;
+const onScreen = (node) => {
+  for (let n = node; n instanceof StubElement; n = n.parentNode) if (n.hidden || n.style.display === 'none') return false;
+  return true;
+};
+
 class StubElement extends StubNode {
   constructor(tag, ns = null) {
     super();
@@ -79,6 +87,7 @@ class StubElement extends StubNode {
     this.namespaceURI = ns;
     this.attrs = new Map();
     this.listeners = new Map();
+    this.captures = new Map();
     this.style = {};
     this.dataset = {};
     this.className = '';
@@ -102,12 +111,13 @@ class StubElement extends StubNode {
   setPointerCapture() {}
   releasePointerCapture() {}
   getBoundingClientRect() { return { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; }
-  addEventListener(type, fn) {
-    if (!this.listeners.has(type)) this.listeners.set(type, []);
-    this.listeners.get(type).push(fn);
+  addEventListener(type, fn, capture) {
+    const map = capture === true ? this.captures : this.listeners;
+    if (!map.has(type)) map.set(type, []);
+    map.get(type).push(fn);
   }
-  removeEventListener(type, fn) {
-    const list = this.listeners.get(type) || [];
+  removeEventListener(type, fn, capture) {
+    const list = (capture === true ? this.captures : this.listeners).get(type) || [];
     const i = list.indexOf(fn);
     if (i >= 0) list.splice(i, 1);
   }
@@ -117,7 +127,23 @@ class StubElement extends StubNode {
     return !ev.defaultPrevented;
   }
   click() { this.dispatchEvent(new StubEvent('click')); }
-  focus() {}
+  // A focus event is heard by capturing ancestors first, which may stop it, and does not bubble.
+  focus() {
+    if (active === this || !onScreen(this)) return;
+    active = this;
+    let stopped = false;
+    const ev = new StubEvent('focus', { target: this, stopPropagation: () => { stopped = true; } });
+    const above = [];
+    for (let n = this.parentNode; n instanceof StubElement; n = n.parentNode) above.unshift(n);
+    for (const n of above) for (const fn of [...(n.captures.get('focus') || [])]) fn(ev);
+    if (!stopped) this.dispatchEvent(ev);
+  }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
+  getRootNode() { return { activeElement: active && onScreen(active) ? active : null }; }
+  matches(sel) { return sel === ':focus-visible' && active === this; }
   showModal() { this.open = true; }
   close() { this.open = false; }
   closest(sel) {
@@ -202,6 +228,7 @@ function installDom() {
 const { createObservabilityUI } = await import('../index.mjs');
 
 function mount(options) {
+  active = null;
   const env = installDom();
   const ui = createObservabilityUI(env.container, options);
   const rootEl = env.container.children[0];
@@ -526,4 +553,105 @@ test('unrelated keys are ignored on a non-input target', () => {
     assert.equal(env.dlg.open, false);
     assert.equal(env.raf.calls, before);
   });
+});
+
+// ---- Closing the details -------------------------------------------------------
+
+const card = (env, id) => env.rootEl.querySelector(`[data-node-id="${id}"]`);
+const focusNow = env => env.rootEl.getRootNode().activeElement;
+/** The two ways a person closes the details with the keyboard. */
+const CLOSERS = [
+  ['the x button', env => env.panelEl.querySelector('.sp-close').click()],
+  ['Escape', env => env.press('Escape', {}, focusNow(env))],
+];
+/** Puts the focus on the close button of the open details. */
+function enterDetails(env) {
+  assert.equal(env.panelEl.hidden, false, 'the details are open');
+  const close = env.panelEl.querySelector('.sp-close');
+  close.focus();
+  assert.equal(focusNow(env), close);
+}
+
+test('closing the details of the table gives the focus back to its grid', () => {
+  for (const [what, shut] of CLOSERS) {
+    withUi((env) => {
+      env.rootEl.querySelector('.obs-view-toggle').click();
+      const grid = env.rootEl.querySelector('.tp-grid');
+      grid.scrollTop = 0; // a browser has a number here
+      grid.focus();
+      for (const key of ['ArrowDown', 'Enter']) grid.dispatchEvent(new StubEvent('keydown', { key }));
+      enterDetails(env);
+      shut(env);
+      assert.equal(env.panelEl.hidden, true, what);
+      assert.equal(focusNow(env), grid, what);
+    });
+  }
+});
+
+test('closing the details on the map gives the focus back to the card, and the camera stays', () => {
+  for (const [what, shut] of CLOSERS) {
+    withUi((env) => {
+      card(env, 'alpha').click();
+      for (let i = 0; i < 30; i++) env.press('ArrowLeft'); // the card is far off screen now
+      enterDetails(env);
+      const before = camera(env);
+      shut(env);
+      assert.equal(env.panelEl.hidden, true, what);
+      assert.equal(focusNow(env), card(env, 'alpha'), what);
+      assert.deepEqual(camera(env), before, what);
+      // Coming to the card by the keyboard afterwards still brings it into view.
+      env.rootEl.querySelector('.obs-find').focus();
+      card(env, 'alpha').focus();
+      assert.notDeepEqual(camera(env), before, `${what}: later focus reveals again`);
+    });
+  }
+});
+
+test('a card that is not drawn or gone leaves the focus to what it was inside of', () => {
+  withUi((env) => {
+    card(env, 'alpha.rcv').click();
+    for (let i = 0; i < 20; i++) env.press('-'); // so far out that only the outer cards are drawn
+    camera(env);
+    enterDetails(env);
+    env.press('Escape', {}, focusNow(env));
+    assert.equal(focusNow(env), card(env, 'alpha'));
+  });
+  withUi((env) => {
+    card(env, 'alpha.rcv').click();
+    enterDetails(env);
+    const next = createDemoSnapshot();
+    const drop = (n) => {
+      if (n.children) n.children = n.children.filter(c => c.id !== 'alpha.rcv').map(drop);
+      return n;
+    };
+    drop(next.root);
+    next.edges = next.edges.filter(e => e.source !== 'alpha.rcv' && e.target !== 'alpha.rcv');
+    env.ui.update(next);
+    assert.equal(env.panelEl.hidden, true);
+    assert.equal(card(env, 'alpha.rcv'), null);
+    assert.equal(focusNow(env), card(env, 'alpha'));
+  });
+});
+
+test('with no card left to take it, the focus goes to Find', () => {
+  withUi((env) => {
+    select(env);
+    enterDetails(env);
+    env.ui.update(null);
+    assert.equal(focusNow(env), env.rootEl.querySelector('.obs-find'));
+  });
+});
+
+test('closing the details leaves a focus held elsewhere alone', () => {
+  for (const table of [false, true]) {
+    withUi((env) => {
+      select(env);
+      if (table) env.rootEl.querySelector('.obs-view-toggle').click();
+      const elsewhere = env.rootEl.querySelector('.obs-view-toggle');
+      elsewhere.focus();
+      env.press('Escape', {}, elsewhere);
+      assert.equal(env.panelEl.hidden, true);
+      assert.equal(focusNow(env), elsewhere);
+    });
+  }
 });

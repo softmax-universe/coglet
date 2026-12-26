@@ -114,6 +114,41 @@ def check_load_lens(browser, url, errors):
     page.close()
 
 
+def check_focus_return(browser, url, errors):
+    """Closing the details with the keyboard gives the focus back to the table or the card."""
+    page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(url, wait_until='networkidle')
+    close = page.locator('.sp-close')
+    camera = lambda: page.evaluate("() => document.querySelector('svg.obs-canvas > g').getAttribute('transform')")
+    card = page.locator('g.node-box[data-node-id="alpha"]')
+    for key in ('Enter', 'Escape'):
+        card.focus()
+        page.keyboard.press('Enter')
+        for _ in range(30):
+            page.keyboard.press('ArrowLeft')  # the card is off screen now
+        close.focus()
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        before = camera()
+        page.keyboard.press(key)
+        expect(page.locator('.obs-panel')).to_be_hidden()
+        expect(card).to_be_focused()
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        assert camera() == before, key
+        page.keyboard.press('f')
+    page.locator('.obs-view-toggle').click()
+    grid = page.locator('.tp-grid')
+    for key in ('Enter', 'Escape'):
+        grid.focus()
+        page.keyboard.press('ArrowDown')
+        page.keyboard.press('Enter')
+        close.focus()
+        page.keyboard.press(key)
+        expect(page.locator('.obs-panel')).to_be_hidden()
+        expect(grid).to_be_focused()
+    page.close()
+
+
 def check_large_fit(browser, url, errors):
     """Fit shows all of a large map in a narrow window, and zooming goes on from there."""
     page = browser.new_page(viewport={'width': 760, 'height': 520})
@@ -778,6 +813,7 @@ def main():
                 assert not page.evaluate("Object.keys(localStorage).includes('coglet-console--side')")
 
                 check_load_lens(browser, url, errors)
+                check_focus_return(browser, url, errors)
                 check_host_toolbar(browser, url, errors, args.screenshots)
                 check_large_fit(browser, url, errors)
 

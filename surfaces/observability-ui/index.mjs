@@ -121,6 +121,29 @@ export function createObservabilityUI(container, options = {}) {
     try { options.onSelectionChange?.(ids); } catch (err) { console.error('onSelectionChange failed', err); }
   }
 
+  // Closing the details must not leave the focus on the page, where the table keys do nothing and Tab starts over.
+  let trail = []; // the card selected last, then what it is inside of
+  const focused = () => rootEl.getRootNode?.().activeElement;
+  const inDetails = () => {
+    const at = focused();
+    return !!at && !!rootEl.querySelector('.obs-panel')?.contains?.(at);
+  };
+  function handBackFocus() {
+    if (showsTable) { table.element.querySelector('.tp-grid').focus({ preventScroll: true }); return; }
+    // The canvas pans a card that gets the focus into view. Here the camera stays, so the card is not told.
+    const still = (e) => e.stopPropagation();
+    rootEl.addEventListener('focus', still, true);
+    const cards = [...rootEl.querySelectorAll('.node-box')];
+    // A card that is gone, or not drawn at this zoom, cannot take the focus: what it is inside of does.
+    const took = trail.some((id) => {
+      const card = cards.find(c => c.dataset.nodeId === id);
+      card?.focus({ preventScroll: true });
+      return !!card && focused() === card;
+    });
+    rootEl.removeEventListener('focus', still, true);
+    if (!took) findBtn.focus({ preventScroll: true });
+  }
+
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
     onZoomToNode: (id) => { showTable(false); canvas.zoomToNode(id); },
@@ -135,9 +158,15 @@ export function createObservabilityUI(container, options = {}) {
     renderCardBadges: (node) => renderDescriptors(viewDescriptors(options, node, 'cardBadges'), node, options),
     onZoomChange: (pct) => { zoomOut.textContent = `${pct}%`; },
     onSelectionChange: (selIds, wireCount) => {
+      const closing = selIds.size === 0 && inDetails(); // asked before the panel hides and drops the focus
+      if (selIds.size) {
+        trail = [];
+        for (let id = [...selIds].at(-1); id && !trail.includes(id); id = currentModel?.nodes.get(id)?.parentId) trail.push(id);
+      }
       panel.render(currentModel, selIds);
       rootEl.classList.toggle('has-selection', selIds.size > 0);
       table.setSelection(selIds);
+      if (closing) handBackFocus(); // before the host is told, which may put the focus elsewhere
       if (!currentModel) return;
       reportSelection(selIds);
       if (showsTable) return;
@@ -261,7 +290,7 @@ export function createObservabilityUI(container, options = {}) {
   /** Puts a model on the map and, through the selection, into the details. */
   function drawMap(next, isNewScope) {
     held = null;
-    if (isNewScope) panel.resetState();
+    if (isNewScope) { panel.resetState(); trail = []; } // the same id in another scope is another card
     currentModel = next;
     currentScope = next.scope;
     brandTitle.textContent = next.brand.toUpperCase();
@@ -271,6 +300,8 @@ export function createObservabilityUI(container, options = {}) {
 
   /** Nothing of an earlier snapshot stays on the page, paused or not. */
   function reject(err) {
+    const closing = inDetails();
+    trail = [];
     held = null;
     currentModel = null;
     currentScope = null;
@@ -281,6 +312,7 @@ export function createObservabilityUI(container, options = {}) {
     panel.render(null, new Set());
     statusRight.textContent = 'Invalid snapshot';
     showError(`Invalid snapshot: ${err.message}`);
+    if (closing) handBackFocus();
     reportSelection([]);
   }
 
