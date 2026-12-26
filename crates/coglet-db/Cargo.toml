@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 coglet-common = { path = "../coglet-common", features = ["sqlite"] }
-rusqlite = { version = "0.38", features = ["bundled", "hooks", "limits", "backup"] }
+rusqlite = { version = "0.39", features = ["bundled", "hooks", "limits", "backup"] }
 sha2 = "0.10"
 hex = "0.4"
 coglet-types = { path = "../coglet-types" }

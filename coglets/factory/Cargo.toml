@@ -25,5 +25,5 @@ coglet-runtime = { path = "../../crates/coglet-runtime", features = ["native-eng
 hex = "0.4"
 ed25519-dalek = "2"
 wat = "=1.263.0"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.39", features = ["bundled"] }
 tempfile = "3"

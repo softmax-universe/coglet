@@ -18,7 +18,7 @@ coglet-skills = { path = "../../sdk/skills" }
 # Its smartstring adds an `impl Add` for String, so `string + &other_string` no longer
 # compiles in crates that depend on this one. Write `string + other_string.as_str()`.
 rhai = { version = "=1.27.0", default-features = false, features = ["std", "no_closure", "no_custom_syntax", "no_module", "no_time"] }
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.39", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
