@@ -53,7 +53,11 @@ final class ConsoleCohortReader {
                     let root = hubRoot()
                     let own = Bundle.main.bundlePath + "/"
                     let before = tally
-                    let hub = await Self.offMain { root.flatMap(Self.readHub) }
+                    let answer = await Self.offMain { root.flatMap(askHub) }
+                    // One missed answer keeps the last one, so that its coglets don't leave the page and
+                    // come right back. Where the app runs no hub, nothing is kept.
+                    missed = root != nil && answer == nil ? missed + 1 : 0
+                    let hub = missed == 1 ? self?.cohort.hub : answer
                     // Asked right before the processes are listed: a hub that starts in between would
                     // be taken for the runtime's.
                     let ownHub = hubPID()
