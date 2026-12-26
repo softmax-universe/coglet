@@ -486,7 +486,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitWholePicture(animate = false) {
-    if (model) { fitBox(0, 0, model.worldW, model.worldH, WHOLE_PAD, animate, false, 4.5, 0); showsWhole = true; }
+    if (model) { fitBox(0, 0, model.worldW, model.worldH, WHOLE_PAD, animate, covered(), 4.5, 0); showsWhole = true; }
   }
 
   function zoomToNode(id, maxZ) {
