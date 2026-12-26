@@ -491,7 +491,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
+    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, covered(), maxZ); }
   }
 
   /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */
