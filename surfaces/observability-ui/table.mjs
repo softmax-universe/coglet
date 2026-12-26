@@ -21,6 +21,7 @@ const DEEPEST = 10; // levels below this one are not moved in further, so that t
 const CHOICE = 'coglet-console-table'; // where the browser keeps whether the person wants the tree or the list
 const CHOSEN_WINDOW = 'coglet-console-window', CHOSEN_MODES = 'coglet-console-columns';
 const CHOSEN_SORT = 'coglet-console-sort'; // the column's key and `up` or `down`, with a space between
+const CHOSEN_ACTIVE = 'coglet-console-active'; // `on` if the person wants 'Active only', anything else is off
 const WINDOW_NAMES = { '5m': '5 minutes', '1h': 'hour', '6h': '6 hours', '24h': '24 hours' };
 const MODE_NAMES = { number: 'Number', line: 'Line', both: 'Both' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -115,7 +116,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: false, collapsed: new Set() };
+  const view = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: kept(CHOSEN_ACTIVE) === 'on', collapsed: new Set() };
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
@@ -286,7 +287,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     arrange(); showCursor();
   }
   const isFolded = r => view.tree && r.kids.length > 0 && view.collapsed.has(r.id) && !isNarrowed(view);
-  function setActiveOnly(on) { view.activeOnly = on; activeBtn.setAttribute('aria-pressed', String(on)); keepPlace(arrange); }
+  function drawActive() { activeBtn.setAttribute('aria-pressed', String(view.activeOnly)); }
+  /** The person's choice, kept for the next start. `reveal` switches the filter off for one row only. */
+  function setActiveOnly(on) { view.activeOnly = on; keep(CHOSEN_ACTIVE, on ? 'on' : 'off'); drawActive(); keepPlace(arrange); }
   function setGroup(group) { view.group = view.group === group ? '' : group; drawSummary(); keepPlace(arrange); }
   /** The rows around it stay where they are, under the pointer. */
   function fold(id, on) { view.collapsed[on ? 'add' : 'delete'](id); arrange(true); }
@@ -546,7 +549,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     else return;
     e.preventDefault(); e.stopPropagation();
   });
-  drawShape(); drawWindow();
+  drawShape(); drawWindow(); drawActive();
   if (loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
   observer?.observe(grid);
@@ -592,7 +595,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       arrange();
       if (!shown.some(r => r.id === id)) {
         view.query = filter.value = ''; view.group = ''; view.activeOnly = false;
-        activeBtn.setAttribute('aria-pressed', 'false');
+        drawActive();
         if (rows.get(id).container) { view.tree = true; drawShape(); }
         drawSummary(); arrange();
       }

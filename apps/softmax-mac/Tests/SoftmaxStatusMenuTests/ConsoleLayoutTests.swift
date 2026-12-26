@@ -35,6 +35,16 @@ final class ConsoleLayoutTests: XCTestCase {
         XCTAssertEqual(store.values, [:])
     }
 
+    func testActiveOnlyIsKept() throws {
+        let suite = "ConsoleLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = ConsoleLayoutStore(defaults: defaults)
+            .handle(["kind": "save", "key": "coglet-console-active", "value": "on"])
+        XCTAssertEqual(saved as? String, "ok")
+        XCTAssertEqual(ConsoleLayoutStore(defaults: defaults).values, ["coglet-console-active": "on"])
+    }
+
     func testChoiceAndWindowFrameSurviveANewController() async throws {
         let suite = "ConsoleLayoutTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
