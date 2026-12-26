@@ -327,6 +327,7 @@ export function createObservabilityUI(container, options = {}) {
     currentModel = null;
     currentScope = null;
     canvas.clear();
+    offerStreams(null);
     offerLens(null);
     table.render(null);
     panel.resetState();
