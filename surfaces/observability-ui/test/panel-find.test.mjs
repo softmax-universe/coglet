@@ -16,6 +16,7 @@ class StubNode {
     this.dataset = {};
     this.value = '';
     this.text = '';
+    this.classList = { toggle() {} };
   }
   setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'class') this.className = String(v); }
   getAttribute(k) { return this.attrs.get(k) ?? null; }
