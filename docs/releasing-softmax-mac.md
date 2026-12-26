@@ -9,7 +9,9 @@ Developer ID in accessible AWS secret stores; this is the same certificate as Ba
 Bear, **not** its update key. A valid leaf alone does not prove notarization; the
 release job must pass every Apple check before publication.
 
-Repository Actions secrets (never commit their values):
+Actions secrets of the environment `softmax-mac-release` (never commit their values). The
+environment allows the branch `main` only, so no other branch, tag or pull request can read them.
+Don't keep them as repository secrets too: every workflow on every branch could read those.
 
 | Name | Purpose |
 | --- | --- |
@@ -35,11 +37,11 @@ there and verify its public half against `Info.plist` and `release_policy.py`.
 
 For an intentional rotation, update both public pins in one reviewed PR. Update
 `SOFTMAX_MAC_SPARKLE_PRIVATE_KEY` to the matching seed after the PR merges and before
-pushing the next release tag. Use the existing Apple Developer ID for the rotation
+starting the next release. Use the existing Apple Developer ID for the rotation
 release and verify the new DMG before sharing it with users. Retire the superseded
 backup after checking its consumers.
 
-Only the tag job receives signing secrets; pull-request proof jobs use disposable
+Only the release job receives signing secrets; pull-request proof jobs use disposable
 update keys. The temporary keychain and P12 are removed in `finally`, and the prior
 keychain search list is restored. GitHub masks Actions secrets; scripts must not
 print secret-bearing subprocess arguments or errors. Hosted ephemeral runners are
@@ -184,7 +186,13 @@ The retired RC16–RC20 retained-Keychain launcher is no longer bundled.
 
 ## Workflow and proof
 
-`.github/workflows/softmax-mac-release.yml` runs on `softmax-mac-v*` tags.
+`.github/workflows/softmax-mac-release.yml` releases a tag `softmax-mac-v*` whose commit is on
+main. Pushing the tag releases nothing by itself; start the workflow on `main` and name the tag:
+
+```sh
+gh workflow run softmax-mac-release.yml --ref main -f tag=softmax-mac-vX.Y.Z
+```
+
 Accepted versions: `softmax-mac-vX.Y.Z`, optionally `-rcN` or `-betaN`.
 `CFBundleVersion` is the monotonically increasing workflow run number (never rename
 this workflow/reset its counter without a migration); display version comes from
@@ -214,7 +222,7 @@ tools are pinned to 2.10.1; the tools tarball is SHA-256 checked.
    check passes.
 
 First production proof: create tag **`softmax-mac-v0.0.1-rc1`** on the independently
-reviewed/green commit and push it. The release is a prerelease; download its DMG,
+reviewed/green commit, push it and start its release. The release is a prerelease; download its DMG,
 appcast and `verification.json`. The workflow log must show `Accepted`, successful
 stapler validation, strict codesign verification and **Notarized Developer ID**
 Gatekeeper acceptance. Do not equate an uploaded DMG with those checks.
@@ -230,7 +238,7 @@ explicit proof mode while leaving production closed.
 
 To release main without pushing a tag by hand, dispatch the same workflow on `main`
 with `cut_rc=true` (leave `adhoc=true`). It runs the proof on the chosen commit, tags it
-as the next RC, then dispatches the signed release on the tag. `commit` names the main
+as the next RC, then starts the signed release of that tag. `commit` names the main
 commit to release, and defaults to the newest, which usually has no finished Mac run yet.
 The cut refuses a commit that:
 
@@ -243,7 +251,8 @@ A cut that an app or bot starts, such as the lane that looks after the Mac app, 
 any release was started in the last 24 hours, failed ones included. People have no such limit.
 The checks run again just before the tag is made, so re-running a part of an old cut can't skip them.
 
-Nothing is tagged if the proof fails. Stable versions still need a tag pushed by a person.
+Nothing is tagged if the proof fails. A stable version still needs a person, who pushes its tag
+and starts its release as above; an app or bot can only cut.
 
 ```sh
 gh workflow run softmax-mac-release.yml --ref main -f cut_rc=true -f commit=FULL_SHA
@@ -257,7 +266,7 @@ python3 -m unittest discover -s apps/softmax-mac/scripts/tests -v
 
 The separate `softmax-mac.yml` workflow compiles Swift and runs selected unit
 tests on main after each merge. The release proof exercises the production archive/signing
-layout with ad-hoc identity, but only a tag run proves Apple notarization.
+layout with ad-hoc identity, but only a release run proves Apple notarization.
 
 ## Updates
 
@@ -376,7 +385,7 @@ Do not delete unrelated Sparkle or application preferences. This procedure is
 opt-in for the acceptance user only and does not enroll any other installed app.
 
 Keep the feed release as a prerelease so it does not become GitHub's "latest"
-product release. Tag builds share one global publication concurrency group; do not
+product release. Releases share one global publication concurrency group; do not
 publish older stable semantic versions after a newer one. To roll back, publish a **higher bundle build**
 containing the known-good source; Sparkle rejects downgrades. Never replace the
 public update key in installed apps without Sparkle's supported key migration.
