@@ -378,6 +378,64 @@ test('pinch zoom stays within [0.14, 5.5]', withCanvas(({ canvas, viewport }) =>
   assert.equal(canvas.getCamera().z, 0.14);
 }));
 
+// A picture that fits a 1200x800 view only at 0.0568, below the lowest zoom of a small one.
+const large = () => Object.assign(freshModel(), { worldW: 20000, worldH: 6000 });
+const wheelBy = ({ viewport }, deltaY) => viewport.dispatch('wheel', { clientX: 10, clientY: 10, deltaY });
+const fitZ = (w = 1200) => (w - 64) / 20000;
+
+test('after Fit on a large map, wheel, pinch and keys go on from there and out no further', withCanvas((ctx) => {
+  const { canvas, viewport } = ctx;
+  canvas.setModel(large(), true);
+  const z = () => canvas.getCamera().z;
+  near(z(), fitZ());
+  wheelBy(ctx, -50);
+  near(z(), fitZ() * Math.exp(50 * 0.0022));
+  wheelBy(ctx, 50);
+  near(z(), fitZ());
+  wheelBy(ctx, 120);
+  near(z(), fitZ());
+  canvas.zoomBy(1.25);
+  near(z(), fitZ() * 1.25);
+  canvas.zoomBy(0.1);
+  near(z(), fitZ());
+  viewport.dispatch('gesturestart', { clientX: 10, clientY: 10, scale: 1 });
+  viewport.dispatch('gesturechange', { clientX: 10, clientY: 10, scale: 1.5 });
+  near(z(), fitZ() * 1.5);
+  viewport.dispatch('gesturechange', { clientX: 10, clientY: 10, scale: 0.01 });
+  near(z(), fitZ());
+}));
+
+test('the small map keeps the zoom of Fit on a large map', withCanvas(({ canvas, minimapCard }) => {
+  canvas.setModel(large(), true);
+  minimapCard.rect = { left: 0, top: 0, width: 300, height: 100 };
+  minimapCard.dispatch('pointerdown', ptr({ clientX: 20, clientY: 20 }));
+  near(canvas.getCamera().z, fitZ());
+}));
+
+test('a camera further out than the floor, after the window grew, does not jump in', withCanvas((ctx) => {
+  const { canvas, viewport, env } = ctx;
+  viewport.rect = { left: 0, top: 0, width: 600, height: 800 };
+  canvas.setModel(large(), true);
+  viewport.rect = { left: 0, top: 0, width: 1200, height: 800 };
+  env.resize(); // without overview nothing refits
+  const z = () => canvas.getCamera().z;
+  near(z(), fitZ(600));
+  wheelBy(ctx, 50);
+  near(z(), fitZ(600));
+  wheelBy(ctx, -50);
+  near(z(), fitZ(600) * Math.exp(50 * 0.0022));
+}));
+
+test('zooming to one card goes no further out than 14%', withCanvas(({ canvas, env }) => {
+  const model = large();
+  Object.assign(model.nodes.get('alpha'), { w: 20000 });
+  canvas.setModel(model, true);
+  canvas.zoomToNode('alpha');
+  env.advance(1000);
+  env.flushRaf(1000);
+  assert.equal(canvas.getCamera().z, 0.14);
+}));
+
 test('a wheel event during a pinch does not zoom again; it zooms after gestureend or a press', withCanvas(({ canvas, viewport }) => {
   canvas.setModel(freshModel(), true);
   const svg = viewport.children[0];

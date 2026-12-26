@@ -411,10 +411,10 @@ test('fitWholePicture fits the world into the viewport (non-animated) and center
   assert.equal(log.zoom.at(-1), Math.round(cam.z * 100));
 }));
 
-test('fitWholePicture clamps zoom to [0.14, 4.5]', withCanvas(({ canvas }) => {
+test('fitWholePicture zooms in to 4.5 at most, and out as far as the whole picture needs', withCanvas(({ canvas }) => {
   const huge = freshModel(); huge.worldW = 1e7; huge.worldH = 1e7;
   canvas.setModel(huge, true);
-  assert.equal(canvas.getCamera().z, 0.14);
+  assert.equal(canvas.getCamera().z, (800 - 64) / 1e7);
 
   const tiny = freshModel(); tiny.worldW = 10; tiny.worldH = 10;
   canvas.setModel(tiny, true);

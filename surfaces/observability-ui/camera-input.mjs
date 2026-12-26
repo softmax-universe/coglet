@@ -8,7 +8,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export function createCameraInput(canvas) {
   const {
     viewport, svg, marqueeEl, minimapCard, model, camera, viewRect,
-    markInteracting, scheduleCameraFrame, stopAnimation, moveNode,
+    markInteracting, scheduleCameraFrame, stopAnimation, moveNode, zoomFloor,
     selectSingle, toggleMulti, clearSelection, pickBox, centered, released,
   } = canvas;
   let nodeRaf = 0, pendingMove = null, drag = null;
@@ -29,7 +29,7 @@ export function createCameraInput(canvas) {
     markInteracting();
     const vp = viewRect();
     const mx = e.clientX - vp.left, my = e.clientY - vp.top;
-    const nextZ = clamp(z, 0.14, 5.5);
+    const nextZ = clamp(z, zoomFloor(), 5.5);
     const cam = camera();
     const ratio = nextZ / cam.z;
     cam.x = mx - (mx - cam.x) * ratio;

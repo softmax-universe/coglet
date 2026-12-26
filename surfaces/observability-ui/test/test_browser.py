@@ -106,6 +106,50 @@ def check_load_lens(browser, url, errors):
     page.close()
 
 
+def check_large_fit(browser, url, errors):
+    """Fit shows all of a large map in a narrow window, and zooming goes on from there."""
+    page = browser.new_page(viewport={'width': 760, 'height': 520})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(url, wait_until='networkidle')
+    page.evaluate("""async () => {
+        const { createObservabilityUI } = await import('./index.mjs');
+        __obsUI.destroy();
+        window.__obsUI = createObservabilityUI(document.getElementById('app'), { overview: true });
+        const kids = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, label: `c${i}`, kind: 'coglet', status: 'running' }));
+        __obsUI.update({ scope: 'large', edges: [], root: { id: 'r', label: 'r', kind: 'cogent', status: 'healthy',
+            children: [{ id: 'g', label: 'g', kind: 'group', status: 'idle', children: kids }] } });
+    }""")
+    page.locator('.obs-view-toggle').click()  # an overview opens on the table
+    frames = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    zoom = "() => +document.querySelector('svg.obs-canvas > g').getAttribute('transform').match(/scale\\((.*)\\)/)[1]"
+    # The number of cards, and of those not wholly inside the viewport.
+    cards = """() => {
+        const v = document.querySelector('.obs-viewport').getBoundingClientRect();
+        const all = [...document.querySelectorAll('.node-box > rect.frame')].map(e => e.getBoundingClientRect());
+        return [all.length, all.filter(r => !r.width || r.left < v.left || r.right > v.right || r.top < v.top || r.bottom > v.bottom).length];
+    }"""
+
+    def wheel(delta):
+        page.evaluate("""d => document.querySelector('.obs-viewport').dispatchEvent(
+            new WheelEvent('wheel', { deltaY: d, clientX: 380, clientY: 260, bubbles: true, cancelable: true }))""", delta)
+        page.evaluate(frames)
+        return page.evaluate(zoom)
+
+    page.evaluate(frames)
+    assert page.evaluate(cards) == [1002, 0], page.evaluate(cards)  # the overview's own fit
+    page.keyboard.press('+')
+    page.keyboard.press('f')
+    page.wait_for_timeout(400)
+    assert page.evaluate(cards) == [1002, 0], page.evaluate(cards)
+    fit = page.evaluate(zoom)
+    assert fit < 0.14, fit
+    step = wheel(-50)
+    assert abs(step / fit - 1.116) < 0.01, (fit, step)  # exp(50 * 0.0022), no jump to 14%
+    assert abs(wheel(50) - fit) <= 0.0002, fit
+    assert abs(wheel(120) - fit) <= 0.0002, fit  # out ends at Fit
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--screenshots', type=Path, default=None)
@@ -719,6 +763,7 @@ def main():
 
                 check_load_lens(browser, url, errors)
                 check_host_toolbar(browser, url, errors, args.screenshots)
+                check_large_fit(browser, url, errors)
 
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
