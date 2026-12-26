@@ -570,6 +570,15 @@ impl<P: Policy> Group<P> {
                 state.next += 1;
             }
             (Some(Role::Open), Some(_)) => {}
+            (Some(Role::Follow), Some((key, request)))
+                if request.is_untold() && self.contract.cancels(&m.kind) =>
+            {
+                // Nobody has begun it, so nobody has to end it. A place may be hours away.
+                let key = *key;
+                let (kind, body) = self.contract.failed(&id, requests::cancelled());
+                cx.send(&m.from, kind, body);
+                state.requests.remove(&key);
+            }
             (Some(Role::Follow), Some((key, request))) => {
                 let mut body = m.body;
                 body["id"] = request.name(*key).into();

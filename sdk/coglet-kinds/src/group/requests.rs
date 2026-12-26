@@ -62,9 +62,22 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+/// The answer to a request that was cancelled before a member heard of it.
+pub(super) fn cancelled() -> Failure {
+    Failure {
+        code: "cancelled".into(),
+        message: "the job was cancelled before it began".into(),
+        retryable: false,
+    }
+}
+
 impl Request {
     pub(super) fn is_with(&self, name: &str) -> bool {
         self.member.as_ref().is_some_and(|(n, _)| n == name)
+    }
+    /// Whether no member has ever heard of it.
+    pub(super) fn is_untold(&self) -> bool {
+        self.member.is_none() && !self.told && self.attempts == 0
     }
     /// What members call it.
     pub(super) fn name(&self, key: u64) -> String {
