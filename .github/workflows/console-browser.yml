@@ -3,8 +3,7 @@ name: console-browser
 # main after each merge; dispatch it on a branch to check before merging.
 on:
   push:
-    # TEMPORARY: the proof run on this branch; removed in the next commit.
-    branches: [main, cogora/console/retro-1798233716.1]
+    branches: [main]
     paths: ['surfaces/observability-ui/**', '.github/workflows/console-browser.yml']
   workflow_dispatch:
 permissions:
