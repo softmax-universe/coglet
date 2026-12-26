@@ -417,6 +417,56 @@ test('layout is deterministic for identical input', () => {
   }
 });
 
+// ---------- large groups ----------
+/** Shaped like the app's snapshot: four groups under the root, one external, two substrates. */
+function appSnapshot(cloud) {
+  const group = (id, count) => node(id, {
+    kind: 'group',
+    children: Array.from({ length: count }, (_, i) => node(`${id}.${i}`, { kind: 'coglet' })),
+  });
+  return {
+    scope: 's',
+    root: node('softmax', { kind: 'cogent', children: [group('local', 3), group('cloud', cloud), group('runtime', 1), group('surfaces', 5)] }),
+    externals: [node('ext')],
+    substrates: [node('sub1'), node('sub2')],
+  };
+}
+
+const cardsOf = (model, id) => model.childrenMap.get(id).map(k => model.nodes.get(k));
+// Cards in the first row: a centred last row has places of its own.
+const columnsOf = (model, id) => cardsOf(model, id).filter((c, _, all) => c.y === all[0].y).length;
+
+test('layout: with a group of 200 the whole world fits a 1216x682 window at the lowest zoom', () => {
+  const model = normalizeSnapshot(appSnapshot(200));
+  // 32 px of padding on each side, as Fit leaves; 0.14 is the lowest zoom of the map.
+  const zoom = Math.min((1216 - 64) / model.worldW, (682 - 64) / model.worldH);
+  assert.ok(zoom >= 0.14, `${model.worldW}x${model.worldH} fits only at ${zoom}`);
+
+  const cards = [...model.nodes.values()].filter(n => !model.childrenMap.get(n.id).length);
+  assert.equal(cards.length, 212);
+  for (let i = 0; i < cards.length; i++) {
+    for (let j = i + 1; j < cards.length; j++) assert.ok(!overlaps(cards[i], cards[j]), `${cards[i].id}/${cards[j].id}`);
+  }
+  const cloud = model.nodes.get('cloud');
+  for (const c of cardsOf(model, 'cloud')) {
+    assert.ok(c.x >= cloud.x && c.y >= cloud.y && c.x + c.w <= cloud.x + cloud.w && c.y + c.h <= cloud.y + cloud.h, `${c.id} in cloud`);
+  }
+});
+
+test('layout: a group of up to 25 keeps at most 5 columns; a larger one grows with its size', () => {
+  for (const [count, cols] of [[1, 1], [4, 4], [5, 5], [6, 5], [25, 5], [26, 6], [36, 6], [37, 7], [200, 15], [1000, 32]]) {
+    assert.equal(columnsOf(normalizeSnapshot(appSnapshot(count)), 'cloud'), cols, `${count} cards`);
+  }
+  // The places of a group of 25 as they have always been: 5 by 5 cards of 248x96, 88 apart.
+  const model = normalizeSnapshot(appSnapshot(25));
+  const cloud = model.nodes.get('cloud');
+  assert.deepEqual([cloud.w, cloud.h], [1680, 968]);
+  assert.deepEqual(
+    cardsOf(model, 'cloud').map(c => [c.x - cloud.x, c.y - cloud.y]),
+    Array.from({ length: 25 }, (_, i) => [44 + (i % 5) * 336, 70 + Math.floor(i / 5) * 184]),
+  );
+});
+
 // ---------- _lod2Container compaction ----------
 test('_lod2Container: depth>=3 coglet whose children are all leaves is compacted into one card', () => {
   const model = normalizeSnapshot(layoutFixture());
