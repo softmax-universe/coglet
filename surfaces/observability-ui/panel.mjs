@@ -560,9 +560,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const nodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     const peer = id => [id, model.nodes.get(id)?.address];
     const inSelection = id => deepestSelectedOwner(model, id, selectedIds) !== null; // as in peerWires
+    const wire = e => [peer(e.source), peer(e.target), e.stream, e.label];
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
-      model.edges.filter(e => inSelection(e.source) !== inSelection(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
+      model.edges.filter(e => inSelection(e.source) !== inSelection(e.target)).map(wire),
+      wiresBetween(model, selectedIds).map(wire),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
       nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
       typeof options.onQueryMemories === 'function', // offers the Memories tab and its query
