@@ -40,15 +40,10 @@ private final class RestartLink: ConversationHubLink {
 /// empty, so a boot ends in `.error`, as on a Mac with no installed runtime.
 @MainActor
 final class RuntimeRestartTests: XCTestCase {
-    private var directory = URL(fileURLWithPath: NSTemporaryDirectory())
+    private let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("rr-" + UUID().uuidString.prefix(8))
 
-    override func setUp() async throws {
-        directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("rr-" + UUID().uuidString.prefix(8))
-    }
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: directory)
-    }
-
+    /// A boot creates the log folder. Stopping does not.
     private var booted: Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("logs").path)
     }
