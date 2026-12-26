@@ -31,10 +31,16 @@ extension ShellModel {
         if let destination = hubConnection?.conversationDestination, destination != .local {
             computerBridge?.refreshCatalog()
             applyHubRoute(destination)
-            await runtimeRouteTask?.value
         } else {
-            await runtime.restart()
+            // In line with the route transitions, so a router that connects meanwhile stops it.
+            let previous = runtimeRouteTask
+            runtimeRouteTask = Task { [weak self] in
+                await previous?.value
+                guard let self, self.hubConnection.map({ $0.conversationDestination == .local }) ?? true else { return }
+                await self.runtime.restart()
+            }
         }
+        await runtimeRouteTask?.value
         faceHost.updateFromShell()
     }
 
