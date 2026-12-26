@@ -196,11 +196,38 @@ public struct RemoteComputerStore {
         return list.filter { RemoteComputerHost.validated($0.host) != nil }
     }
 
+    /// Why `save` would drop this computer, or nil when it can be saved.
+    public static func problem(_ computer: RemoteComputer) -> String? {
+        let name = computer.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Enter a name." }
+        if name.utf8.count > 128 { return "The name is too long." }
+        if RemoteComputerHost.validated(computer.host) == nil {
+            return "Host must be a name or IP address only: no vnc://, user:password@, port or path."
+        }
+        return nil
+    }
+
+    /// Saves an edited list. A row that can't be saved keeps its stored values, so only leaving
+    /// a computer out of `edited` deletes it. `shown` has each rejected row as typed and every
+    /// other row as stored; `problems` says what is wrong with the rejected ones.
+    public func saveEdits(_ edited: [RemoteComputer]) -> (shown: [RemoteComputer], problems: [String]) {
+        let before = Dictionary(load().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        save(edited.compactMap { Self.problem($0) == nil ? $0 : before[$0.id] })
+        let after = Dictionary(load().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let shown = edited.compactMap { Self.problem($0) == nil ? after[$0.id] : $0 }
+        let problems = edited.compactMap { computer -> String? in
+            guard let problem = Self.problem(computer) else { return nil }
+            guard let kept = before[computer.id] else { return "“\(computer.name)” was not saved. \(problem)" }
+            return "“\(kept.name)” keeps its last saved values. \(problem)"
+        }
+        return (shown, problems)
+    }
+
     /// Saves the list, dropping entries with an invalid host or an empty name.
     public func save(_ computers: [RemoteComputer]) {
         let clean = computers.compactMap { computer -> RemoteComputer? in
             let name = computer.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, name.utf8.count <= 128,
+            guard Self.problem(computer) == nil,
                   let host = RemoteComputerHost.validated(computer.host) else { return nil }
             let aliases = computer.aliases.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty && $0.utf8.count <= 128 }

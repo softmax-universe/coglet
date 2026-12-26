@@ -117,19 +117,16 @@ struct ScreenSharingSettings: View {
     @discardableResult
     private func add(name: String, aliases: [String], host: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { failure = "Enter a name."; return false }
-        guard RemoteComputerHost.validated(host) != nil else {
-            failure = "Host must be a name or IP address only: no vnc://, user:password@, port or path."; return false
-        }
-        computers.append(RemoteComputer(name: name, aliases: aliases, host: host))
+        let computer = RemoteComputer(name: name, aliases: aliases, host: host)
+        if let problem = RemoteComputerStore.problem(computer) { failure = problem; return false }
+        computers.append(computer)
         persist()
         return true
     }
 
     private func persist() {
-        let invalid = computers.contains { RemoteComputerHost.validated($0.host) == nil || $0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-        store.save(computers)
-        computers = store.load()
-        failure = invalid ? "Computers with an empty name or invalid host were not saved." : nil
+        let (shown, problems) = store.saveEdits(computers)
+        computers = shown
+        failure = problems.isEmpty ? nil : problems.joined(separator: "\n")
     }
 }
