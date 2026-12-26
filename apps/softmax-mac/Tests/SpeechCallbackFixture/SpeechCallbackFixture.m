@@ -6,6 +6,7 @@
 static NSMutableArray *authorizations;
 static NSMutableArray *recognitions;
 static NSUInteger cancellations;
+static NSMutableArray<NSArray<NSString *> *> *hints;
 
 @interface FixtureTranscript : SFTranscription
 @property(nonatomic, copy) NSString *fixtureText;
@@ -44,6 +45,7 @@ static NSUInteger cancellations;
     resultHandler:(void (^)(SFSpeechRecognitionResult *, NSError *))callback {
     NSCAssert(request.requiresOnDeviceRecognition, @"Cloud recognition must remain disabled");
     [recognitions addObject:[callback copy]];
+    [hints addObject:[request.contextualStrings copy] ?: @[]];
     return [FixtureTask new];
 }
 @end
@@ -62,7 +64,9 @@ void SpeechFixtureInstall(void) {
 }
 void SpeechFixtureReset(void) {
     authorizations = [NSMutableArray new]; recognitions = [NSMutableArray new]; cancellations = 0;
+    hints = [NSMutableArray new];
 }
+NSArray<NSString *> *SpeechFixtureHints(NSUInteger index) { return hints[index]; }
 NSUInteger SpeechFixtureAuthorizationCount(void) { return authorizations.count; }
 NSUInteger SpeechFixtureRecognitionCount(void) { return recognitions.count; }
 NSUInteger SpeechFixtureCancellationCount(void) { return cancellations; }

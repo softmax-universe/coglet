@@ -58,6 +58,40 @@ import SpeechCallbackFixture
         XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
     }
 
+    /// What the recognition request on this Mac was given as hints.
+    private func hints(_ input: LocalSpeechInput) async throws -> [String] {
+        SpeechFixtureInstall()
+        defer { input.cancel() }
+        let task = Task { try await input.transcribe(utterance) }
+        try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
+        await authorize(0, .authorized)
+        try await waitFor { SpeechFixtureRecognitionCount() == 1 }
+        let hints = SpeechFixtureHints(0)
+        await recognize(0, "done")
+        _ = try await task.value
+        return hints
+    }
+
+    func testProjectNamesReachTheLocalRequest() async throws {
+        let given = try await hints(LocalSpeechInput { ["quillfern", "Marrow Tide"] })
+        XCTAssertEqual(given, ["quillfern", "Marrow Tide"])
+    }
+
+    func testWithoutProjectNamesTheRequestIsUnchanged() async throws {
+        let none = try await hints(LocalSpeechInput())
+        XCTAssertEqual(none, [])
+        let blank = try await hints(LocalSpeechInput { ["", "  "] })
+        XCTAssertEqual(blank, [])
+    }
+
+    func testHintsAreLimitedInNumberAndLength() {
+        let long = String(repeating: "x", count: SpeechHints.longestName + 1)
+        let fits = String(repeating: "y", count: SpeechHints.longestName)
+        XCTAssertEqual(SpeechHints.bounded([" quillfern ", "Quillfern", long, "a\nb", fits]), ["quillfern", fits])
+        let many = (0..<SpeechHints.mostNames + 5).map { "invented-\($0)" }
+        XCTAssertEqual(SpeechHints.bounded(many), Array(many.prefix(SpeechHints.mostNames)))
+    }
+
     func testBackgroundRecognitionErrorFailsAndCancelsExactlyOnce() async throws {
         SpeechFixtureInstall()
         let input = LocalSpeechInput(); defer { input.cancel() }

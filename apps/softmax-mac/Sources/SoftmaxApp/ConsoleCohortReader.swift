@@ -82,6 +82,7 @@ final class ConsoleCohortReader {
     }
 
     /// Closing the Console ends the reading and a sign-in that is under way, and forgets what was read.
+    /// Only `ProjectNames` stays, for speech recognition on this Mac.
     func stop() {
         local?.cancel(); local = nil
         cloud?.cancel(); cloud = nil

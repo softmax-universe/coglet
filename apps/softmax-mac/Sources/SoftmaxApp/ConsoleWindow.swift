@@ -560,7 +560,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     private func startReadingCohort() {
         guard !model.testing else { return }
-        cohortReader.changed = { [weak self] in self?.pushSnapshot() }
+        cohortReader.changed = { [weak self] in
+            guard let self else { return }
+            model.projectNames.note(cohortReader.cohort)
+            pushSnapshot()
+        }
         cohortReader.start(hubRoot: { [weak self] in self?.model.localHubSupervisor?.root },
                            hubPID: { [weak self] in self?.model.localHubSupervisor?.pid },
                            isWatched: { [weak self] in self?.window?.isVisible == true })
