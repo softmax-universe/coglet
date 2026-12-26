@@ -118,6 +118,48 @@ test('an update that changes only the way, the stream or the label of a wire dra
   assert.equal(h.root.querySelector('.peer-row'), row, 'nothing changed, so nothing is drawn again');
 });
 
+// g holds a, h and, inside h, c. b and d stand beside g.
+const grouped = edges => normalizeSnapshot({ scope: 's', edges, root: { id: 'r', label: 'r', children: [
+  { id: 'g', label: 'g', children: [{ id: 'a', label: 'a' }, { id: 'h', label: 'h', children: [{ id: 'c', label: 'c' }] }] },
+  { id: 'b', label: 'b' }, { id: 'd', label: 'd' },
+] } });
+const at = id => grouped([]).nodes.get(id).address;
+
+test('a selected group lists the peers outside it, each way, and no wire inside it', () => {
+  const h = shown([
+    wire('a', 'b', 'data', 'out'),
+    wire('d', 'c', 'policy', 'in'), // two levels down
+    wire('c', 'b', 'data', 'out'), // the same line from another node inside
+    wire('a', 'c', 'data', 'inside'),
+    wire('g', 'a', 'data', 'inside'),
+    wire('b', 'd', 'data', 'outside'),
+  ], grouped, 'g');
+  assert.ok(h.root.textContent.includes('Connected Peers (2)'));
+  assert.deepEqual(h.rows(), [
+    [at('b'), 'To peer · data · out'],
+    [at('d'), 'From peer · policy · in'],
+  ]);
+});
+
+test('a node selected with a group is a peer of neither', () => {
+  const h = shown([wire('a', 'b'), wire('c', 'd')], grouped, 'g', 'b');
+  assert.deepEqual(h.rows(), [[at('d'), 'To peer · data']]);
+});
+
+test('an update that changes a wire of a child of the selected group draws the panel again', () => {
+  const h = shown([wire('a', 'b', 'data', 'one')], grouped, 'g');
+  for (const [next, expected] of [
+    [wire('b', 'a', 'data', 'one'), [at('b'), 'From peer · data · one']],
+    [wire('c', 'b', 'data', 'two'), [at('b'), 'To peer · data · two']],
+    [wire('c', 'd', 'data', 'two'), [at('d'), 'To peer · data · two']],
+  ]) {
+    h.render([next]);
+    assert.deepEqual(h.rows(), [expected]);
+  }
+  h.render([wire('c', 'a')]);
+  assert.deepEqual(h.rows(), []);
+});
+
 test('a label is shown as text, whatever it looks like', () => {
   const label = '<img src=x onerror=alert(1)>';
   const h = shown([wire('a', 'b', 'data', label)], 'a');
