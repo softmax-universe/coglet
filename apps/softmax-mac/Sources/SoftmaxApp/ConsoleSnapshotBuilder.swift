@@ -416,17 +416,19 @@ enum ConsoleSnapshotBuilder {
 
     /// A `nil` state means the app has no hub connection object at all.
     private static func hubNode(_ state: HubConnectionState?, errorMessage: String?)
-        -> (status: String, subtitle: String, description: String) {
+        -> (status: String, subtitle: String, description: String, note: String?) {
+        let reason = oneLine(errorMessage)
+        // Offline with a reason is a failure, which must not look idle or be hidden by "Active only".
+        let failure = state == .offline ? reason : nil
         let node: (status: String, word: String)
         switch state {
         case .connected: node = ("healthy", "connected")
         case .connecting: node = ("idle", "connecting")
-        case .offline: node = ("idle", "offline")
+        case .offline: node = (failure == nil ? "idle" : "attention", "offline")
         case nil: node = ("idle", "not started")
         }
-        let reason = oneLine(errorMessage)
         return (node.status, oneLine([node.word, reason].compactMap { $0 }.joined(separator: " · ")) ?? node.word,
-                describe("Managed Coglet router & peering hub connection.", reason: reason))
+                describe("Managed Coglet router & peering hub connection.", reason: reason), failure)
     }
 
     /// Only a voice turn in progress is `running`.
