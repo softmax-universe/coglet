@@ -125,6 +125,18 @@ def test_a_seat_host_is_answered(program, provider, tmp_path):
     assert reply['status'] == 'succeeded' and reply['output']['text'] == 'hello'
 
 
+def test_an_interrupted_call_closes_the_gateway(program, provider, tmp_path, monkeypatch):
+    def interrupted():
+        raise KeyboardInterrupt
+
+    with ModelGateway(program, config(tmp_path, provider), env=ENV) as gateway:
+        monkeypatch.setattr(gateway._process.stdout, 'readline', interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            gateway.ask(ACCOUNT, request(1))
+        with pytest.raises(GatewayError, match='closed'):
+            gateway.ledger(ACCOUNT)
+
+
 def test_bad_configuration_and_commands_are_errors(program, provider, tmp_path):
     with pytest.raises(GatewayError, match='FIXTURE_KEY'):
         ModelGateway(program, config(tmp_path, provider), env={})
