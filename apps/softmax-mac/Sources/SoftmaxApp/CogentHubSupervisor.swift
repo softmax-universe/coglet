@@ -14,6 +14,12 @@ import SoftmaxCore
     private var retry: Task<Void, Never>?
     private var generation: UInt64 = 0
     private var failures = 0
+    /// Starts in a row that ended without a pairing. One or two can be an ordinary start or restart.
+    private var failedStarts = 0
+    /// Why the Console asks for attention: a fixed text, never an error, a path or child output.
+    var startFailure: String? {
+        failedStarts >= 3 ? "The bundled hub keeps failing to start. Softmax is still retrying." : nil
+    }
     private var transitioning = false
     private var device: String?
     private var face: String?
@@ -86,14 +92,17 @@ import SoftmaxCore
                     self.child?.terminate(); return
                 }
                 self.retry?.cancel(); self.retry = nil
-                self.reader = nil; self.failures = 0; self.paired?(pairing)
+                self.reader = nil; self.failures = 0; self.failedStarts = 0; self.paired?(pairing)
             }
             retry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(15))
                 guard !Task.isCancelled, let self, self.generation == current, self.reader != nil else { return }
                 self.child?.terminate()
             }
-        } catch { schedule(current) }
+        } catch {
+            // No process was started, so no exit will tell the app.
+            failedStarts += 1; schedule(current); paired?(nil)
+        }
     }
 
     /// Finder inherits launchd's system-only PATH; retain caller fixture precedence.
@@ -131,6 +140,8 @@ import SoftmaxCore
     }
     private func exited(_ current: UInt64) {
         guard generation == current else { return }
+        // The reader is dropped on a pairing, so one that is left means this start failed.
+        if reader != nil { failedStarts += 1 }
         reader?.cancel(); reader = nil; child = nil
         try? lifeline?.close(); lifeline = nil
         schedule(current); paired?(nil)
@@ -162,7 +173,7 @@ import SoftmaxCore
         child?.terminationHandler = nil
         if child?.isRunning == true { child?.terminate() }
         try? lifeline?.close(); lifeline = nil
-        child = nil; device = nil; face = nil; paired?(nil)
+        child = nil; device = nil; face = nil; failedStarts = 0; paired?(nil)
     }
 
     /// Whether what is said here also goes to the person's cogent on Cogora, and what they said

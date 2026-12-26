@@ -10,7 +10,8 @@ private final class StatusHubStore: HubStore {
     func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
     func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
     func deleteKey() throws { XCTFail("Unexpected identity deletion") }
-    func loadHub() throws -> HubPairing? { nil }
+    var saved: HubPairing?
+    func loadHub() throws -> HubPairing? { saved }
     func saveHub(_ value: HubPairing?) throws { XCTFail("Managed pairing must not be persisted") }
 }
 
@@ -197,6 +198,109 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         link.event?(.connected)
         XCTAssertEqual(connection.state, .connected)
         try assertHub(model, "healthy", "connected")
+    }
+
+    private let startFailure = "The bundled hub keeps failing to start. Softmax is still retrying."
+
+    /// A supervisor in a short directory of its own: the hub socket path has a length limit.
+    private func bundledHub() -> (CogentHubSupervisor, directory: URL, executable: URL) {
+        let directory = URL(fileURLWithPath: "/tmp/hub-\(UUID().uuidString.prefix(8))")
+        let executable = directory.appendingPathComponent("fake-hub")
+        let supervisor = CogentHubSupervisor(executable: executable, root: directory.appendingPathComponent("root"))
+        return (supervisor, directory, executable)
+    }
+
+    /// Puts a shell script in place in one step, so that a retry never runs half of it.
+    private func install(_ script: String, at executable: URL) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let draft = executable.appendingPathExtension("draft")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: draft)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: draft.path)
+        try files.moveItem(at: draft, to: executable)
+    }
+
+    private func start(_ supervisor: CogentHubSupervisor) {
+        supervisor.start(device: String(repeating: "b", count: 64),
+                         face: "coglet:" + String(repeating: "c", count: 64))
+    }
+
+    private func eventually(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<1500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), "timed out", file: file, line: line)
+    }
+
+    func testBundledHubThatKeepsFailingToStartNeedsAttentionUntilItPairs() async throws {
+        let (supervisor, directory, executable) = bundledHub()
+        defer { supervisor.stop(); try? FileManager.default.removeItem(at: directory) }
+        let connection = HubConnection(account: HubAccount(store: StatusHubStore()), link: StatusHubLink())
+        connection.expectsLocalManagedHub = true
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localHubSupervisor = supervisor
+        var told: [(paired: Bool, reason: String?)] = []
+        supervisor.paired = { [weak supervisor] in told.append(($0 != nil, supervisor?.startFailure)) }
+
+        // There is no executable yet, so the launch itself throws. The app is told all the same:
+        // once by the stop that begins every start, once for the failed launch.
+        start(supervisor)
+        XCTAssertEqual(told.count, 2)
+        XCTAssertNil(supervisor.startFailure)
+        try assertHub(model, "idle", "offline")
+
+        try await eventually { supervisor.startFailure != nil }
+        XCTAssertEqual(supervisor.startFailure, startFailure)
+        XCTAssertEqual(told.count, 4)
+        XCTAssertEqual(told.last?.reason, startFailure)
+        try assertHub(model, "attention", "offline · \(startFailure)", reason: startFailure, note: startFailure)
+
+        let hub = String(repeating: "a", count: 64)
+        try install("""
+            echo '{"hub":"\(hub)","direct_addresses":["127.0.0.1:4242"],"invites":{}}'
+            exec cat > /dev/null
+            """, at: executable)
+        try await eventually { told.last?.paired == true }
+        XCTAssertNil(supervisor.startFailure)
+        try assertHub(model, "idle", "offline")
+    }
+
+    func testOneFailedStartOfTheBundledHubIsNotFlagged() async throws {
+        for script in ["exit 1", "echo not-a-bootstrap-line; exec cat > /dev/null"] {
+            let (supervisor, directory, executable) = bundledHub()
+            defer { supervisor.stop(); try? FileManager.default.removeItem(at: directory) }
+            try install(script, at: executable)
+            var reasons: [String?] = []
+            supervisor.paired = { [weak supervisor] _ in reasons.append(supervisor?.startFailure) }
+            start(supervisor)
+            // The first call is from the stop that begins every start, the second from the exit.
+            try await eventually { reasons.count >= 2 }
+            XCTAssertEqual(reasons, [nil, nil], script)
+        }
+    }
+
+    func testStoppingTheBundledHubClearsItsStartFailureAndARemoteHubNeverShowsIt() async throws {
+        let (supervisor, directory, _) = bundledHub()
+        defer { supervisor.stop(); try? FileManager.default.removeItem(at: directory) }
+        start(supervisor)
+        try await eventually { supervisor.startFailure != nil }
+
+        let store = StatusHubStore()
+        store.saved = try HubPairing.parse("""
+            {"name":"Remote router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        let link = StatusHubLink()
+        let connection = HubConnection(account: HubAccount(store: store), link: link)
+        connection.expectsLocalManagedHub = true
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localHubSupervisor = supervisor
+        defer { connection.stop() }
+        connection.start()
+        XCTAssertFalse(connection.isLocalManaged)
+        try assertHub(model, "idle", "connecting")
+        link.event?(.offline)
+        try assertHub(model, "idle", "offline")
+
+        supervisor.stop()
+        XCTAssertNil(supervisor.startFailure)
     }
 
     func testMCPNodeSaysWhyItIsOff() throws {
