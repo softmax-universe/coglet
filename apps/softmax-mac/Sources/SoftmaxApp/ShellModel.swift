@@ -75,7 +75,8 @@ final class ShellModel: ObservableObject {
     }
     lazy var mcpSettings = MCPSettingsOwner(runtime: runtime)
     let updates = UpdateController()
-    let runtime: RuntimeHost = {
+    let runtime: RuntimeHost
+    private static func makeRuntime() -> RuntimeHost {
         let args = ProcessInfo.processInfo.arguments
         #if SOFTMAX_TEST_HOST
         if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
@@ -83,7 +84,7 @@ final class ShellModel: ObservableObject {
         }
         #endif
         return RuntimeHost()
-    }()
+    }
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
@@ -660,9 +661,11 @@ final class ShellModel: ObservableObject {
     private var updateSubscription: AnyCancellable?
 
     init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing"),
-         testingHubConnection: HubConnection? = nil) {
+         testingHubConnection: HubConnection? = nil, testingRuntime: RuntimeHost? = nil) {
         precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
+        precondition(testing || testingRuntime == nil, "Runtime fixtures require an isolated testing shell")
         self.testing = testing
+        runtime = testingRuntime ?? ShellModel.makeRuntime()
         headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))

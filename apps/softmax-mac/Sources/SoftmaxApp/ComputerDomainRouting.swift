@@ -20,6 +20,33 @@ extension ShellModel {
         guard !testing, !runtime.isTerminating else { return }
         let destination = hubConnection?.conversationDestination ?? .unknown
         guard force || reconciledDestination != destination else { return }
+        applyHubRoute(destination)
+    }
+
+    /// Settings > Restart runtime. A router that takes the conversation needs the local
+    /// runtime stopped, so it is not booted: the computer tools are registered again instead.
+    /// A shell without any router connection restarts it, as before.
+    func restartRuntime() async {
+        guard !runtime.isTerminating else { return }
+        if let destination = hubConnection?.conversationDestination, destination != .local {
+            computerBridge?.refreshCatalog()
+            applyHubRoute(destination)
+        } else {
+            // In line with the route transitions, so a router that connects meanwhile stops it.
+            let previous = runtimeRouteTask
+            runtimeRouteTask = Task { [weak self] in
+                await previous?.value
+                guard let self, self.hubConnection == nil
+                    || self.hubConnection?.conversationDestination == .local else { return }
+                await self.runtime.restart()
+            }
+        }
+        await runtimeRouteTask?.value
+        faceHost.updateFromShell()
+    }
+
+    /// The transition behind `reconcileHubRuntime`, without its guard for testing shells.
+    private func applyHubRoute(_ destination: HubDestination) {
         reconciledDestination = destination
         let previous = runtimeRouteTask
         runtimeRouteTask = Task { [weak self] in

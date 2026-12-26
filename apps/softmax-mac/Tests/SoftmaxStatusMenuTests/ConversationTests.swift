@@ -935,7 +935,7 @@ final class ConversationTests: XCTestCase {
 
 /// Bounded listener; peer reads time out so failures cannot hang XCTest.
 @MainActor
-private final class ComputerTestSocket {
+final class ComputerTestSocket {
     let root: URL
     let listener: Int32
     init() throws {

@@ -71,7 +71,10 @@ within the clock jump, keeps all history and continues
 A new surface ledger is provisioned only by the explicit installer; app startup
 never creates one from missing history. Ledger loss or
 unclean recovery fails closed. **Restart runtime** is the explicit local operator
-reconciliation/reset, then new negotiation and a higher grants epoch. Grants last
+reconciliation/reset, then new negotiation and a higher grants epoch. While a
+bundled or paired router takes the conversation, the local runtime stays stopped:
+Restart runtime then does not boot it, and registers the computer tools again
+instead. Grants last
 24 hours per healthy launch or explicit Restart, with no in-session renewal;
 Restart is required after expiry. A killed/unclean ledger still refuses ordinary
 launch: only explicit local Restart can reconcile it.
