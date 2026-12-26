@@ -75,6 +75,16 @@ const hasMetricCards = views => views.some(d => d && Object.getPrototypeOf(d) ==
   && Array.isArray(d.items) && d.items.some(m => m && typeof m === 'object'));
 
 /**
+ * For a list of several nodes that the cap cut: what the heading counts against, and a line that says how many
+ * entries are not in the panel. Both are counted from the nodes' own lists. One node's list is never cut.
+ */
+function leftOut(nodes, list, kind) {
+  const total = nodes.reduce((sum, n) => sum + n.telemetry[kind].length, 0), kept = list.length;
+  if (nodes.length < 2 || total <= kept) return { of: '', note: [] };
+  return { of: ` of ${total}`, note: [el('div', { class: 'obs-empty obs-left-out' }, `${kept} of ${total} ${kind} kept, ${total - kept} left out`)] };
+}
+
+/**
  * What a node's `stats` say, as [label, text], for a host that shows its numbers in no other way. A field
  * that is missing has no line. Totals and what is so now, as reported: no rates.
  */
@@ -367,7 +377,9 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const older = ofKind.filter(e => e.ageMin > rangeMaxMin).length;
     const all = state.kept.olderFor === state.timeRange;
     const filtered = all ? ofKind : ofKind.filter(e => e.ageMin <= rangeMaxMin);
-    const sec = headed(`Events (${filtered.length})`, [pills]);
+    const cut = leftOut(nodes, telemetry.events, 'events');
+    const sec = headed(`Events (${filtered.length}${cut.of})`, [pills]);
+    sec.append(...cut.note);
     // Says why the range leaves events out. Some are older than any range, so they are shown from here.
     const olderRow = el('div', { class: 'older-events' });
     if (older) olderRow.append(el('span', { class: 'obs-empty' }, `${older} older than ${state.timeRange}`),
@@ -392,8 +404,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
     return sec;
   }
 
-  function renderLogs(telemetry) {
-    const sec = headed('Logs');
+  function renderLogs(telemetry, nodes) {
+    const cut = leftOut(nodes, telemetry.logs, 'logs');
+    const sec = headed(cut.of ? `Logs (${telemetry.logs.length}${cut.of})` : 'Logs');
+    sec.append(...cut.note);
     if (!telemetry.logs.length) { sec.append(el('div', { class: 'obs-empty' }, 'No logs reported.')); return sec; }
     const row = el('div', { class: 'log-filter-row' });
     const inp = el('input', { type: 'search', class: 'log-filter-input', placeholder: 'Filter logs…', value: state.logQuery });
@@ -722,7 +736,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
     if (state.summary.section) body.append(state.summary.section);
-    body.append(renderEvents(telemetry, selNodes), renderLogs(telemetry));
+    body.append(renderEvents(telemetry, selNodes), renderLogs(telemetry, selNodes));
 
     // Connected peers: the address selects only that peer, + adds it into the multi-select
     const peers = peerWires(model, selectedIds);

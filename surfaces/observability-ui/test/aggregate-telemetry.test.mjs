@@ -70,6 +70,29 @@ test('aggregateTelemetry caps logs at 24 and keeps them newest-first', () => {
   assert.equal(small.logs.length, 1);
 });
 
+test('aggregateTelemetry takes from each node in turn where the cap falls among equal times', () => {
+  const many = k => node({
+    events: Array.from({ length: 20 }, (_, i) => ev(0, `n${k}-${i}`)),
+    logs: Array.from({ length: 20 }, (_, i) => lg(0, `n${k}-${i}`)),
+  });
+  const agg = aggregateTelemetry([many(0), many(1)]);
+  const names = (k, n) => Array.from({ length: n }, (_, i) => `n${k}-${i}`);
+  // Half of each cap for each node, listed node by node as before.
+  assert.deepEqual(agg.events.map(e => e.type), [...names(0, 10), ...names(1, 10)]);
+  assert.deepEqual(agg.logs.map(l => l.msg), [...names(0, 12), ...names(1, 12)]);
+});
+
+test('aggregateTelemetry puts newer entries first and leaves the turns of a short list to the others', () => {
+  const of = (name, ages) => node({ events: ages.map((age, i) => ev(age, `${name}${i}`)) });
+  // 2 newer ones, then 18 places for the ties at age 3: `b` has only 4 of them.
+  const agg = aggregateTelemetry([of('a', Array(30).fill(3)), of('b', [3, 3, 3, 3, 1, 1])]);
+  assert.deepEqual(agg.events.map(e => e.type),
+    ['b4', 'b5', ...Array.from({ length: 14 }, (_, i) => `a${i}`), 'b0', 'b1', 'b2', 'b3']);
+  // Older entries get no place from a newer one, whichever node they are from.
+  const newer = aggregateTelemetry([of('a', Array(20).fill(0)), of('b', Array(20).fill(1))]);
+  assert.ok(newer.events.every(e => e.type.startsWith('a')));
+});
+
 test('aggregateTelemetry labels metrics Combined/Max by a case-insensitive latency|p95|p99 key match', () => {
   const keys = ['runs_per_min', 'latency_p95_ms', 'p99_x', 'LATENCY', 'Step_P95', 'tokens_per_min'];
   const mk = () => node({ metrics: keys.map(k => metric(k, { '5m': pts(1) }, `Label ${k}`)) });
