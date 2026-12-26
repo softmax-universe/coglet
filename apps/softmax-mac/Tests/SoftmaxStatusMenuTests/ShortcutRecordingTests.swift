@@ -1,4 +1,5 @@
 import AppKit
+import SoftmaxCore
 import XCTest
 @testable import Softmax
 
