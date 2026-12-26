@@ -181,10 +181,13 @@ PENDING = object()
 
 
 def _reply(request, *, output=None, error=None):
+    # ``abi::llm-reply``, which the generated Python schema does not include.
     payload = {'request_id': request['id']}
-    payload |= ({'status': 'succeeded', 'output': output} if error is None
-                else {'status': 'failed', 'error': error})
-    validate('abi::llm-reply', payload)
+    if error is None:
+        validate('common::profile-map', output)
+        payload |= {'status': 'succeeded', 'output': output}
+    else:
+        payload |= {'status': 'failed', 'error': error}
     return 'llm.reply', payload, request['correlation_id']
 
 
