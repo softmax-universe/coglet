@@ -134,7 +134,7 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 ## Settled interaction & telemetry contract
 
 - **Recursive dotted addressing**: Every node in `root` receives a canonical dot-separated address (`Cogent.Coglet.Coglet...`).
-- **Stream filters**: `Data` (mint/cyan, ON), `Policy` (amber, ON), `Patches` (dark purple `#6d28d9`/`#8b46ff`, ON), and `Exceptions` (vivid red `#ef3b46`/`#ff5964`, **OFF by default**).
+- **Stream filters**: `Data` (mint/cyan, ON), `Policy` (amber, ON), `Patches` (dark purple `#6d28d9`/`#8b46ff`, ON), and `Exceptions` (vivid red `#ef3b46`/`#ff5964`, **OFF by default**). A filter's button shows only while the drawn snapshot has a wire of its stream; a hidden filter keeps its on/off choice.
 - **Click-to-toggle & multi-select flow isolation**: Single-click opens the floating side panel and shows only IN/OUT wires for that node/subtree; clicking the same card again closes the panel. `Shift`/`⌘`/`Ctrl`-click, `Shift`-drag marquee, or `+` peer buttons multi-select `2+` nodes and show only direct wires between them.
 - **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
 - **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data. A control that can change nothing is left out: `Sparklines`/`Graph` without metrics, the time range without metrics or an event more than 5 minutes and at most 24 hours old, and the filters of events or logs when none were reported.

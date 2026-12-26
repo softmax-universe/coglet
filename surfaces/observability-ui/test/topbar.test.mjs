@@ -346,6 +346,84 @@ test('Load/Pure shows only while the drawn snapshot has load, and keeps the choi
   assert.equal(group.style.display, 'none', 'an invalid snapshot leaves no load');
 }));
 
+// A snapshot with one wire of each of `streams`.
+const wired = (...streams) => ({
+  ...snap('running'),
+  edges: streams.map(stream => ({ id: stream, source: 'a', target: 'b', stream })),
+});
+const streamGroupOf = rootEl => all(rootEl, n => n.getAttribute('aria-label') === 'Visible flow streams')[0];
+// The streams whose buttons are on the bar.
+const offered = rootEl => (streamGroupOf(rootEl).style.display === 'none' ? []
+  : streamGroupOf(rootEl).children.filter(b => b.style.display !== 'none').map(b => b.dataset.stream));
+
+test('a stream button shows only while the drawn snapshot has a wire of its stream', withUi(({ ui, rootEl }) => {
+  assert.deepEqual(offered(rootEl), [], 'nothing drawn yet');
+  ui.update(snap('idle'));
+  assert.deepEqual(offered(rootEl), [], 'no wires');
+  ui.update(wired('data', 'policy'));
+  assert.deepEqual(offered(rootEl), ['data', 'policy']);
+  assert.equal(streamGroupOf(rootEl).style.display, '', 'the stylesheet decides again');
+  ui.update(wired('data', 'patches', 'exceptions'));
+  assert.deepEqual(offered(rootEl), ['data', 'patches', 'exceptions']);
+
+  pressLive(rootEl);
+  ui.update(wired('policy'));
+  assert.deepEqual(offered(rootEl), ['data', 'patches', 'exceptions'], 'a held snapshot is not drawn yet');
+  pressLive(rootEl);
+  assert.deepEqual(offered(rootEl), ['policy']);
+
+  ui.update(null);
+  assert.deepEqual(offered(rootEl), [], 'an invalid snapshot leaves no wires');
+}));
+
+test('a hidden stream keeps its choice, saved and drawn', () => {
+  const saved = new Map();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) },
+  });
+  const { ui, rootEl, restore } = mount();
+  try {
+    ui.update(wired('data', 'patches', 'exceptions'));
+    streamBtn(rootEl, 'exceptions').click();
+    streamBtn(rootEl, 'patches').click();
+    const choice = saved.get('coglet-console-streams');
+    ui.update(wired('data'));
+    assert.deepEqual(offered(rootEl), ['data']);
+    assert.equal(saved.get('coglet-console-streams'), choice);
+    streamBtn(rootEl, 'data').click(); // another choice saves the hidden ones as they were
+    assert.deepEqual(JSON.parse(saved.get('coglet-console-streams')),
+      { data: false, policy: true, patches: false, exceptions: true });
+
+    const next = wired('data', 'patches', 'exceptions');
+    ui.update(next);
+    assert.deepEqual(['patches', 'exceptions'].map(k => shown(streamBtn(rootEl, k))), [OFF, ON]);
+    const hidden = stream => wiresOfStream(rootEl, next, stream).map(w => w.classList.contains('wire-hidden'));
+    assert.deepEqual([hidden('patches'), hidden('exceptions')], [[true], [false]]);
+  } finally {
+    ui.destroy();
+    restore();
+    if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage;
+  }
+});
+
+test('the focus of a stream button that goes away stays on the bar', withUi(({ ui, rootEl }) => {
+  let focused = null;
+  rootEl.getRootNode = () => ({ activeElement: focused });
+  for (const b of [streamBtn(rootEl, 'data'), streamBtn(rootEl, 'exceptions'), btnStartingWith(rootEl, 'Find')]) {
+    b.focus = () => { focused = b; };
+  }
+  ui.update(wired('data', 'exceptions'));
+  streamBtn(rootEl, 'exceptions').focus();
+  ui.update(wired('data', 'exceptions'));
+  assert.equal(focused, streamBtn(rootEl, 'exceptions'), 'the button is still there');
+  ui.update(wired('data'));
+  assert.equal(focused, streamBtn(rootEl, 'data'));
+  ui.update(snap('idle'));
+  assert.equal(focused, btnStartingWith(rootEl, 'Find'));
+}));
+
 test('Live button toggles aria-pressed, label and root .paused class', withUi(({ rootEl }) => {
   const live = btnStartingWith(rootEl, '\u25c9 Live');
   assert.ok(live, 'Live button exists');
