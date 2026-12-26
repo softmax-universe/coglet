@@ -432,6 +432,11 @@ export function peerWires(model, selectedIds) {
   return peers;
 }
 
+/** The wires between several selected nodes: those the map shows for such a selection, in the order of the model. */
+export function wiresBetween(model, selectedIds) {
+  return selectedIds.size < 2 ? [] : model.edges.filter(e => edgeMatchesSelection(model, e, selectedIds));
+}
+
 // What the map draws from the model.
 
 const statusDotColor = (s) => ({
