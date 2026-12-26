@@ -868,11 +868,11 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null; undrawn = null; sceneKey = null; crumbsKey = '';
+      model = null; undrawn = null; sceneKey = null;
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();
-      crumbsEl.replaceChildren();
+      emptyBreadcrumbs();
       selPill.hidden = true;
       refs.nodeGroups.clear();
       refs.wireItems = [];
