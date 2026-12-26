@@ -179,6 +179,9 @@ public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
     @Published public private(set) var connectedBrowser: BrowserKind?
     @Published public private(set) var message: String?
+    /// The bridge server could not start, so no extension can connect. Cleared once it starts
+    /// or the last browser is switched off. Why is in `message`, which the Console never shows.
+    @Published public private(set) var serverFailed = false
     /// Bundle ID of each browser as its extension connects, nil as it disconnects.
     var connectedBundleIDChanges: AnyPublisher<String?, Never> {
         $connectedBrowser.dropFirst().map { [trust] in $0.flatMap { trust.entry(for: $0)?.bundleID } }.eraseToAnyPublisher()
@@ -361,6 +364,7 @@ public final class BrowserBridgeService: ObservableObject {
     private func startServerIfNeeded() throws {
         guard permitsConnections else { throw BrowserBridgeError.unavailable("Connections disabled in preview") }
         guard server == nil else { return }
+        defer { setServerFailed(self.server == nil) }
         let token = try BrowserRunDirectory.newToken()
         let store = self.store
         let adapter = self.adapter
@@ -415,8 +419,13 @@ public final class BrowserBridgeService: ObservableObject {
         self.server = server
     }
 
+    private func setServerFailed(_ failed: Bool) {
+        if serverFailed != failed { serverFailed = failed }
+    }
+
     private func stopServerIfIdle() {
         guard enabled.isEmpty else { return }
+        setServerFailed(false)
         revokeRuntimeLeases()
         server?.stop(); server = nil
         current?.close(); current = nil

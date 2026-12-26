@@ -331,17 +331,26 @@ enum ConsoleSnapshotBuilder {
             "description": voiceNotice.map { "\($0) \(faceWhat)" } ?? faceWhat,
         ]
         if let voiceNotice { face["note"] = voiceNotice }
+        let browserWhat = "Authenticated browser extension surface bridge."
+        var browser: [String: Any] = [
+            "id": "surface.browser",
+            "segment": "Browser",
+            "label": "Browser Bridge",
+            "kind": "coglet",
+            "status": model.browserBridgeActive ? "running" : "idle",
+            "subtitle": model.browserBridgeStatusLabel,
+            "description": browserWhat,
+        ]
+        // A fixed text: the service's own message may quote an error, so it stays in Settings.
+        if model.browserBridgeFailed {
+            let reason = "The browser bridge could not start, so no extension can connect."
+            browser["status"] = "attention"
+            browser["note"] = reason
+            browser["description"] = describe(browserWhat, reason: reason)
+        }
         return [
             face,
-            [
-                "id": "surface.browser",
-                "segment": "Browser",
-                "label": "Browser Bridge",
-                "kind": "coglet",
-                "status": model.browserBridgeActive ? "running" : "idle",
-                "subtitle": model.browserBridgeStatusLabel,
-                "description": "Authenticated browser extension surface bridge.",
-            ],
+            browser,
             [
                 "id": "surface.screen",
                 "segment": "Screen",
