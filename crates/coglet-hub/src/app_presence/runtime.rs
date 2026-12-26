@@ -58,6 +58,17 @@ fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
     (usable >= shortest).then(|| usable.min(longest))
 }
 
+/// An exchange of the app's own conversation, as long as the person stays with this face.
+struct Remembered {
+    said: (String, String),
+    /// Where the person was.
+    place: Option<Value>,
+    /// It read what the conversation log hides, such as calendar events.
+    private: bool,
+    /// Its answer can repeat something private, so the cogent on Cogora isn't told.
+    withheld: bool,
+}
+
 /// The app answers a turn's calls one at a time. Once one goes unanswered, any
 /// later call would only queue behind it and use up the turn.
 #[derive(Default)]
@@ -162,10 +173,7 @@ impl Runtime {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
             // after TurnDone see the completed reply, not a delayed JoinSet reap.
-            let history = Arc::new(Mutex::new((
-                0u64,
-                VecDeque::<((String, String), Option<Value>)>::new(),
-            )));
+            let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
             let mut turn_gates =
                 std::collections::BTreeMap::<String, Arc<tokio::sync::Mutex<()>>>::new();
             let mut cancellations =
@@ -251,11 +259,12 @@ impl Runtime {
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
-                                let (prior, places): (Vec<(String, String)>, Vec<Option<Value>>) = {
+                                let (prior, places, withheld, private_before): (cogent::Past, Vec<Option<Value>>, Vec<bool>, bool) = {
                                     let mut h = history.lock().unwrap();
                                     let session = backend.computer_session();
                                     if h.0 != session { h.1.clear(); h.0 = session; }
-                                    h.1.iter().cloned().unzip()
+                                    let (prior, places) = h.1.iter().map(|r| (r.said.clone(), r.place.clone())).unzip();
+                                    (prior, places, h.1.iter().map(|r| r.withheld).collect(), h.1.iter().any(|r| r.private))
                                 };
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
@@ -302,7 +311,7 @@ impl Runtime {
                                         _ => "late",
                                     };
                                     log.set("cogent", json!(state));
-                                    cogent.joined(prior, places)
+                                    cogent.joined(prior, places, &withheld)
                                 } else { (prior, places) };
                                 let result = tokio::select! {
                                     biased;
@@ -328,7 +337,12 @@ impl Runtime {
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
                                 if let Some((text, reply)) = completed {
-                                    if let Some(cogent) = cogent {
+                                    // Cogora can't forget. What the app's own log hides doesn't go there, nor does talk of a
+                                    // password, nor an answer that can still repeat it from the conversation.
+                                    let private = log.read_private() || super::secret_talk::names_secret(&text, &reply);
+                                    let withheld = private || private_before;
+                                    if withheld && cogent.is_some() { log.set("cogent_told", json!(false)); }
+                                    if let Some(cogent) = cogent.filter(|_| !withheld) {
                                         // An app that starts again may use a turn's id again.
                                         let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
                                         cogent.note(id, &text, &reply);
@@ -344,9 +358,9 @@ impl Runtime {
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
                                         let said = (coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply));
-                                        history.1.push_back((said, place));
+                                        history.1.push_back(Remembered { said, place, private, withheld });
                                         // Turning it off also forgets where earlier requests were made.
-                                        if facts::turned_off(&context) { for (_, place) in history.1.iter_mut() { *place = None; } }
+                                        if facts::turned_off(&context) { for r in history.1.iter_mut() { r.place = None; } }
                                     }
                                 }
                                 drop(_turn_guard);
