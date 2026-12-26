@@ -30,10 +30,12 @@ use std::sync::{Arc, Mutex};
 
 mod advertise;
 mod kill;
+mod pending;
 pub use advertise::Advertisement;
 use advertise::advertise;
 use kill::KillInner;
 pub use kill::KillSwitch;
+use pending::Pending;
 
 const MAX_REASON_BYTES: usize = 1024;
 
@@ -43,15 +45,6 @@ enum Phase {
     AwaitReply,
     Active,
     Closed,
-}
-
-struct Pending {
-    wire_id: String,
-    coglet: String,
-    op: String,
-    args: Json,
-    corr: String,
-    deadline: u64,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -576,14 +569,14 @@ impl Surface {
             };
             let ok = status == "succeeded";
             let outcome = if ok {
-                json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "result": {}})
+                json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "result": p.result})
             } else {
                 let e = err.unwrap_or_else(|| ApiError::internal("action failed"));
                 json!({"id": p.wire_id, "correlation_id": p.corr, "status": status, "error": e.to_json()})
             };
             if ok {
                 self.link()
-                    .validate_output(&p.op, &json!({}))
+                    .validate_output(&p.op, &p.result)
                     .map_err(|e| format!("internal: {e}"))?;
             }
             let retain = self.retain_until(p.deadline, now);
@@ -792,6 +785,7 @@ impl Surface {
                 args: args.clone(),
                 corr: corr.into(),
                 deadline,
+                result: json!({}),
             },
         );
         out.push(Self::accept_msg(id, corr, None));
@@ -1072,7 +1066,7 @@ impl Surface {
                         continue;
                     }
                     match result {
-                        Ok(()) => self.finish(now, &id, "succeeded", None, out)?,
+                        Ok(value) => self.succeed(now, &id, value, out)?,
                         Err(e) => {
                             let status = Self::fail_status(&e);
                             self.finish(now, &id, status, Some(e), out)?;

@@ -129,7 +129,7 @@ pub enum SinkItem {
     /// applied (rendered), never "synthesised" or "queued".
     Complete {
         id: String,
-        result: Result<(), ApiError>,
+        result: Result<Json, ApiError>,
     },
     Native {
         observation: Native,
@@ -208,6 +208,11 @@ impl Sink {
     }
 
     pub fn complete(&self, id: &str, result: Result<(), ApiError>) {
+        self.complete_value(id, result.map(|()| Json::Object(Default::default())));
+    }
+    /// Terminal result carrying the operation's output, for operations the
+    /// backend declares in [`Backend::returns_result`].
+    pub fn complete_value(&self, id: &str, result: Result<Json, ApiError>) {
         self.push(SinkItem::Complete {
             id: id.to_owned(),
             result,
@@ -243,6 +248,11 @@ pub trait Backend: Send + Sync {
     /// regardless (see `catalog::UNQUALIFIED`).
     fn operations(&self) -> BTreeSet<String> {
         BTreeSet::new()
+    }
+    /// True when this extension action completes with a non-empty result through
+    /// [`Sink::complete_value`]. Otherwise such an operation is withheld.
+    fn returns_result(&self, _op: &str) -> bool {
+        false
     }
     /// Snapshot for `speech.config` (installed by trusted operator policy).
     fn speech_config(&self) -> Option<Json> {

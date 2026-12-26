@@ -40,8 +40,9 @@ pub(super) fn advertise(
                     .push((name.clone(), "extension needs exactly one bound coglet"));
                 continue;
             }
-            // `Sink::complete` carries no result, so the outcome result is `{}`.
+            // Without a declared result the outcome result is `{}`.
             if direction == Direction::Action
+                && !backend.returns_result(name)
                 && extension.check(name, wire, true, &json!({})).is_err()
             {
                 adv.withheld
