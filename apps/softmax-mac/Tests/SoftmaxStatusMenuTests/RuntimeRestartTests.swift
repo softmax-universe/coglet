@@ -118,7 +118,7 @@ final class RuntimeRestartTests: XCTestCase {
                                        link: RestartLink(conversationSupported: false))
         connection.setLocalManagedPairing(try pairing())
         connection.start()
-        defer { connection.stop() }
+        defer { connection.stop(); try? FileManager.default.removeItem(at: directory) }
         let runtime = RuntimeHost(directory: directory)
         let model = ShellModel(testing: true, testingHubConnection: connection, testingRuntime: runtime)
         XCTAssertEqual(connection.conversationDestination, .local)
