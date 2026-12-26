@@ -463,7 +463,7 @@ export function marqueeHits(model, { x0, y0, x1, y1 }, t1, t2) {
   const hits = [];
   for (const n of model.nodes.values()) {
     if (n.depth === 0) continue;
-    if (n.depth >= 4 && t2 <= 0.05) continue;
+    if (t2 <= 0.05 && model.nodes.get(n.parentId)?._lod2Container) continue; // a part of a compact card
     if (n.depth >= 2 && n.kind !== 'external' && n.kind !== 'substrate' && t1 <= 0.05) continue;
     if (n.x <= x1 && n.x + n.w >= x0 && n.y <= y1 && n.y + n.h >= y0) hits.push(n.id);
   }
