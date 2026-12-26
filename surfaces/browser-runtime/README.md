@@ -153,9 +153,13 @@ Everywhere else the element is hidden and its coglet is stopped.
 - **Its voice** comes from Cogora, if the user's own Cogent is bound to a chat adapter
   registered with `--speaks`. Then the bubble shows the answer while the model writes it, and
   each sentence is said as soon as it is there (`web/js/babybear/aloud.js`). What the coglet
-  renders at the end is what counts, and only then the page's actions happen. Without that, or
-  for two minutes once it failed, the browser reads the whole answer with a system voice.
-  Neither is the app's voice, which OpenRouter does not have.
+  renders at the end is what counts, and only then the page's actions happen. It is not the
+  app's voice, which OpenRouter does not have. The browser's own voice is never used.
+- **Without its voice**, or for two minutes once it failed, the bear's mouth is zipped, a line
+  says that voice is not available and that one can type, and the answers show as text. If the
+  voice fails in the middle of an answer, the sound stops. The zip goes once Cogora says again
+  that it speaks, which the page asks when somebody uses it. Somebody who turned the sound off
+  sees no zip.
 - **If the connection breaks** while an answer is awaited, the next one asks the question
   again. A question without any answer for a minute ends with a line that says so. The page
   looks whether Cogora still knows it when somebody asks something or comes back to the tab,
@@ -170,11 +174,10 @@ Everywhere else the element is hidden and its coglet is stopped.
   it tells Cogora every ten minutes, without any sound, so that a connection is ready. Where the microphone is
   already allowed it opens a tenth of a second after Option goes down, or a quarter while
   Babybear listens or answers. The first quarter stays in the page, in case it was a slip.
-- **Without that**, or for two minutes once it failed, speech is recognized on this computer if the browser can
-  do that, which takes longer. If not, or once that failed or was silent twice in a row, the browser sends the sound to its maker's
-  service, Chrome to Google's. With the attribute `on-device` the sound never
-  leaves the computer, neither to Cogora nor to the browser's maker, and there is no
-  microphone where the browser cannot do without.
+- **Without that**, or for two minutes once it failed, there is no microphone button, and the
+  line says that voice input is not available. The browser's own speech recognition is never
+  used, neither on the computer nor off it. With the attribute `on-device` the sound never leaves
+  the computer, so such a bear does not listen.
 - **The face** is the app's 3D bear, drawn with WebGL (`web/js/babybear/clay.js`), or
   its flat bear in a browser without a graphics processor. `build.sh` copies the
   expressions from `apps/softmax-mac`. The app's props and scenes are not here.
@@ -245,10 +248,9 @@ It puts a frame with `web/connect.html` in the corner.
   bear shows.
 
 `home.html` on the public host is Softmax's home page with the same script. There holding
-Option works wherever the keyboard is, the bear cannot be hidden, and speech goes to the
-browser's maker if the browser cannot recognize it on the computer. On other sites it never
-does, and neither if one of them has that page in a frame. If the visitor's Cogent has an
-adapter that hears, speech goes there instead, on this host only.
+Option works wherever the keyboard is, the bear cannot be hidden, and it listens if the
+visitor's Cogent has an adapter that hears. On other sites it never listens, and neither if
+one of them has that page in a frame.
 
 Who is known depends on the browser. If it lets framed sites have cookies, somebody who
 connected once is known on every site. If it keeps them apart for each site, as Safari
@@ -365,8 +367,8 @@ hearing it, from a made-up microphone to a stand-in for the transcription.
 `node dev/speak.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests answers with Cogora's
 voice, and questions while the connection breaks. A word of a test's name runs only that one.
 
-`node --test dev/face.test.mjs` tests the bear's face after a failed answer, without a browser or
-Cogora, and is the only one of these `dev` tests that CI runs.
+`node --test dev/face.test.mjs` tests the bear's face after a failed answer and without Cogora's
+voice, without a browser or Cogora, and is the only one of these `dev` tests that CI runs.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 

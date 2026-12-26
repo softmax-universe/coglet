@@ -43,9 +43,10 @@ export async function offer() {
   due = performance.now() + ASK_AGAIN;
   const answer = await fetch(SPEAK, { credentials: "include" }).catch(() => {});
   if (resting) return; // It failed meanwhile, and that counts more.
-  if (!answer || answer.status >= 500) due = performance.now() + REST;
-  else offered = answer.status === 204 && "AudioContext" in globalThis;
-  found(offered);
+  if (!answer || answer.status >= 500) {
+    due = performance.now() + REST;
+    found(can === true); // Nothing is known, so it does not count as back.
+  } else found(offered = answer.status === 204 && "AudioContext" in globalThis);
 }
 export function speaks() {
   if (performance.now() >= due) {

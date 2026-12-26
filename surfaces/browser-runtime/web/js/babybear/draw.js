@@ -57,7 +57,7 @@ export function draw(g, pose) {
   // A zipped mouth stays shut and flat under the zip, and nothing goes into it.
   if (p.zip) {
     Object.assign(p, { mouth: "shape", mo: 0, mc: 0.05, wide: 0.7, mw: 17, tongue: 0 });
-    p.fx = p.fx.filter((name) => name !== "tongueout" && name !== "popsicle");
+    p.fx = p.fx.filter((name) => !["tongueout", "popsicle", "book"].includes(name));
   }
   // A feature slides toward the side that the head turns to, and the far side gets narrower.
   p.across = (x) => x + p.yaw * 34 + (x * p.yaw > 0 ? -abs(x) * abs(p.yaw) * 0.25 : 0);
@@ -70,8 +70,8 @@ export function draw(g, pose) {
     g.rotate(p.rot * PI / 180);
     g.scale(p.sx * (1 - 0.6 * p.sq), p.sy * (1 + p.sq));
     if (!solid) plush(g, p);
-    if (p.zip) scoped(g, () => zip(g, p));
     for (const name of p.fx) if (WORN[name]) scoped(g, () => { g.scale(0.9, 0.9); WORN[name](g, p); });
+    if (p.zip) scoped(g, () => zip(g, p));
     if (p.paw > 0.01 && !solid) scoped(g, () => paw(g, p));
   });
   for (const name of p.fx) if (AROUND[name]) scoped(g, () => AROUND[name](g, p));
