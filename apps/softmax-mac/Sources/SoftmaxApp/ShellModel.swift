@@ -161,25 +161,7 @@ final class ShellModel: ObservableObject {
                 } else { self.receiveHubTurnEvent(event) }
             }
             connection.replyModeChanged(audio: replies.modes.speaks)
-            connection.changed = { [weak self, weak connection] in
-                self?.objectWillChange.send()
-                self?.faceHost.updateFromShell()
-                self?.reconcileHubRuntime(force: true)
-                self?.startLocalHubIfReady()
-                if connection?.state != .connected {
-                    self?.clearHubPresenceState()
-                    self?.hubWasConnected = false
-                    self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
-                    self?.realtimeVoice?.syncConversationMode()
-                } else {
-                    self?.realtimeVoice?.syncConversationMode()
-                    if self?.hubWasConnected == false {
-                        // Transition only: cloud voice prewarm needs the hub's token broker.
-                        self?.hubWasConnected = true
-                        self?.realtimeVoice?.hubConnected()
-                    }
-                }
-            }
+            connection.changed = { [weak self, weak connection] in self?.hubConnectionChanged(connection) }
             let environment = ProcessInfo.processInfo.environment
             var manageLocal = true
             #if DEBUG
@@ -217,6 +199,27 @@ final class ShellModel: ObservableObject {
         foregroundObserver.start()
         reconcileScreenContext()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
+    }
+    func hubConnectionChanged(_ connection: HubConnection?) {
+        // The router retries by itself, so a failed Reconnect router is over once it connects.
+        if connection?.state == .connected, message == Self.routerReconnectionFailure { message = nil }
+        objectWillChange.send()
+        faceHost.updateFromShell()
+        reconcileHubRuntime(force: true)
+        startLocalHubIfReady()
+        if connection?.state != .connected {
+            clearHubPresenceState()
+            hubWasConnected = false
+            cancelHubConversation(); realtimeVoice?.hubDisconnected()
+            realtimeVoice?.syncConversationMode()
+        } else {
+            realtimeVoice?.syncConversationMode()
+            if !hubWasConnected {
+                // Transition only: cloud voice prewarm needs the hub's token broker.
+                hubWasConnected = true
+                realtimeVoice?.hubConnected()
+            }
+        }
     }
     #if SOFTMAX_TEST_HOST
     /// Isolated wire-proof seam only: the sole non-production writer of
@@ -357,6 +360,7 @@ final class ShellModel: ObservableObject {
     /// Failure of the most recent voice turn; cleared when the next turn starts.
     @Published private(set) var voiceTurn = VoiceTurnAttention()
     var attentionMessage: String? { message ?? voiceTurn.failure }
+    static let routerReconnectionFailure = "Could not complete router reconnection."
     func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
     /// Said above Babybear too: a turn that fails in silence looks like one that was never heard.
     func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure); replies.presenter.notice(failure) }
