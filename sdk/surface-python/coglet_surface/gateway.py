@@ -8,6 +8,7 @@ Build the program with
 ``cargo build --release -p coglet-llm --bin coglet-llm-gateway``.
 """
 from collections.abc import Callable, Mapping
+import contextlib
 import json
 import os
 import subprocess
