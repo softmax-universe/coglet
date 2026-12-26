@@ -9,7 +9,7 @@
 ## Verification and CI
 
 Run the [affected suites locally](../../AGENTS.md#local-verification) before pushing.
-Required CI runs no console Playwright script: `test_browser.py`, `test_host_hooks.py` and `test_live_gate.py` in `surfaces/observability-ui/test/` run on main after each merge; for a layout or focus change, run `gh workflow run console-browser.yml --ref <branch>` and link the result.
+Required CI runs no console Playwright script: `test_browser.py`, `test_host_hooks.py` and `test_live_gate.py` in `surfaces/observability-ui/test/` run on main after each merge that changes `surfaces/observability-ui/`; for a layout or focus change, run `gh workflow run console-browser.yml --ref <branch>` and link the result.
 The docs job covers the console UI and Python tests. Rust source edits under `crates/`
 skip the Python SDK, simulator and AIDE tests. Mixed diffs still select each affected suite.
 
