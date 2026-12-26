@@ -457,8 +457,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     Math.max(160, vp.height - pad * 2) / Math.max(1, h),
   );
 
-  /** The pixels on the right that the open details lie over. */
-  const covered = () => (selectedIds.size ? panelWidth() : 0);
+  /** The pixels on the right to keep free for the open details: none if they leave too little room for the whole
+   * picture, as in a narrow window, where keeping them free would push it out on the left. */
+  const covered = () => (selectedIds.size && vp.width - panelWidth() >= 200 + WHOLE_PAD * 2 ? panelWidth() : 0);
 
   /** How far out wheel, pinch and keys go: to what Fit shows, if that is below MIN_Z. A camera that is further out
    * than that, after the window or the map changed, stays where it is rather than jumping in. */
