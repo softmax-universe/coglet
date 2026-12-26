@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDemoSnapshot } from '../demo-fixture.mjs';
+import { normalizeSnapshot } from '../model.mjs';
 
 // ---------------------------------------------------------------------------
 // Minimal DOM stub: just enough surface for index/canvas/panel/table.mjs to
@@ -536,6 +537,75 @@ test('a connected peer opens alone on the map and in the table; + still adds it'
     assert.equal(grid.getAttribute('aria-activedescendant'), row.id || row.getAttribute('id'), 'the row is revealed');
     button('add', 'alpha.rcv').click();
     assert.deepEqual(seen.at(-1), ['alpha.run', 'alpha.rcv'], '+ adds in the table too');
+  } finally {
+    if (motion) Object.defineProperty(globalThis, 'matchMedia', motion); else delete globalThis.matchMedia;
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('a jump from Find, a peer or \'Failed inside\' keeps the surroundings in view; Zoom Inside goes closer', () => {
+  const env = mount();
+  const motion = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  // With reduced motion the camera is there at once.
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const { ui, rootEl } = env;
+    const PLAIN = 'alpha.run', PART = 'alpha.wd'; // PART is inside a compact card
+    const snapshot = createDemoSnapshot();
+    const fail = (node) => {
+      if (node.id === PLAIN || node.id === PART) node.status = 'error';
+      node.children?.forEach(fail);
+    };
+    fail(snapshot.root);
+    snapshot.edges.push({ id: 'to-part', source: 'alpha.rcv', target: PART, stream: 'data' });
+    ui.update(snapshot);
+    const { nodes } = normalizeSnapshot(snapshot);
+
+    const panel = () => rootEl.querySelector('.obs-panel');
+    const card = id => rootEl.querySelectorAll('.node-box').find(c => c.dataset.nodeId === id);
+    const zoom = () => Number(rootEl.querySelectorAll('g')
+      .map(g => g.getAttribute('transform')).find(t => t?.includes('scale(')).match(/scale\((.+)\)/)[1]);
+    const drawn = (id) => {
+      for (let n = card(id); n; n = n.parentNode) if (n.style?.display === 'none') return false;
+      return true;
+    };
+    const jumps = {
+      Find(id) {
+        rootEl.querySelector('.obs-find').click();
+        const input = rootEl.querySelector('.obs-search-input');
+        const { address } = nodes.get(id);
+        input.value = address;
+        input.dispatchEvent(new StubEvent('input'));
+        rootEl.querySelector('.obs-search').querySelectorAll('button')
+          .find(b => b.children[1].textContent === address).click();
+      },
+      'a connected peer'(id) {
+        ui.select('alpha.rcv');
+        panel().querySelectorAll('button').find(b => b.getAttribute('data-open-peer') === id).click();
+      },
+      'Failed inside'(id) {
+        ui.select('alpha');
+        panel().querySelector(`[data-focus="failed:${id}"]`).click();
+      },
+    };
+    for (const [name, jump] of Object.entries(jumps)) {
+      for (const [id, most] of [[PLAIN, 1.5], [PART, 2.25]]) {
+        ui.fit(false);
+        jump(id);
+        assert.equal(card(id).classList.contains('is-selected'), true, `${name} selects ${id}`);
+        assert.equal(zoom(), most, `${name} to ${id}`);
+        assert.equal(drawn(id), true, `${name} draws ${id}`);
+      }
+    }
+
+    // A large group is still fitted whole, further out than the maximum.
+    jumps.Find('alpha');
+    assert.ok(zoom() < 1.5, `${zoom()}`);
+
+    ui.select(PLAIN);
+    panel().querySelectorAll('button').find(b => b.textContent.startsWith('Zoom Inside')).click();
+    assert.ok(zoom() > 1.5, `Zoom Inside: ${zoom()}`);
   } finally {
     if (motion) Object.defineProperty(globalThis, 'matchMedia', motion); else delete globalThis.matchMedia;
     env.ui.destroy();

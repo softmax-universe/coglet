@@ -144,12 +144,19 @@ export function createObservabilityUI(container, options = {}) {
     if (!took) findBtn.focus({ preventScroll: true });
   }
 
+  /** Selects a node on the map and moves the camera to it, no closer than it takes to see it among its surroundings. */
+  function jumpTo(id) {
+    // What is inside a compact container is drawn from 225% on.
+    const parentId = currentModel?.nodes.get(id)?.parentId;
+    canvas.focusAndSelect(id, currentModel?.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
+  }
+
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
     onZoomToNode: (id) => { showTable(false); canvas.zoomToNode(id); },
     onSelectSingle: (id) => canvas.selectSingle(id),
     onToggleMulti: (id) => canvas.toggleMulti(id),
-    onFocusAndSelect: (id) => (showsTable ? showInTable(id) : canvas.focusAndSelect(id)),
+    onFocusAndSelect: (id) => (showsTable ? showInTable(id) : jumpTo(id)),
   }, options);
 
   const canvas = createCanvas(rootEl, instId, {
@@ -341,10 +348,7 @@ export function createObservabilityUI(container, options = {}) {
     /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;
-      if (showsTable) { showInTable(id); return true; }
-      // What is inside a compact container is drawn from 225% on.
-      const { parentId } = currentModel.nodes.get(id);
-      canvas.focusAndSelect(id, currentModel.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
+      if (showsTable) showInTable(id); else jumpTo(id);
       return true;
     },
     destroy() {
