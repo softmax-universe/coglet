@@ -298,6 +298,17 @@ test('filters by words, state and activity', () => {
   assert.deepEqual(ids(rows, view({ activeOnly: true })), ['x', 'z'], 'what reports no numbers and runs is not called idle');
 });
 
+test("'Active only' keeps the rows to check, and leaves out paused, idle and stopped ones", () => {
+  const quiet = (id, status) => coglet(id, null, { status });
+  const { rows } = polled([
+    folder('cloud', [quiet('a', 'idle')], { status: 'attention', subtitle: 'Sign in' }),
+    quiet('host', 'attention'), quiet('held', 'paused'), quiet('off', 'stopped'), quiet('sleepy', 'idle'),
+  ]);
+  const active = tree => ids(rows, view({ activeOnly: true, tree, sort: 'name', down: false }));
+  assert.deepEqual(active(false), ['cloud', 'host']);
+  assert.deepEqual(active(true), ['root', 'cloud', 'host'], 'in the tree with what they are in');
+});
+
 test('rows that are held stay in place, and new ones come after them', () => {
   const { rows } = polled(FLEET);
   assert.deepEqual(ids(rows, view({ sort: 'time', held: new Map([['y', 0], ['x', 1], ['z', 2]]) })), ['y', 'x', 'z', 'boss', 'w']);

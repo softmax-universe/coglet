@@ -110,7 +110,7 @@ A selection of several nodes lists them for each node under its address, and add
 Click a heading to sort, a count above the table to see only those rows, and a row for its panel. STATE sorts by
 severity: ERROR and FAULT, then check, `?`, paused, run and ok, idle, stop. Keys:
 arrows or `j` `k`, `PgUp` `PgDn` `Home` `End` move, `Enter` opens, `<` `>` change the sort column, `r` reverses it,
-`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` hides idle rows and `/` finds. Only the rows in view are in the page, so thousands are fine.
+`←` `→` fold and open a branch, `*` opens all of it, `t` swaps tree and list, `w` takes the next time window, `c` opens the choice of columns, `i` is Active only, which hides idle rows but never one that fails or says check, and `/` finds. Only the rows in view are in the page, so thousands are fine.
 
 A same-scope `update()` keeps the panel's scroll position and the log filter being typed.
 
