@@ -49,10 +49,11 @@ const modelOf = edges => normalizeSnapshot({ scope: 's', edges,
   root: { id: 'r', label: 'r', children: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id })) } });
 
 function shown(edges, ...selected) {
+  const build = typeof selected[0] === 'function' ? selected.shift() : modelOf;
   const root = new StubNode('div');
   root.id = 'root';
   const panel = createPanel(root, { onClearSelection() {}, onZoomToNode() {} });
-  const render = next => panel.render(modelOf(next), new Set(selected));
+  const render = next => panel.render(build(next), new Set(selected));
   render(edges);
   // Each row: the address, then its lines.
   const rows = () => root.querySelectorAll('.peer-row').map(row =>
