@@ -440,7 +440,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (folded) {
       showsWhole = false;
       // The zoom that select() goes to, but never one that leaves the card undrawn.
-      fitBox(n.x, n.y, n.w, n.h, 48, false, true, compact ? 2.25 : 1.5);
+      fitBox(n.x, n.y, n.w, n.h, 48, false, panelWidth(), compact ? 2.25 : 1.5);
       const z = compact ? 2.25 : 0.62;
       if (cam.z < z) { cam = { x: 12 - n.x * z, y: 48 - n.y * z, z }; applyCamera(); }
       return;
@@ -457,13 +457,16 @@ export function createCanvas(rootEl, instId, callbacks) {
     Math.max(160, vp.height - pad * 2) / Math.max(1, h),
   );
 
+  /** The pixels on the right to keep free for the open details: none if they leave too little room for the whole
+   * picture, as in a narrow window, where keeping them free would push it out on the left. */
+  const covered = () => (selectedIds.size && vp.width - panelWidth() >= 200 + WHOLE_PAD * 2 ? panelWidth() : 0);
+
   /** How far out wheel, pinch and keys go: to what Fit shows, if that is below MIN_Z. A camera that is further out
    * than that, after the window or the map changed, stays where it is rather than jumping in. */
-  const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD));
+  const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD, covered()));
 
-  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5, minZ = MIN_Z) {
+  function fitBox(x, y, w, h, pad = 36, animate = false, side = 0, maxZ = 4.5, minZ = MIN_Z) {
     stopAnimation();
-    const side = reservePanel ? panelWidth() : 0;
     const z = clamp(zoomFor(w, h, pad, side), minZ, maxZ);
     const target = {
       x: (vp.width - side - w * z) / 2 - x * z,
@@ -484,12 +487,12 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitWholePicture(animate = false) {
-    if (model) { fitBox(0, 0, model.worldW, model.worldH, WHOLE_PAD, animate, false, 4.5, 0); showsWhole = true; }
+    if (model) { fitBox(0, 0, model.worldW, model.worldH, WHOLE_PAD, animate, covered(), 4.5, 0); showsWhole = true; }
   }
 
   function zoomToNode(id, maxZ) {
     const n = model?.nodes.get(id);
-    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size > 0, maxZ); }
+    if (n) { revealOwed = false; showsWhole = false; fitBox(n.x, n.y, n.w, n.h, 48, true, selectedIds.size ? panelWidth() : 0, maxZ); }
   }
 
   /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */

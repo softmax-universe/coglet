@@ -443,6 +443,61 @@ test('animated fitWholePicture tweens via rAF to the same target as the instant 
   assert.ok(Math.abs(end.z - target.z) < 1e-9 && Math.abs(end.x - target.x) < 1e-9 && Math.abs(end.y - target.y) < 1e-9);
 }));
 
+/** How far left and right the cards reach on the screen. */
+function cardSpan(canvas, model) {
+  const { x, z } = canvas.getCamera(), nodes = [...model.nodes.values()];
+  return [Math.min(...nodes.map(n => x + n.x * z)), Math.max(...nodes.map(n => x + (n.x + n.w) * z))];
+}
+
+test('with a card selected, Fit puts every card left of the details panel', withCanvas(({ canvas, env }) => {
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const whole = canvas.getCamera(), panelLeft = 1200 - 420;
+  assert.ok(cardSpan(canvas, model)[1] > panelLeft, 'the full width reaches under the panel');
+
+  canvas.selectSingle('beta');
+  assert.deepEqual(canvas.getCamera(), whole, 'selecting does not move the camera');
+  for (const animate of [false, true]) {
+    canvas.fitWholePicture(animate);
+    env.advance(1000);
+    env.flushRaf();
+    const [left, right] = cardSpan(canvas, model);
+    assert.ok(left >= 0 && right <= panelLeft, `${left} to ${right}`);
+  }
+  const fitted = canvas.getCamera();
+  canvas.clearSelection();
+  assert.deepEqual(canvas.getCamera(), fitted, 'deselecting does not move the camera');
+  canvas.fitWholePicture();
+  assert.deepEqual(canvas.getCamera(), whole, 'without a selection Fit uses the full width');
+}));
+
+test('an overview refit on resize keeps the panel free, also with several cards selected', async () => {
+  const { env, canvas, viewport } = setup({ overview: true });
+  try {
+    const model = freshModel();
+    canvas.setModel(model, true);
+    canvas.toggleMulti('alpha');
+    canvas.toggleMulti('beta');
+    viewport.rect = { left: 0, top: 0, width: 1000, height: 800 };
+    env.roInstances[0].cb();
+    const [left, right] = cardSpan(canvas, model);
+    assert.ok(left >= 0 && right <= 1000 - 420, `${left} to ${right}`);
+  } finally { env.restore(); }
+});
+
+test('with a card selected, keys zoom out as far as Fit on a large map', withCanvas(({ canvas, env }) => {
+  const huge = freshModel(); huge.worldW = 1e5; huge.worldH = 1e4;
+  canvas.setModel(huge, true);
+  canvas.selectSingle('beta');
+  canvas.fitWholePicture();
+  const { z } = canvas.getCamera();
+  assert.equal(z, (1200 - 420 - 64) / 1e5);
+  canvas.zoomBy(4);
+  canvas.zoomBy(1e-3);
+  env.flushRaf();
+  assert.equal(canvas.getCamera().z, z);
+}));
+
 // ---------------------------------------------------------------------------
 // Drag to move + reset layout
 // ---------------------------------------------------------------------------
