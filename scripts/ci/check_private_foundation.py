@@ -98,8 +98,22 @@ REQUIRED = {
 def inventory(output, required):
     names = re.findall(r"^(.+): test$", output, re.MULTILINE)
     if not names or len(names) != len(set(names)) or not required <= set(names):
-        raise ValueError("missing, duplicate or zero foundation inventory")
+        duplicate = sorted({name for name in names if names.count(name) > 1})
+        raise ValueError("missing, duplicate or zero foundation inventory"
+                         f" (listed {len(names)}; missing {sorted(required - set(names))}; duplicate {duplicate})")
     return set(names)
+
+
+def offenders(output, names):
+    """Name the tests behind a refused run; for the message only, never for the verdict."""
+    outcomes = re.findall(r"^test (\S+) \.\.\. (.*)$", output, re.MULTILINE)
+    seen = [name for name, _ in outcomes]
+    found = [f"{name}: {status}" for name, status in outcomes if status != "ok"]
+    found += [f"{name}: no result" for name in sorted(names - set(seen))]
+    found += [f"{name}: not expected" for name in sorted(set(seen) - names)]
+    found += [f"{name}: ran twice" for name in sorted({n for n in seen if seen.count(n) > 1})]
+    found += re.findall(r"^test result: .*$", output, re.MULTILINE)
+    return "".join("\n" + line for line in found)
 
 
 def validate_run(output, names, filtered=0):
@@ -111,7 +125,8 @@ def validate_run(output, names, filtered=0):
     if (len(outcomes) != len(names) or {n for n, _ in outcomes} != names
             or any(status != "ok" for _, status in outcomes)
             or summaries != [(str(len(names)), "0", "0", "0", str(filtered))]):
-        raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
+        raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed"
+                         + offenders(output, names))
 
 
 def progress(message):
@@ -177,6 +192,9 @@ def run_logged(label, args, *, cwd, env, evidence,
         if child.returncode:
             raise subprocess.CalledProcessError(child.returncode, args)
         return stdout_path.read_bytes().decode("utf-8")
+    except BaseException as error:
+        error.step = label  # Lets the failure report find this command's logs.
+        raise
     finally:
         signal.signal(signal.SIGTERM, previous)
 
@@ -241,7 +259,8 @@ def main():
                  "--", "--exact"])
     if (re.findall(r"^test (\S+) \.\.\. (\S+)$", native, re.MULTILINE) != [(native_name, "ok")]
             or not re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", native, re.MULTILINE)):
-        raise ValueError("private store native database proof missing, skipped or failed")
+        raise ValueError("private store native database proof missing, skipped or failed"
+                         + offenders(native, {native_name}))
     receiver_names = {
         "database_receiver::authenticated_database_manage_step_applied_receipt_retry_and_reopen",
         "database_receiver::authenticated_database_manage_step_absent_ticket",
@@ -259,13 +278,60 @@ def main():
     if (len(outcomes) != len(receiver_names) or {name for name, _ in outcomes} != receiver_names
             or any(status != "ok" for _, status in outcomes)
             or not re.search(rf"^test result: ok\. {len(receiver_names)} passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", receiver, re.MULTILINE)):
-        raise ValueError("authenticated database receiver proof missing, skipped or failed")
+        raise ValueError("authenticated database receiver proof missing, skipped or failed"
+                         + offenders(receiver, receiver_names))
     # Same declarative, language-neutral observation traces on the actual
     # encrypted receiver and independent finite mock. No filters or skip path.
     run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
                        "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
     run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
     write_manifest(run, evidence, counts, deadline)
+
+
+def excerpt(text, limit):
+    """Keep both ends: the message starts a panic and ends a traceback."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit // 2] + "\n[...]\n" + text[-limit // 2:]
+
+
+def read_tail(path, limit=1 << 20):
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - limit))
+            return stream.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def failure_report(error, evidence):
+    """Failed test names first, then why; progress() bounds the whole report."""
+    lines = [f"foundation failed: {type(error).__name__}; see raw evidence"]
+    step = getattr(error, "step", None)
+    if step is None:
+        lines.append(excerpt(str(error), 3000))
+        return "\n".join(lines)
+    stdout = read_tail(evidence / f"{step}.log")
+    stderr = read_tail(evidence / f"{step}.stderr.log")
+    lines.append(excerpt(f"step {step}: {error}", 600))
+    lines += [f"FAILED {name}" for name in re.findall(r"^test (.+?) \.\.\. FAILED$", stdout, re.MULTILINE)]
+    finished = set(re.findall(r"^test (\S+) \.\.\. \S", stdout, re.MULTILINE))
+    started = re.findall(r"^test (\S+) (?:has been running for over \d+ seconds|\.\.\. )$",
+                         stdout, re.MULTILINE)
+    lines += [f"DID NOT FINISH {name}" for name in dict.fromkeys(started) if name not in finished]
+    lines += re.findall(r"^wire case failed: .*$", stderr, re.MULTILINE)
+    blocks = re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- |^failures:$|\Z)",
+                        stdout, re.MULTILINE | re.DOTALL)
+    for name, block in blocks:
+        panic = block.find("thread '")
+        lines.append(f"---- {name} ----\n{excerpt(block[max(panic, 0):], 1000)}")
+    if not blocks:
+        # No libtest report: build, lint, crash, timeout or the wire script.
+        cause = re.search(r"^(?:error(?:\[\w+\])?:|Traceback |thread '.*(?:panicked|overflowed))",
+                          stderr, re.MULTILINE)
+        lines.append(excerpt(stderr[cause.start() if cause else 0:] or stdout, 2000))
+    return "\n".join(lines)
 
 
 def cli():
@@ -280,7 +346,11 @@ def cli():
             (evidence / "checker.failure.log").write_text(traceback.format_exc())
         except OSError:
             pass  # Storage failure still exits nonzero, never qualifies success.
-        progress(f"foundation failed: {type(error).__name__}; see raw evidence")
+        try:
+            report = failure_report(error, evidence)
+        except Exception:  # Reporting must never change the exit status.
+            report = f"foundation failed: {type(error).__name__}; see raw evidence"
+        progress(report)
         return 130 if isinstance(error, KeyboardInterrupt) else 1
     return 0
 
