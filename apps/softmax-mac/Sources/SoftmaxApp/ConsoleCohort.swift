@@ -87,7 +87,8 @@ struct ConsoleCohort: Equatable, Sendable {
 
     /// Whether this Mac was read since the Console opened.
     var macRead = false
-    /// Nil until it is read, and while the hub on this Mac does not answer.
+    /// Nil until it is read, and while the hub on this Mac does not answer. One missed answer
+    /// leaves the last one here (`ConsoleCohortReader`).
     var hub: Hub?
     var programs: [Program] = []
     var cloud: Cloud = .loading

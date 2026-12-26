@@ -24,13 +24,16 @@ final class ConsoleCohortReader {
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
     private let toolPath: String?
+    private let askHub: @Sendable (URL) -> ConsoleCohort.Hub?
     private let signInIsMissing: @Sendable () async -> Bool
     private let listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
 
-    /// Tests pass a stand-in for `cloudflared` and answer for Cogora.
+    /// Tests pass a stand-in for `cloudflared` and answer for Cogora and the hub.
     init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil,
-         listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil) {
+         listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil,
+         askHub: (@Sendable (URL) -> ConsoleCohort.Hub?)? = nil) {
         self.toolPath = toolPath
+        self.askHub = askHub ?? { ConsoleCohortReader.readHub(root: $0) }
         self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
         self.listCoglets = listCoglets ?? { try await ConsoleCohortReader.coglets($0) }
     }
@@ -40,14 +43,21 @@ final class ConsoleCohortReader {
                isWatched: @escaping @MainActor () -> Bool) {
         guard local == nil else { return }
         self.isWatched = isWatched
+        let askHub = self.askHub
         local = Task { [weak self] in
             var tally = ConsoleCohort.Tally()
+            // The reads in a row that the hub did not answer.
+            var missed = 0
             while !Task.isCancelled {
                 if isWatched() {
                     let root = hubRoot()
                     let own = Bundle.main.bundlePath + "/"
                     let before = tally
-                    let hub = await Self.offMain { root.flatMap(Self.readHub) }
+                    let answer = await Self.offMain { root.flatMap(askHub) }
+                    // One missed answer keeps the last one, so that its coglets don't leave the page and
+                    // come right back. Where the app runs no hub, nothing is kept.
+                    missed = root != nil && answer == nil ? missed + 1 : 0
+                    let hub = missed == 1 ? self?.cohort.hub : answer
                     // Asked right before the processes are listed: a hub that starts in between would
                     // be taken for the runtime's.
                     let ownHub = hubPID()

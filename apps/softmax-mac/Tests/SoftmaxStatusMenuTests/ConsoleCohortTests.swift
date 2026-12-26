@@ -308,7 +308,7 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(read([10: 102], at: 5_000, &tally), [10: 155], "it does not fall")
     }
 
-    /// As when a worker's app domain disconnects, or one read of the hub fails.
+    /// As when a worker's app domain disconnects, or the hub stops answering.
     func testAWorkerThatJoinsItsParentsRowBringsNoEarlierTime() {
         var tally = ConsoleCohort.Tally()
         XCTAssertEqual(read([10: 100, 20: 600], connected: [10, 20], at: 1_000, &tally), [10: 100, 20: 600])
