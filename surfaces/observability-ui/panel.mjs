@@ -691,7 +691,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
     if (state.summary.section) body.append(state.summary.section);
-    body.append(renderEvents(telemetry), renderLogs(telemetry));
+    body.append(renderEvents(telemetry, selNodes.length > 1), renderLogs(telemetry));
 
     // Connected peers: the address selects only that peer, + adds it into the multi-select
     const peers = peerWires(model, selectedIds);
