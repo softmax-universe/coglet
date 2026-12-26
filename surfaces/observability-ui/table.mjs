@@ -559,6 +559,13 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     e.preventDefault(); e.stopPropagation();
     showMenu(false); opener.focus({ preventScroll: true });
   });
+  // Shift-click adds rows to the selection, so it must not also select the text between them. A press that
+  // is prevented gives no focus either, so the table takes it here, without a ring, as with any press.
+  body.addEventListener('mousedown', (e) => {
+    if (!e.shiftKey || !e.target.closest?.('.tp-row')) return;
+    e.preventDefault();
+    grid.focus({ preventScroll: true, focusVisible: false });
+  });
   body.addEventListener('click', (e) => {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
     if (!id) return;
