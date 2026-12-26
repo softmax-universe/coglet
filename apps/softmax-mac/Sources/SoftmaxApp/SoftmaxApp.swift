@@ -296,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        resumeOnboarding() // whatever `flag` says: Babybear's own panel may count as a visible window
         if !model.testing && !model.headlessRoomHost && !flag { summonCoglet() }
         return true
     }
@@ -336,10 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
-        if let closed = notification.object as? NSWindow, closed === settingsWindow,
-           model.state == .onboarding {
-            onboardingWindow?.makeKeyAndOrderFront(nil)
-        }
+        if let closing, closing === settingsWindow, model.state == .onboarding { onboardingWindow?.makeKeyAndOrderFront(nil) }
         Task { @MainActor [weak self, weak closing] in
             guard let self, let closing, !closing.isVisible else { return }
             self.updateActivationPolicy()
@@ -349,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
     func windowDidDeminiaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
+    private func resumeOnboarding() { if model.state == .onboarding, let onboardingWindow { onboardingWindow.makeKeyAndOrderFront(nil); updateActivationPolicy(); invalidateAppControlSnapshots() } }
     private func synchronizeNativeWindowControls() throws {
         orbOverlay.synchronizeControls()
         for id in ["settings", "onboarding", "about", "command_palette"] {
@@ -414,6 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showConversation(voice: Bool = false) {
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || model.orbEnabled { orbOverlay.showChat(voice: voice) }
+        resumeOnboarding() // last, so that unfinished setup ends up key
         invalidateAppControlSnapshots()
     }
 
