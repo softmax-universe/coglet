@@ -43,8 +43,11 @@ final class ConsoleCohortReader {
                isWatched: @escaping @MainActor () -> Bool) {
         guard local == nil else { return }
         self.isWatched = isWatched
+        let askHub = self.askHub
         local = Task { [weak self] in
             var tally = ConsoleCohort.Tally()
+            // The reads in a row that the hub did not answer.
+            var missed = 0
             while !Task.isCancelled {
                 if isWatched() {
                     let root = hubRoot()
