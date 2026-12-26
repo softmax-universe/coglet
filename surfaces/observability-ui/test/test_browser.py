@@ -519,7 +519,12 @@ def main():
                 expect(page.locator('.obs-panel')).to_be_hidden()
                 page.locator('button[data-stream="exceptions"]').click()
                 expect(page.locator('button[data-stream="exceptions"]')).to_have_class('active')
-                visible_exc = page.evaluate("""() => [...document.querySelectorAll('path.wire-base')].filter(p => p.getAttribute('stroke') === '#ef3b46' && !p.classList.contains('wire-hidden')).length""")
+                # An exception wire is one painted in the theme's exception red.
+                visible_exc = page.evaluate("""() => {
+                    const hex = getComputedStyle(document.querySelector('.obs-root')).getPropertyValue('--exc-red').trim();
+                    const red = `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+                    return [...document.querySelectorAll('path.wire-base')].filter(p => getComputedStyle(p).stroke === red && !p.classList.contains('wire-hidden')).length;
+                }""")
                 assert visible_exc >= 2, visible_exc
 
                 # 8. Dark + Light theme resolution (prefers-color-scheme: light & explicit [data-theme])

@@ -50,6 +50,11 @@
     --exc-red: #c41c29;
     --exc-red-hi: #dc2626;
     --patch-purple: #5b21b6;
+    --patch-purple-hi: #7c3aed;
+    --patch-arrow: #5b21b6;
+    --wire-pulse-data: #04432f;
+    --wire-pulse-policy: #5c3300;
+    --wire-rest-opacity: 0.75;
     --btn-hover-bg: #e7eef4;
     --btn-active-bg: #dcebe5;
     --btn-active-border: #76b59f;
@@ -124,6 +129,11 @@
   --exc-red: #c41c29;
   --exc-red-hi: #dc2626;
   --patch-purple: #5b21b6;
+  --patch-purple-hi: #7c3aed;
+  --patch-arrow: #5b21b6;
+  --wire-pulse-data: #04432f;
+  --wire-pulse-policy: #5c3300;
+  --wire-rest-opacity: 0.75;
   --btn-hover-bg: #e7eef4;
   --btn-active-bg: #dcebe5;
   --btn-active-border: #76b59f;
@@ -199,6 +209,11 @@
   --exc-red: #ef3b46;
   --exc-red-hi: #ff5964;
   --patch-purple: #6d28d9;
+  --patch-purple-hi: #8b46ff;
+  --patch-arrow: #7c3aed;
+  --wire-pulse-data: var(--mint);
+  --wire-pulse-policy: var(--amber);
+  --wire-rest-opacity: 0.48;
   --btn-hover-bg: #1a2a34;
   --btn-active-bg: #1d313d;
   --btn-active-border: #365664;
@@ -431,6 +446,8 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .obs-root.resizing-x, .obs-root.resizing-x * { cursor: col-resize !important; user-select: none; }
 .obs-root.resizing-y, .obs-root.resizing-y * { cursor: row-resize !important; user-select: none; }
 .wire-base { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+/* A Data or Policy wire with nothing selected: beats the opacity attribute, and follows a theme switch. */
+.wire-base.wire-rest { opacity: var(--wire-rest-opacity); }
 .wire-flow { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; display: none; }
 @keyframes obsDashFlow { to { stroke-dashoffset: -48; } }
 .wire-flow.flow-on { display: inline; animation: obsDashFlow 2.2s linear infinite; }
