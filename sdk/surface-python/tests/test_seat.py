@@ -179,6 +179,18 @@ def test_waits_that_run_out_are_held_longer():
     assert loop.wake_at - now[0] == 10  # the last one ended with a change
 
 
+def test_another_action_starts_the_waits_short_again():
+    seat = Scripted(*[([action(n) | {'deadline': 1_000}], []) for n in (1, 2, 3)])
+    now = [0]
+    loop = SeatHost(seat, clock=lambda: now[0], model=lambda r: {},
+                    act=lambda a: {} if a['args']['to'] == 2 else
+                    Until(0, limit_us=10, longest_us=100))
+    loop.send('game.view', {})
+    now[0] = 10
+    loop.observe(0)  # times out, then the guest acts and waits again
+    assert loop.wake_at == 20
+
+
 def test_a_held_wait_can_be_finished():
     seat, loop, _ = waiting(Until(0, limit_us=10))
     assert loop.finish(action(1)['id'], error=Rejection('cancelled', 'no')) == []
@@ -325,3 +337,15 @@ def test_the_host_loop_drives_a_real_seat(library):
                         act=lambda a: acted.append(a) or {})
         assert loop.send('game.view', {}) == []
     assert (asked, acted) == ([request(2)], [action(1)])
+
+
+def test_a_real_seat_is_stepped_only_when_a_wait_ends(library):
+    with Seat(library, guest(RECORDS[1:2]), MANIFEST, CONFIG) as seat:
+        loop = SeatHost(seat, model=lambda r: {}, act=lambda a: Until('here'),
+                        clock=lambda: 1)
+        loop.send('game.view', {})
+        assert loop.wake_at == action(1)['deadline']
+        loop.observe('here')
+        assert loop.wake_at == action(1)['deadline']
+        loop.observe('there')
+        assert loop.wake_at is None

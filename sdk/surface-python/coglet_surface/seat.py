@@ -196,8 +196,8 @@ class Until:
 
     With ``longest_us``, the wait that follows one that ran out is held twice
     as long as that one, up to ``longest_us``, so that a long quiet spell costs
-    few model calls. ``send``, ``finish`` and a wait that ends for another
-    reason start again at ``limit_us``. A held wait is not in ``pending``;
+    few model calls. ``send``, ``finish``, another action of the guest and a
+    wait that ends for another reason start again at ``limit_us``. A held wait is not in ``pending``;
     ``SeatHost.wake_at`` is set while there is one, and ``finish`` can end it
     early with the action's id, for example to cancel it.
     """
@@ -399,6 +399,8 @@ class SeatHost:
     def _do(self, action):
         try:
             result = self._act(action)
+            if not isinstance(result, Until):
+                self._ran_out_us = 0  # the guest does more than wait
             if result is PENDING:
                 self._pending[action['id']] = action
                 return
