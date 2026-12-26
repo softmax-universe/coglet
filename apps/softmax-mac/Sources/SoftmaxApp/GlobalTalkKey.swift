@@ -51,7 +51,12 @@ import SoftmaxCore
         if let tap { CFMachPortInvalidate(tap) }
         source = nil; tap = nil; down = false; onEvent?(.cancelled)
     }
-    private func receive(_ type: CGEventType, _ event: CGEvent) {
+    func cancelRecording() {
+        guard recording else { return }
+        recording = false; onRecordingCancelled?()
+    }
+    /// What the tap calls for each event. Tests call it with events they make.
+    func receive(_ type: CGEventType, _ event: CGEvent) {
         eventTimestamp = Double(event.timestamp) / 1_000_000_000
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             down = false; onEvent?(.cancelled)
