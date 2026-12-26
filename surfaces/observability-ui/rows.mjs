@@ -346,7 +346,7 @@ export function shownRows(rows, view) {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+    const text = `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
     return words.every(w => text.includes(w));
   };
   const narrowed = isNarrowed(view);
