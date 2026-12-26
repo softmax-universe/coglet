@@ -878,6 +878,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-mcp-surface"
+version = "0.1.0"
+dependencies = [
+ "coglet-common",
+ "coglet-runtime",
+ "coglet-surface-rust",
+ "coglet-types",
+ "hex",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "coglet-memory"
 version = "0.1.0"
 dependencies = [

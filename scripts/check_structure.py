@@ -57,6 +57,9 @@ def dependency_tables(table):
 
 
 def forbidden(source, destination, directory):
+    if destination == "coglet-mcp-surface":
+        # Host adapter process with operator authority: nothing links it.
+        return True
     if source in {"coglet-types", "coglet-actors"}:
         return True
     if source == "coglet-extension-catalog":
