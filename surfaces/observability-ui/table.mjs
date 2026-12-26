@@ -235,6 +235,31 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
   }
 
+  /** Says why no row is shown. A table with no data has nothing that a filter could hide. */
+  function drawEmpty() {
+    const focused = (pane.getRootNode?.() ?? document).activeElement === showAll;
+    const causes = [], text = view.query.trim();
+    if (!shown.length && (rows.size > 1 || summaryOf(rows).count)) {
+      if (view.activeOnly) causes.push("'Active only'");
+      if (view.group) causes.push(`the state “${view.group}”`);
+      if (text) causes.push(`the text “${text}”`);
+    }
+    empty.hidden = shown.length > 0;
+    showAll.hidden = !causes.length;
+    const named = causes.length > 1 ? `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}` : causes[0];
+    put(emptyText, causes.length ? `No row to show with ${named}.` : 'Nothing is here yet.');
+    // New data can take the button away; the keyboard then goes on in the table.
+    if (focused && (empty.hidden || showAll.hidden)) grid.focus({ preventScroll: true });
+  }
+  /** Takes away all that narrows the list. */
+  function clearNarrowing() {
+    view.query = filter.value = ''; view.group = '';
+    grid.scrollTop = 0;
+    drawSummary();
+    if (view.activeOnly) setActiveOnly(false); else keepPlace(arrange);
+    grid.focus({ preventScroll: true });
+  }
+
   function fitColumns() {
     const ch = (ruler.offsetWidth || 720) / 100;
     columns = columnsFor(rows, Math.floor(((grid.clientWidth || 1200) - 24) / ch), modes);
