@@ -464,9 +464,8 @@ export function createCanvas(rootEl, instId, callbacks) {
    * than that, after the window or the map changed, stays where it is rather than jumping in. */
   const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD, covered()));
 
-  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5, minZ = MIN_Z) {
+  function fitBox(x, y, w, h, pad = 36, animate = false, side = 0, maxZ = 4.5, minZ = MIN_Z) {
     stopAnimation();
-    const side = reservePanel ? panelWidth() : 0;
     const z = clamp(zoomFor(w, h, pad, side), minZ, maxZ);
     const target = {
       x: (vp.width - side - w * z) / 2 - x * z,
