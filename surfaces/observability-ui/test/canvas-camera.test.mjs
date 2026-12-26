@@ -828,6 +828,79 @@ test('minimap viewport rect tracks the camera after every apply; depth>1 nodes h
   assert.equal(minimapSvg.getAttribute('viewBox'), `0 0 ${model.worldW} ${model.worldH}`);
 }));
 
+const marksOf = svg => svg.children.filter(c => c.classList.contains('obs-minimap-mark'));
+const boxOf = el => ['x', 'y', 'width', 'height'].map(a => Number(el.getAttribute(a)));
+const boxesOf = (model, ids) => ids.map(id => { const n = model.nodes.get(id); return [n.x, n.y, n.w, n.h]; });
+const deepIds = (model, count) => {
+  const ids = [...model.nodes.values()].filter(n => n.depth >= 2).sort((a, b) => b.depth - a.depth).slice(0, count).map(n => n.id);
+  assert.equal(ids.length, count);
+  return ids;
+};
+
+test('the small map marks one selected deep card and several, under the view, until the selection is cleared', withCanvas(({ canvas, minimapSvg }) => {
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const plain = [...minimapSvg.children];
+  const view = plain.at(-1);
+  assert.deepEqual(marksOf(minimapSvg), []);
+
+  const ids = deepIds(model, 3);
+  canvas.selectSingle(ids[0]);
+  assert.deepEqual(marksOf(minimapSvg).map(boxOf), boxesOf(model, ids.slice(0, 1)));
+  const [mark] = marksOf(minimapSvg);
+  assert.deepEqual(['fill', 'stroke', 'stroke-width', 'vector-effect', 'pointer-events'].map(a => mark.getAttribute(a)),
+    ['var(--cyan)', 'var(--cyan)', '5', 'non-scaling-stroke', 'none']);
+  assert.equal(minimapSvg.children.at(-1), view, 'the view rectangle stays on top');
+
+  canvas.toggleMulti(ids[1]);
+  canvas.toggleMulti(ids[2]);
+  assert.deepEqual(marksOf(minimapSvg).map(boxOf), boxesOf(model, ids));
+  canvas.toggleMulti(ids[0]);
+  assert.deepEqual(marksOf(minimapSvg).map(boxOf), boxesOf(model, ids.slice(1)));
+
+  canvas.clearSelection();
+  assert.deepEqual(minimapSvg.children, plain);
+
+  canvas.selectSingle(ids[0]);
+  canvas.clear();
+  assert.deepEqual(minimapSvg.children, []);
+}));
+
+test('the mark on the small map follows a card drag, Reset Layout and updates', withCanvas((ctx) => {
+  const { canvas, viewport, minimapSvg, nodeGroup, rootEl, env } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const [id] = deepIds(model, 1);
+  const at = () => marksOf(minimapSvg).map(boxOf);
+  canvas.selectSingle(id);
+  const home = boxesOf(model, [id]);
+  assert.deepEqual(at(), home);
+
+  viewport.dispatch('pointerdown', ptr({ target: nodeGroup(id), clientX: 100, clientY: 100 }));
+  viewport.dispatch('pointermove', ptr({ target: nodeGroup(id), clientX: 140, clientY: 130, buttons: 1 }));
+  env.flushRaf();
+  const dragged = boxesOf(model, [id]);
+  assert.notDeepEqual(dragged, home);
+  assert.deepEqual(at(), dragged);
+  viewport.dispatch('pointerup', ptr({ target: nodeGroup(id), clientX: 140, clientY: 130 }));
+
+  const next = freshModel();
+  next.nodes.get(id).status = model.nodes.get(id).status === 'error' ? 'healthy' : 'error';
+  canvas.setModel(next, false); // drawn again, with the card where it was dragged to
+  assert.deepEqual(at(), dragged);
+
+  findAll(rootEl, n => n.textContent === 'Reset Layout' && n.tagName === 'button')[0].click();
+  assert.deepEqual(at(), home);
+
+  const without = createDemoSnapshot();
+  const drop = node => { node.children = (node.children || []).filter(c => c.id !== id); node.children.forEach(drop); };
+  drop(without.root);
+  const gone = normalizeSnapshot(without);
+  assert.ok(!gone.nodes.has(id));
+  canvas.setModel(gone, false);
+  assert.deepEqual(at(), []);
+}));
+
 test('pointerdown on the minimap centers the camera on the clicked world point at the current zoom', withCanvas((ctx) => {
   const { canvas, minimapCard, env, minimapSvg } = ctx;
   const model = freshModel();
