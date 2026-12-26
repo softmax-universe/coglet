@@ -50,6 +50,63 @@ final class ConsoleStatusProjectionTests: XCTestCase {
                        file: file, line: line)
     }
 
+    private func adapter(_ id: String, name: String, enabled: Bool = true, running: Bool = false,
+                         failed: Bool = false) throws -> AdapterHostSupervisor.Adapter {
+        let manifest = try JSONDecoder().decode(ExternalAdapterManifest.self, from: JSONSerialization.data(withJSONObject: [
+            "id": id, "name": name, "executable": "private-dir/private-binary",
+            "signing_identifier": "com.example.private-signer", "arguments": ["--private-argument"],
+            "environment": ["PRIVATE_KEY": "private-value"],
+        ] as [String: Any]))
+        return AdapterHostSupervisor.Adapter(manifest: manifest, enabled: enabled, running: running, failed: failed)
+    }
+
+    func testExternalAdaptersShowRunningFailedAndSwitchedOff() throws {
+        let adapters = [
+            try adapter("a.room", name: "Room", running: true),
+            try adapter("a-room", name: "Room", failed: true),
+            // `failed` outlives the switch in the supervisor: switched off still reads as idle.
+            try adapter("MCP", name: "MCP Host", enabled: false, failed: true),
+        ]
+        let group = ConsoleSnapshotBuilder.surfaceGroup(
+            builtIn: [["id": "surface.mcp", "segment": "MCP"]], adapters: adapters, discoveryFailed: false)
+        XCTAssertEqual(group["status"] as? String, "healthy")
+        XCTAssertNil(group["note"])
+        let children = try XCTUnwrap(group["children"] as? [[String: Any]])
+        XCTAssertEqual(children.compactMap { $0["id"] as? String },
+                       ["surface.mcp", "surface.adapter.a.room", "surface.adapter.a-room", "surface.adapter.MCP"])
+        XCTAssertEqual(children.compactMap { $0["segment"] as? String },
+                       ["MCP", "Adapter-a~room", "Adapter-a-room", "Adapter-MCP"])
+        let nodes = Array(children.dropFirst())
+        XCTAssertEqual(nodes.compactMap { $0["label"] as? String }, ["Room", "Room", "MCP Host"])
+        XCTAssertEqual(nodes.compactMap { $0["status"] as? String }, ["running", "error", "idle"])
+        XCTAssertEqual(nodes.compactMap { $0["subtitle"] as? String },
+                       ["running", "failed · retrying", "switched off"])
+        XCTAssertEqual(nodes.map { $0["note"] as? String },
+                       [nil, "The adapter stopped or could not start.", nil])
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: group), as: UTF8.self)
+        XCTAssertFalse(text.contains("private"), "no path, signer, argument or environment value")
+    }
+
+    func testAdapterDiscoveryFailureIsSaidOnTheSurfacesGroup() throws {
+        let group = ConsoleSnapshotBuilder.surfaceGroup(builtIn: [], adapters: [], discoveryFailed: true)
+        XCTAssertEqual(group["status"] as? String, "attention")
+        XCTAssertEqual(group["note"] as? String, "An installed adapter could not be loaded.")
+        XCTAssertEqual(group["description"] as? String, "An installed adapter could not be loaded.")
+    }
+
+    func testSnapshotWithoutAnAdapterSupervisorListsTheBuiltInSurfacesAndCreatesNone() throws {
+        let model = ShellModel(testing: true)
+        let snapshot = ConsoleSnapshotBuilder.build(model: model)
+        let root = try XCTUnwrap(snapshot["root"] as? [String: Any])
+        let group = try XCTUnwrap(find("softmax.surfaces", in: root))
+        XCTAssertEqual(group["status"] as? String, "healthy")
+        XCTAssertNil(group["note"])
+        let children = try XCTUnwrap(group["children"] as? [[String: Any]])
+        XCTAssertEqual(children.compactMap { $0["id"] as? String },
+                       ["surface.face", "surface.browser", "surface.screen", "surface.overlay", "surface.mcp"])
+        XCTAssertNil(model.adapterHostSupervisor)
+    }
+
     func testHubNodeWithoutAConnectionObject() throws {
         try assertHub(ShellModel(testing: true), "idle", "not started")
     }

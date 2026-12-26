@@ -22,7 +22,10 @@ enum ConsoleSnapshotBuilder {
 
         let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
                                                    state: runtime.state, errorMessage: runtime.errorMessage)
-        let surfaceChildren = buildSurfaceChildren(model: model)
+        // Read only: the supervisor exists once the app has configured external adapters.
+        let surfaces = surfaceGroup(builtIn: buildSurfaceChildren(model: model),
+                                    adapters: model.adapterHostSupervisor?.adapters ?? [],
+                                    discoveryFailed: model.adapterHostSupervisor?.discoveryFailed == true)
 
         // First, because they are what a person opens the Console for.
         // Without a connection object nothing says where the hub is.
@@ -46,15 +49,7 @@ enum ConsoleSnapshotBuilder {
                     "subtitle": oneLine(runtime.errorMessage) ?? "cogletd · \(runtime.state.rawValue)",
                     "children": runtimeChildren,
                 ] as [String: Any],
-                [
-                    "id": "softmax.surfaces",
-                    "segment": "Surfaces",
-                    "label": "Surfaces",
-                    "kind": "group",
-                    "status": "healthy",
-                    "subtitle": "Local macOS surface adapters",
-                    "children": surfaceChildren,
-                ] as [String: Any],
+                surfaces,
             ],
         ]
 
@@ -342,6 +337,55 @@ enum ConsoleSnapshotBuilder {
             ],
             mcp,
         ]
+    }
+
+    /// The built-in surfaces and one node for each external adapter. An installation that could not be
+    /// loaded has no adapter entry, so the group itself has to say that one is missing.
+    static func surfaceGroup(builtIn: [[String: Any]], adapters: [AdapterHostSupervisor.Adapter],
+                             discoveryFailed: Bool) -> [String: Any] {
+        var group: [String: Any] = [
+            "id": "softmax.surfaces",
+            "segment": "Surfaces",
+            "label": "Surfaces",
+            "kind": "group",
+            "status": discoveryFailed ? "attention" : "healthy",
+            "subtitle": "Local macOS surface adapters",
+            "children": builtIn + adapters.map { adapterNode($0) },
+        ]
+        if discoveryFailed {
+            let reason = "An installed adapter could not be loaded."
+            group["note"] = reason
+            group["description"] = reason
+        }
+        return group
+    }
+
+    /// Takes only the manifest's id and name: its paths, arguments and environment stay out of the page.
+    private static func adapterNode(_ adapter: AdapterHostSupervisor.Adapter) -> [String: Any] {
+        // The supervisor keeps `failed` after an adapter is switched off, so the switch is read first.
+        let state: (status: String, subtitle: String, reason: String?)
+        if !adapter.enabled {
+            state = ("idle", "switched off", nil)
+        } else if adapter.failed {
+            state = ("error", "failed · retrying", "The adapter stopped or could not start.")
+        } else if adapter.running {
+            state = ("running", "running", nil)
+        } else {
+            state = ("idle", "not running", nil)
+        }
+        var node: [String: Any] = [
+            "id": "surface.adapter.\(adapter.id)",
+            // A dot separates address segments. An adapter id may hold dots but never `~`, so this
+            // stays unique, and the prefix keeps it apart from the built-in surfaces.
+            "segment": "Adapter-" + adapter.id.replacingOccurrences(of: ".", with: "~"),
+            "label": oneLine(adapter.manifest.name) ?? adapter.id,
+            "kind": "coglet",
+            "status": state.status,
+            "subtitle": state.subtitle,
+            "description": describe("Separately installed external adapter.", reason: state.reason),
+        ]
+        if let reason = state.reason { node["note"] = reason }
+        return node
     }
 
     private static func edge(_ id: String, _ source: String, _ target: String, _ stream: String,
