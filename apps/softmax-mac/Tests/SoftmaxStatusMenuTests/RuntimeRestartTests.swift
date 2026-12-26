@@ -108,7 +108,7 @@ final class RuntimeRestartTests: XCTestCase {
         defer { connection.stop() }
         let runtime = RuntimeHost(directory: directory)
         let model = ShellModel(testing: true, testingHubConnection: connection, testingRuntime: runtime)
-        defer { model.shutdownOverlayIfInitialized() }
+        defer { model.shutdownOverlayIfInitialized(); try? FileManager.default.removeItem(at: directory) }
         XCTAssertEqual(connection.conversationDestination, .remote)
 
         await model.restartRuntime()
