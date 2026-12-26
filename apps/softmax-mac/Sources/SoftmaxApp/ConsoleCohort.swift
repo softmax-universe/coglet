@@ -53,12 +53,12 @@ struct ConsoleCohort: Equatable, Sendable {
         var cpuSeconds: Double
         var residentBytes: Double
     }
-    /// What Cogora counted of a coglet since Cogora started.
+    /// What Cogora counted of a coglet since Cogora started. Nil is a number it did not send.
     struct Counts: Equatable, Sendable {
-        var steps = 0
-        var failed = 0
-        var busySeconds = 0.0
-        var sent = 0
+        var steps: Int?
+        var failed: Int?
+        var busySeconds: Double?
+        var sent: Int?
     }
     struct CloudCoglet: Equatable, Sendable {
         var id: String
@@ -68,8 +68,9 @@ struct ConsoleCohort: Equatable, Sendable {
         /// What it is for, if somebody said.
         var role = ""
         var about = ""
-        var waiting = 0
-        var counts: Counts?
+        /// Nil if Cogora did not send it.
+        var waiting: Int?
+        var counts = Counts()
         var revision = ""
         /// A path or a coglet id.
         var manager: String?
@@ -142,11 +143,13 @@ extension ConsoleCohort {
                   path.contains(where: { $0 != "/" }) else { return nil }
             let links = row["links"] as? [String: Any] ?? [:]
             let metrics = links["metrics"] as? [String: Any] ?? [:]
-            func count(_ key: String) -> Int { max(0, metrics[key] as? Int ?? 0) }
-            let counts = metrics["steps_committed"] == nil ? nil : Counts(
-                steps: count("steps_committed"),
-                failed: count("steps_trapped") + count("steps_aborted") + count("steps_budget_exceeded"),
-                busySeconds: max(0, metrics["total_step_seconds"] as? Double ?? 0), sent: count("routed_sent"))
+            func count(_ key: String) -> Int? { (metrics[key] as? Int).flatMap { $0 >= 0 ? $0 : nil } }
+            // The sum of those that were sent.
+            let failures = ["steps_trapped", "steps_aborted", "steps_budget_exceeded"].compactMap(count)
+            let counts = Counts(
+                steps: count("steps_committed"), failed: failures.isEmpty ? nil : failures.reduce(0, +),
+                busySeconds: (metrics["total_step_seconds"] as? Double).flatMap { $0 >= 0 ? $0 : nil },
+                sent: count("routed_sent"))
             return CloudCoglet(id: id, path: path, status: text(row["status"]) ?? "unknown",
                                owner: text(row["owner"]) ?? "", role: text(row["role"]) ?? "", about: text(row["description"]) ?? "",
                                waiting: count("queue_depth"), counts: counts,
@@ -380,7 +383,8 @@ extension ConsoleCohort {
             if let coglet = folder.coglet {
                 node["cogletType"] = "coglet"
                 node["status"] = fresh ? Self.status(coglet.status) : "unknown"
-                node["subtitle"] = fresh ? "\(coglet.status) · \(coglet.waiting) waiting" : "last seen \(coglet.status)"
+                let waiting = coglet.waiting.map { " · \($0) waiting" } ?? ""
+                node["subtitle"] = fresh ? "\(coglet.status)\(waiting)" : "last seen \(coglet.status)"
                 node["role"] = coglet.role
                 // The best there is where nobody stated a role.
                 if coglet.role.isEmpty, !coglet.about.isEmpty { node["note"] = coglet.about }
@@ -397,11 +401,16 @@ extension ConsoleCohort {
             return node
         }
         func stats(of coglet: CloudCoglet) -> [String: Any] {
-            var stats: [String: Any] = ["waiting": coglet.waiting, "owner": coglet.owner, "code": String(coglet.revision.prefix(12))]
-            if let counts = coglet.counts, let cloudReadAt {
-                stats.merge(["at": cloudReadAt, "steps": counts.steps, "failed": counts.failed,
-                             "busySeconds": counts.busySeconds, "sent": counts.sent]) { $1 }
-            }
+            var stats: [String: Any] = ["owner": coglet.owner, "code": String(coglet.revision.prefix(12))]
+            let counts = coglet.counts
+            if let waiting = coglet.waiting { stats["waiting"] = waiting }
+            if let steps = counts.steps { stats["steps"] = steps }
+            if let failed = counts.failed { stats["failed"] = failed }
+            // The page takes busy time without steps for the processor time of a program.
+            if counts.steps != nil, let busy = counts.busySeconds { stats["busySeconds"] = busy }
+            if let sent = counts.sent { stats["sent"] = sent }
+            // When the numbers were read, if there are any.
+            if let cloudReadAt, ["waiting", "steps", "failed", "sent"].contains(where: { stats[$0] != nil }) { stats["at"] = cloudReadAt }
             return stats
         }
         func drawAll(_ folder: Folder) -> [[String: Any]] {

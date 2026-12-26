@@ -127,6 +127,22 @@ test('a sparkline has nothing in a gap, and keeps the bars from before it', () =
 
 const column = key => COLUMNS.find(c => c.key === key);
 
+test('failures without steps are no steps, in numbers and lines', () => {
+  const at = (s, failed) => [folder('f', [
+    coglet('a', { at: s * 1000, steps: s, failed: 0, busySeconds: s }), coglet('b', { at: s * 1000, failed })])];
+  const { rows } = polled(at(0, 0), at(60, 30));
+  const { own } = rows.get('b'), { sum } = rows.get('f');
+  assert.deepEqual([own.rate, own.failRate, own.failed, own.ms], [null, 30, 30, null]);
+  assert.deepEqual([sum.rate, sum.failRate, sum.ms], [60, 30, 1000], 'nor in what a folder adds up');
+  assert.deepEqual(ids(rows, view({ activeOnly: true })).includes('b'), true, 'failing steps is activity');
+
+  const step = 180_000, end = HOUR + step;
+  const lines = linesOf({ step, count: 1, end, now: end, since: HOUR, nodes: { a: { steps: [6], busySeconds: [6] }, b: { failed: [30] } } }, rows);
+  const of = (key, id, whole) => lines.of(column(key), rows.get(id), whole);
+  assert.deepEqual([of('rate', 'b', false), of('failed', 'b', false)], [[0], [10]]);
+  assert.deepEqual([of('rate', 'f', true), of('ms', 'f', true)], [[2], [1000]]);
+});
+
 test('a line has rates, adds up a branch, and is empty where nothing is known', () => {
   const steps = n => ({ steps: n, failed: 0, busySeconds: 1 });
   const { rows } = polled([folder('f', [coglet('a', steps(9)), coglet('b', steps(9))]), coglet('c', steps(9))]);

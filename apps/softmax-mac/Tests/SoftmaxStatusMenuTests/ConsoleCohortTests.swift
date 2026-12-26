@@ -71,6 +71,39 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(ConsoleCohortReader.page(after: nil).query, "links=true&limit=200")
     }
 
+    func testOnlyTheNumbersCogoraSentAreShown() throws {
+        func row(_ name: String, _ metrics: String?) -> String {
+            let links = metrics.map { #","links":{"metrics":\#($0)}"# } ?? ""
+            return #"{"coglet_id":"\#(name)","path":"/user/me/\#(name)","status":"running"\#(links)}"#
+        }
+        let rows = [
+            row("none", nil),
+            row("some", #"{"steps_committed":7,"steps_aborted":2,"total_step_seconds":1.5}"#),
+            row("queued", #"{"queue_depth":4,"total_step_seconds":3,"routed_sent":1}"#),
+            row("trapped", #"{"steps_trapped":0}"#),
+            row("timed", #"{"total_step_seconds":3}"#),
+            row("zeros", #"{"queue_depth":0,"steps_committed":0,"steps_trapped":0,"steps_aborted":0,"steps_budget_exceeded":0,"total_step_seconds":0,"routed_sent":0}"#),
+        ]
+        let page = try XCTUnwrap(ConsoleCohort.cloudPage(from: Data(#"{"coglets":[\#(rows.joined(separator: ","))]}"#.utf8)))
+        var cohort = ConsoleCohort()
+        cohort.readCloud(.loaded, coglets: page.coglets, at: 2_000)
+        let nodes = nodes(snapshot(cohort))
+        func check(_ name: String, _ subtitle: String, _ numbers: [String: Any]) {
+            let node = nodes["cloud:/user/me/\(name)"]
+            let expected = numbers.merging(["owner": "", "code": ""]) { first, _ in first }
+            XCTAssertEqual(node?["subtitle"] as? String, subtitle, name)
+            XCTAssertEqual(node?["stats"] as? NSDictionary, expected as NSDictionary, name)
+        }
+        check("none", "running", [:])
+        check("some", "running", ["at": 2_000, "steps": 7, "failed": 2, "busySeconds": 1.5])
+        // Without steps the page would call the time in steps processor time.
+        check("queued", "running · 4 waiting", ["at": 2_000, "waiting": 4, "sent": 1])
+        check("trapped", "running", ["at": 2_000, "failed": 0])
+        check("timed", "running", [:])
+        check("zeros", "running · 0 waiting",
+              ["at": 2_000, "waiting": 0, "steps": 0, "failed": 0, "busySeconds": 0, "sent": 0])
+    }
+
     func testOnlyATokenIsTakenFromTheTool() {
         XCTAssertEqual(ConsoleCohortReader.token(printed: Data("aa.b-b.c_c\n".utf8)), "aa.b-b.c_c")
         for bad in ["", "Unable to find token. Please run login.", "a.b", "a..c", "a.b.c\nd"] {
