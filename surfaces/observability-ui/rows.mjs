@@ -362,9 +362,11 @@ export function shownRows(rows, view) {
     const x = valueIn(a), y = valueIn(b);
     const none = v => v === null || v === '';
     if (none(x) !== none(y)) return none(x) ? 1 : -1; // what is not known comes last either way
-    const d = none(x) ? 0 : typeof x === 'string' ? x.localeCompare(y) : x - y;
+    const d = none(x) ? 0 : typeof x === 'string' ? byText(x, y) : x - y;
     if (d) return view.down ? -d : d;
-    return (b.own.time ?? 0) - (a.own.time ?? 0) || (`${a.prefix}${a.name}` < `${b.prefix}${b.name}` ? -1 : 1);
+    const p = `${a.prefix}${a.name}`, q = `${b.prefix}${b.name}`;
+    // Names that differ only in leading zeros are alike to the collator, so their letters decide.
+    return (b.own.time ?? 0) - (a.own.time ?? 0) || byText(p, q) || (p < q ? -1 : 1);
   };
   if (!view.tree) {
     // A folder is no process, but one that says something is wrong is worth a row.
