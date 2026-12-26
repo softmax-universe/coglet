@@ -266,8 +266,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      differ only in a query or a fragment share one entry. Its title and time come from
      the same page: of those that match the search, the one visited last. So that time
      can be older than the last visit to the address. The search matches only the
-     returned text. The last visit can be later than `end_ms`. The adapter drops any row that breaks
-     these limits. Chrome may include visits from the person's other signed-in devices.
+     returned text. The last visit can be later than `end_ms`. The adapter drops any
+     row that breaks these limits. Chrome may include visits from the person's other
+     signed-in devices.
   6. No operation adds or deletes history.
 - **Cookies (`browser.cookies` and the `delete_cookies` step):** A session cookie is a
   credential, so no operation ever returns a cookie's value, and none sets a cookie.
