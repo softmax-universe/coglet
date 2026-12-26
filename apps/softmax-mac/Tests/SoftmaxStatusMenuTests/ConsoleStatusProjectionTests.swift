@@ -317,7 +317,7 @@ final class ConsoleStatusProjectionTests: XCTestCase {
             // A testing shell never reads the real permission, so it cannot be healthy here.
             XCTAssertEqual(screen["status"] as? String, "idle", file: file, line: line)
             XCTAssertEqual(screen["subtitle"] as? String,
-                           "capture \(enabled ? "on" : "off") · permission: unknown", file: file, line: line)
+                           "capture \(enabled ? "on" : "off") · permission: Unknown", file: file, line: line)
         }
 
         model.observeScreenCapture()
