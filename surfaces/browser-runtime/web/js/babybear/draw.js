@@ -238,20 +238,19 @@ function mouth(g, p) {
 /** Over the mouth, large enough to read on the small bear too. */
 function zip(g, p) {
   g.translate(p.across(0) * 0.8 + p.mx * 0.9, 51);
-  const seam = () => { g.moveTo(-36, -3); g.quadraticCurveTo(0, 7, 36, -3); };
-  line(g, 17, OUTLINE, seam);
-  line(g, 11, 0x6d6a75, seam);
-  line(g, 2.5, 0xf4f2f8, () => {
-    for (let i = 0; i <= 8; i++) {
-      const u = i / 8, x = -36 + 72 * u, y = -3 + 20 * u * (1 - u), up = i % 2 ? -5 : 0;
-      g.moveTo(x, y + up); g.lineTo(x, y + up + 5);
-    }
-  });
+  const seam = () => { g.moveTo(-48, -5); g.quadraticCurveTo(0, 9, 48, -5); };
+  line(g, 27, OUTLINE, seam);
+  line(g, 19, 0xb9b6c4, seam);
+  // Teeth that take turns from above and below.
+  for (let i = 0; i <= 10; i++) {
+    const u = i / 10, x = -48 + 96 * u, y = -5 + 28 * u * (1 - u);
+    line(g, 5.5, OUTLINE, () => { g.moveTo(x, y + (i % 2 ? -6 : 0)); g.lineTo(x, y + (i % 2 ? 0 : 6)); });
+  }
   // The tab that closed it hangs at one end.
-  g.translate(37, -2); g.rotate(-0.25);
-  const tab = () => g.roundRect(-7, 2, 14, 24, 6);
-  fill(g, 0xd9d6e0, tab); line(g, 3.5, OUTLINE, tab);
-  dot(g, OUTLINE, 0, 17, 2.8, 4.5);
+  g.translate(50, -3); g.rotate(-0.25);
+  const tab = () => g.roundRect(-10, 2, 20, 34, 8);
+  fill(g, 0xf4f2f8, tab); line(g, 5, OUTLINE, tab);
+  dot(g, OUTLINE, 0, 25, 4, 6);
 }
 
 function paw(g, p) {
