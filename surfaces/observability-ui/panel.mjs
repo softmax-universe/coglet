@@ -705,7 +705,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
         pills.append(pill);
       }
       sec.append(pills);
-      if (state.tab === 'overview') body.append(sec);
+      if (state.tab === 'overview') body.append(sec, betweenSection(model, wiresBetween(model, selectedIds)));
     }
 
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
