@@ -384,6 +384,7 @@ final class ShellModel: ObservableObject {
         didSet { UserDefaults.standard.set(startSound, forKey: "talkStartSound") }
     }
     let keySource = GlobalTalkKey()
+    private var hotkeyRecordingSubscription: AnyCancellable?
     let cues = SoundCues()
     private let drawingCues = SoundCues()
     private lazy var microphoneCapture = EngineAudioCapture()
