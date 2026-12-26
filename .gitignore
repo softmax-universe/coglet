@@ -6,6 +6,8 @@ __pycache__/
 .venv/
 .build/
 .DS_Store
+# Compiler probe output of the cc build crate.
+*detect_compiler_family.o
 .repopt/telemetry/
 # Optional local renders; Markdown is the design source of truth.
 /docs/cogent-design/*.html
