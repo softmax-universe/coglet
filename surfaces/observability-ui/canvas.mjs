@@ -36,8 +36,8 @@ export function createCanvas(rootEl, instId, callbacks) {
   const svg = sEl('svg', { class: 'obs-canvas' });
   const defs = sEl('defs');
   const markers = [
-    ['cyan', '#67c6e8'], ['mint', '#82dfb0'], ['amber', '#efb15c'],
-    ['patch', '#7c3aed'], ['exception', '#ef3b46'],
+    ['cyan', 'var(--cyan)'], ['mint', 'var(--mint)'], ['amber', 'var(--amber)'],
+    ['patch', 'var(--patch-arrow)'], ['exception', 'var(--exc-red)'],
   ];
   for (const [k, fill] of markers) {
     const m = sEl('marker', {
@@ -307,7 +307,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     let visible = 0;
 
     for (const item of refs.wireItems) {
-      const { edge, base, flow, label, baseOpacity, strokeWidth } = item;
+      const { edge, base, flow, label, baseOpacity, strokeWidth, quiet } = item;
       if (!activeStreams.has(edge.stream)) {
         base.classList.add('wire-hidden');
         label.classList.add('wire-hidden');
@@ -317,6 +317,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       if (!hasSel) {
         base.classList.remove('wire-hidden');
         label.classList.remove('wire-hidden');
+        base.classList.toggle('wire-rest', quiet);
         base.setAttribute('opacity', String(baseOpacity));
         base.setAttribute('stroke-width', String(strokeWidth));
         const anim = edge.active && (edge.tier === curTier || (curTier === 1 && edge.tier === 0));
@@ -330,6 +331,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         peerIds.add(edge.source); peerIds.add(edge.target);
         base.classList.remove('wire-hidden');
         label.classList.remove('wire-hidden');
+        base.classList.remove('wire-rest');
         base.setAttribute('opacity', '0.96');
         base.setAttribute('stroke-width', (strokeWidth * 1.25).toFixed(2));
         const anim = edge.tier <= curTier + 1;
@@ -651,9 +653,10 @@ export function createCanvas(rootEl, instId, callbacks) {
       const d = ''; // Filled by the single routing/label pass below.
       const sc = STREAM_COLORS[edge.stream] || STREAM_COLORS.data;
       const sw = edge.tier === 0 ? 1.8 : 1.3;
+      const quiet = edge.stream !== 'exceptions' && edge.stream !== 'patches';
       const baseOp = edge.stream === 'exceptions' ? 0.85 : edge.stream === 'patches' ? 0.78 : 0.45;
       const base = sEl('path', {
-        class: 'wire-base', d, stroke: sc.stroke, 'stroke-width': sw, opacity: baseOp,
+        class: quiet ? 'wire-base wire-rest' : 'wire-base', d, stroke: sc.stroke, 'stroke-width': sw, opacity: baseOp,
         'marker-end': `url(#obs-${instId}-arrow-${sc.marker})`,
         ...(edge.stream === 'exceptions' ? { 'stroke-dasharray': '6 4' } : {}),
       });
@@ -668,7 +671,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       );
       base.dataset.edgeId = edge.id;
       wiresLayer.append(base, flow); labelsLayer.append(label);
-      refs.wireItems.push({ edge, base, flow, label, baseOpacity: baseOp, strokeWidth: sw });
+      refs.wireItems.push({ edge, base, flow, label, baseOpacity: baseOp, strokeWidth: sw, quiet });
     }
 
     rerouteWires();

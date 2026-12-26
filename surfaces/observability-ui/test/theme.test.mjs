@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { STREAM_COLORS } from '../model.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNTIME_FILES = [
@@ -137,6 +138,50 @@ test('canvas.mjs, panel.mjs, and styles.css define and consume dark/light theme 
         ratio >= 4.5,
         `${themeName} ${wfg} (${map.get(wfg)}) on --wire-label-bg (${map.get('--wire-label-bg')}) contrast ${ratio.toFixed(2)} < 4.5`,
       );
+    }
+  }
+});
+
+/** `fg` at `alpha` painted over `bg`, as the browser blends it (in sRGB). */
+function blend(fg, bg, alpha) {
+  return '#' + [1, 3, 5].map(i => Math.round(alpha * parseInt(fg.slice(i, i + 2), 16) + (1 - alpha) * parseInt(bg.slice(i, i + 2), 16))
+    .toString(16).padStart(2, '0')).join('');
+}
+
+test('wires and arrowheads take theme colours, and resting Data and Policy wires reach 3:1 on --bg', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+  const canvas = fs.readFileSync(path.join(ROOT, 'canvas.mjs'), 'utf8');
+  const model = fs.readFileSync(path.join(ROOT, 'model.mjs'), 'utf8');
+  // Every block that sets the theme: light by the system, light chosen, and dark.
+  const blocks = [
+    ['system light', /\.obs-root:not\(\[data-theme="dark"\]\)\s*\{([\s\S]*?)\n  \}/],
+    ['light', /\.obs-root\[data-theme="light"\],\s*\[data-theme="light"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/],
+    ['dark', /\.obs-root\[data-theme="dark"\],\s*\[data-theme="dark"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/],
+  ].map(([name, re]) => [name, parseBlockTokens(css.match(re)[1])]);
+  /** The hex colour a `var(--token)` paints, through tokens that name other tokens. */
+  const paint = (map, value) => {
+    const token = /^var\((--[a-z0-9-]+)\)$/.exec(value ?? '')?.[1];
+    return token ? paint(map, map.get(token)) : value;
+  };
+
+  const arrows = new Map([...canvas.matchAll(/\['([a-z]+)', '(var\(--[a-z0-9-]+\))'\]/g)].map(m => [m[1], m[2]]));
+  const paints = [...Object.values(STREAM_COLORS).flatMap(c => [c.stroke, c.pulse]), ...arrows.values()];
+  for (const { marker } of Object.values(STREAM_COLORS)) assert.ok(arrows.has(marker), `arrowhead ${marker} takes a token`);
+  for (const [file, text] of [['canvas.mjs', canvas], ['model.mjs STREAM_COLORS', model.match(/STREAM_COLORS = [\s\S]*?\n\}\);/)[0]]]) {
+    assert.equal(text.match(/#[0-9a-fA-F]{3,8}\b/g), null, `${file} has no fixed hex colour`);
+  }
+
+  const resting = /\.wire-base\.wire-rest\s*\{\s*opacity:\s*var\(--wire-rest-opacity\);\s*\}/;
+  assert.match(css, resting, 'a resting wire takes its opacity from the theme');
+
+  for (const [name, map] of blocks) {
+    for (const value of paints) assert.match(paint(map, value) ?? '', /^#[0-9a-f]{6}$/i, `${name} defines ${value}`);
+    const opacity = Number(map.get('--wire-rest-opacity'));
+    assert.ok(opacity > 0 && opacity <= 1, `${name} --wire-rest-opacity ${opacity}`);
+    for (const stream of ['data', 'policy']) {
+      const color = paint(map, STREAM_COLORS[stream].stroke);
+      const ratio = contrastRatio(blend(color, map.get('--bg'), opacity), map.get('--bg'));
+      assert.ok(ratio >= 3, `${name} resting ${stream} wire ${color} at ${opacity} contrast ${ratio.toFixed(2)} < 3`);
     }
   }
 });
