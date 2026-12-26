@@ -366,6 +366,7 @@ final class ShellModel: ObservableObject {
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
             #endif
             guard selectedTab != oldValue else { return }
+            keySource.cancelRecording()
             do { try appControls.nativeStateChanged() }
             catch { appControlFailure(.exhausted) }
             synchronizeAppSurface?()
