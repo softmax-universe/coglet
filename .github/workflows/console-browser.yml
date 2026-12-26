@@ -25,6 +25,10 @@ jobs:
       - name: Run the three browser scripts
         working-directory: surfaces/observability-ui/test
         run: |
+          # Without this the scripts prefer the runner image's Google Chrome.
+          OBS_BROWSER="$("$RUNNER_TEMP/venv/bin/python" -c 'from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)')"
+          export OBS_BROWSER
           "$RUNNER_TEMP/venv/bin/python" test_browser.py
           "$RUNNER_TEMP/venv/bin/python" test_host_hooks.py
           "$RUNNER_TEMP/venv/bin/python" test_live_gate.py
