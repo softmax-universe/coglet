@@ -575,12 +575,7 @@ impl<P: Policy> Group<P> {
             {
                 // Nobody has begun it, so nobody has to end it. A place may be hours away.
                 let key = *key;
-                let failure = Failure {
-                    code: "cancelled".into(),
-                    message: "the job was cancelled before it began".into(),
-                    retryable: false,
-                };
-                let (kind, body) = self.contract.failed(&id, failure);
+                let (kind, body) = self.contract.failed(&id, requests::cancelled());
                 cx.send(&m.from, kind, body);
                 state.requests.remove(&key);
             }
