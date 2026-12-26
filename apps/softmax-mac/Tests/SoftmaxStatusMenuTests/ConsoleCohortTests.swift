@@ -205,6 +205,25 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(snapshot["cloudSignIn"] as? Bool, false)
     }
 
+    func testTheComputerDomainIsShownAsTheSoftmaxAppAndNotAsInFront() {
+        var cohort = ConsoleCohort()
+        cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
+                           domains: [.init(name: "computer", label: "computer", coglet: "coglet:c", inFront: true, pid: 8),
+                                     .init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: 9)])
+        cohort.programs = [.init(pid: 8, path: "/x/Softmax.app/Contents/MacOS/Softmax",
+                                 use: .init(at: 1_000, cpuSeconds: 2.5, residentBytes: 4096))]
+        let nodes = nodes(snapshot(cohort))
+        func text(_ id: String, _ key: String) -> String? { nodes[id]?[key] as? String }
+        XCTAssertEqual(text("local.app.computer", "label"), "Softmax app")
+        XCTAssertEqual(text("local.app.computer", "role"),
+                       "Softmax's own handler for all that no app coglet covers; numbers are the Softmax app's")
+        XCTAssertEqual(text("local.app.computer", "subtitle"), "connected")
+        XCTAssertEqual((nodes["local.app.computer"]?["stats"] as? [String: Any])?["rssBytes"] as? Double, 4096)
+        XCTAssertEqual(text("local.app.minecraft", "label"), "Minecraft")
+        XCTAssertEqual(text("local.app.minecraft", "role"), "Coglet of the app domain minecraft")
+        XCTAssertEqual(text("local.app.minecraft", "subtitle"), "connected · in front")
+    }
+
     /// Presence and focus are not traffic, and an active wire is drawn as data flowing.
     func testPresenceAndFocusAnimateNoWire() throws {
         var cohort = ConsoleCohort()
