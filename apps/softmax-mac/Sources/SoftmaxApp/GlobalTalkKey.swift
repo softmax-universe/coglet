@@ -8,6 +8,12 @@ import SoftmaxCore
     var onRecorded: ((Int, UInt64) -> Void)?
     private(set) var eventTimestamp: TimeInterval?
     var recording = false { didSet { down = false; pendingModifier = nil; onEvent?(.cancelled) } }
+    /// Asked as each event arrives while recording. The tap sees every app's keys, so a key is
+    /// saved only while this holds.
+    var mayRecord: () -> Bool = { false }
+    /// Recording ended without a new shortcut.
+    var onRecordingCancelled: (() -> Void)?
+    private static let escapeKeyCode = 53
     private var pendingModifier: Int?
     var keyCode: Int = 61
     var modifiers: UInt64 = 0
@@ -45,7 +51,12 @@ import SoftmaxCore
         if let tap { CFMachPortInvalidate(tap) }
         source = nil; tap = nil; down = false; onEvent?(.cancelled)
     }
-    private func receive(_ type: CGEventType, _ event: CGEvent) {
+    func cancelRecording() {
+        guard recording else { return }
+        recording = false; onRecordingCancelled?()
+    }
+    /// What the tap calls for each event. Tests call it with events they make.
+    func receive(_ type: CGEventType, _ event: CGEvent) {
         eventTimestamp = Double(event.timestamp) / 1_000_000_000
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             down = false; onEvent?(.cancelled)
@@ -55,8 +66,11 @@ import SoftmaxCore
         }
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let repeatKey = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        // A key that arrives elsewhere ends recording, then counts as an ordinary key.
+        if recording && !mayRecord() { cancelRecording() }
         if recording {
             guard !repeatKey else { return }
+            if type == .keyDown && code == Self.escapeKeyCode { cancelRecording(); return }
             if type == .flagsChanged, let side = Self.sideBits[code] {
                 if event.flags.rawValue & side != 0 { pendingModifier = code; return }
                 guard pendingModifier == code else { return }

@@ -366,6 +366,7 @@ final class ShellModel: ObservableObject {
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
             #endif
             guard selectedTab != oldValue else { return }
+            keySource.cancelRecording()
             do { try appControls.nativeStateChanged() }
             catch { appControlFailure(.exhausted) }
             synchronizeAppSurface?()
@@ -383,6 +384,7 @@ final class ShellModel: ObservableObject {
         didSet { UserDefaults.standard.set(startSound, forKey: "talkStartSound") }
     }
     let keySource = GlobalTalkKey()
+    private var hotkeyRecordingSubscription: AnyCancellable?
     let cues = SoundCues()
     private let drawingCues = SoundCues()
     private lazy var microphoneCapture = EngineAudioCapture()
@@ -519,6 +521,24 @@ final class ShellModel: ObservableObject {
     }
     func recordHotkey() {
         recordingKey.toggle(); keySource.recording = recordingKey
+    }
+    /// A shortcut is recorded only from the keys typed into the Voice tab of Settings.
+    static func mayRecordHotkey(appIsActive: Bool, keyWindow: String?, tab: SettingsTab) -> Bool {
+        appIsActive && keyWindow == "softmax.settings" && tab == .voice
+    }
+    private func observeHotkeyRecording() {
+        keySource.mayRecord = { [weak self] in
+            guard let self else { return false }
+            return Self.mayRecordHotkey(appIsActive: NSApp.isActive,
+                                        keyWindow: NSApp.keyWindow?.identifier?.rawValue, tab: selectedTab)
+        }
+        keySource.onRecordingCancelled = { [weak self] in self?.recordingKey = false }
+        let center = NotificationCenter.default
+        hotkeyRecordingSubscription = center.publisher(for: NSApplication.didResignActiveNotification)
+            .merge(with: center.publisher(for: NSWindow.didResignKeyNotification)
+                .merge(with: center.publisher(for: NSWindow.willCloseNotification))
+                .filter { ($0.object as? NSWindow)?.identifier?.rawValue == "softmax.settings" })
+            .sink { [weak self] _ in self?.keySource.cancelRecording() }
     }
     func resetHotkey() {
         keySource.recording = false; recordingKey = false
@@ -657,6 +677,7 @@ final class ShellModel: ObservableObject {
         }
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
+        observeHotkeyRecording()
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if let testingHubConnection, testingHubConnection.onConversation == nil {
