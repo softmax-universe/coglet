@@ -274,6 +274,8 @@ enum BubblePresentation: Equatable { case halo, composer }
 @MainActor
 final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
+    /// The typed, unsent message. It outlives the composer view and is never written to disk.
+    @Published var draft = ""
 }
 
 /// Single persistent hosting view; its size is driven explicitly by `OrbOverlay.positionChat()`.
@@ -304,7 +306,7 @@ struct BubbleView: View {
         Group {
             switch state.presentation {
             case .halo?: BabybearHaloView(model: model, replies: model.replies, state: state)
-            case .composer?: BabybearComposerView(model: model, dismiss: dismiss)
+            case .composer?: BabybearComposerView(model: model, state: state, dismiss: dismiss)
             case nil: Color.clear.frame(width: 1, height: 1)
             }
         }
@@ -354,8 +356,8 @@ private struct BabybearHaloView: View {
 
 struct BabybearComposerView: View {
     @ObservedObject var model: ShellModel
+    @ObservedObject var state: BubbleState
     let dismiss: () -> Void
-    @State private var draft = ""
     @State private var draftFocused = false
     @Environment(\.softmaxTextScale) private var scale
 
@@ -365,26 +367,26 @@ struct BabybearComposerView: View {
     }
 
     private func sendDraft() {
-        let submitted = draft
+        let submitted = state.draft
         guard !Self.isTooLong(submitted) else { return }
         Task { @MainActor in
-            if await model.submitText(submitted), draft == submitted { draft = "" }
+            if await model.submitText(submitted), state.draft == submitted { state.draft = "" }
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if Self.isTooLong(draft) {
+            if Self.isTooLong(state.draft) {
                 Text("Message is too long to send. Shorten it and try again.")
                     .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
             } else if let error = model.textSendError {
                 Text(error).modifier(SoftmaxErrorText())
             }
-            ConversationDraftEditor(text: $draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss)
+            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss)
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                     label: "Message draft", verbs: ["type_text"], value: {
-                        .map([.init("kind", .text("text")), .init("value", .text(draft))])
+                        .map([.init("kind", .text("text")), .init("value", .text(state.draft))])
                     }, focus: { draftFocused = true; return true },
                     focused: { ConversationDraftEditor.draftIsFirstResponder() },
                     failure: model.appControlFailure, invoke: { args in
@@ -392,7 +394,7 @@ struct BabybearComposerView: View {
                               let field = fields.first(where: { $0.key == "value" }), case .text(let text) = field.value else {
                             throw ControlRegistryFailure.unsupported
                         }
-                        draft = text
+                        state.draft = text
                     })
             HStack {
                 statusAction
@@ -402,8 +404,8 @@ struct BabybearComposerView: View {
                     adapterSynchronous: false, failure: model.appControlFailure) { model.ptt.toggleUICapture() }
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
-                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || Self.isTooLong(draft))
+                    .disabled(!model.canSendText || state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || Self.isTooLong(state.draft))
             }
         }
         .padding(14)

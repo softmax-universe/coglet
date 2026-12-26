@@ -78,8 +78,8 @@ import SoftmaxCore
                 let model = ShellModel()
                 if conversationOnly {
                     model.permissions = PermissionSnapshot(microphone: .granted, inputMonitoring: .granted)
-                    try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, dismiss: {}))
-                    try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, dismiss: {}).environment(\.softmaxTextScale, 1.6))
+                    try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, state: BubbleState(), dismiss: {}))
+                    try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, state: BubbleState(), dismiss: {}).environment(\.softmaxTextScale, 1.6))
                     continue
                 }
                 let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {})
@@ -127,8 +127,8 @@ import SoftmaxCore
                     try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state).padding(9).modifier(SoftmaxTheme()))
                 }
                 model.permissions = PermissionSnapshot(microphone: .granted, inputMonitoring: .granted)
-                try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, dismiss: {}))
-                try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, dismiss: {}).environment(\.softmaxTextScale, 1.6))
+                try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, state: BubbleState(), dismiss: {}))
+                try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, state: BubbleState(), dismiss: {}).environment(\.softmaxTextScale, 1.6))
                 let host = FaceHost(shell: model)
                 host.healRouterForDesignSnapshot()
                 try capture("face-idle", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
