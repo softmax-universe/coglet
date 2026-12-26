@@ -36,8 +36,11 @@ public enum RemoteComputerDiscovery {
     }
 
     /// `<service name>.local` for a Bonjour `_rfb._tcp` result, nil when not a valid host.
+    /// As macOS does for the local host name, apostrophes are dropped and accents folded away.
     public static func bonjourHost(serviceName: String) -> String? {
-        let label = serviceName.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+        let name = serviceName.filter { $0 != "'" && $0 != "’" }
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        let label = name.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
             .split(separator: "-", omittingEmptySubsequences: true).joined(separator: "-")
         guard !label.isEmpty else { return nil }
         return RemoteComputerHost.validated(label + ".local")
