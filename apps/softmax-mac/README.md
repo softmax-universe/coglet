@@ -147,6 +147,8 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
 - Softmax Console reopens with its last window size and place. Its page stores nothing on disk;
   Softmax keeps only the page's layout choices (the `coglet-console*` keys in `ConsoleLayoutStore`)
   under `consoleLayout` in the app's defaults.
+- In the Console window, Cmd = or Cmd + enlarges the page, Cmd - shrinks it (in steps from 80% to
+  150%) and Cmd 0 goes back to 100%. Softmax keeps the size under `consoleZoom` in its defaults.
 - First launch opens **Welcome to Softmax**. Walk through microphone permission,
   Input Monitoring, then optional launch at login. OS requests happen only on
   explicit button presses. Denied permissions do not prevent finishing onboarding.

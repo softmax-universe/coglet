@@ -253,14 +253,54 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply 
     }
 }
 
+/// The Console's web view: Cmd = or Cmd +, Cmd - and Cmd 0 change the text size, which is kept.
+/// The view takes these keys itself, so they need no menu item.
+final class ConsoleWebView: WKWebView {
+    static let zoomSteps: [CGFloat] = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
+    static let zoomDefaultsKey = "consoleZoom"
+    /// Nil keeps nothing.
+    private let defaults: UserDefaults?
+
+    init(frame: NSRect, configuration: WKWebViewConfiguration, defaults: UserDefaults?) {
+        self.defaults = defaults
+        super.init(frame: frame, configuration: configuration)
+        // Anything but one of the steps, such as no value at all, leaves the page at 100%.
+        let kept = CGFloat(defaults?.double(forKey: Self.zoomDefaultsKey) ?? 0)
+        if Self.zoomSteps.contains(kept) { pageZoom = kept }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Shift is free: "+" needs it on many keyboards.
+        guard event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .control, .option]) == .command else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let zoom: CGFloat?
+        switch event.charactersIgnoringModifiers {
+        case "=", "+": zoom = Self.zoomSteps.first { $0 > pageZoom + 0.001 }
+        case "-": zoom = Self.zoomSteps.last { $0 < pageZoom - 0.001 }
+        case "0": zoom = 1
+        default: return super.performKeyEquivalent(with: event)
+        }
+        // At a limit there is no next step: the key is still taken.
+        if let zoom {
+            pageZoom = zoom
+            defaults?.set(Double(zoom), forKey: Self.zoomDefaultsKey)
+        }
+        return true
+    }
+}
+
 /// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
 @MainActor
 final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private let model: ShellModel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
-    /// Where the layout choices and the window frame are kept. Set before the first `show()`; a
-    /// testing shell keeps neither.
+    /// Where the layout choices, the text size and the window frame are kept. Set before the first
+    /// `show()`; a testing shell keeps none of them.
     lazy var layoutStore: ConsoleLayoutStore = ConsoleLayoutStore(defaults: self.model.testing ? nil : UserDefaults.standard)
     lazy var frameAutosaveName: String? = self.model.testing ? nil : "softmax.console"
     private var webView: WKWebView?
@@ -539,7 +579,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
                                                               name: ConsoleLayoutStore.handlerName)
 
-        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
+        let wv = ConsoleWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config,
+                                defaults: layoutStore.defaults)
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.setValue(false, forKey: "drawsBackground")
