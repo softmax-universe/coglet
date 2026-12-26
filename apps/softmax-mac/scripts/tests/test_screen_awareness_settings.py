@@ -3,6 +3,7 @@
 These assertions do not claim macOS consent, signed-helper or live E2E proof.
 """
 from pathlib import Path
+import re
 import unittest
 
 APP = Path(__file__).resolve().parents[2] / "Sources/SoftmaxApp"
@@ -39,6 +40,17 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
             self.assertIn("localOnlySetting(", view)
         self.assertIn("public struct LocalSettingsSwitch", surface)
         self.assertIn("override func accessibilityPerformPress()", surface)
+
+    def test_switches_with_a_hidden_label_have_a_native_press(self):
+        """SwiftUI's own switch has no press for assistive tools once its label is hidden.
+
+        This catches only the plain form early. The native accessibility audit is the real check."""
+        for path in APP.rglob("*.swift"):
+            if path.name == "ContrastCalibration.swift":
+                continue
+            for tail in re.split(r"(?<!\w)Toggle\(", path.read_text())[1:]:
+                statement = re.split(r"\n\s*\n|\n\s*}", tail)[0]
+                self.assertNotIn(".labelsHidden()", statement, path.name)
 
     def test_overlay_team_readback_requests_signing_information(self):
         source = (APP / "Overlay/OverlayWorkerSupervisor.swift").read_text()

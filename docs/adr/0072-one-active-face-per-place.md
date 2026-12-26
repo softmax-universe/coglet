@@ -78,9 +78,26 @@ on their Mac. Cogora keeps the conversation, and has no way yet to clear it or l
 while the app's own logs stay on the Mac for 30 days at most. The setting is
 `cogent.shareConversation`, off by default. It shares what the person said and the answer, and no
 screen facts, pictures or tool results. What looks like a key or password is taken out, as in the
-app's own log. A change of the setting counts once the app starts its router again, at the latest
-when the app itself starts. Only the app's own computer conversation is shared, not
-those of apps with a coglet of their own, such as Minecraft.
+app's own log. The switch is in Settings, under Connections, and the app's own
+controls for cogents refuse to turn it. A change restarts the app's router, so it counts
+within seconds; an answer that is being sent at that moment can still arrive. Only the app's own
+computer conversation is shared, not those of apps with a coglet of their own, such as Minecraft.
+
+**What the app's own log hides is not shared either.** A turn that used the app's tools for calendar
+events, a Slack, GitHub or Gmail account, browsing history or cookies stays on the Mac, question
+and answer, also when the tool failed. So does a turn that talks about a password, PIN, key or the
+like, because people say those in more ways than the app can find and take out. So do the eight
+turns after any of these, because the app still remembers the first one then and can repeat it. The
+app's own conversation keeps all of them. A request that was stopped, failed or took too long counts
+in the same way, because the person may say the rest in the next one.
+
+This is a rule about turns, not about words. What the app repeats even later, or a reminder that the
+person made from an event, is shared like anything else. So is what it read on a web page, also when
+that page is Gmail or Slack, or what an answer repeats of the text on the screen or selected there,
+and a password that nobody called one in that turn or the eight before it. The words for one are
+known in the larger languages, not in all that the app can hear. A code or key in other words than
+digits is noticed only next to some words for what it opens, and number words count as digits only
+in English.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
 page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about

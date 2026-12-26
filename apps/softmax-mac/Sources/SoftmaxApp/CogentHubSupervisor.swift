@@ -142,6 +142,14 @@ import SoftmaxCore
             self.launch()
         }
     }
+    /// Starts the hub again, so that it reads a changed setting.
+    func restart() {
+        guard let device, let face else { return }
+        stop()
+        // The old hub can still hold its lock for a moment; the person's choice must not wait for earlier failures.
+        failures = 0
+        start(device: device, face: face)
+    }
     func stop() {
         let wasTransitioning = transitioning
         transitioning = true
@@ -180,9 +188,7 @@ import SoftmaxCore
         let spoken: [String: Any] = language.map { ["language": $0] } ?? [:]
         var presence: [String: Any] = ["paired_device": device, "face_coglet": face,
             "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]
-        // The same places as in the Console, which signs in with it.
-        if sharesConversation, let tool = ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared",
-                                           home.appendingPathComponent(".local/bin/cloudflared").path].first(where: isExecutable) {
+        if sharesConversation, let tool = cloudflared(home: home, isExecutable: isExecutable) {
             presence["cogent"] = ["cloudflared": tool]
         }
         var config: [String: Any] = ["bind_loopback": true,
@@ -206,5 +212,13 @@ import SoftmaxCore
                  "model": "gemini-transcribe-live-1", "secret_name": "gemini", "ttl_secs": 300, "timeout_secs": 5]] as [[String: Any]])
                 .map { $0.merging(spoken) { current, _ in current } }]
         return config
+    }
+
+    /// The tool that keeps the person's sign-in to Cogora, in the same places as in the Console,
+    /// which signs in with it.
+    static func cloudflared(home: URL,
+                            isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
+        ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared",
+         home.appendingPathComponent(".local/bin/cloudflared").path].first(where: isExecutable)
     }
 }

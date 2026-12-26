@@ -39,7 +39,7 @@ import SoftmaxCore
             if conversationOnly {
                 guard manifest.count == 8, Set(manifest).count == 8 else { throw CocoaError(.fileReadCorruptFile) }
             } else {
-                guard manifest.count == 133, Set(manifest).count == 133 else { throw CocoaError(.fileReadCorruptFile) }
+                guard manifest.count == 135, Set(manifest).count == 135 else { throw CocoaError(.fileReadCorruptFile) }
             }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
@@ -103,10 +103,10 @@ import SoftmaxCore
                     model.onboardingStep = 2
                     try capture("onboarding-login-\(status.rawValue)", NSSize(width: 620, height: 600), OnboardingView(model: model, openSettings: {}, finish: {}))
                 }
-                // Plugins has no reviewed native baseline yet (references come from macOS CI captures).
-                for tab in SettingsTab.allCases where tab != .plugins {
+                for tab in SettingsTab.allCases {
                     model.selectedTab = tab
-                    try capture("settings-\(tab.route)", NSSize(width: 760, height: 540), SettingsView(model: model))
+                    // All of Plugins, because its widest rows are far down the page.
+                    try capture("settings-\(tab.route)", NSSize(width: 760, height: tab == .plugins ? 1720 : 540), SettingsView(model: model))
                     try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))
                 }
                 for state in HUDPresentation.allCases {
