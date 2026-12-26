@@ -39,12 +39,13 @@ final class ConsoleStatusProjectionTests: XCTestCase {
     }
 
     private func assertHub(_ model: ShellModel, _ status: String, _ subtitle: String, reason: String? = nil,
-                           file: StaticString = #filePath, line: UInt = #line) throws {
+                           note: String? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
         let snapshot = ConsoleSnapshotBuilder.build(model: model)
         let substrates = try XCTUnwrap(snapshot["substrates"] as? [[String: Any]], file: file, line: line)
         let hub = try XCTUnwrap(substrates.first { $0["id"] as? String == "sub.hub" }, file: file, line: line)
         XCTAssertEqual(hub["status"] as? String, status, file: file, line: line)
         XCTAssertEqual(hub["subtitle"] as? String, subtitle, file: file, line: line)
+        XCTAssertEqual(hub["note"] as? String, note, file: file, line: line)
         let what = "Managed Coglet router & peering hub connection."
         XCTAssertEqual(hub["description"] as? String, reason.map { "\($0) · \(what)" } ?? what,
                        file: file, line: line)
@@ -183,12 +184,19 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         connection.start()
         let refused = "Could not contact the hub."
         XCTAssertEqual(connection.errorMessage, refused)
-        try assertHub(model, "idle", "offline · \(refused)", reason: refused)
+        try assertHub(model, "attention", "offline · \(refused)", reason: refused, note: refused)
 
         link.event?(.failed)
         let stopped = "Hub connection stopped. Retrying…"
         XCTAssertEqual(connection.errorMessage, stopped)
-        try assertHub(model, "idle", "offline · \(stopped)", reason: stopped)
+        try assertHub(model, "attention", "offline · \(stopped)", reason: stopped, note: stopped)
+
+        // The stopped link restarts and connects: the status and the note are gone.
+        link.refusesConnect = false
+        connection.start()
+        link.event?(.connected)
+        XCTAssertEqual(connection.state, .connected)
+        try assertHub(model, "healthy", "connected")
     }
 
     func testMCPNodeSaysWhyItIsOff() throws {
