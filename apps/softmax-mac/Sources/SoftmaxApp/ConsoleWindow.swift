@@ -585,7 +585,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         wv.uiDelegate = self
         wv.setValue(false, forKey: "drawsBackground")
 
-        let win = NSWindow(
+        let win = ConsoleWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -722,5 +722,19 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         panel.begin { response in
             completionHandler(response == .OK ? panel.urls : nil)
         }
+    }
+}
+
+/// The Console's window: Cmd+M minimizes it. The window takes the key itself, ahead of the page,
+/// so it needs no menu item.
+private final class ConsoleWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "m" else { // Caps Lock
+            return super.performKeyEquivalent(with: event)
+        }
+        performMiniaturize(nil)
+        return true
     }
 }

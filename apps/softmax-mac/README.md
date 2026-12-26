@@ -144,6 +144,7 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
 
 ## Try the shell
 
+- In the Console window, Cmd+M minimizes it.
 - Softmax Console reopens with its last window size and place. Its page stores nothing on disk;
   Softmax keeps only the page's layout choices (the `coglet-console*` keys in `ConsoleLayoutStore`)
   under `consoleLayout` in the app's defaults.
