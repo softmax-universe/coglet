@@ -12,9 +12,9 @@ final class ConsoleHubReadTests: XCTestCase {
         child.arguments = ["60"]
         try child.run()
         defer { child.terminate(); child.waitUntilExit() }
-        let hub = hub(pid: child.processIdentifier)
+        let hub = answer(pid: child.processIdentifier)
         let script = Script([hub, nil, hub, nil, nil])
-        let reader = reader(script), seen = Seen()
+        let reader = makeReader(script), seen = Seen()
         defer { reader.stop() }
         // The root is asked for at the start of each read, so this sees what the one before left.
         reader.start(hubRoot: { seen.cohorts.append(reader.cohort); return URL(fileURLWithPath: "/nowhere") },
@@ -35,9 +35,9 @@ final class ConsoleHubReadTests: XCTestCase {
     }
 
     func testAHubThatTheAppNoLongerRunsIsDroppedAtOnce() async throws {
-        let hub = hub(pid: nil)
+        let hub = answer(pid: nil)
         let script = Script([hub])
-        let reader = reader(script), seen = Seen()
+        let reader = makeReader(script), seen = Seen()
         defer { reader.stop() }
         reader.start(hubRoot: {
             seen.cohorts.append(reader.cohort)
@@ -68,13 +68,13 @@ final class ConsoleHubReadTests: XCTestCase {
         }
     }
 
-    private func hub(pid: Int32?) -> ConsoleCohort.Hub {
+    private func answer(pid: Int32?) -> ConsoleCohort.Hub {
         .init(face: "coglet:f", facePresent: true, attention: "coglet:a",
               domains: [.init(name: "minecraft", label: "Minecraft", coglet: "coglet:m", inFront: true, pid: pid)])
     }
 
     /// Its Cogora is never reached: the tool that would keep the sign-in is not there.
-    private func reader(_ script: Script) -> ConsoleCohortReader {
+    private func makeReader(_ script: Script) -> ConsoleCohortReader {
         ConsoleCohortReader(toolPath: "/nowhere/cloudflared", signInIsMissing: { false },
                             listCoglets: { _ in ([], false) }, askHub: { _ in script.next() })
     }
