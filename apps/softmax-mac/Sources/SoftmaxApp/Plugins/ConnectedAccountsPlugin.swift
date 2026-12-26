@@ -10,22 +10,31 @@ enum HubAccounts {
     private static let limit: TimeInterval = 60
 
     static func ask(_ service: AccountService, _ action: AccountAction, root: URL) async -> AccountAnswer {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: exchange(service, action, root: root))
-            }
+        await inBackground {
+            exchange(service.rawValue, action.rawValue, root: root).map { AccountAnswer($0, for: service) } ?? .failed
         }
     }
 
-    private static func exchange(_ service: AccountService, _ action: AccountAction, root: URL) -> AccountAnswer {
+    /// The client ID that the person keeps for Softmax on all their Macs, if there is one.
+    static func spotifyClientID(root: URL) async -> String? {
+        await inBackground { exchange("spotify", "client_id", root: root)?["client_id"] as? String }
+    }
+
+    private static func inBackground<Answer: Sendable>(_ work: @escaping @Sendable () -> Answer) async -> Answer {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
+        }
+    }
+
+    private static func exchange(_ service: String, _ action: String, root: URL) -> [String: Any]? {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return .failed }
+        guard fd >= 0 else { return nil }
         defer { close(fd) }
         do {
             try ComputerDomainBridge.connect(fd, root: root)
-            try ComputerDomainBridge.write(["kind": "account", "service": service.rawValue, "do": action.rawValue], fd: fd)
-            return AccountAnswer(try ComputerDomainBridge.read(fd: fd, deadline: Date().addingTimeInterval(limit)), for: service)
-        } catch { return .failed }
+            try ComputerDomainBridge.write(["kind": "account", "service": service, "do": action], fd: fd)
+            return try ComputerDomainBridge.read(fd: fd, deadline: Date().addingTimeInterval(limit))
+        } catch { return nil }
     }
 }
 

@@ -50,7 +50,10 @@ fn composio(
             .unwrap();
         }
     });
-    let mut accounts = Accounts::new(Arc::new(|_| Ok("secret-key".into())));
+    let mut accounts = Accounts::new(
+        Arc::new(|_| Ok("secret-key".into())),
+        Arc::new(|_| Err("no entry".into())),
+    );
     accounts.base = base;
     accounts.user = Some(USER.into());
     (accounts, asked)
@@ -310,6 +313,18 @@ fn connecting_makes_the_permissions_once_and_gives_the_sign_in_page() {
     assert_eq!(made["credentials"]["scopes"], "");
     assert_eq!(made["managed_app_id"], "ma_dyXxx6Il7ZK_");
     assert_eq!(sent[3].1["user_id"], USER);
+}
+
+#[test]
+fn spotify_gets_only_a_well_formed_client_id() {
+    let (mut accounts, asked) = composio(|_, _| (500, json!({})));
+    let question = json!({"kind":"account","service":"spotify","do":"client_id"});
+    assert_eq!(accounts.settings(&question)["client_id"], Value::Null);
+    accounts.spotify = Arc::new(|_| Ok("0a".repeat(16)));
+    assert_eq!(accounts.settings(&question)["client_id"], "0a".repeat(16));
+    accounts.spotify = Arc::new(|_| Ok("not one".into()));
+    assert_eq!(accounts.settings(&question)["client_id"], Value::Null);
+    assert_eq!(asked.try_iter().count(), 0);
 }
 
 #[test]

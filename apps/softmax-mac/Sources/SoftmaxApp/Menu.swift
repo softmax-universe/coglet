@@ -302,3 +302,25 @@ extension ShellModel {
         MenuPresentation.resolve(activity: state, hasError: attentionMessage != nil || runtime.state == .error, hubConnected: hubConnection?.state == .connected, updateAvailable: updates.updateAvailable)
     }
 }
+
+@MainActor enum EditMenu {
+    static func action(_ key: String) -> Selector? {
+        switch key {
+        case "x": #selector(NSText.cut(_:))
+        case "c": #selector(NSText.copy(_:))
+        case "v": #selector(NSText.paste(_:))
+        case "a": #selector(NSText.selectAll(_:))
+        default: nil
+        }
+    }
+
+    static func item() -> NSMenuItem {
+        let menu = NSMenu(title: "Edit")
+        for (title, key) in [("Cut", "x"), ("Copy", "c"), ("Paste", "v"), ("Select All", "a")] {
+            menu.addItem(NSMenuItem(title: title, action: action(key), keyEquivalent: key))
+        }
+        let item = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+}
