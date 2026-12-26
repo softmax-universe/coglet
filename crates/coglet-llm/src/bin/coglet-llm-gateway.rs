@@ -4,7 +4,10 @@ use std::io::{BufRead, Write};
 fn main() -> Result<(), String> {
     let io = |e: std::io::Error| e.to_string();
     let mut lines = std::io::stdin().lock().lines();
-    let config = lines.next().ok_or("missing configuration line")?.map_err(io)?;
+    let config = lines
+        .next()
+        .ok_or("missing configuration line")?
+        .map_err(io)?;
     let mut out = std::io::stdout().lock();
     let mut host = match coglet_llm::stdio::Host::open(&config) {
         Ok(host) => host,
