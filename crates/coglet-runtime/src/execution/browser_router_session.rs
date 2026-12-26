@@ -211,13 +211,23 @@ impl BrowserRouterSession {
             return Ok(None);
         }
         self.require_role(BrowserRouterRole::Origin)?;
-        let mut runtime = self.runtime()?;
+        let service = self.service.clone();
+        let mut runtime = service.lock().map_err(|_| "unavailable")?;
         let now = runtime.supervised_clock_mapping()?.0;
-        let id = self.pending_id(&runtime, &["intent.request", "intent.cancel"]);
-        let Some(id) = id else {
+        let id = loop {
+            let id = self.pending_id(&runtime, &["intent.request", "intent.cancel"]);
+            let Some(id) = id else {
+                return Ok(None);
+            };
+            if !runtime.release_expired_hold(&id, now)? {
+                break id;
+            }
+            self.sent.insert(id);
+        };
+        let prepared = runtime.prepare_dispatch(&self.session, &id, now);
+        let Some(bytes) = super::taint_gate::held(prepared)? else {
             return Ok(None);
         };
-        let bytes = runtime.prepare_dispatch(&self.session, &id, now)?;
         let message: Value = coglet_types::decode_profile(&bytes)?
             .deserialized()
             .map_err(|e| format!("invalid act: {e}"))?;

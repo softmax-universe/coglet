@@ -129,6 +129,7 @@ pub use execution::guest_read_return::{
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 
+pub use execution::SessionTaintPolicy;
 #[cfg(feature = "portable-engine")]
 pub use execution::portable_engine::PortableEngine;
 pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};

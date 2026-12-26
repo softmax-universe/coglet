@@ -143,11 +143,15 @@ impl RuntimeService {
         // `SurfaceSession`, so there is no `session.authorize` equivalent: the
         // host is trusted for selected reads, and the pinned catalog binding
         // alone decides what is admissible. No grant is consulted or created.
-        self.catalog.selected_read(kind, &event["payload"])?;
+        let selected = self.catalog.selected_read(kind, &event["payload"])?;
         let mut next = self.state.clone();
         Self::advance_surface_sequence(&mut next, event)?;
         let ordinal = next.router.enqueue(event.clone())?;
         Self::route_local_mail(&mut next, ordinal, event)?;
+        self.taint_observation(kind);
+        if let Some(read) = selected {
+            self.taint_observation(read);
+        }
         self.commit_dispatch(next)?;
         Ok(ordinal)
     }
@@ -400,6 +404,7 @@ impl RuntimeService {
             };
         }
         dispatch.check_outcome(outcome, &self.catalog)?;
+        self.taint_outcome(outcome, &op);
         let mut next = self.state.clone();
         let event = json!({"source":surface,"kind":"action.outcome",
             "seq":next.surface_sequences.get(&surface).map_or(0, |(s, _)| s + 1),

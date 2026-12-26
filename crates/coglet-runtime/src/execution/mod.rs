@@ -52,11 +52,13 @@ mod guest_read_service;
 #[cfg(all(test, feature = "native-engine"))]
 mod guest_read_tests;
 mod supervisor_reads;
+mod taint_gate;
 use crate::{EffectLedger, Result, Snapshot, StepHost, cbor, digest, profile_value, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
+pub use taint_gate::SessionTaintPolicy;
 
 mod work_retirement;
 pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
@@ -432,6 +434,8 @@ pub struct RuntimeService {
     pub(crate) task_scope: Option<crate::task_scope::TaskScope>,
     /// Set by the host that runs a message router; never restored from a WAL.
     message_grants: Option<std::collections::BTreeSet<String>>,
+    /// Opt-in information-flow gate; process-local, never restored from a WAL.
+    taint: Option<taint_gate::TaintGate>,
     #[cfg(feature = "device")]
     pub(crate) transcript_export: crate::transcript_export::Slot,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,

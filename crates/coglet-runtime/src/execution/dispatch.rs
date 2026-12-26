@@ -312,7 +312,10 @@ impl RuntimeService {
                     continue;
                 }
             }
-            let bytes = self.prepare_dispatch(session, &id, now)?;
+            let prepared = self.prepare_dispatch(session, &id, now);
+            let Some(bytes) = super::taint_gate::held(prepared)? else {
+                return Ok(None);
+            };
             return Ok(Some((id, bytes)));
         }
         Ok(None)
@@ -593,6 +596,7 @@ impl RuntimeService {
             stopped: false,
             retention_retired_at: None,
         };
+        self.check_session_taint(session, &dispatch.intent, now)?;
         let mut next = self.state.clone();
         if let Some(work) = browser_work {
             let request = work.request["request"]
@@ -754,6 +758,7 @@ impl RuntimeService {
             self.commit_dispatch(next)?;
             return Ok(false);
         }
+        self.taint_outcome(&event["payload"], dispatch.operation());
         // Keep late effects as durable audit, but never materialize extension
         // private results under a replacement/revoked grant. Built-in receipt
         // reconciliation deliberately retains its frozen historical semantics.
