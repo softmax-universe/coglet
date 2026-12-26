@@ -642,10 +642,12 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         guard observation == nil else { return }
         // Nothing reaches a hidden app, so it is sent the current state as it comes back.
         let unhidden = NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification).map { _ in () }
+        // Event ages and dates move with the clock alone. An unchanged snapshot is not pushed.
+        let everyMinute = Timer.publish(every: 60, on: .main, in: .common).autoconnect().map { _ in () }
         observation = model.objectWillChange
             .merge(with: model.runtime.objectWillChange, model.mcpSettings.objectWillChange)
             .throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)
-            .merge(with: unhidden)
+            .merge(with: unhidden, everyMinute)
             .sink { [weak self] _ in self?.pushSnapshot() }
     }
 

@@ -21,7 +21,8 @@ enum ConsoleSnapshotBuilder {
         let runtimeStatus = mapRuntimeState(runtime.state)
 
         let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
-                                                   state: runtime.state, errorMessage: runtime.errorMessage)
+                                                   state: runtime.state, errorMessage: runtime.errorMessage,
+                                                   now: Date())
         // Read only: the supervisor exists once the app has configured external adapters.
         let surfaces = surfaceGroup(builtIn: buildSurfaceChildren(model: model),
                                     adapters: model.adapterHostSupervisor?.adapters ?? [],
@@ -166,7 +167,8 @@ enum ConsoleSnapshotBuilder {
     }
 
     static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
-                                     state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+                                     state: RuntimeState, errorMessage: String?, now: Date,
+                                     calendar: Calendar = .autoupdatingCurrent) -> [[String: Any]] {
         let reason = oneLine(errorMessage)
         if coglets.isEmpty {
             return [[
@@ -194,17 +196,22 @@ enum ConsoleSnapshotBuilder {
 
             let shortLabel = shortCogletName(baseId)
             let ownedActions = actions.filter { $0.owner == coglet.id }
+            // Array order is newest first.
             let events: [[String: Any]] = ownedActions.suffix(20).reversed().map { act in
-                [
-                    "ts": "epoch \(act.epoch)",
-                    // Actions carry no observation time, so no age is claimed; array order is newest first.
-                    "ageMin": 0.0,
+                var event: [String: Any] = [
                     "kind": "signal",
                     "type": act.capability,
                     "source": "Softmax.Runtime.\(shortLabel)",
                     "summary": act.text ?? "Observed \(act.capability) action",
                     "payload": "id=\(act.id) · final=\(act.final)",
                 ]
+                // No time is claimed for an action that was never stamped.
+                if let observed = act.observedAt {
+                    event["ts"] = eventTime(observed, now: now, calendar: calendar)
+                    // Whole minutes, so an unchanged list gives the same snapshot until a minute passes.
+                    event["ageMin"] = max(0, (now.timeIntervalSince(observed) / 60).rounded(.down))
+                }
+                return event
             }
 
             var node: [String: Any] = [
@@ -245,6 +252,14 @@ enum ConsoleSnapshotBuilder {
             }
             return node
         }
+    }
+
+    /// The time of day, with the date if that was not today.
+    private static func eventTime(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let day: Date.FormatStyle.DateStyle = calendar.isDate(date, inSameDayAs: now) ? .omitted : .abbreviated
+        return date.formatted(Date.FormatStyle(date: day, time: .shortened,
+                                               locale: calendar.locale ?? .autoupdatingCurrent,
+                                               calendar: calendar, timeZone: calendar.timeZone))
     }
 
     /// The status follows push-to-talk alone; Accessibility and Screen Recording are only information.

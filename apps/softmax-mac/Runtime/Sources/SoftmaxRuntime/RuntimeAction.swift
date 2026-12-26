@@ -18,6 +18,8 @@ public struct RuntimeAction: Sendable, Equatable {
     /// Captured from the SDK-staged (turn, epoch) binding, never provider input
     /// or the current UI session at delivery time. Nil is deliberately unroutable.
     public internal(set) var speechProviderGeneration: String?
+    /// Wall-clock time at which `RuntimeHost` accepted this action. Nil until then.
+    public internal(set) var observedAt: Date?
     let ticket = UUID()
     init(action: CBORValue, epoch: UInt64) {
         capability = action["capability"]!.hostText!

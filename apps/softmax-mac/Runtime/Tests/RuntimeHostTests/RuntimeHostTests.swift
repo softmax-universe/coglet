@@ -190,6 +190,7 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(host.actions.first?.text, text)
         try await stopOnAssertionFailure(host)
         let firstAction = try XCTUnwrap(host.actions.first)
+        XCTAssertNotNil(firstAction.observedAt, "delivery records when the action was accepted")
         func outcome(_ action: RuntimeAction, in directory: URL = good) throws -> CBORValue? {
             let ledger = try CBORCodec.decodeProfile(Array(Data(contentsOf: directory.appendingPathComponent("surface/ledger.cbor"))))
             guard case .text(let encoded) = ledger["records"]?[action.owner + "/" + action.id]?["outcome"],
