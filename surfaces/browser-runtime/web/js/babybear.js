@@ -400,7 +400,7 @@ class Babybear extends HTMLElement {
     const mine = this.#reading = { stop: follow(question, (now) => {
       if (this.#reading !== mine || this.#listening) return;
       this.#bubble.textContent = now.trimEnd();
-      if (this.#aloud) (mine.speech ??= this.#speak()).write(now);
+      if (this.#aloud) (mine.speech ??= this.#speak())?.write(now);
     }) };
   }
 
@@ -472,7 +472,7 @@ class Babybear extends HTMLElement {
     if (told.say !== undefined && speech?.write(text, true)) return; // It goes on, unless somebody stopped it.
     hush();
     this.#show(told.say === undefined ? "oops" : "idle");
-    if (told.say && this.#aloud) this.#speak().write(text, true);
+    if (told.say && this.#aloud) this.#speak()?.write(text, true);
   }
 
   #runtime({ event, runtime, path, coglet }) {

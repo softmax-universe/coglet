@@ -10,10 +10,11 @@ let current; // {stop, speaking}
 
 /** Begin to say a text. `speaking` is told when it is heard, and when no longer. The answer's
  *  `write` gets the text so far, and true once that is all. It returns false if what was said
- *  already is not in it, and then nothing changes. Once the voice fails, nothing more is said. */
+ *  already is not in it, and then nothing changes. Once the voice fails, nothing more is said.
+ *  Returns nothing if there is no voice. */
 export function speak(speaking) {
   hush();
-  if (!aloud.speaks()) return { write: () => true };
+  if (!aloud.speaks()) return undefined;
   const mine = current = { speaking, stop: () => cogoras.stop() };
   const ended = () => { if (current === mine) hush(); };
   const cogoras = aloud.utter({
@@ -22,7 +23,7 @@ export function speak(speaking) {
   });
   return {
     write(now, all = false) {
-      if (current !== mine) return true; // Nobody wants to hear it any more, or it cannot.
+      if (current !== mine) return true; // Nobody wants to hear it any more, or it cannot be.
       return cogoras.write(now, all);
     },
   };
