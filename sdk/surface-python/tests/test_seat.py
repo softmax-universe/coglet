@@ -179,12 +179,17 @@ def test_waits_that_run_out_are_held_longer():
     assert loop.wake_at - now[0] == 10  # the last one ended with a change
 
 
-def test_another_action_starts_the_waits_short_again():
+@pytest.mark.parametrize('refused', [False, True])
+def test_another_action_starts_the_waits_short_again(refused):
+    def act(a):
+        if a['args']['to'] != 2:
+            return Until(0, limit_us=10, longest_us=100)
+        if refused:
+            raise Rejection('conflict', 'no')
+
     seat = Scripted(*[([action(n) | {'deadline': 1_000}], []) for n in (1, 2, 3)])
     now = [0]
-    loop = SeatHost(seat, clock=lambda: now[0], model=lambda r: {},
-                    act=lambda a: {} if a['args']['to'] == 2 else
-                    Until(0, limit_us=10, longest_us=100))
+    loop = SeatHost(seat, clock=lambda: now[0], model=lambda r: {}, act=act)
     loop.send('game.view', {})
     now[0] = 10
     loop.observe(0)  # times out, then the guest acts and waits again

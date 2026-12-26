@@ -414,8 +414,10 @@ class SeatHost:
                 return
             event = _outcome(action, result=result)
         except Rejection as refused:
+            self._ran_out_us = 0
             event = _outcome(action, error=refused.error)
         except Exception:
+            self._ran_out_us = 0
             error = Rejection('unavailable', 'the action failed; it may have happened').error
             self._work.append(('event', _outcome(action, error=error)))
             raise

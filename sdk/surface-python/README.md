@@ -187,11 +187,14 @@ def act(action):
 
 def tick():              # on every tick of the game
     global shown
-    if host.wake_at is None:
-        return           # no wait is held: `send` what is new instead
-    shown = world.status()
-    chat = world.new_chat()
-    host.observe(shown, {'status': shown, 'chat': chat}, news=bool(chat))
+    status, chat = world.status(), world.new_chat()
+    seen = {'status': status, 'chat': chat}
+    if host.wake_at is not None:
+        shown = status
+        host.observe(status, seen, news=bool(chat))
+    elif chat:           # the guest's turn is over, so this starts another
+        shown = status
+        host.send('game.view', seen)
 
 with Seat(library, wasm, manifest, config, seed=1) as seat:
     host = SeatHost(seat, model=model, act=act)
