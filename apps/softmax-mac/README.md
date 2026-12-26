@@ -92,6 +92,8 @@ are requested. Missing voices, malformed PCM and native failures fail honestly.
 Actions stay pending in the real SDK ledger until played-back callbacks; synthesis
 or scheduling alone never reports success. Expressions are applied to `FaceDriver`
 before acknowledgement. No callback enters the ABI from an audio thread.
+An action that was refused, cancelled or past its deadline shows in the Console's
+events as an exception with its fixed error code.
 
 The ADAPTER bounds outstanding native actions and speech items to 16, synthesis
 to 1,920,000 samples / 4,096 native callbacks / 8,192 PCM frames, text to 4,096

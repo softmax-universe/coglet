@@ -201,12 +201,20 @@ enum ConsoleSnapshotBuilder {
             let ownedActions = actions.filter { $0.owner == coglet.id }
             // Array order is newest first.
             let events: [[String: Any]] = ownedActions.suffix(20).reversed().map { act in
+                var summary = act.text ?? "Observed \(act.capability) action"
+                var payload = "id=\(act.id) · final=\(act.final)"
+                if let code = act.errorCode {
+                    // A string outside the fixed list could be an error text, so it is not shown.
+                    let reason = failureReasons[code]
+                    summary = "Not completed: \(reason ?? "unknown reason") · \(summary)"
+                    if reason != nil { payload += " · error=\(code)" }
+                }
                 var event: [String: Any] = [
-                    "kind": "signal",
+                    "kind": act.errorCode == nil ? "signal" : "exception",
                     "type": act.capability,
                     "source": "Softmax.Runtime.\(shortLabel)",
-                    "summary": act.text ?? "Observed \(act.capability) action",
-                    "payload": "id=\(act.id) · final=\(act.final)",
+                    "summary": summary,
+                    "payload": payload,
                 ]
                 // No time is claimed for an action that was never stamped.
                 if let observed = act.observedAt {
@@ -256,6 +264,20 @@ enum ConsoleSnapshotBuilder {
             return node
         }
     }
+
+    /// The Surface error codes, in plain words.
+    private static let failureReasons = [
+        "cancelled": "cancelled",
+        "conflict": "conflicts with other output",
+        "deadline_exceeded": "deadline passed",
+        "internal": "internal error",
+        "invalid_argument": "invalid argument",
+        "not_found": "target not found",
+        "permission_denied": "permission denied",
+        "resource_exhausted": "limit reached",
+        "unavailable": "not available",
+        "unsupported": "not supported",
+    ]
 
     /// The time of day, with the date if that was not today.
     private static func eventTime(_ date: Date, now: Date, calendar: Calendar) -> String {

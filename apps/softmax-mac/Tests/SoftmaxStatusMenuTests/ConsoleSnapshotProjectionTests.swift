@@ -175,6 +175,34 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertTrue(yesterday.ts.contains("23:00"), yesterday.ts)
     }
 
+    func testFailedActionsAreExceptionsWithTheirReasonAndSuccessfulOnesAreUnchanged() {
+        func failed(_ code: String, id: String, text: String? = nil) -> RuntimeAction {
+            var result = action(owner: "w", id: id, text: text)
+            result.errorCode = code
+            return result
+        }
+        // Array order is oldest first; events are newest first.
+        let evs = events(project([coglet("w")], actions: [
+            action(owner: "w", id: "ok", text: "spoken"),
+            failed("unavailable", id: "refused", text: "never spoken"),
+            failed("deadline_exceeded", id: "late"),
+            failed("/private/path: boom", id: "odd"),
+        ])[0])
+        XCTAssertEqual(evs.map { $0["kind"] as? String }, ["exception", "exception", "exception", "signal"])
+        XCTAssertEqual(evs.map { $0["summary"] as? String }, [
+            "Not completed: unknown reason · Observed speech.speak_chunk action",
+            "Not completed: deadline passed · Observed speech.speak_chunk action",
+            "Not completed: not available · never spoken",
+            "spoken",
+        ])
+        XCTAssertEqual(evs.map { $0["payload"] as? String }, [
+            "id=odd · final=false",
+            "id=late · final=false · error=deadline_exceeded",
+            "id=refused · final=false · error=unavailable",
+            "id=ok · final=false",
+        ])
+    }
+
     func testEventSummaryUsesTextOrObservedFallback() {
         let node = project([coglet("w")], actions: [
             action(owner: "w", id: "1", epoch: 1, text: "hello"),
