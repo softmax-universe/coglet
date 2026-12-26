@@ -337,10 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
-        if let closed = notification.object as? NSWindow, closed === settingsWindow,
-           model.state == .onboarding {
-            onboardingWindow?.makeKeyAndOrderFront(nil)
-        }
+        if let closing, closing === settingsWindow, model.state == .onboarding { onboardingWindow?.makeKeyAndOrderFront(nil) }
         Task { @MainActor [weak self, weak closing] in
             guard let self, let closing, !closing.isVisible else { return }
             self.updateActivationPolicy()
@@ -350,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
     func windowDidDeminiaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
+    private func resumeOnboarding() { if model.state == .onboarding, let onboardingWindow { onboardingWindow.makeKeyAndOrderFront(nil); updateActivationPolicy(); invalidateAppControlSnapshots() } }
     private func synchronizeNativeWindowControls() throws {
         orbOverlay.synchronizeControls()
         for id in ["settings", "onboarding", "about", "command_palette"] {
@@ -383,15 +381,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }))
         onboardingWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.onboarding")
         onboardingWindow?.makeKeyAndOrderFront(nil)
-        updateActivationPolicy()
-        invalidateAppControlSnapshots()
-    }
-
-    /// Push-to-talk stays unconfigured until Finish, so a closed Welcome window
-    /// must be able to come back. It is the same window, at the same step.
-    private func resumeOnboarding() {
-        guard model.state == .onboarding, let onboardingWindow else { return }
-        onboardingWindow.makeKeyAndOrderFront(nil)
         updateActivationPolicy()
         invalidateAppControlSnapshots()
     }
