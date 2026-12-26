@@ -25,7 +25,8 @@ import weakref
 from .codec import decode_profile, encode_profile, validate
 from .surface import Rejection
 
-__all__ = ['PENDING', 'Seat', 'SeatError', 'SeatHost', 'Step', 'Stopped', 'Until', 'step_all']
+__all__ = ['PENDING', 'Seat', 'SeatError', 'SeatHost', 'Step', 'Stopped', 'Until',
+           'step_all']
 
 _ACTION, _LLM_REQUEST, _LOGS, _ERROR = range(4)
 
@@ -197,9 +198,11 @@ class Until:
     With ``longest_us``, the wait that follows one that ran out is held twice
     as long as that one, up to ``longest_us``, so that a long quiet spell costs
     few model calls. ``send``, ``finish``, another action of the guest and a
-    wait that ends for another reason start again at ``limit_us``. A held wait is not in ``pending``;
-    ``SeatHost.wake_at`` is set while there is one, and ``finish`` can end it
-    early with the action's id, for example to cancel it.
+    wait that ends for another reason start again at ``limit_us``.
+
+    A held wait is not in ``pending``. ``SeatHost.wake_at`` is set while there is
+    one, and ``finish`` can end it early with the action's id, for example to
+    cancel it.
     """
     seen: object
     limit_us: int | None = None
@@ -322,10 +325,12 @@ class SeatHost:
         ``seen`` is compared with each wait's ``Until.seen``, and ``news`` says
         that there is input the guest has not been shown, which ends every wait.
         Give such input here rather than to ``send``: the guest is still in the
-        turn that waits. An ended
-        wait succeeds with ``result``, such as the new state and the input, and
-        ``ended`` added: ``input``, ``changed`` or ``timeout``. A look that
-        ends nothing calls neither the guest nor the model.
+        turn that waits. With no
+        wait held, this delivers nothing, so ``send`` what is new then.
+
+        An ended wait succeeds with ``result``, such as the new state and the
+        input, and ``ended`` added: ``input``, ``changed`` or ``timeout``. A look
+        that ends nothing calls neither the guest nor the model.
         """
         now = self._clock()
         ended = []

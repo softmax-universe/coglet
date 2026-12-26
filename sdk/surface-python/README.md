@@ -188,7 +188,7 @@ def act(action):
 def tick():              # on every tick of the game
     global shown
     if host.wake_at is None:
-        return           # no wait is held
+        return           # no wait is held: `send` what is new instead
     shown = world.status()
     chat = world.new_chat()
     host.observe(shown, {'status': shown, 'chat': chat}, news=bool(chat))
@@ -205,9 +205,9 @@ The guest gets the wait's outcome only when the status differs, there is new
 chat, or the time is up, and `ended` in the result says which. A guest limits how
 long it waits with the action's `deadline`, on the host's `clock`.
 
-`provider`, `perform`, `world`, the package and the limits are the caller's. See the
-docstrings for failures, step bounds and logs. `tests/test_seat.py` runs against
-the built library and skips those cases without one.
+`provider`, `perform`, `world`, the package and the limits are the caller's. See
+the docstrings for failures, step bounds and logs. `tests/test_seat.py` runs
+against the built library and skips those cases without one.
 
 To answer `llm.chat` through [`coglet-llm`](../../crates/coglet-llm/README.md#hosts-in-other-languages),
 with budgets and recorded replies, use `coglet_surface.gateway` as the `model`:
