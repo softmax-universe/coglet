@@ -76,11 +76,16 @@ pub(super) fn reads(tool: &str) -> bool {
     SERVICES.iter().any(|s| s.tool == tool)
 }
 
+fn is_client_id(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 type Outcome<T> = Result<T, &'static str>;
 
 pub(super) struct Accounts {
     base: String,
     key: SecretResolver,
+    spotify: SecretResolver,
     /// Whose sign-ins these are, within the Composio project. It has the login name on this Mac, so
     /// that another person who is given the same key does not find these accounts signed in. That is
     /// no lock: whoever has the key can reach every sign-in in the project.
@@ -89,10 +94,11 @@ pub(super) struct Accounts {
 }
 
 impl Accounts {
-    pub fn new(key: SecretResolver) -> Self {
+    pub fn new(key: SecretResolver, spotify: SecretResolver) -> Self {
         Self {
             base: COMPOSIO.into(),
             key,
+            spotify,
             user: std::env::home_dir().and_then(|home| user_of(&home)),
             client: Mutex::default(),
         }
@@ -104,6 +110,11 @@ impl Accounts {
 
     /// Answers Settings: `status`, `connect` or `disconnect`. Blocks.
     pub fn settings(&self, asked: &Value) -> Value {
+        // The Mac signs in to Spotify itself. It needs only the client ID from here.
+        if asked["service"] == "spotify" {
+            let id = (self.spotify)("spotify").ok().filter(|id| is_client_id(id));
+            return json!({"kind":"account","service":"spotify","client_id":id});
+        }
         let service = SERVICES.iter().find(|s| asked["service"] == s.name);
         let Some(service) = service else {
             return json!({"kind":"account","error":"unknown_service"});
