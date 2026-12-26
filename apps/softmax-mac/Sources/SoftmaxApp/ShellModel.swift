@@ -665,7 +665,7 @@ final class ShellModel: ObservableObject {
         precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
         precondition(testing || testingRuntime == nil, "Runtime fixtures require an isolated testing shell")
         self.testing = testing
-        runtime = testingRuntime ?? Self.makeRuntime()
+        runtime = testingRuntime ?? ShellModel.makeRuntime()
         headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
