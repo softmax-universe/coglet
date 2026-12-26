@@ -13,8 +13,10 @@ final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     private static let allowedAssets: [String: String] = [
         "index.mjs": "text/javascript; charset=utf-8",
         "model.mjs": "text/javascript; charset=utf-8",
+        "camera-input.mjs": "text/javascript; charset=utf-8",
         "canvas.mjs": "text/javascript; charset=utf-8",
         "cardtext.mjs": "text/javascript; charset=utf-8",
+        "descriptors.mjs": "text/javascript; charset=utf-8",
         "panel.mjs": "text/javascript; charset=utf-8",
         "resize.mjs": "text/javascript; charset=utf-8",
         "routing.mjs": "text/javascript; charset=utf-8",

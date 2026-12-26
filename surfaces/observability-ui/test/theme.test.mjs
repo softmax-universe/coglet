@@ -8,8 +8,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNTIME_FILES = [
   'index.mjs',
   'model.mjs',
+  'camera-input.mjs',
   'canvas.mjs',
   'cardtext.mjs',
+  'descriptors.mjs',
   'panel.mjs',
   'resize.mjs',
   'routing.mjs',
