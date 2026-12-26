@@ -65,8 +65,13 @@ def check_host_toolbar(browser, url, errors, screenshots):
     }"""
     fits = "() => { const b = document.querySelector('.obs-topbar'); return b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight; }"
 
-    def check(width, view):
-        page.set_viewport_size({'width': width, 'height': 680})
+    # The smallest Mac window at the largest text size (`pageZoom` divides the CSS viewport).
+    min_width, min_height = map(int, re.search(r'contentMinSize = NSSize\(width: (\d+), height: (\d+)\)', swift).groups())
+    zoom = max(map(float, re.search(r'zoomSteps: \[CGFloat\] = \[([\d., ]+)\]', swift).group(1).split(',')))
+    zoomed = int(min_width / zoom), int(min_height / zoom)
+
+    def check(width, view, height=680):
+        page.set_viewport_size({'width': width, 'height': height})
         page.wait_for_function(below, arg=view)
         assert page.evaluate(fits), (width, view)
         assert page.evaluate(lost) == [], (width, view, page.evaluate(lost))
@@ -81,6 +86,9 @@ def check_host_toolbar(browser, url, errors, screenshots):
     for view in ('.obs-table', '.obs-viewport'):
         for width in (720, 760, 1000):
             check(width, view)
+        check(zoomed[0], view, zoomed[1])
+        page.set_viewport_size({'width': 1000, 'height': 680})
+        page.wait_for_function(below, arg=view)
         if view == '.obs-table':  # the filter narrows before the bar wraps
             assert page.evaluate("() => document.querySelector('.obs-topbar').offsetHeight") == 46
         # A wide window keeps the one row.

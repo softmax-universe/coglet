@@ -2,7 +2,8 @@ import WebKit
 import XCTest
 @testable import Softmax
 
-/// Table or Map, the stream filters and Load/Pure are still there when the Console opens again.
+/// Table or Map, the stream filters, Load/Pure and the text size are still there when the Console
+/// opens again.
 @MainActor
 final class ConsoleChoicesTests: XCTestCase {
     func testViewStreamsAndLensSurviveANewController() async throws {
@@ -43,6 +44,60 @@ final class ConsoleChoicesTests: XCTestCase {
             ].join()
             """)
         XCTAssertEqual(restored as? String, "false,true,true")
+    }
+
+    func testCommandKeysChangeTheTextSizeWithinLimitsAndItIsKept() throws {
+        let suite = "ConsoleChoicesTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            NSWindow.removeFrame(usingName: suite)
+        }
+        let first = makeController(defaults, frameName: suite)
+        first.show()
+        defer { first.window?.close() }
+        let window = try XCTUnwrap(first.window)
+        let page = try XCTUnwrap(window.contentView as? ConsoleWebView)
+        XCTAssertEqual(page.pageZoom, 1, accuracy: 0.001)
+
+        XCTAssertTrue(try press("=", in: window))
+        XCTAssertEqual(page.pageZoom, 1.1, accuracy: 0.001)
+        XCTAssertTrue(try press("+", [.command, .shift], in: window))
+        XCTAssertEqual(page.pageZoom, 1.25, accuracy: 0.001)
+        XCTAssertTrue(try press("-", in: window))
+        XCTAssertEqual(page.pageZoom, 1.1, accuracy: 0.001)
+        XCTAssertTrue(try press("0", in: window))
+        XCTAssertEqual(page.pageZoom, 1, accuracy: 0.001)
+
+        for _ in ConsoleWebView.zoomSteps { XCTAssertTrue(try press("-", in: window)) }
+        XCTAssertEqual(page.pageZoom, 0.8, accuracy: 0.001)
+        for _ in ConsoleWebView.zoomSteps { XCTAssertTrue(try press("=", in: window)) }
+        XCTAssertEqual(page.pageZoom, 1.5, accuracy: 0.001)
+        window.close()
+
+        let second = makeController(defaults, frameName: suite)
+        second.show()
+        defer { second.window?.close() }
+        let secondPage = try XCTUnwrap(second.window?.contentView as? ConsoleWebView)
+        XCTAssertEqual(secondPage.pageZoom, 1.5, accuracy: 0.001)
+    }
+
+    func testATestingShellKeepsNoTextSize() throws {
+        let before = UserDefaults.standard.object(forKey: ConsoleWebView.zoomDefaultsKey) as? Double
+        let controller = ConsoleWindowController(model: ShellModel(testing: true), onVisibilityChanged: {})
+        controller.show()
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+        XCTAssertTrue(try press("=", in: window))
+        XCTAssertEqual(UserDefaults.standard.object(forKey: ConsoleWebView.zoomDefaultsKey) as? Double, before)
+    }
+
+    /// A key press as AppKit offers it to the window's views before the menu.
+    private func press(_ key: String, _ flags: NSEvent.ModifierFlags = .command, in window: NSWindow) throws -> Bool {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+        return window.performKeyEquivalent(with: event)
     }
 
     private func makeController(_ defaults: UserDefaults, frameName: String) -> ConsoleWindowController {
