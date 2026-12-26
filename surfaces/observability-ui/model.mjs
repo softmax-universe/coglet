@@ -356,7 +356,7 @@ export function deepestSelectedOwner(model, endpointId, selectedIds) {
   let cur = endpointId;
   while (cur) {
     if (selectedIds.has(cur)) return cur;
-    cur = model.parentMap.get(cur) || null;
+    cur = model.parentMap?.get(cur) || null; // a model without the map has no node inside another
   }
   return null;
 }
@@ -414,14 +414,15 @@ export function aggregateTelemetry(selectedNodes) {
 }
 
 /**
- * The wires with one end in the selection, by the node at the other end. Each peer has one entry for each
- * stream and label, which says whether the selection sends to the peer on it, receives from it, or both.
+ * The wires with one end in the selection, by the node at the other end. An end is in the selection if it is
+ * a selected node or lies inside one, as on the map. Each peer has one entry for each stream and label, which
+ * says whether the selection sends to the peer on it, receives from it, or both.
  */
 export function peerWires(model, selectedIds) {
   const peers = new Map();
   for (const e of model.edges) {
-    const sends = selectedIds.has(e.source);
-    if (sends === selectedIds.has(e.target)) continue;
+    const sends = deepestSelectedOwner(model, e.source, selectedIds) !== null;
+    if (sends === (deepestSelectedOwner(model, e.target, selectedIds) !== null)) continue;
     const id = sends ? e.target : e.source;
     if (!peers.has(id)) peers.set(id, new Map());
     const wires = peers.get(id), key = JSON.stringify([e.stream, e.label]);
