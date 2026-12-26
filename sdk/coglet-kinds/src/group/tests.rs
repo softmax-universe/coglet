@@ -540,6 +540,29 @@ fn beats_are_rare_while_all_is_well() {
 }
 
 #[test]
+fn a_member_with_a_request_is_asked_more_often_than_one_without() {
+    let (busy, open, idle) = (60 * SECOND, 300 * SECOND, 600 * SECOND);
+    let mut group = group();
+    group.config.open_heartbeat_us = Some(open);
+    let mut state = up();
+    let job = message("/me", "worker.job", json!({"id": "x", "spec": 1}));
+    let done = message("/a", "worker.done", json!({"id": "0", "result": {}}));
+    for (input, pace) in [(None, idle), (Some(job), open), (Some(done), idle)] {
+        let mut feed = |input| {
+            let mut cx = Cx::at(SECOND);
+            group.handle(&mut state, input, &mut cx).unwrap();
+            next_beat(&cx.effects)
+        };
+        input.map(&mut feed);
+        assert_eq!(feed(Input::Timer(BEAT.into())), Some(busy));
+        feed(message("/a", PONG, json!({"id": BEAT})));
+        let last = feed(message("/b", PONG, json!({"id": BEAT})));
+        assert_eq!(last, Some(pace));
+    }
+    assert!(state.requests.is_empty());
+}
+
+#[test]
 fn a_silent_member_with_a_request_is_noticed_in_time() {
     let (busy, idle) = (60 * SECOND, 600 * SECOND);
     let group = group();

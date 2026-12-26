@@ -478,6 +478,7 @@ impl<P: Promotion> Optimizer<P> {
                 digest: String::new(),
                 heartbeat_us: self.config.heartbeat_us,
                 idle_heartbeat_us: Some(self.config.heartbeat_us),
+                open_heartbeat_us: None,
                 max_bytes: self.config.max_bytes,
                 guards: Vec::new(),
                 policy: Split {

@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod guard;
 use guard::{GUARDED, find, guard, one_or_many};
+mod beats;
+use beats::next_beat;
 mod host;
 use host::{create, info, read, refused, resume, retry, set_code, settle, stop};
 pub(crate) mod panel;
@@ -78,6 +80,10 @@ pub struct Config<P> {
     /// an exception can be forgotten above before it is repeated.
     #[serde(default)]
     pub idle_heartbeat_us: Option<u64>,
+    /// The longest `idle_heartbeat_us` may be while a member has a request, so that one that
+    /// falls silent over it is noticed sooner than one without work. No limit if left out.
+    #[serde(default)]
+    pub open_heartbeat_us: Option<u64>,
     /// Open requests are saved, and read back on every wake. Beyond this many
     /// bytes of them, new ones are refused.
     #[serde(default = "a_mebibyte")]
@@ -899,44 +905,6 @@ impl<P: Policy> Group<P> {
         }
     }
 
-    /// How long to wait for the next beat.
-    fn pace(&self, state: &State, now: u64) -> u64 {
-        let Config {
-            heartbeat_us: busy,
-            idle_heartbeat_us: idle,
-            ..
-        } = self.config;
-        let well = |m: &Member| match m.status {
-            Status::Up => m.unanswered == 0,
-            Status::GivenUp => true,
-            Status::Creating | Status::Starting => false,
-        };
-        // Beats have to prove a guarded coglet's code and find out when it is free.
-        let guarded_well = |m: &Member| {
-            m.stopped
-                || m.left
-                || (m.status == Status::Up && well(m) && m.good.as_ref() == Some(&m.have))
-        };
-        let quiet = !state.active
-            && state.items.is_empty()
-            && state.stopping.is_empty()
-            && state.members.values().all(well)
-            && state.guarded.values().all(guarded_well);
-        if !quiet {
-            return busy;
-        }
-        // A request that takes too long is taken back on a beat.
-        let waiting = raise::waiting(state);
-        let given = state.requests.iter().filter(|(k, _)| !waiting.contains(k));
-        let given = given.map(|(_, r)| r).filter(|r| r.member.is_some());
-        let patience = self.config.policy.patience().saturating_add(1);
-        let late = given.map(|r| r.given_at.saturating_add(patience)).min();
-        // So is an answer that was put off given on one.
-        let next = late.into_iter().chain(raise::next_answer(state)).min();
-        let next = next.map_or(u64::MAX, |at| at.saturating_sub(now));
-        idle.unwrap_or(busy.saturating_mul(10)).min(next).max(busy)
-    }
-
     fn beat(&self, state: &mut State, cx: &mut Cx) {
         for coglet in std::mem::take(&mut state.stopping) {
             stop(&mut state.stopping, coglet, cx);
@@ -984,11 +952,6 @@ impl<P: Policy> Group<P> {
         state.active = false;
         next_beat(state, self.pace(state, cx.now), cx);
     }
-}
-
-fn next_beat(state: &mut State, wait: u64, cx: &mut Cx) {
-    state.next_beat = cx.now.saturating_add(wait);
-    cx.timer(BEAT, wait);
 }
 
 fn bytes(body: &Value) -> usize {
