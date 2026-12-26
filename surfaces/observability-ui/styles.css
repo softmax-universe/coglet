@@ -591,6 +591,7 @@ pre.io-struct {
 .ev-badge.lifecycle { background: var(--tag-out-bg); color: var(--mint); border: 1px solid var(--tag-out-border); }
 .ev-type { font: 11px var(--mono); font-weight: 600; color: var(--ink); }
 .ev-ts { font: 10px var(--mono); color: var(--muted); margin-left: auto; }
+.older-events { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ev-summary { color: var(--ink-soft); line-height: 1.38; margin-top: 3px; }
 .ev-payload { margin-top: 3px; font: 10px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .log-filter-row { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; }

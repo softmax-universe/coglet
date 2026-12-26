@@ -137,7 +137,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     lastModel: null,
     lastSelectedIds: new Set(),
     summary: null,
-    // What a reader works on, kept while the selection and scope stay the same: `send` and `memories`.
+    // What a reader works on, kept while the selection and scope stay the same: `send`, `memories` and
+    // `olderFor`, the range whose older events are shown.
     kept: {},
   };
 
@@ -360,11 +361,19 @@ export function createPanel(rootEl, callbacks, options = {}) {
     pills.append(...filters.map(([k, lbl]) => buttonEl({ pressed: state.eventFilter === k, 'data-focus': `events:${k}` }, lbl,
       () => { state.eventFilter = k; rerender(); })));
     const rangeMaxMin = RANGE_MINUTES[state.timeRange] ?? 60;
-    const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
+    const ofKind = telemetry.events.filter(e => state.eventFilter === 'all'
       || (state.eventFilter === 'signal' && (e.kind === 'signal' || e.kind === 'policy' || e.kind === 'lifecycle'))
-      || e.kind === state.eventFilter));
+      || e.kind === state.eventFilter);
+    const older = ofKind.filter(e => e.ageMin > rangeMaxMin).length;
+    const all = state.kept.olderFor === state.timeRange;
+    const filtered = all ? ofKind : ofKind.filter(e => e.ageMin <= rangeMaxMin);
     const sec = headed(`Events (${filtered.length})`, [pills]);
-    if (!filtered.length) { sec.append(el('div', { class: 'obs-empty' }, 'No matching events.')); return sec; }
+    // Says why the range leaves events out. Some are older than any range, so they are shown from here.
+    const olderRow = el('div', { class: 'older-events' });
+    if (older) olderRow.append(el('span', { class: 'obs-empty' }, `${older} older than ${state.timeRange}`),
+      buttonEl({ class: 'btn-outline', 'data-focus': 'events:older', 'aria-label': all ? 'Hide older events' : 'Show older events' },
+        all ? 'Hide' : 'Show', () => { state.kept.olderFor = all ? null : state.timeRange; rerender(); }));
+    if (!filtered.length) { sec.append(older ? olderRow : el('div', { class: 'obs-empty' }, 'No matching events.')); return sec; }
     const list = el('div', { class: 'event-list' });
     for (const ev of filtered) {
       const row = el('div', { class: 'event-row' });
@@ -379,6 +388,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       list.append(row);
     }
     sec.append(list);
+    if (older) sec.append(olderRow);
     return sec;
   }
 
