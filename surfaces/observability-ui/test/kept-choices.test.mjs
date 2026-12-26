@@ -485,3 +485,11 @@ test('a table with no data offers nothing to clear', () => {
     assert.equal(table.offer(), null);
   });
 });
+
+test('a single coglet that is hidden is data, not an empty table', () => {
+  start(memory({ [ACTIVE]: 'on' }), { overview: true }, page => {
+    const table = emptyTable(page);
+    page.ui.update({ scope: 's', root: { id: 'quiet', label: 'quiet', kind: 'coglet', status: 'idle' } });
+    assert.equal(table.message(), "No row to show with 'Active only'.");
+  });
+});
