@@ -76,7 +76,7 @@ what it did in `stats`; every field is optional, and a column that no node fills
 | Field | Meaning | Columns |
 | --- | --- | --- |
 | `at` | when the counters were read, in ms; without it there are no rates | |
-| `steps`, `failed`, `sent` | counters that only grow until the host restarts | STEP/M, FAILED, SENT/M, STEPS |
+| `steps`, `failed`, `sent` | counters that only grow until the host restarts; STEP/M and MS/STEP count failures only where there are `steps` | STEP/M, FAILED, SENT/M, STEPS |
 | `busySeconds` | time spent in steps, or processor time where there are no `steps` | %BUSY, MS/STEP, TIME+ |
 | `cpuSeconds` | processor time used | %CPU |
 | `tokensIn`, `tokensOut` | model tokens used | TOK/M |

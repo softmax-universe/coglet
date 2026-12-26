@@ -150,6 +150,8 @@ export function linesOf({ step, count, end, now, since, nodes }, rows) {
     const series = Object.fromEntries(Object.entries(seen).filter(([, s]) => Array.isArray(s)));
     // As for the numbers: processor time is not divided by the steps of others, and tokens count once.
     if (v.steps !== null && series.busySeconds) series.stepSeconds = series.busySeconds;
+    // Nor do failures count as steps where no steps were told.
+    if ((v.steps !== null || series.steps) && series.failed) series.stepFailed = series.failed;
     if (v.tokensEver !== null) delete series.tokensPerMin;
     return series;
   };
@@ -189,13 +191,13 @@ const severity = word => SEVERITY.findIndex(alike => alike.includes(word));
 
 // ----------------------------------------------------------------------- rows
 
-const SUMMED = ['cpu', 'cost', 'unpriced', 'spent', 'unpricedEver', 'busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time', 'stepRate', 'stepBusy', 'stepTime'];
+const SUMMED = ['cpu', 'cost', 'unpriced', 'spent', 'unpricedEver', 'busy', 'rate', 'failRate', 'sent', 'waiting', 'tokens', 'rss', 'steps', 'failed', 'time', 'stepRate', 'stepBusy', 'stepTime', 'stepFailed'];
 const add = (a, b) => (a === null ? b : b === null ? a : a + b);
 
 /** Time per step: of the last minute, or since the counters began if there was no step in it. */
 function stepMs(v) {
   if (v.stepBusy > 0 && v.stepRate > 0) return (v.stepBusy * MINUTE) / v.stepRate;
-  return v.stepTime > 0 && v.steps + v.failed > 0 ? (v.stepTime * 1000) / (v.steps + v.failed) : null;
+  return v.stepTime > 0 && v.steps + v.stepFailed > 0 ? (v.stepTime * 1000) / (v.steps + v.stepFailed) : null;
 }
 
 function valuesOf(n, rates) {
@@ -204,7 +206,8 @@ function valuesOf(n, rates) {
   const v = {
     // Steps of one coglet never overlap, but one that ends counts all its time at once.
     busy: busy === null ? null : s.steps === null ? busy / 60 : Math.min(1, busy / 60),
-    rate: add(done, failRate) ?? n.load?.runsPerMin ?? null,
+    // Failures alone are no count of steps.
+    rate: (done === null ? null : add(done, failRate)) ?? n.load?.runsPerMin ?? null,
     failRate, sent: per('sent'),
     waiting: s?.waiting ?? null, rss: s?.rssBytes ?? null,
     tokens: add(per('tokensIn'), per('tokensOut')) ?? s?.tokensPerMin ?? n.load?.tokensPerMin ?? null,
@@ -215,8 +218,8 @@ function valuesOf(n, rates) {
     sentTotal: s?.sent ?? null, steps: s?.steps ?? null, failed: s?.failed ?? null, time: s?.busySeconds ?? null,
   };
   // Processor time is not time in steps, and must not be divided by the steps of others.
-  if (v.steps === null) v.stepRate = v.stepBusy = v.stepTime = null;
-  else { v.stepRate = v.rate; v.stepBusy = v.busy; v.stepTime = v.time; }
+  if (v.steps === null) v.stepRate = v.stepBusy = v.stepTime = v.stepFailed = null;
+  else { v.stepRate = v.rate; v.stepBusy = v.busy; v.stepTime = v.time; v.stepFailed = v.failed; }
   return { ...v, ms: stepMs(v) };
 }
 
@@ -294,7 +297,7 @@ export function chipText(rows, group) {
 }
 
 // A row to check needs somebody, so it is never left out, whatever it does.
-const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r.own.tokens > 0
+const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.failRate > 0 || r.own.waiting > 0 || r.own.tokens > 0
   || r.group === 'failing' || r.word === 'check' || (r.own.steps === null && r.own.time === null && r.group === 'running');
 
 /** Whether only some rows are asked for. Then the tree shows every match, folded or not. */
@@ -420,7 +423,7 @@ const word = (key, label, width, rank, about, more = {}) => (
 /** What a column with a sparkline can show. */
 export const MODES = Object.freeze(['number', 'line', 'both']);
 const LINE = 10; // characters a sparkline takes
-const allSteps = n => n('steps') + n('failed');
+const allSteps = n => n('steps') + n('stepFailed');
 
 /**
  * In the order they stand; `width` in characters; the highest `rank` goes first when space is short.
