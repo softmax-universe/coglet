@@ -6,7 +6,7 @@
  * - Click-to-toggle IN/OUT flow isolation, Shift/Cmd-click & Shift-drag marquee multi-select
  */
 
-import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
+import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel, sameRouting } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, failedInside, fmtRate, isBroken, needsAttention, statusDotPaint, drawnKey, marqueeHits } from './model.mjs';
 import { resizeEdge } from './resize.mjs';
 import { fitCardTexts } from './cardtext.mjs';
@@ -96,26 +96,29 @@ export function createCanvas(rootEl, instId, callbacks) {
   let sceneKey = null, crumbsKey = ''; // what the map and the breadcrumbs on the page were drawn from
   const crumbButtons = new Map(); // node id -> its button in the breadcrumbs
   let minimapRect = null;
-  let routingContext = null; // null after an update that drew nothing, until a reroute asks for it
-  const routing = () => (routingContext ||= createRoutingContext(model)); // costly on a large map
+  let routingContext = null; // costly on a large map: kept for as long as the cards and wires stay where they are
+  let routedModel = null; // what the wires on the page were routed for; a drag moves its cards with them
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
   const offsets = new Map();
   let restoring = false, parked = null; // a rebuild puts the focus back; `parked`: the card that kept it while the window had none
 
   function rerouteWires(changed = null) {
-    const occupied = [], context = routing();
+    const occupied = [];
     for (const item of refs.wireItems) {
-      const route = !changed || changed.has(item.edge.id) ? routeEdge(model, item.edge, portPlan.get(item.edge.id), context) : item.route;
+      const route = !changed || changed.has(item.edge.id) ? routeEdge(model, item.edge, portPlan.get(item.edge.id), routingContext) : item.route;
       if (route !== item.route) {
         item.base.setAttribute('d', route.d); item.flow.setAttribute('d', route.d);
         item.route = route;
       }
-      const box = placeEdgeLabel(model, item.edge, route.points, occupied, context);
-      if (box) {
-        item.label.setAttribute('transform', `translate(${box.x.toFixed(1)} ${box.y.toFixed(1)})`);
-        item.label.firstChild.setAttribute('width', box.w);
-      }
+      showLabel(item, placeEdgeLabel(model, item.edge, route.points, occupied, routingContext));
     }
+  }
+
+  function showLabel(item, box) {
+    item.box = box;
+    if (!box) return;
+    item.label.setAttribute('transform', `translate(${box.x.toFixed(1)} ${box.y.toFixed(1)})`);
+    item.label.firstChild.setAttribute('width', box.w);
   }
 
   function moveNode(id, dx, dy) {
@@ -137,7 +140,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         if (mini) { mini.setAttribute('x', n.x); mini.setAttribute('y', n.y); }
       }
     }
-    routing().refresh(moved);
+    routingContext.refresh(moved);
     const nextPorts = createPortPlan(model), changed = new Set(), movedNodes = [...moved].map(id => model.nodes.get(id));
     for (const item of refs.wireItems) {
       const e = item.edge;
@@ -166,6 +169,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     cancelDrag();
     offsets.clear();
     for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
+    routedModel = null; // Reset Layout routes anew, also after cards were dragged back to where they were
     buildScene(model);
     sceneKey = drawnKey(model, callbacks.cardBadges); // on a hidden map this draws an update ahead of time
     resetBtn.hidden = true;
@@ -524,8 +528,8 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   /** Takes over an update that looks like the scene on the page: the elements stay, what they stand for is new. */
   function holdModel(nextModel) {
-    model = nextModel;
-    routingContext = null;
+    model = routedModel = nextModel;
+    routingContext.hold(model);
     const edges = new Map(model.edges.map(e => [e.id, e]));
     for (const item of refs.wireItems) item.edge = edges.get(item.edge.id);
     for (const entry of [...refs.lod1Bounds, ...refs.lod2Bounds]) {
@@ -537,8 +541,14 @@ export function createCanvas(rootEl, instId, callbacks) {
   function buildScene(nextModel) {
     model = nextModel;
     scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
-    portPlan = createPortPlan(model);
-    routingContext = createRoutingContext(model);
+    // Where no card or wire moved, the routes and label places on the page are taken over.
+    const kept = routedModel && sameRouting(routedModel, model) ? new Map(refs.wireItems.map(i => [i.edge.id, i])) : null;
+    routedModel = null; // until the wires are on the page again, also if drawing fails
+    if (kept) routingContext.hold(model);
+    else {
+      portPlan = createPortPlan(model);
+      routingContext = createRoutingContext(model);
+    }
     const held = parked;
     worldRoot.replaceChildren();
     parked = held; // a browser may blur the card it removes; that says nothing about the window
@@ -729,7 +739,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
     // Draw typed wires
     for (const edge of model.edges) {
-      const d = ''; // Filled by the single routing/label pass below.
+      const d = kept?.get(edge.id).route.d ?? ''; // else filled by the single routing/label pass below
       const sc = STREAM_COLORS[edge.stream] || STREAM_COLORS.data;
       const sw = edge.tier === 0 ? 1.8 : 1.3;
       const quiet = edge.stream !== 'exceptions' && edge.stream !== 'patches';
@@ -753,7 +763,13 @@ export function createCanvas(rootEl, instId, callbacks) {
       refs.wireItems.push({ edge, base, flow, label, baseOpacity: baseOp, strokeWidth: sw, quiet });
     }
 
-    rerouteWires();
+    if (!kept) rerouteWires();
+    else for (const item of refs.wireItems) {
+      const { route, box } = kept.get(item.edge.id);
+      item.route = route;
+      showLabel(item, box);
+    }
+    routedModel = model;
 
     // Build minimap
     minimapSvg.setAttribute('viewBox', `0 0 ${model.worldW} ${model.worldH}`);
@@ -830,7 +846,10 @@ export function createCanvas(rootEl, instId, callbacks) {
     }
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
-    if (refit) emptyBreadcrumbs(); // the buttons of another scope are not kept, nor is their focus
+    if (refit) {
+      emptyBreadcrumbs(); // the buttons of another scope are not kept, nor is their focus
+      routedModel = null; // nor are its routes
+    }
     if (unchanged) holdModel(nextModel);
     else buildScene(nextModel);
     sceneKey = key;
@@ -899,7 +918,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null; undrawn = null; sceneKey = null;
+      model = null; undrawn = null; sceneKey = null; routedModel = null;
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();

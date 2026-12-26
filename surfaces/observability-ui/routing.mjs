@@ -72,6 +72,22 @@ function detour(start, end, obstacles) {
   return [start, point(end.x, start.y), end]; // Overlapping user-dragged cards can make a port unreachable.
 }
 
+/**
+ * Whether wires routed and labelled for `a` are right for `b`: the same cards in the same places and tree (drag
+ * offsets included) and the same wires with their ends and labels, in the order that hands out ports and label places.
+ */
+export function sameRouting(a, b) {
+  const near = (p, q) => Math.abs(p - q) < 1e-6; // a dragged place is a sum, added up in another order by an update
+  return a.nodes.size === b.nodes.size && a.edges.length === b.edges.length
+    && a.edges.every((e, i) => ['id', 'source', 'target', 'label'].every(k => e[k] === b.edges[i][k]))
+    && [...b.nodes].every(([id, n]) => {
+      const o = a.nodes.get(id);
+      return !!o && o.depth === n.depth && a.parentMap.get(id) === b.parentMap.get(id)
+        && ['x', 'y', 'w', 'h'].every(k => near(o[k], n[k]))
+        && !(a.childrenMap.get(id) || []).length === !(b.childrenMap.get(id) || []).length;
+    });
+}
+
 // Topology is immutable between snapshots. Cache ancestry tests and obstacle membership,
 // while rectangle coordinates are refreshed once per animation frame.
 export function createRoutingContext(model) {
@@ -89,7 +105,9 @@ export function createRoutingContext(model) {
         n.depth <= Math.max(model.nodes.get(e.source).depth, model.nodes.get(e.target).depth);
     }).map(n => rects.get(n.id)));
   }
-  const context = { rects, cards: [...cards.values()], obstacles, top: 0, refresh(ids = model.nodes.keys()) {
+  const context = { rects, cards: [...cards.values()], obstacles, top: 0, hold(next) {
+    model = next; // an update that `sameRouting` accepts: later moves are read from its cards
+  }, refresh(ids = model.nodes.keys()) {
     for (const id of ids) {
       const n = model.nodes.get(id), r = rects.get(id), c = cards.get(id);
       Object.assign(r, { x: n.x, y: n.y, w: n.w, h: n.h });
