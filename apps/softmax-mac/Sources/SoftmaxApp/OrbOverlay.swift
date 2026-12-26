@@ -374,7 +374,12 @@ struct BabybearComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error = model.textSendError { Text(error).modifier(SoftmaxErrorText()) }
+            if Self.isTooLong(draft) {
+                Text("Message is too long to send. Shorten it and try again.")
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+            } else if let error = model.textSendError {
+                Text(error).modifier(SoftmaxErrorText())
+            }
             ConversationDraftEditor(text: $draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss)
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
