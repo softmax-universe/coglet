@@ -322,16 +322,17 @@ await check("a voice that fails is left alone until Cogora says again that it sp
   await page.close();
 });
 await check("when Cogora's voice fails or is missing, the answer is text and the browser says nothing", async () => {
-  for (const how of [{ status: 500 }, { status: 401 }, { breaks: true }]) {
+  // A refused key comes last: after it Cogora says that it has no voice.
+  for (const how of [{ status: 500 }, { breaks: true }, { status: 401 }]) {
     const page = await open();
     Object.assign(voice, { status: 200, breaks: false }, how);
     answers = async (say) => { say("One. "); await wait(200); say("Two."); };
-    if (page.offers[0] === 204) {
-      await page.ask("Count"); await page.says("One. Two.");
-      await page.notice(NO_SPEECH);
-      await page.looks("idle");
-      assert.deepEqual(await page.get("system"), []);
-    }
+    assert.deepEqual(page.offers, [204]);
+    await page.ask("Count"); await page.says("One. Two.");
+    await page.notice(NO_SPEECH);
+    await page.looks("idle");
+    if (how.breaks) assert.ok((await page.get("heard")).length, "it failed after some sound");
+    assert.deepEqual(await page.get("system"), []);
     await page.close();
   }
   const page = await open(); // Its key was refused.
