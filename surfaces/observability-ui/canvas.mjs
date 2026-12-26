@@ -318,7 +318,15 @@ export function createCanvas(rootEl, instId, callbacks) {
       b.textContent = n.segment;
       b.addEventListener('click', () => { selectedIds = new Set([n.id]); zoomToNode(n.id); syncSelection(); });
       crumbsEl.append(b);
+      crumbButtons.set(n.id, b);
     });
+    if (focused !== undefined) (crumbButtons.get(focused) || [...crumbButtons.values()].at(-1))?.focus({ preventScroll: true });
+  }
+
+  function emptyBreadcrumbs() {
+    crumbsKey = '';
+    crumbButtons.clear();
+    crumbsEl.replaceChildren();
   }
 
   function applyFlowFilter() {
