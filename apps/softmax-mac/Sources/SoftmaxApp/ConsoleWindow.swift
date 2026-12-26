@@ -731,7 +731,7 @@ private final class ConsoleWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown,
               event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
-              event.charactersIgnoringModifiers == "m" else {
+              event.charactersIgnoringModifiers?.lowercased() == "m" else { // Caps Lock
             return super.performKeyEquivalent(with: event)
         }
         performMiniaturize(nil)
