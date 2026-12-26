@@ -54,10 +54,8 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
     if raw.any(shaped) {
         return true;
     }
-    let words: Vec<&str> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
+    let words = words_of(&text);
+    let wifi = words.iter().any(|w| matches!(*w, "wifi" | "wlan"));
     let spaced = format!(" {}", words.join(" "));
     if PHRASES.iter().any(|p| spaced.contains(&format!(" {p}"))) {
         return true;
@@ -83,17 +81,25 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
                     "this" | "that" | "these" | "those" | "it" | "them" | "the"
                 ) && !matches!(words.get(n + 2), Some(&("is" | "s"))))
             }
-            "key" | "keys" => matches!(
-                before,
-                "api"
-                    | "private"
-                    | "secret"
-                    | "recovery"
-                    | "ssh"
-                    | "wifi"
-                    | "license"
-                    | "encryption"
-            ),
+            "key" | "keys" => {
+                wifi || (owned && given)
+                    || matches!(
+                        before,
+                        "api"
+                            | "private"
+                            | "secret"
+                            | "recovery"
+                            | "ssh"
+                            | "license"
+                            | "encryption"
+                            | "network"
+                            | "wireless"
+                            | "security"
+                            | "access"
+                            | "product"
+                            | "wpa"
+                    )
+            }
             "token" | "secret" => {
                 owned
                     || given
@@ -102,20 +108,30 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
                         "access" | "auth" | "api" | "bearer" | "client" | "github"
                     )
             }
-            "code" | "codes" => matches!(
-                before,
-                "access"
-                    | "security"
-                    | "verification"
-                    | "confirmation"
-                    | "authentication"
-                    | "login"
-                    | "recovery"
-                    | "backup"
-                    | "door"
-                    | "time"
-                    | "factor"
-            ),
+            "code" | "codes" => {
+                // "The alarm's code".
+                let thing = match before {
+                    "s" => n.checked_sub(2).map_or("", |b| words[b]),
+                    _ => before,
+                };
+                wifi || opens(thing)
+                    || matches!(
+                        before,
+                        "access"
+                            | "security"
+                            | "verification"
+                            | "confirmation"
+                            | "authentication"
+                            | "login"
+                            | "recovery"
+                            | "backup"
+                            | "time"
+                            | "factor"
+                    )
+                    // "The code for the alarm".
+                    || matches!(after, "for" | "to")
+                        && words.iter().skip(n + 2).take(3).any(|w| opens(w))
+            }
             "social" => owned && given,
             _ => false,
         };
@@ -127,6 +143,48 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
     code && has_code(&words)
 }
 
+/// The words of the text, with "Wi-Fi" and a PIN spelled out letter by letter put back together.
+fn words_of(text: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    for word in text.split(|c: char| !c.is_alphanumeric()) {
+        if word.is_empty() {
+            continue;
+        }
+        words.push(word);
+        let (joined, parts) = match words[..] {
+            [.., "wi", "fi"] => ("wifi", 2),
+            [.., "p", "i", "n"] => ("pin", 3),
+            _ => continue,
+        };
+        words.truncate(words.len() - parts);
+        words.push(joined);
+    }
+    words
+}
+
+/// How many digits a word stands for, written or said in English.
+fn digits(word: &str) -> usize {
+    if word.chars().all(|c| c.is_ascii_digit()) {
+        return word.len();
+    }
+    match word {
+        "zero" | "oh" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight"
+        | "nine" | "double" | "hundred" | "thousand" => 1,
+        "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen"
+        | "seventeen" | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty"
+        | "sixty" | "seventy" | "eighty" | "ninety" | "triple" => 2,
+        _ => 0,
+    }
+}
+
+/// Whether a code of this thing opens it.
+fn opens(word: &str) -> bool {
+    matches!(
+        word,
+        "door" | "alarm" | "gate" | "garage" | "locker" | "entry" | "unlock" | "safe"
+    )
+}
+
 fn number(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_digit())
 }
@@ -136,7 +194,11 @@ fn number(word: &str) -> bool {
 fn has_code(words: &[&str]) -> bool {
     let (mut run, mut other) = (0, false);
     for (n, word) in words.iter().enumerate() {
-        if !word.chars().all(|c| c.is_ascii_digit()) {
+        if matches!(*word, "um" | "uh" | "er") {
+            continue;
+        }
+        let count = digits(word);
+        if count == 0 {
             run = 0;
             continue;
         }
@@ -148,7 +210,7 @@ fn has_code(words: &[&str]) -> bool {
                 _ => false,
             };
         }
-        run += word.len();
+        run += count;
         if run >= 4 && !other {
             return true;
         }
@@ -194,6 +256,30 @@ mod tests {
             "my token is abc",
             "my social is 123 45 6789",
             "use sk-proj-abcdefghijklmnop",
+            "The alarm code is four four one two",
+            "the code for the door is four four one two",
+            "the gate code is bluehorse",
+            "the garage code is bluehorse",
+            "the locker code is bluehorse",
+            "the entry code is bluehorse",
+            "the safe code is bluehorse",
+            "the code for the alarm is bluehorse",
+            "the code to our garage is bluehorse",
+            "the code for the front door is bluehorse",
+            "the alarm's code is bluehorse",
+            "the Wi-Fi code is bluehorse",
+            "the WPA key is bluehorse",
+            "the code for the shed is forty four twelve",
+            "the code for the shed is double four, um, one two",
+            "My Wi-Fi key is bluehorse",
+            "my Wi Fi key is bluehorse",
+            "the key for the wifi is bluehorse",
+            "the key to the Wi-Fi is bluehorse",
+            "the network key is bluehorse",
+            "the network security key is bluehorse",
+            "my key is bluehorse",
+            "My P.I.N. is four four one two",
+            "my P I N is bluehorse",
         ] {
             assert!(names_secret(text, ""), "{text}");
             assert!(names_secret("Go on", text), "{text}");
@@ -220,6 +306,9 @@ mod tests {
             "how many tokens was that",
             "ask my secretary about the pinned tab",
             "remind me at 4:15",
+            "the Wi-Fi is down again",
+            "the key to a good demo is practice",
+            "the code has one or two bugs",
         ] {
             assert!(!names_secret(text, "Done."), "{text}");
         }

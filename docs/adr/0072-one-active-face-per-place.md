@@ -93,7 +93,9 @@ app's own conversation keeps all of them.
 This is a rule about turns, not about words. What the app repeats even later, or a reminder that the
 person made from an event, is shared like anything else. So is what it read on a web page, also when
 that page is Gmail or Slack, and a password that nobody called one in that turn or the eight before
-it. The words for one are known in the larger languages, not in all that the app can hear.
+it. The words for one are known in the larger languages, not in all that the app can hear. A code
+or key in other words than digits is noticed only next to some words for what it opens, and number
+words count as digits only in English.
 
 The app takes the token that `cloudflared` keeps for the person. It never opens a sign-in
 page for this, keeps the token in memory, and sends it to Cogora alone. What the cogent tells about
