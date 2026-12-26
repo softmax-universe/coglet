@@ -494,14 +494,16 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   // --------------------------------------------------------------------- input
 
-  function showCursor() {
-    const i = shown.findIndex(r => r.id === cursor);
+  /** Scrolls just far enough for the row to be in view; a row that is not shown stays so. */
+  function showRow(id) {
+    const i = shown.findIndex(r => r.id === id);
     if (i < 0) return;
     const top = i * ROW_PX, height = (grid.clientHeight || 800) - ROW_PX - 4; // the head covers one row
     if (top < grid.scrollTop) grid.scrollTop = top;
     else if (top + ROW_PX > grid.scrollTop + height) grid.scrollTop = top + ROW_PX - height;
     drawRows();
   }
+  const showCursor = () => showRow(cursor);
   function moveTo(index) {
     if (!shown.length) return;
     cursor = shown[Math.max(0, Math.min(shown.length - 1, index))].id;
@@ -609,7 +611,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     show(on) {
       pane.hidden = !on;
       layout = '';
-      if (on) keepPlace(refresh);
+      if (!on) return;
+      keepPlace(refresh);
+      // Coming from the map, the one selected row may be far from where the table was left.
+      if (selected.size === 1) showRow(...selected);
     },
     setPaused(on) {
       paused = on;
