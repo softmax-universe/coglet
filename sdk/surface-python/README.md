@@ -173,6 +173,24 @@ with Seat(library, wasm, manifest, config, seed=1) as seat:
 docstrings for failures, step bounds and logs. `tests/test_seat.py` runs against
 the built library and skips those cases without one.
 
+To answer `llm.chat` through [`coglet-llm`](../../crates/coglet-llm/README.md#hosts-in-other-languages),
+with budgets and recorded replies, use `coglet_surface.gateway` as the `model`:
+
+```sh
+cargo build --release -p coglet-llm --bin coglet-llm-gateway
+```
+
+```python
+from coglet_surface.gateway import ModelGateway
+
+with ModelGateway(program, config) as gateway:  # config: see the crate README
+    host = SeatHost(seat, model=gateway.model(account), act=act)
+```
+
+`account` is a `coglet:` id that pays for this seat's calls.
+`gateway.ledger(account)` returns what it has spent. `tests/test_gateway.py` runs
+against the built program and skips without it.
+
 ## Supervisor integration
 
 The trusted supervisor owns identity, permitted coglet bindings, grants, the

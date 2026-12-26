@@ -1,5 +1,41 @@
 # LLM gateway
 
+## Hosts in other languages
+
+A host that cannot link this library, such as a Python host of `coglet-seat`,
+runs the gateway as a child process:
+
+```sh
+cargo build --release -p coglet-llm --bin coglet-llm-gateway
+```
+
+It reads JSON lines on stdin and writes one line for each on stdout (the
+protocol is at the top of `src/stdio.rs`). The first line is the configuration:
+
+```json
+{"ledger": "models.sqlite", "budget": 5000000, "models": {"default": {
+  "api": "anthropic", "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "<provider model>", "secret_env": "ANTHROPIC_API_KEY",
+  "max_output_tokens": 1024, "max_prompt_bytes": 100000,
+  "input_micro_per_token": 3, "output_micro_per_token": 15, "timeout_ms": 60000}}}
+```
+
+Use the provider's current prices. `models` is keyed by the name a guest asks
+for. `cache_write_micro_per_token`, `cache_read_micro_per_token` and
+`max_tool_overhead_tokens` are optional; set the overhead when guests send
+tools. `file_ref` attachments are refused. `budget` applies to each account
+separately, and each call reserves its largest possible cost until the receipt
+arrives. An account is a `coglet:` id the host chooses. Request ids are unique
+within it, so give seats that share a package different accounts. A ledger kept
+from an earlier game answers identical requests of the same account from its
+recordings; use a new file for fresh calls.
+
+Nothing is retried automatically. Asking again with the same request returns the
+recorded reply, and a call that left no receipt is not sent again.
+
+Python has a client in the
+[Python SDK](../../sdk/surface-python/README.md#seats-coglets-as-players).
+
 ## Bounded WAV transcription transport
 
 `wav_transcriber::WavTranscriber::new(WavTranscriberConfig { endpoint, model,
