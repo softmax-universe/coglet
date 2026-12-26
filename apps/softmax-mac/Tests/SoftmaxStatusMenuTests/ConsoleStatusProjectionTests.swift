@@ -39,7 +39,7 @@ final class ConsoleStatusProjectionTests: XCTestCase {
     }
 
     private func assertHub(_ model: ShellModel, _ status: String, _ subtitle: String, reason: String? = nil,
-                           file: StaticString = #filePath, line: UInt = #line) throws {
+                           note: String? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
         let snapshot = ConsoleSnapshotBuilder.build(model: model)
         let substrates = try XCTUnwrap(snapshot["substrates"] as? [[String: Any]], file: file, line: line)
         let hub = try XCTUnwrap(substrates.first { $0["id"] as? String == "sub.hub" }, file: file, line: line)
