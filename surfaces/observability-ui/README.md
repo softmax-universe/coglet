@@ -25,7 +25,9 @@ grows until the person moves the camera. `options.toolbar` is an element of the 
 
 On the map, **Find** (`/`, `⌘K` or `⌘F`, with `Ctrl` for `⌘` elsewhere) lists up to 20 coglets and groups that match
 by address, name, role, description, `status` (`faulted`, `paused`), `note` (a fault's reason), `subtitle` or, where
-`stats` report them, process number and owner. It
+`stats` report them, process number and owner.
+Name matches come first (the name typed, then names that start with it, then names or addresses that contain it), each
+group in tree order. It
 says how many match when there are more, or that none does. `↓` and `↑` move the mark, `Enter` opens the marked one
 (the first until you move it), and typing marks the first again. `Esc` closes it and keeps the selection. In the table
 the same keys go to the filter.

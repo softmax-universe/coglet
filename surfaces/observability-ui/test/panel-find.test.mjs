@@ -26,7 +26,9 @@ class StubNode {
   append(...items) { this.children.push(...items.map(i => (typeof i === 'string' ? { textContent: i } : i))); }
   replaceChildren(...items) { this.children = []; this.text = ''; this.append(...items); }
   addEventListener(type, fn) { this.listeners.set(type, fn); }
-  dispatch(type) { this.listeners.get(type)?.({ type, target: this }); }
+  dispatch(type, init) { this.listeners.get(type)?.({ type, target: this, preventDefault() {}, ...init }); }
+  click() { this.dispatch('click'); }
+  close() { this.open = false; }
   querySelector(sel) {
     for (const c of this.children) {
       if (sel.startsWith('.') ? c.className?.split(' ').includes(sel.slice(1)) : c.localName === sel) return c;
@@ -59,20 +61,55 @@ const snapshot = {
   edges: [],
 };
 
-function find() {
+function find(tree = snapshot, callbacks = {}) {
   const root = new StubNode('div');
   root.id = 'root';
-  const panel = createPanel(root, {});
-  panel.openSearch(normalizeSnapshot(snapshot));
+  const panel = createPanel(root, callbacks);
+  panel.openSearch(normalizeSnapshot(tree));
   const dialog = root.querySelector('dialog');
   const input = dialog.querySelector('input');
   const results = dialog.querySelector('.obs-search-results');
-  return (query) => {
+  const search = (query) => {
     input.value = query;
     input.dispatch('input');
     return results.children.map(row => row.children[0].textContent);
   };
+  search.enter = () => input.dispatch('keydown', { key: 'Enter' });
+  return search;
 }
+
+// The names that match come last in the tree, behind more mentions than the list shows.
+const mentions = Array.from({ length: 25 }, (_, i) => ({ id: `m${i}`, label: `Other ${i}`, description: 'feeds the press' }));
+const crowded = {
+  scope: 'test',
+  root: {
+    id: 'root', label: 'Root',
+    children: [
+      ...mentions,
+      { id: 'byaddress', label: 'Die', segment: 'PressDie' },
+      { id: 'inside', label: 'Wine press' },
+      { id: 'start', label: 'Press shop' },
+      { id: 'exact', label: 'Press' },
+      { id: 'start2', label: 'Pressure' },
+    ],
+  },
+  edges: [],
+};
+
+test('Find lists name matches first, so the limit of 20 does not hide the coglet typed', () => {
+  const opened = [];
+  const search = find(crowded, { onFocusAndSelect: id => opened.push(id) });
+  assert.deepEqual(search(' PRESS '), [
+    'Press', 'Press shop', 'Pressure', 'Die', 'Wine press',
+    ...mentions.slice(0, 15).map(n => n.label),
+  ]);
+  search.enter();
+  assert.deepEqual(opened, ['exact']);
+});
+
+test('Find keeps tree order when nothing is typed', () => {
+  assert.deepEqual(find(crowded)(''), ['Root', ...mentions.slice(0, 19).map(n => n.label)]);
+});
 
 test('Find matches the status', () => {
   const search = find();
