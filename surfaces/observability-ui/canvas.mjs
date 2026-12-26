@@ -301,7 +301,11 @@ export function createCanvas(rootEl, instId, callbacks) {
     const key = JSON.stringify(chain.map(n => [n.id, n.segment]));
     if (key === crumbsKey) return;
     crumbsKey = key;
-    crumbsEl.replaceChildren();
+    // A new trail replaces the buttons; one that had the focus hands it on.
+    const active = crumbsEl.getRootNode?.().activeElement;
+    const focused = [...crumbButtons].find(([, b]) => b === active)?.[0];
+    emptyBreadcrumbs();
+    crumbsKey = key;
     chain.forEach((n, idx) => {
       if (idx > 0) {
         const sep = document.createElement('span');
