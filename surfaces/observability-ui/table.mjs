@@ -228,9 +228,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     body.style.height = `${shown.length * ROW_PX}px`;
     grid.setAttribute('role', view.tree ? 'treegrid' : 'grid');
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
-    empty.hidden = shown.length > 0;
-    if (!shown.length) empty.textContent = rows.size > 1 ? 'Nothing matches the filter.' : 'Nothing is here yet.';
     if (!shown.some(r => r.id === cursor)) cursor = shown.find(r => selected.has(r.id))?.id ?? null;
+    drawEmpty();
     drawRows();
     const all = summaryOf(rows).count, seen = shown.reduce((n, r) => n + (r.counted ? 1 : 0) + (isFolded(r) ? r.below : 0), 0);
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
