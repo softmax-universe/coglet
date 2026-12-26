@@ -585,7 +585,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         wv.uiDelegate = self
         wv.setValue(false, forKey: "drawsBackground")
 
-        let win = NSWindow(
+        let win = ConsoleWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
