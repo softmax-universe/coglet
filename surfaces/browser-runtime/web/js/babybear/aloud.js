@@ -45,7 +45,7 @@ export async function offer() {
   if (resting) return; // It failed meanwhile, and that counts more.
   if (!answer || answer.status >= 500) {
     due = performance.now() + REST;
-    found(can === true); // Nothing is known, so it does not count as back.
+    found(offered = can === true); // Nothing is known, so it does not count as back.
   } else found(offered = answer.status === 204 && "AudioContext" in globalThis);
 }
 export function speaks() {
