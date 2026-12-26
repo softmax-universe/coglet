@@ -296,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        resumeOnboarding() // whatever `flag` says: Babybear's own panel may count as a visible window
         if !model.testing && !model.headlessRoomHost && !flag { summonCoglet() }
         return true
     }
@@ -386,6 +387,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invalidateAppControlSnapshots()
     }
 
+    /// Push-to-talk stays unconfigured until Finish, so a closed Welcome window
+    /// must be able to come back. It is the same window, at the same step.
+    private func resumeOnboarding() {
+        guard model.state == .onboarding, let onboardingWindow else { return }
+        onboardingWindow.makeKeyAndOrderFront(nil)
+        updateActivationPolicy()
+        invalidateAppControlSnapshots()
+    }
+
     /// Allocates the hidden face panel and compiles the BearClay Metal shader
     /// once at launch. Never opens the microphone or shows the panel.
     private func prewarmFace() {
@@ -414,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showConversation(voice: Bool = false) {
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || model.orbEnabled { orbOverlay.showChat(voice: voice) }
+        resumeOnboarding() // last, so that unfinished setup ends up key
         invalidateAppControlSnapshots()
     }
 
