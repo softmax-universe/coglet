@@ -109,7 +109,15 @@ final class ReplyBubbleOverlay {
     private func hide() {
         timer?.invalidate(); timer = nil
         hovered = false
+        menu?.cancelTracking()
         panel?.orderOut(nil)
+    }
+
+    /// The whole reply on screen, including what has to be scrolled to.
+    private func copyReply() {
+        guard visibleFrame != nil else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(state.text, forType: .string)
     }
 
     private func position() {
