@@ -356,7 +356,7 @@ export function deepestSelectedOwner(model, endpointId, selectedIds) {
   let cur = endpointId;
   while (cur) {
     if (selectedIds.has(cur)) return cur;
-    cur = model.parentMap.get(cur) || null;
+    cur = model.parentMap?.get(cur) || null; // a model without the map has no node inside another
   }
   return null;
 }
