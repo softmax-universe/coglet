@@ -239,7 +239,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   function drawEmpty() {
     const focused = (pane.getRootNode?.() ?? document).activeElement === showAll;
     const causes = [], text = view.query.trim();
-    if (!shown.length && (rows.size > 1 || summaryOf(rows).count)) {
+    // A group with nothing in it, alone, is a table with no data.
+    if (!shown.length && (rows.size > 1 || [...rows.values()].some(r => r.type !== 'group'))) {
       if (view.activeOnly) causes.push("'Active only'");
       if (view.group) causes.push(`the state “${view.group}”`);
       if (text) causes.push(`the text “${text}”`);
