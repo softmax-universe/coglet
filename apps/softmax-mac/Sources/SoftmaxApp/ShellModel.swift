@@ -661,9 +661,11 @@ final class ShellModel: ObservableObject {
     private var updateSubscription: AnyCancellable?
 
     init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing"),
-         testingHubConnection: HubConnection? = nil) {
+         testingHubConnection: HubConnection? = nil, testingRuntime: RuntimeHost? = nil) {
         precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
+        precondition(testing || testingRuntime == nil, "Runtime fixtures require an isolated testing shell")
         self.testing = testing
+        runtime = testingRuntime ?? Self.makeRuntime()
         headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
