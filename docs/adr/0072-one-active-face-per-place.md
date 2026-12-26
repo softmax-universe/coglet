@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Amended: 2026-12-23, every face speaks for the person's own cogent
+- Amended: 2026-12-26, a hidden face gives way to the next one
 - Supersedes / superseded by: Builds on ADR-0036 (presence).
 
 ## Context
@@ -37,9 +38,10 @@ talk key, and speaks. The others are not drawn and leave the key alone.
 The order is fixed. Faces don't measure themselves or claim a rank.
 
 **When the active face goes, the next one takes over**, and gives way again when a better one
-returns. "Available" means that the face can be there now, not that it is installed. If the
-person hides a face, it still holds its place, because they asked for no bear and not for
-another one.
+returns. "Available" means that the face can be there now, not that it is installed. An
+extension's bear that the person has hidden is not available, so a web page's own takes over
+until they bring it back. At first a hidden face held its place. That could leave
+`cogent.softmax.com` with no bear at all, and nothing there said why.
 
 **Each face learns only from the one above it.** The app tells the extension through the native
 connection. The extension tells Softmax's own pages with `{running: true | false | null}`
