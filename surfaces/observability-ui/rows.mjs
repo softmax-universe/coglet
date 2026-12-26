@@ -332,6 +332,9 @@ export function foldToFit(rows, collapsed, known, most) {
   }
 }
 
+/** Text in its order, with the numbers in it as numbers: worker-2 before worker-10. One for all, as making one is dear. */
+const { compare: byText } = new Intl.Collator(undefined, { numeric: true });
+
 /**
  * The rows to show, in order.
  * @param {object} view `sort` (column key), `down` (largest first), `tree`, `query`, `group`,
