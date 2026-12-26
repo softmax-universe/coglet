@@ -1,0 +1,107 @@
+"""``coglet-llm``'s model gateway for a Python host.
+
+``ModelGateway`` runs the ``coglet-llm-gateway`` program as a child process and
+asks it to answer ``llm.chat`` requests, with its budgets, ledger and
+recordings. ``model(account)`` is a ``model`` for ``seat.SeatHost``.
+
+Build the program with
+``cargo build --release -p coglet-llm --bin coglet-llm-gateway``.
+"""
+from collections.abc import Callable, Mapping
+import contextlib
+import json
+import os
+import subprocess
+import threading
+
+from .surface import Rejection
+
+__all__ = ['GatewayError', 'ModelGateway']
+
+
+class GatewayError(RuntimeError):
+    """The gateway refused its configuration or a command, or it ended."""
+
+
+class ModelGateway:
+    """One gateway process.
+
+    ``config`` has ``ledger`` (the SQLite file), ``budget`` (micro-units that
+    each account may spend) and ``models``, by the name a guest asks for. See
+    ``crates/coglet-llm/README.md``. Keys are read by the program from the
+    environment variables that ``config`` names, taken from ``env`` or else
+    from this process.
+
+    Calls are made one at a time. Hosts that want several at once open several
+    gateways on the same ledger.
+    """
+    def __init__(self, program: str | os.PathLike, config: Mapping,
+                 env: Mapping[str, str] | None = None):
+        self._lock = threading.Lock()
+        self._process = subprocess.Popen(
+            [os.path.abspath(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            env=None if env is None else dict(env), encoding='utf-8')
+        try:
+            self._ask(dict(config) | {'ledger': os.fspath(config['ledger'])})
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self._process.stdin.close()
+            except BrokenPipeError:
+                pass
+            self._process.wait()
+            self._process.stdout.close()
+
+    def _ask(self, command):
+        line = json.dumps(command, allow_nan=False, separators=(',', ':'))
+        with self._lock:
+            if self._process.stdin.closed:
+                raise GatewayError('the gateway is closed')
+            try:
+                self._process.stdin.write(line + '\n')
+                self._process.stdin.flush()
+                answer = self._process.stdout.readline()
+            except BrokenPipeError:
+                answer = ''
+            except BaseException:
+                # An answer left unread would be taken for the next command's.
+                self._process.kill()
+                with contextlib.suppress(OSError):
+                    self._process.stdin.close()
+                raise
+        if not answer:
+            raise GatewayError('the gateway ended')
+        answer = json.loads(answer)
+        if 'error' in answer:
+            raise GatewayError(answer['error'])
+        return answer
+
+    def ask(self, account: str, request: Mapping) -> dict:
+        """Answer an ``abi::llm-request`` and return the reply's output.
+
+        A failed reply raises ``Rejection``. ``account`` is a ``coglet:`` id
+        that pays for the call and owns its recording. Request ids are unique
+        within it: asking again returns the recorded reply without a call.
+        """
+        reply = self._ask({'coglet': account, 'request': dict(request)})['reply']
+        if reply['status'] != 'succeeded':
+            raise Rejection(reply['error']['code'], reply['error']['message'])
+        return reply['output']
+
+    def model(self, account: str) -> Callable[[dict], dict]:
+        """The ``model`` argument of a ``SeatHost`` that pays from ``account``."""
+        return lambda request: self.ask(account, request)
+
+    def ledger(self, account: str) -> dict:
+        """``budget``, ``spent`` and ``reserved`` of an account, in micro-units."""
+        return self._ask({'coglet': account})['ledger']

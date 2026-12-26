@@ -28,6 +28,7 @@ pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
 pub mod sfmd_view;
+pub mod stdio;
 pub mod think_dispatch;
 pub mod think_queue;
 pub use coglet_types::task_scope;

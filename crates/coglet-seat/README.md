@@ -60,7 +60,9 @@ cargo build --release -p coglet-seat --lib
 ```
 
 Python has a binding and a host loop for model requests and actions in the
-[Python SDK](../../sdk/surface-python/README.md#seats-coglets-as-players).
+[Python SDK](../../sdk/surface-python/README.md#seats-coglets-as-players). To
+answer model requests with budgets and recordings, see
+[`coglet-llm`](../coglet-llm/README.md#hosts-in-other-languages).
 
 ## Guests
 
