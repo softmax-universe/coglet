@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from coglet_surface import Rejection
-from coglet_surface.codec import encode_profile
+from coglet_surface.codec import encode_profile, validate
 from coglet_surface.seat import (
     PENDING, Seat, SeatError, SeatHost, Step, Stopped, step_all,
 )
@@ -36,6 +36,8 @@ class Scripted:
         self.steps, self.events = list(steps), []
 
     def step(self, events, logical_time):
+        for event in events:
+            validate('common::event', event)
         self.events.extend(events)
         actions, requests = self.steps.pop(0) if self.steps else ([], [])
         return Step(actions, requests, b'log')
@@ -71,6 +73,15 @@ def test_a_pending_action_is_finished_later():
     assert [e['payload']['status'] for e in seat.events[1:]] == ['succeeded', 'cancelled']
     with pytest.raises(KeyError):
         loop.finish(action(1)['id'], {})
+
+
+def test_no_result_is_an_empty_one():
+    seat = Scripted(([action(1), action(2)], []))
+    loop = host(seat, act=lambda a: PENDING if a == action(2) else None)
+    loop.send('game.view', {})
+    loop.finish(action(2)['id'])
+    assert [(e['payload']['status'], e['payload']['result']) for e in seat.events[1:]] == [
+        ('succeeded', {})] * 2
 
 
 def test_refusals_reach_the_guest():

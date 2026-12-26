@@ -152,6 +152,7 @@ cargo build --release -p coglet-seat --lib
 what it stages until nothing is left: each `llm.chat` request with an `llm.reply`
 event from your `model`, each action with an `action.outcome` event from your
 `act`. An action that takes time returns `PENDING` and is reported with `finish`.
+Outputs and results are dicts without floats.
 
 ```python
 from coglet_surface.seat import PENDING, Seat, SeatHost

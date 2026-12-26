@@ -194,7 +194,7 @@ def _reply(request, *, output=None, error=None):
 def _outcome(action, *, result=None, error=None):
     payload = {'id': action['id'], 'correlation_id': action['correlation_id']}
     if error is None:
-        payload |= {'status': 'succeeded', 'result': result}
+        payload |= {'status': 'succeeded', 'result': {} if result is None else result}
     else:
         status = {'cancelled': 'cancelled', 'deadline_exceeded': 'expired'}
         payload |= {'status': status.get(error['code'], 'failed'), 'error': error}
@@ -208,6 +208,8 @@ class SeatHost:
     ``model(request)`` gets an ``abi::llm-request`` with capability ``llm.chat``
     and returns the reply's output. ``act(action)`` gets a ``common::action``
     and returns its result, or ``PENDING`` to report it later with ``finish``.
+    Outputs and results are CBOR profile maps: dicts without floats. A result of
+    ``None`` means an empty one.
     Either raises ``Rejection`` to tell the guest it failed. Actions are not
     checked beyond what the seat checks: ``act`` validates the arguments and
     enforces the deadline. Neither callback may call back into the host.
