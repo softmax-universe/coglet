@@ -369,7 +369,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   the stopped one, and MUST ask again for every approval.
 - **Turning the extension off:** While no task runs, a click on the toolbar icon MAY turn the
   whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
-  icon MUST show it. While it is off, the extension MUST answer every request except
+  icon MUST show it. While the extension's own voice is heard, such a click MAY instead only
+  stop the voice. While it is off, the extension MUST answer every request except
   `task.end` with `permission_denied` and the message "Softmax is turned off in the
   extension". It MUST NOT run a task, show a face or listen to keys.
 
