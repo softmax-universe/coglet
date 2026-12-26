@@ -24,6 +24,7 @@ final class ConsoleCohortReader {
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
     private let toolPath: String?
+    private let askHub: @Sendable (URL) -> ConsoleCohort.Hub?
     private let signInIsMissing: @Sendable () async -> Bool
     private let listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
 
