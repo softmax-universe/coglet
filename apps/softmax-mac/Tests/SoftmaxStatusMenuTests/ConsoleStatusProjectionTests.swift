@@ -189,7 +189,14 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         link.event?(.failed)
         let stopped = "Hub connection stopped. Retrying…"
         XCTAssertEqual(connection.errorMessage, stopped)
-        try assertHub(model, "idle", "offline · \(stopped)", reason: stopped)
+        try assertHub(model, "attention", "offline · \(stopped)", reason: stopped, note: stopped)
+
+        // The stopped link restarts and connects: the status and the note are gone.
+        link.refusesConnect = false
+        connection.start()
+        link.event?(.connected)
+        XCTAssertEqual(connection.state, .connected)
+        try assertHub(model, "healthy", "connected")
     }
 
     func testMCPNodeSaysWhyItIsOff() throws {
