@@ -422,3 +422,31 @@ fn stepping_all_seats_gives_each_its_own_result() {
     }
     assert!(step_all(vec![], 2).is_empty());
 }
+
+#[test]
+fn what_coglet_package_writes_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::write(at("input.wasm"), wat::parse_str(GUEST).unwrap()).unwrap();
+    std::fs::write(at("manifest.json"), manifest("game.view", "game.move")).unwrap();
+    std::fs::write(at("recipe"), "recipe").unwrap();
+    std::fs::write(at("policy"), "policy").unwrap();
+    let out = at("package");
+    coglet_package::build(
+        &at("input.wasm"),
+        &at("manifest.json"),
+        &"a".repeat(64),
+        &at("recipe"),
+        &at("policy"),
+        &out,
+        coglet_package::admit,
+    )
+    .unwrap();
+    // GUEST declares a memory of 4 pages, within the manifest's and the game's.
+    Package::load(
+        &std::fs::read(out.join("step.wasm")).unwrap(),
+        &std::fs::read(out.join("manifest.json")).unwrap(),
+        &config(),
+    )
+    .unwrap();
+}

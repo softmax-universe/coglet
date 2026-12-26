@@ -3,9 +3,8 @@ use std::{fs, path::Path, process::Command};
 
 fn package(dir: &Path, wat: &str, output: &str) -> std::process::Output {
     fs::write(dir.join("input.wasm"), wat::parse_str(wat).unwrap()).unwrap();
-    let manifest = json!({"id":format!("coglet:{}", "a".repeat(64)),
-        "abi":{"major":0,"minor":1},"subscriptions":[],"required_capabilities":[],
-        "optional_capabilities":[],"exclusive_outputs":[],
+    let manifest = json!({"version":"1.0","id":format!("coglet:{}", "a".repeat(64)),
+        "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
         "budgets":{"compute_mode":"wamr-2.4.3-fast-cumulative-v1","compute":100000,
             "memory_pages":2,"host_bytes":1000000,"wall_time_us":2000000,"max_events":64}});
     fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
