@@ -45,6 +45,7 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         let hub = try XCTUnwrap(substrates.first { $0["id"] as? String == "sub.hub" }, file: file, line: line)
         XCTAssertEqual(hub["status"] as? String, status, file: file, line: line)
         XCTAssertEqual(hub["subtitle"] as? String, subtitle, file: file, line: line)
+        XCTAssertEqual(hub["note"] as? String, note, file: file, line: line)
         let what = "Managed Coglet router & peering hub connection."
         XCTAssertEqual(hub["description"] as? String, reason.map { "\($0) · \(what)" } ?? what,
                        file: file, line: line)
