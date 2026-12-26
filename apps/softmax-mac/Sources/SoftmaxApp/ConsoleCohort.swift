@@ -276,6 +276,51 @@ extension ConsoleCohort {
     }
 }
 
+// MARK: - Project names
+
+/// The person's project names as the Console last read them, so that speech recognition on this
+/// Mac can expect them after the Console closes. Names only, in memory only, never logged.
+struct ProjectNames: Equatable, Sendable {
+    private(set) var local: [String] = []
+    private(set) var cloud: [String] = []
+    var all: [String] { local + cloud }
+
+    /// A part that was not read yet, or failed to be read, keeps its names.
+    mutating func note(_ cohort: ConsoleCohort) {
+        if cohort.macRead { local = cohort.localProjectNames }
+        switch cohort.cloud {
+        case .loaded: cloud = cohort.cloudProjectNames
+        case .signedOut, .noTool: cloud = []
+        case .loading, .signingIn, .refused, .failed: break
+        }
+    }
+}
+
+extension ConsoleCohort {
+    /// The project folders of the coglet programs on this Mac that are not this app's helpers.
+    var localProjectNames: [String] {
+        // Folders that hold programs of any project, and the home folder.
+        let shared: Set<String> = ["usr", "local", "opt", "homebrew", "tmp", "private", "var", "Users",
+                                   "Applications", "Library", "Desktop", "Documents", "Downloads", NSUserName()]
+        return programs.compactMap { program in
+            guard program.helper == nil, Self.isCogletProgram(program.path) else { return nil }
+            let label = Self.programLabel(program.path)
+            // The file name stands in where no folder says more.
+            guard label != (program.path as NSString).lastPathComponent, !label.hasPrefix("."),
+                  !shared.contains(label) else { return nil }
+            return label
+        }
+    }
+
+    /// `name` of each `/user/<person>/<name>/…` on Cogora.
+    var cloudProjectNames: [String] {
+        cloudCoglets.compactMap { coglet in
+            let parts = coglet.path.split(separator: "/")
+            return parts.count >= 3 && parts[0] == "user" ? String(parts[2]) : nil
+        }
+    }
+}
+
 // MARK: - Snapshot
 
 extension ConsoleCohort {

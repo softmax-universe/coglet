@@ -81,7 +81,11 @@ launch: only explicit local Restart can reconcile it.
 
 Push-to-talk captures locally and requests speech-recognition permission when an
 utterance is first submitted. Recognition requires on-device support and never
-falls back to cloud recognition. A finalized local transcript publishes typed
+falls back to cloud recognition. It gets the person's project names as hints
+(`contextualStrings`): the folders of their coglet programs on this Mac and the names
+of their coglets on Cogora, as the Console last read them since launch, at most 50 of
+up to 40 characters. They are held in memory only and never logged. The online
+transcription routes don't receive these names. A finalized local transcript publishes typed
 `speech.start` and `speech.end` through `SurfaceSession`; raw PCM never enters the
 control protocol. Speech/expression dispatches reach the bounded `RuntimeAction`
 sink (`onAction`), installed by `ShellModel` on its single `FaceHost`. Speech uses

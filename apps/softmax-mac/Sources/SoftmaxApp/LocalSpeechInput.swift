@@ -9,6 +9,9 @@ import SoftmaxCore
     private var revision = UUID()
     private var pending: CheckedContinuation<String, any Error>?
     private var timeout: Task<Void, Never>?
+    private let names: @MainActor () -> [String]
+    /// `names` is read at each utterance and only given to the recognizer on this Mac.
+    init(names: @escaping @MainActor () -> [String] = { [] }) { self.names = names }
     private enum Failure: LocalizedError {
         case unavailable
         var errorDescription: String? { "On-device speech recognition unavailable or permission denied. No audio was uploaded." }
@@ -25,6 +28,8 @@ import SoftmaxCore
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
+        let hints = SpeechHints.bounded(names())
+        if !hints.isEmpty { request.contextualStrings = hints }
         for frame in utterance.frames {
             guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: frame.sampleRate, channels: 1, interleaved: false),
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frame.samples.count)),

@@ -321,12 +321,17 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
                 let update = socket.sent[0]["session"] as? [String: Any]
                 let input = (update?["audio"] as? [String: Any])?["input"] as? [String: Any]
                 XCTAssertEqual((input?["transcription"] as? [String: Any])?["language"] as? String, code)
+                // No prompt or other hint field: project names stay on this Mac.
+                XCTAssertEqual(Set((input?["transcription"] as? [String: Any] ?? [:]).keys),
+                               code == nil ? ["model"] : ["model", "language"])
             }
             let socket = FakeSocket()
             GeminiLiveTransport(session: session, ids: ids(), transcriptionOnly: true)
                 .attach(socket, model: "m", instructions: "", language: language)
             let setup = socket.sent[0]["setup"] as? [String: Any]
             XCTAssertEqual((setup?["inputAudioTranscription"] as? [String: Any])?["languageCodes"] as? [String], tags)
+            XCTAssertEqual(Set((setup?["inputAudioTranscription"] as? [String: Any] ?? [:]).keys),
+                           tags == nil ? ["mode"] : ["mode", "languageCodes"])
         }
     }
 

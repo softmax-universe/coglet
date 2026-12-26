@@ -42,6 +42,34 @@ final class ConsoleCohortTests: XCTestCase {
         return byID
     }
 
+    func testProjectNamesAreTakenFromWhatTheConsoleRead() {
+        var cohort = ConsoleCohort()
+        var names = ProjectNames()
+        names.note(cohort)
+        XCTAssertEqual(names.all, [])
+        cohort.macRead = true
+        cohort.programs = [
+            .init(pid: 1, path: "/x/quillfern/packages/bin/cogletd"),
+            .init(pid: 2, path: "/x/marrow-tide-coglet-companion"),
+            // No folder that names a project, a helper of this app, and no coglet program.
+            .init(pid: 3, path: "/usr/local/bin/cogletd"),
+            .init(pid: 4, path: "/x/ownfolder/bin/cogletd", helper: .runtime),
+            .init(pid: 5, path: "/x/elsewhere/bin/python3"),
+        ]
+        cohort.readCloud(.loaded, coglets: [cloud("/user/me/saltmoth/worker"), cloud("/user/me"), cloud("/sys/core/thing")], at: 1)
+        names.note(cohort)
+        XCTAssertEqual(names.all, ["quillfern", "marrow-tide", "saltmoth"])
+        // A Console that was opened again has not read Cogora yet, and a read may fail.
+        var again = ConsoleCohort()
+        names.note(again)
+        again.readCloud(.failed, at: 2)
+        names.note(again)
+        XCTAssertEqual(names.all, ["quillfern", "marrow-tide", "saltmoth"])
+        again.readCloud(.signedOut, at: 3)
+        names.note(again)
+        XCTAssertEqual(names.all, ["quillfern", "marrow-tide"])
+    }
+
     func testHubAnswerIsRead() throws {
         let reply: [String: Any] = ["kind": "cohort", "hub": "h", "attention": "coglet:a",
             "face": ["coglet": "coglet:f", "present": true],

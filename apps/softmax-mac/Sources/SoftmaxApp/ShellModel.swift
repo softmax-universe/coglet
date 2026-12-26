@@ -92,7 +92,9 @@ final class ShellModel: ObservableObject {
         currentTurn: { [unowned self] in faceHost.hubConversation.turn },
         wholeTasks: { [unowned self] in browserService.wholeTasks }
     )
-    let recognizer = LocalSpeechInput()
+    /// Speech hints for `recognizer` alone: no online route may get them.
+    var projectNames = ProjectNames()
+    lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
