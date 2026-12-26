@@ -114,7 +114,12 @@ async def main(args):
     results = []
     for kind in ('reference', 'mock'):
         for case in cases:
-            result = await exercise(args.binary, kind, case, args.evidence)
+            try:
+                result = await exercise(args.binary, kind, case, args.evidence)
+            except Exception as error:
+                print(f"wire case failed: {kind} {case['name']}: {type(error).__name__}",
+                      file=sys.stderr, flush=True)
+                raise
             results.append(result)
             print(json.dumps(result), flush=True)
     assert len(results) == 2 * len(NAMES)

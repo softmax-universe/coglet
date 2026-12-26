@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit controls for the foundation evidence parser, not runtime proof."""
+import asyncio
 import contextlib
 import io
 import os
@@ -260,6 +261,83 @@ class FoundationInventoryTests(unittest.TestCase):
         )
         self.assertLess(checker.COMMAND_TIMEOUT_SECONDS, checker.FOUNDATION_TIMEOUT_SECONDS)
         self.assertLess(checker.FOUNDATION_TIMEOUT_SECONDS, rust_runtime_timeout_minutes * 60)
+
+    def report(self, stdout, stderr, code, check=""):
+        """Run cli() over a fake command and return its exit status and console."""
+        with tempfile.TemporaryDirectory() as directory:
+            command = [sys.executable, "-c",
+                       "import os,pathlib,sys; os.write(1,pathlib.Path('out').read_bytes()); "
+                       f"os.write(2,pathlib.Path('err').read_bytes()); sys.exit({code})"]
+            Path(directory, "out").write_text(stdout)
+            Path(directory, "err").write_text(stderr)
+            wrapper = (
+                "import os,sys; from pathlib import Path\n"
+                f"sys.path.insert(0,{str(Path(__file__).resolve().parent)!r})\n"
+                "import check_private_foundation as checker\n"
+                "os.environ['COGLET_PRIVATE_FOUNDATION_EVIDENCE']=str(Path.cwd())\n"
+                "def main():\n"
+                f"    output=checker.run_logged('suite',{command!r},cwd=Path.cwd(),env=dict(os.environ),evidence=Path.cwd())\n"
+                f"    {check or 'pass'}\n"
+                "checker.main=main\n"
+                "raise SystemExit(checker.cli())"
+            )
+            done = subprocess.run([sys.executable, "-c", wrapper], cwd=directory,
+                                  capture_output=True, text=True, timeout=20)
+            return done.returncode, done.stdout
+
+    def test_failure_report_names_the_failed_test_and_its_error(self):
+        stdout = (
+            "running 2 tests\ntest suite::good ... ok\ntest suite::bad ... FAILED\n\nfailures:\n\n"
+            "---- suite::bad stdout ----\n" + "noise\n" * 2000 +
+            "thread 'suite::bad' panicked at src/lib.rs:7:5:\nassertion failed: left == right\n\n\n"
+            "failures:\n    suite::bad\n\ntest result: FAILED. 1 passed; 1 failed;\n"
+        )
+        code, console = self.report(stdout, "error: test failed, to rerun pass `--lib`\n", 101)
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED suite::bad\n", console)
+        self.assertIn("assertion failed: left == right", console)
+        self.assertNotIn("suite::good", console)
+        self.assertNotIn("noise", console)
+
+    def test_failure_report_without_a_libtest_report(self):
+        code, console = self.report(
+            "test suite::crash ... ", "   Compiling x\nthread 'suite::crash' has overflowed its stack\n", 134)
+        self.assertEqual(code, 1)
+        self.assertIn("DID NOT FINISH suite::crash", console)
+        self.assertIn("has overflowed its stack", console)
+        code, console = self.report(
+            "", "   Compiling x\n" * 2000 + "error[E0425]: cannot find value `y`\n", 101)
+        self.assertEqual(code, 1)
+        self.assertIn("step suite:", console)
+        self.assertIn("cannot find value `y`", console)
+        self.assertLess(len(console), 6000)
+
+    def test_failure_report_names_a_skipped_test(self):
+        stdout = ("test a ... ignored, not here\n"
+                  "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out;\n")
+        code, console = self.report(stdout, "", 0, "checker.validate_run(output,{'a'})")
+        self.assertEqual(code, 1)
+        self.assertIn("a: ignored, not here", console)
+        with self.assertRaisesRegex(ValueError, r"missing \['b'\]"):
+            inventory("a: test\n", {"b"})
+
+    def test_passing_run_reports_nothing_more(self):
+        code, console = self.report("test a ... ok\n", "warning\n", 0)
+        self.assertEqual(code, 0)
+        self.assertTrue(console.startswith("+ "))
+        self.assertEqual(console.count("\n"), 1)
+        self.assertNotIn("foundation failed", console)
+
+    def test_failed_wire_case_is_named(self):
+        with mock.patch.dict(sys.modules, wire=mock.Mock()), mock.patch.object(sys, "path", list(sys.path)):
+            import check_private_wire as wire_check
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(wire_check, "exercise", side_effect=AssertionError("no")), \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            args = mock.Mock(evidence=Path(directory))
+            with self.assertRaises(AssertionError):
+                asyncio.run(wire_check.main(args))
+        self.assertRegex(stderr.getvalue(), r"^wire case failed: reference private-\S+: AssertionError")
 
     def test_only_complete_zero_skip_execution_is_accepted(self):
         good = "test a ... ok\ntest b ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s\n"

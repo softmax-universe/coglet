@@ -74,7 +74,9 @@ Console output is limited to best-effort nonblocking hints rather than bulk log
 replay, so a stalled console consumer cannot hold up command completion. Final
 Git metadata commands use the same bounded runner; manifest publication rechecks
 the shared deadline. Failure tracebacks go to `checker.failure.log`, not a
-potentially blocked stderr consumer; the command still exits nonzero.
+potentially blocked stderr consumer; the command still exits nonzero. A failure
+also prints one bounded, nonblocking report on the console: the failed tests or
+wire case and an excerpt of the error.
 
 ## Stress runs are not required checks
 
