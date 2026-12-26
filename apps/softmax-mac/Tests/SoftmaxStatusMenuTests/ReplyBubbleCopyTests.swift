@@ -25,7 +25,7 @@ final class ReplyBubbleCopyTests: XCTestCase {
         XCTAssertFalse(panel.canBecomeKey)
         let content = try XCTUnwrap(panel.contentView)
         let menu = try XCTUnwrap(content.menu)
-        XCTAssertEqual(menu.items.map(\.title), ["Copy"])
+        XCTAssertEqual(menu.items.map { $0.title }, ["Copy"])
 
         // A right click on the bubble goes to the view that owns the menu.
         let click = try XCTUnwrap(NSEvent.mouseEvent(
