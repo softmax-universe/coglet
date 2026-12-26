@@ -540,6 +540,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function contentOf(model, selectedIds) {
     const nodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     const peer = id => [id, model.nodes.get(id)?.address];
+    const inSelection = id => deepestSelectedOwner(model, id, selectedIds) !== null; // as in peerWires
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
       model.edges.filter(e => selectedIds.has(e.source) !== selectedIds.has(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
