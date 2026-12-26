@@ -39,14 +39,24 @@ final class EmptyKeychain: HubKeychain {
     @Published private(set) var state: State = .idle
     private let account: SpotifyAccount
     private let openPage: @MainActor (URL) -> Void
+    private let findID: @MainActor () async -> String?
     private var listener: NWListener?
     private var attempt: SpotifySignIn?
     private var timer: Task<Void, Never>?
     private var exchange: Task<Void, Never>?
 
-    init(account: SpotifyAccount, openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+    init(account: SpotifyAccount, findID: @escaping @MainActor () async -> String? = { nil },
+         openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.account = account
+        self.findID = findID
         self.openPage = openPage
+    }
+
+    /// Fills in the ID that the person keeps for all their Macs, unless this one has its own.
+    func lookForID() async {
+        guard account.clientID.isEmpty, let id = await findID(), SpotifySignIn.validClientID(id),
+              account.clientID.isEmpty else { return }
+        account.clientID = id
     }
 
     func start() {
@@ -163,8 +173,8 @@ struct SpotifyAccountRow: View {
     @State private var signOutFailed = false
 
     var body: some View {
-        SettingsRow(title: "Spotify account", subtitle: Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed)) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsRow(title: "Spotify account", subtitle: Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed, clientID: account.clientID)) {
                 if account.signedIn {
                     Button("Sign out") {
                         do { try account.signOut(); signOutFailed = false } catch { signOutFailed = true }
@@ -173,25 +183,42 @@ struct SpotifyAccountRow: View {
                 } else if flow.state == .waiting {
                     Button("Cancel") { flow.cancel() }
                         .localOnlySetting(id: Self.id + "cancel", registry: registry, route: "plugins", label: "Cancel the Spotify sign-in", failure: failure)
-                } else {
-                    TextField("Client ID", text: $account.clientID).frame(width: 150)
-                        .localOnlySetting(id: Self.id + "client-id", registry: registry, route: "plugins", role: "text_field",
-                            label: "Spotify client ID", failure: failure)
-                    Button("Sign in\u{2026}") { flow.start() }
-                        .disabled(account.clientID.isEmpty)
-                        .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Sign in to Spotify", failure: failure)
+                } else if hasID {
+                    HStack(spacing: 8) {
+                        Button("Change ID") { flow.cancel(); account.clientID = "" }
+                            .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
+                        Button("Connect Spotify") { flow.start() }
+                            .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Connect Spotify", failure: failure)
+                    }
                 }
             }
+            if !account.signedIn, flow.state != .waiting, !hasID {
+                // A form draws a plain field with no edge, so an empty one can't be seen.
+                TextField("Client ID", text: $account.clientID, prompt: Text("Client ID")).labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Spotify client ID")
+                    .localOnlySetting(id: Self.id + "client-id", registry: registry, route: "plugins", role: "text_field",
+                        label: "Spotify client ID", failure: failure)
+            }
         }
+        .task { if !account.signedIn { await flow.lookForID() } }
+    }
+
+    /// The ID is needed once. After that, connecting is one button.
+    private var hasID: Bool { Self.isID(account.clientID) }
+    private static func isID(_ text: String) -> Bool {
+        SpotifySignIn.validClientID(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private static let id = "settings.plugins.music-control.spotify."
-    static func subtitle(signedIn: Bool, flow: SpotifySignInFlow.State, signOutFailed: Bool) -> String {
+    static func subtitle(signedIn: Bool, flow: SpotifySignInFlow.State, signOutFailed: Bool, clientID: String) -> String {
         if signOutFailed { return "Signing out did not work. Try again." }
         if signedIn { return "Signed in. Softmax can find music by name and see your playlists." }
         switch flow {
         case .waiting: return "Finish signing in to Spotify in your browser."
         case .failed(let message): return message
+        case .idle where isID(clientID): return "Lets you ask for a song, album, artist or playlist by name. Connect opens Spotify in your browser, where you approve it."
+        case .idle where !clientID.isEmpty: return "That is not a client ID. It has 32 characters, 0 to 9 and a to f."
         case .idle: return "Lets you ask for a song, album, artist or playlist by name. Use the client ID of your app at developer.spotify.com, with the redirect URI http://127.0.0.1:43827/spotify/callback."
         }
     }

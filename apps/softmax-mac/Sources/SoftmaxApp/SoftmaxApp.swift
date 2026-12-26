@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if key == "k" { self.showCommands(); return nil }
                 if key == "q" { self.quit(); return nil }
                 if key == "," { self.showSettings(); return nil }
+                // Editing must work without an Edit menu, which an accessory app may not have.
+                if NSApp.keyWindow?.firstResponder is NSText, let edit = EditMenu.action(key),
+                   NSApp.sendAction(edit, to: nil, from: nil) { return nil }
             }
             // Type-ahead belongs only to the key Settings window and must never
             // steal input from an editor or observe another application's keys.
@@ -482,7 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func installMainMenu() {
-        guard NSApp.mainMenu?.item(withTitle: "Softmax") == nil else { return }
+        // SwiftUI's own menu also has a "Softmax" item, but no Edit menu.
+        guard NSApp.mainMenu?.item(withTitle: "Edit") == nil else { return }
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem(title: "Softmax", action: nil, keyEquivalent: "")
@@ -507,14 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fileMenuItem.submenu = fileMenu
         mainMenu.addItem(fileMenuItem)
 
-        let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
-        editMenuItem.submenu = editMenu
-        mainMenu.addItem(editMenuItem)
+        mainMenu.addItem(EditMenu.item())
 
         NSApp.mainMenu = mainMenu
     }
