@@ -376,6 +376,23 @@ export function edgeMatchesSelection(model, edge, selectedIds, zoom = 1) {
   return oSrc !== null && oDst !== null && oSrc !== oDst;
 }
 
+/**
+ * The newest `cap` entries of several lists, in order of age and, at the same age, of the lists. Where the cap
+ * falls among entries of the same age, it takes one from each list in turn, so no list uses it up.
+ */
+function newestOfEach(lists, cap) {
+  const all = lists.flatMap((list) => {
+    const seen = new Map(); // how many entries of this age the list had before
+    return list.map((item) => {
+      const turn = seen.get(item.ageMin) ?? 0;
+      seen.set(item.ageMin, turn + 1);
+      return { item, turn };
+    });
+  }).sort((a, b) => a.item.ageMin - b.item.ageMin); // stable: the lists stay in their order
+  const kept = new Set([...all].sort((a, b) => a.item.ageMin - b.item.ageMin || a.turn - b.turn).slice(0, cap));
+  return all.filter(e => kept.has(e)).map(e => e.item);
+}
+
 /** Combine standard { metrics, events, logs } across multi-selected nodes. */
 export function aggregateTelemetry(selectedNodes) {
   if (selectedNodes.length === 1) return selectedNodes[0].telemetry;
@@ -404,8 +421,8 @@ export function aggregateTelemetry(selectedNodes) {
   }
   // An absent patch history stays absent unless another selected node gave patches to list.
   const patches = selectedNodes.flatMap(n => n.telemetry.patches || []);
-  const events = selectedNodes.flatMap(n => n.telemetry.events).sort((a, b) => a.ageMin - b.ageMin).slice(0, 20);
-  const logs = selectedNodes.flatMap(n => n.telemetry.logs).sort((a, b) => a.ageMin - b.ageMin).slice(0, 24);
+  const events = newestOfEach(selectedNodes.map(n => n.telemetry.events), 20);
+  const logs = newestOfEach(selectedNodes.map(n => n.telemetry.logs), 24);
   return { metrics, events, logs,
     patches: patches.length || selectedNodes.every(n => n.telemetry.patches !== undefined) ? patches : undefined,
     memories: selectedNodes.every(n => n.telemetry.memories !== undefined)

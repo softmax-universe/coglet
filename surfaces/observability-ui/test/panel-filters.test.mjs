@@ -335,6 +335,39 @@ test('events: with several nodes selected each row says which node has it and wh
   assert.deepEqual(origins(), [['a', null], ['c', null]]);
 });
 
+test('several nodes: the cap takes events and logs of both, and the panel counts what it left out', () => {
+  const many = k => ({
+    events: Array.from({ length: 20 }, (_, i) => ev(`n${k}-${i}`, k === 2 ? 'exception' : 'signal', 0)),
+    logs: Array.from({ length: 20 }, (_, i) => lg('INFO', `n${k}`, `m${i}`)),
+  });
+  const h = setup(many(1));
+  const one = h.model.nodes.get('n1');
+  h.model.nodes.set('n2', { ...one, id: 'n2', address: 'root.two', label: 'Two', telemetry: { ...one.telemetry, ...many(2) } });
+  const notes = title => h.section(title).querySelectorAll('.obs-left-out').map(n => n.textContent);
+  const logsHeader = () => h.section('Logs').querySelector('h3').textContent;
+  const of = (rows, prefix) => rows.filter(r => r.startsWith(prefix)).length;
+
+  h.panel.render(h.model, new Set(['n1', 'n2']));
+  assert.equal(eventsHeader(h), 'Events (20 of 40)');
+  assert.deepEqual(notes('Events'), ['20 of 40 events kept, 20 left out']);
+  assert.deepEqual([of(eventTypes(h), 'n1-'), of(eventTypes(h), 'n2-')], [10, 10]);
+  assert.equal(logsHeader(), 'Logs (24 of 40)');
+  assert.deepEqual(notes('Logs'), ['24 of 40 logs kept, 16 left out']);
+  assert.deepEqual([of(logMsgs(h), '[n1]'), of(logMsgs(h), '[n2]')], [12, 12]);
+  // A filter counts what it shows, and the line still says what the cap left out.
+  h.pill('Exceptions').click();
+  assert.equal(eventsHeader(h), 'Events (10 of 40)');
+  assert.deepEqual(notes('Events'), ['20 of 40 events kept, 20 left out']);
+  h.pill('All').click();
+
+  // One node is not cut, however long its lists are.
+  h.model.nodes.set('n1', { ...one, telemetry: { ...one.telemetry, events: [...many(1).events, ...many(2).events] } });
+  h.panel.render(h.model, new Set(['n1']));
+  assert.equal(eventsHeader(h), 'Events (40)');
+  assert.equal(logsHeader(), 'Logs');
+  assert.deepEqual([...notes('Events'), ...notes('Logs')], []);
+});
+
 // ---- Logs -------------------------------------------------------------------
 
 const sampleLogs = [
