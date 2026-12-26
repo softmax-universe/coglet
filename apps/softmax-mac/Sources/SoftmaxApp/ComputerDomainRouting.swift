@@ -27,6 +27,7 @@ extension ShellModel {
     /// runtime stopped, so it is not booted: the computer tools are registered again instead.
     /// A shell without any router connection restarts it, as before.
     func restartRuntime() async {
+        guard !runtime.isTerminating else { return }
         if let destination = hubConnection?.conversationDestination, destination != .local {
             computerBridge?.refreshCatalog()
             applyHubRoute(destination)
