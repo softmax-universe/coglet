@@ -237,7 +237,10 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         case "error": out.failed = true
         case "conversation.item.input_audio_transcription.failed":
             if transcriptionOnly { out.failed = true }
-        case "response.done": out.outputFinished = true
+        case "response.done":
+            // Sent for every outcome; only `failed` means the provider could not answer.
+            if (event["response"] as? [String: Any])?["status"] as? String == "failed" { out.failed = true }
+            else { out.outputFinished = true }
         case "conversation.item.input_audio_transcription.delta":
             if let delta = event["delta"] as? String, let e = tracker.partial(delta: delta) { out.events.append(e) }
         case "conversation.item.input_audio_transcription.completed":

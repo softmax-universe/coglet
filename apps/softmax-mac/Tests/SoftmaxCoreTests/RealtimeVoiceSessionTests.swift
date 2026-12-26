@@ -145,6 +145,18 @@ import FoundationNetworking
         h.disconnected?()
         XCTAssertEqual(lost, 0)
     }
+    func testFailedReplyIsReportedAsALostTurn() async {
+        let h = SessionSocketHarness()
+        let voice = session(h)
+        var lost = 0, fallbacks = 0
+        voice.onTurnLost = { lost += 1 }
+        voice.onFallback = { _ in fallbacks += 1 }
+        voice.begin(operation: 1); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}"); voice.submit(utterance())
+        h.receive?("{\"type\":\"response.done\",\"response\":{\"status\":\"failed\"}}")
+        XCTAssertEqual(lost, 1, "the person must hear that this turn went nowhere")
+        XCTAssertEqual(fallbacks, 0, "submitted cloud work may already have effects")
+    }
     func testSpokenReplyTranscriptIsReportedVerbatimForBothProviders() async {
         for (route, ready, fragments) in [
             (VoiceRoute.openaiRealtime, "{\"type\":\"session.updated\"}",
