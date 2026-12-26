@@ -65,6 +65,7 @@ class Node extends EventTarget {
   value = "";
   clientWidth = 120;
   isConnected = true;
+  get ariaPressed() { return this.getAttribute("aria-pressed"); }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   hasAttribute(name) { return this.attributes.has(name); }
@@ -227,7 +228,6 @@ test("nothing shows while it is being found out", async () => {
 test("somebody who turned the sound off sees no zip", async () => {
   const it = await bear();
   await it.open();
-  it.part("#sound").ariaPressed = "true";
   it.part("#sound").dispatchEvent(new Event("click"));
   globalThis.cogora.speaks = false;
   tell();
