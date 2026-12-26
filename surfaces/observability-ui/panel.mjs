@@ -356,6 +356,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const kindCls = ['signal', 'policy', 'exception', 'patch', 'lifecycle'].includes(ev.kind) ? ev.kind : 'signal';
       eh.append(el('span', { class: `ev-badge ${kindCls}` }, ev.kind), el('span', { class: 'ev-type' }, ev.type), el('span', { class: 'ev-ts' }, ev.ts));
       row.append(eh);
+      if (sourced && ev.source) row.append(el('div', { class: 'ev-payload ev-source' }, ev.source));
       if (ev.summary) row.append(el('div', { class: 'ev-summary' }, ev.summary));
       if (ev.payload) row.append(el('div', { class: 'ev-payload' }, ev.payload));
       list.append(row);
