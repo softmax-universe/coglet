@@ -574,12 +574,13 @@ pre.io-struct {
 .graph-svg-wrap { position: relative; width: 100%; height: 138px; }
 .graph-svg-wrap svg { width: 100%; height: 100%; display: block; cursor: crosshair; }
 .event-list, .peer-list, .multi-pill-list { display: flex; flex-direction: column; gap: 6px; }
-.event-row, .peer-row, .multi-pill { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 11.5px; }
+.event-row, .peer-row, .wire-row, .multi-pill { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 11.5px; }
 .event-head, .peer-row, .multi-pill { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 /* A button does not wrap or shrink by itself: a long address must not widen the panel. */
 .obs-root button.peer-open { flex: 1 1 auto; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--mint); }
 /* A connected peer's wires stand on their own lines, below its address and `+`. */
 .connected-peers .peer-row { flex-wrap: wrap; }
+.wire-row { overflow-wrap: anywhere; }
 .obs-root .connected-peers button.peer-open { flex-basis: 0; }
 .peer-wires { flex: 0 0 100%; min-width: 0; font: 10px var(--mono); color: var(--ink-soft); overflow-wrap: anywhere; }
 .ev-badge { font: 9.5px var(--mono); padding: 1px 5px; border-radius: 3px; text-transform: uppercase; }

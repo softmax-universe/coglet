@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires, deepestSelectedOwner } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires, wiresBetween, deepestSelectedOwner } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 import { resizeEdge } from './resize.mjs';
 import { el, sEl, sparklineSvg, viewDescriptors, renderDescriptors, hostPending, dispatchHost, dispatchKey } from './descriptors.mjs';
@@ -48,6 +48,21 @@ function wireLines(wires) {
     box.append(el('div', {}, [way, w.stream, w.label].filter(Boolean).join(' · ')));
   }
   return box;
+}
+
+/** A row for each wire between the selected nodes: from and to, then its stream and label. */
+function betweenSection(model, wires) {
+  const sec = headed(`Wires Between Selected (${wires.length})`, [], ' selected-wires');
+  if (!wires.length) { sec.append(el('div', { class: 'obs-empty' }, 'No wire between the selected nodes.')); return sec; }
+  const list = el('div', { class: 'peer-list' });
+  for (const w of wires) {
+    const row = el('div', { class: 'wire-row' });
+    row.append(el('div', {}, `${model.nodes.get(w.source).address} → ${model.nodes.get(w.target).address}`),
+      el('div', { class: 'peer-wires' }, [w.stream, w.label].filter(Boolean).join(' · ')));
+    list.append(row);
+  }
+  sec.append(list);
+  return sec;
 }
 
 const RANGE_MINUTES = { '5m': 5, '1h': 60, '6h': 360, '24h': 1440 };
@@ -545,9 +560,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const nodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     const peer = id => [id, model.nodes.get(id)?.address];
     const inSelection = id => deepestSelectedOwner(model, id, selectedIds) !== null; // as in peerWires
+    const wire = e => [peer(e.source), peer(e.target), e.stream, e.label];
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
-      model.edges.filter(e => inSelection(e.source) !== inSelection(e.target)).map(e => [peer(e.source), peer(e.target), e.stream, e.label]),
+      model.edges.filter(e => inSelection(e.source) !== inSelection(e.target)).map(wire),
+      wiresBetween(model, selectedIds).map(wire),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
       nodes.length === 1 ? failedBelow(model, nodes[0].id) : null,
       typeof options.onQueryMemories === 'function', // offers the Memories tab and its query
@@ -677,7 +694,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       titleEl.textContent = 'Multi-Select Flow Isolation';
       roleEl.hidden = true;
       descEl.hidden = false;
-      descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
+      descEl.textContent = 'Overview lists the direct wires between the selected nodes and, apart from them, any peers outside the selection.';
       stateEl.hidden = true;
       stateEl.textContent = '';
       const sec = el('section', { class: 'sp-section' });
@@ -688,7 +705,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
         pills.append(pill);
       }
       sec.append(pills);
-      if (state.tab === 'overview') body.append(sec);
+      if (state.tab === 'overview') body.append(sec, betweenSection(model, wiresBetween(model, selectedIds)));
     }
 
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
