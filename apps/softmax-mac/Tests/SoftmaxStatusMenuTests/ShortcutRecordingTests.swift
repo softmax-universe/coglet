@@ -12,7 +12,7 @@ final class ShortcutRecordingTests: XCTestCase {
         var cancelled = 0
         var presses = 0
 
-        @MainActor init() {
+        init() {
             key.mayRecord = { [unowned self] in allowed }
             key.onRecorded = { [unowned self] code, modifiers in saved.append([UInt64(code), modifiers]) }
             key.onRecordingCancelled = { [unowned self] in cancelled += 1 }
