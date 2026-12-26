@@ -36,7 +36,8 @@ extension ShellModel {
             let previous = runtimeRouteTask
             runtimeRouteTask = Task { [weak self] in
                 await previous?.value
-                guard let self, self.hubConnection.map({ $0.conversationDestination == .local }) ?? true else { return }
+                guard let self, self.hubConnection == nil
+                    || self.hubConnection?.conversationDestination == .local else { return }
                 await self.runtime.restart()
             }
         }
