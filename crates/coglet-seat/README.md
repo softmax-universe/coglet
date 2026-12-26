@@ -79,7 +79,7 @@ Rust guests that run many times a second should use `#[coglet(raw)]` and
 ## Packaging
 
 `Package::load` takes the `step.wasm` and `manifest.json` of a package. Write
-one with `coglet-package`, which builds without a runtime or an engine:
+one with `coglet-package`, which builds without the runtime, WAMR or Wasmtime:
 
 ```sh
 cargo run --release --locked -p coglet-package -- \
