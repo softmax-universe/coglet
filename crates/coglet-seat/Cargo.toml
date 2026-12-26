@@ -21,4 +21,5 @@ wasmparser = "=0.245.1"
 
 [dev-dependencies]
 coglet-guest-rust = { path = "../../sdk/guest-rust" }
+coglet-package = { path = "../coglet-package" }
 wat = "1.245.1"
