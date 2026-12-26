@@ -75,3 +75,25 @@ with
 
 Rust guests that run many times a second should use `#[coglet(raw)]` and
 `coglet_guest_rust::cbor`, which read events in place.
+
+## Packaging
+
+`Package::load` takes the `step.wasm` and `manifest.json` of a package. Write
+one with `coglet-package`, which builds without the runtime, WAMR or Wasmtime:
+
+```sh
+cargo run --release --locked -p coglet-package -- \
+  --wasm guest.wasm --manifest manifest.json \
+  --source-tree "$SOURCE_TREE" --recipe build-recipe.txt \
+  --policy sandbox-policy.txt --output package
+```
+
+The flags and the output are those of
+[`coglet build`](../../README.md#build--run--replay): NaN results are
+canonicalized and `provenance.cbor` records the inputs. It checks the ABI,
+imports and memory maximum that all engines require, but does not load the module
+in one. `coglet build` also loads it in WAMR. `Package::load` remains the check
+for a seat.
+
+A Rust build tool can call `coglet_package::build` with `coglet_package::admit`
+instead.

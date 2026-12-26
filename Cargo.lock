@@ -496,9 +496,9 @@ dependencies = [
  "anyhow",
  "clap",
  "coglet-common",
- "coglet-engine",
  "coglet-hub",
  "coglet-llm",
+ "coglet-package",
  "coglet-proto",
  "coglet-runtime",
  "coglet-transform",
@@ -513,7 +513,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "wasmparser 0.245.1",
  "wat",
  "zstd",
 ]
@@ -984,6 +983,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-package"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "coglet-engine",
+ "coglet-extension-catalog",
+ "coglet-types",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "wasmparser 0.245.1",
+ "wat",
+]
+
+[[package]]
 name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
@@ -1065,12 +1079,14 @@ dependencies = [
  "coglet-engine-wasmtime",
  "coglet-fs",
  "coglet-guest-rust",
+ "coglet-package",
  "coglet-types",
  "coglet-wasi",
  "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "wasmparser 0.245.1",
  "wat",
 ]
