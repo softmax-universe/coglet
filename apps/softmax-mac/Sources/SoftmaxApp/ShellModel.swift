@@ -134,6 +134,15 @@ final class ShellModel: ObservableObject {
         case .text: "Text only"
         }
     }
+    /// Why another voice is in use, or what the last turn ran into. Settings and the Console say the same.
+    var voiceRouteNotice: String? {
+        voiceRouteReason.map { reason in
+            let why = VoiceNotices.fallback(reason)
+            return activeVoiceRoute == preferredVoiceRoute
+                ? "The last voice turn had a problem: \(why)."
+                : "\(voiceRouteLabel) is in use for now, because \(why)."
+        }
+    }
     @Published private(set) var hubConnection: HubConnection?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {

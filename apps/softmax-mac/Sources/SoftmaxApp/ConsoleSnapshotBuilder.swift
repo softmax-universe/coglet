@@ -299,16 +299,21 @@ enum ConsoleSnapshotBuilder {
             "description": describe("Sandboxed SoftmaxMCPHost adapter.", reason: mcpReason),
         ]
         if let mcpFailure { mcp["note"] = mcpFailure }
+        let voiceNotice = model.voiceRouteNotice
+        let faceWhat = "Voice capture, playback, and Babybear expression surface."
+        var face: [String: Any] = [
+            "id": "surface.face",
+            "segment": "Face",
+            "label": "Face & Voice",
+            "kind": "coglet",
+            "status": faceStatus(model.talkState),
+            "subtitle": "\(model.voiceRouteLabel) · \(model.talkState.rawValue)",
+            // The notice is a full sentence, so no separator sign follows it.
+            "description": voiceNotice.map { "\($0) \(faceWhat)" } ?? faceWhat,
+        ]
+        if let voiceNotice { face["note"] = voiceNotice }
         return [
-            [
-                "id": "surface.face",
-                "segment": "Face",
-                "label": "Face & Voice",
-                "kind": "coglet",
-                "status": faceStatus(model.talkState),
-                "subtitle": "\(model.voiceRouteLabel) · \(model.talkState.rawValue)",
-                "description": "Voice capture, playback, and Babybear expression surface.",
-            ],
+            face,
             [
                 "id": "surface.browser",
                 "segment": "Browser",
