@@ -94,6 +94,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let rafId = 0, animRafId = 0, interactTimer = 0;
   let lastT1 = -1, lastT2 = -1, lastZoomPct = -1, lastFlowTier = -1, lastBreadcrumbId = '';
   let sceneKey = null, crumbsKey = ''; // what the map and the breadcrumbs on the page were drawn from
+  const crumbButtons = new Map(); // node id -> its button in the breadcrumbs
   let minimapRect = null;
   let routingContext = null; // null after an update that drew nothing, until a reroute asks for it
   const routing = () => (routingContext ||= createRoutingContext(model)); // costly on a large map
