@@ -72,7 +72,10 @@ final class RuntimeRestartTests: XCTestCase {
         model.localHubSupervisor = CogentHubSupervisor(executable: directory.appendingPathComponent("no-hub"), root: server.root)
         let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
         model.computerBridge = bridge
-        defer { bridge.stop(); model.shutdownOverlayIfInitialized() }
+        defer {
+            bridge.stop(); model.shutdownOverlayIfInitialized()
+            try? FileManager.default.removeItem(at: directory)
+        }
         XCTAssertEqual(connection.conversationDestination, .remote)
         let device = String(repeating: "b", count: 64)
 
