@@ -611,7 +611,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   function draw(model, selectedIds, key) {
     // Another selection or scope drops the draft and the query, also an answer still under way.
-    if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; state.generation++; state.kept = {}; }
+    if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; state.generation++; state.kept = {}; state.toTop = true; }
     state.summary = null;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
@@ -619,6 +619,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     aside.hidden = false;
     const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     if (!selNodes.length) { aside.hidden = true; return; }
+    // It is read from the top. Only now: a hidden element takes no scroll position, and the node may come later.
+    if (state.toTop) { body.scrollTop = 0; state.toTop = false; }
 
     const telemetry = aggregateTelemetry(selNodes);
     // A control that can change nothing is not shown. The ranges only differ in events older than the shortest

@@ -688,10 +688,18 @@ def main():
                     const typed = after !== before && document.activeElement === after
                         && after.value === 'abc' && after.selectionStart === 1 && after.selectionEnd === 2;
                     const kept = top > 0 && body.scrollTop === top;
+                    // Another node is read from the top, also after the panel was closed.
+                    window.__obsUI.select('alpha.wd');
+                    const other = body.scrollTop === 0;
+                    body.scrollTop = 120;
+                    const scrolled = body.scrollTop > 0;
                     window.__obsUI.clearSelection();
-                    return { same, typed, kept };
+                    window.__obsUI.select('alpha.rcv');
+                    const reopened = scrolled && body.scrollTop === 0;
+                    window.__obsUI.clearSelection();
+                    return { same, typed, kept, other, reopened };
                 }""")
-                assert reading == {'same': True, 'typed': True, 'kept': True}, reading
+                assert reading == {'same': True, 'typed': True, 'kept': True, 'other': True, 'reopened': True}, reading
 
                 # 11. A node the host selects is drawn, inside a compact container too.
                 for node in ('alpha.rcv', 'alpha.wd'):
