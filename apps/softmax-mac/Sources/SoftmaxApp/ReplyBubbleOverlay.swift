@@ -8,6 +8,45 @@ private final class ReplyBubblePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Takes a right or Control click anywhere on the bubble, so that it opens this view's `menu`.
+@MainActor
+private final class ReplyBubbleContentView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard hit != nil, let event = NSApp.currentEvent,
+              event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        else { return hit }
+        return self
+    }
+}
+
+/// The bubble's own menu. It knows whether it is open, because the reply must not expire then.
+@MainActor
+private final class ReplyBubbleMenu: NSMenu, NSMenuDelegate {
+    private(set) var isOpen = false
+    private let copyReply: () -> Void
+
+    init(copy: @escaping () -> Void) {
+        copyReply = copy
+        super.init(title: "")
+        allowsContextMenuPlugIns = false
+        delegate = self
+        let item = NSMenuItem(title: "Copy", action: #selector(chooseCopy), keyEquivalent: "")
+        item.target = self
+        addItem(item)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func menuWillOpen(_ menu: NSMenu) { isOpen = true }
+    func menuDidClose(_ menu: NSMenu) { isOpen = false }
+    @objc private func chooseCopy() { copyReply() }
+}
+
 @MainActor
 final class ReplyBubbleState: ObservableObject {
     @Published var text = ""
