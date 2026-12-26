@@ -18,18 +18,31 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
     }
 
     private func action(owner: String, capability: String = "speech.speak_chunk", id: String = "a",
-                        epoch: UInt64 = 1, text: String? = nil, final: Bool = false) -> RuntimeAction {
+                        epoch: UInt64 = 1, text: String? = nil, final: Bool = false,
+                        observedAt: Date? = nil) -> RuntimeAction {
         var args: [(String, CBORValue)] = [("final", .boolean(final))]
         if let text { args.append(("text", .text(text))) }
-        return RuntimeAction(action: map([
+        var action = RuntimeAction(action: map([
             ("capability", .text(capability)), ("coglet", .text(owner)), ("id", .text(id)),
             ("args", map(args)), ("deadline", .unsigned(1000)),
         ]), epoch: epoch)
+        action.observedAt = observedAt
+        return action
+    }
+
+    /// 26 December 2026, 16:00 UTC.
+    private let now = Date(timeIntervalSince1970: 1_798_300_800)
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.locale = Locale(identifier: "en_GB")
+        return calendar
     }
 
     private func project(_ coglets: [InstalledCoglet], actions: [RuntimeAction] = [],
                          state: RuntimeState = .running, error: String? = nil) -> [[String: Any]] {
-        ConsoleSnapshotBuilder.buildRuntimeChildren(coglets: coglets, actions: actions, state: state, errorMessage: error)
+        ConsoleSnapshotBuilder.buildRuntimeChildren(coglets: coglets, actions: actions, state: state, errorMessage: error,
+                                                    now: now, calendar: utc)
     }
 
     private func events(_ node: [String: Any]) -> [[String: Any]] {
@@ -129,19 +142,37 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertTrue(events(nodes[0]).isEmpty)
     }
 
-    func testEventsAreCappedAtTwentyNewestFirstWithoutInventedAge() throws {
+    func testEventsAreCappedAtTwentyNewestFirstWithoutInventedTime() throws {
         let owned = (0..<25).map { action(owner: "w", id: "id\($0)", epoch: UInt64($0)) }
         let foreign = [action(owner: "other", id: "zz", epoch: 99)]
         let node = project([coglet("w")], actions: owned + foreign)[0]
         let evs = events(node)
         XCTAssertEqual(evs.count, 20)
-        XCTAssertEqual(evs.map { $0["ts"] as? String }, (5..<25).reversed().map { "epoch \($0)" })
-        XCTAssertEqual(evs.map { $0["ageMin"] as? Double }, Array(repeating: 0, count: 20), "no observation time: no invented age")
+        XCTAssertTrue(evs.allSatisfy { $0["ts"] == nil && $0["ageMin"] == nil }, "no observation time: none invented")
         XCTAssertEqual(evs[0]["payload"] as? String, "id=id24 · final=false")
         XCTAssertEqual(evs[0]["kind"] as? String, "signal")
         XCTAssertEqual(evs[0]["source"] as? String, "Softmax.Runtime.w")
         XCTAssertEqual(evs[0]["type"] as? String, "speech.speak_chunk")
         XCTAssertFalse(evs.contains { ($0["payload"] as? String)?.contains("id=zz") == true })
+    }
+
+    func testEventsSayWhenTheyWereDelivered() throws {
+        func event(secondsAgo: TimeInterval) throws -> (ts: String, ageMin: Double) {
+            let delivered = action(owner: "w", observedAt: now.addingTimeInterval(-secondsAgo))
+            let event = try XCTUnwrap(events(project([coglet("w")], actions: [delivered])[0]).first)
+            return (try XCTUnwrap(event["ts"] as? String), try XCTUnwrap(event["ageMin"] as? Double))
+        }
+        let old = try event(secondsAgo: 90 * 60)
+        XCTAssertEqual(old.ageMin, 90)
+        XCTAssertEqual(old.ts, "14:30")
+        XCTAssertEqual(try event(secondsAgo: 0).ageMin, 0)
+        XCTAssertEqual(try event(secondsAgo: 0).ts, "16:00")
+        XCTAssertEqual(try event(secondsAgo: 59).ageMin, 0, "whole minutes only")
+        XCTAssertEqual(try event(secondsAgo: -30).ageMin, 0, "a clock set back gives no negative age")
+        let yesterday = try event(secondsAgo: 17 * 60 * 60)
+        XCTAssertEqual(yesterday.ageMin, 1020)
+        XCTAssertTrue(yesterday.ts.contains("25 Dec 2026"), yesterday.ts)
+        XCTAssertTrue(yesterday.ts.contains("23:00"), yesterday.ts)
     }
 
     func testEventSummaryUsesTextOrObservedFallback() {

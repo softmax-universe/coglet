@@ -554,10 +554,11 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
     private func deliver(_ received: [RuntimeAction]) {
         guard !isTerminating else { return }
-        for action in received where output.isLive(action) {
+        for var action in received where output.isLive(action) {
             guard DispatchTime.now().uptimeNanoseconds / 1000 < action.deadline else {
                 complete(action, error: "deadline_exceeded"); continue
             }
+            action.observedAt = Date()
             actions.append(action); if actions.count > 128 { actions.removeFirst() }
             if let onAction { onAction(action) } else { complete(action, error: "unavailable") }
         }
