@@ -857,7 +857,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.lastModel) {
       const q = searchInput.value.trim().toLowerCase();
       const matches = [...state.lastModel.nodes.values()].filter(n => !q
-        || `${n.address} ${n.label} ${n.role ?? ''} ${n.description}`.toLowerCase().includes(q));
+        || `${n.address} ${n.label} ${n.role ?? ''} ${n.description} ${n.status} ${n.note ?? ''} ${n.subtitle ?? ''} ${n.stats?.pid ?? ''} ${n.stats?.owner ?? ''}`
+          .toLowerCase().includes(q));
       for (const [i, n] of matches.slice(0, 20).entries()) {
         const btn = el('button', { type: 'button', class: 'obs-search-item', role: 'option', id: `${rootEl.id}-search-${i}` });
         btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
