@@ -613,6 +613,36 @@ test('a jump from Find, a peer or \'Failed inside\' keeps the surroundings in vi
   }
 });
 
+test("'Up to' moves the map so that the parent is in view", () => {
+  const env = mount();
+  const motion = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  // With reduced motion the camera is there at once.
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const { ui, rootEl, win } = env;
+    ui.update(createDemoSnapshot());
+    const { nodes } = normalizeSnapshot(createDemoSnapshot());
+    const camera = () => rootEl.querySelectorAll('g').map(g => g.getAttribute('transform'))
+      .find(t => t?.includes('scale(')).match(/-?[\d.]+/g).map(Number);
+    /** Whole, and left of the details, which are 420 wide. */
+    const inView = (id) => {
+      const [x, y, z] = camera(), n = nodes.get(id);
+      const left = x + n.x * z, top = y + n.y * z;
+      return left >= -1 && top >= -1 && left + n.w * z <= 1200 - 420 + 1 && top + n.h * z <= 800 + 1;
+    };
+    ui.select('alpha.rcv');
+    for (let i = 0; i < 40; i++) win.fire('keydown', new StubEvent('keydown', { key: 'ArrowLeft', target: new StubElement('div') }));
+    assert.equal(inView('alpha.pipe'), false, 'the parent is off screen');
+    rootEl.querySelector('.obs-panel').querySelector('[data-focus="up"]').click();
+    assert.equal(rootEl.querySelector('[data-node-id="alpha.pipe"]').classList.contains('is-selected'), true);
+    assert.equal(inView('alpha.pipe'), true, `camera ${camera()}`);
+  } finally {
+    if (motion) Object.defineProperty(globalThis, 'matchMedia', motion); else delete globalThis.matchMedia;
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('destroy() removes the window keydown listener and the root element', () => {
   const env = mount();
   try {

@@ -100,11 +100,11 @@ const snapshot = {
 };
 
 /** The page with the map shown; the table was never scrolled. */
-function withPage(shape, act) {
+function withPage(shape, act, shown = snapshot) {
   const container = new StubElement('div');
   const ui = createObservabilityUI(container, {});
   try {
-    ui.update(snapshot);
+    ui.update(shown);
     const grid = container.querySelector('.tp-grid');
     Object.assign(grid, { clientHeight: HEIGHT, scrollTop: 0 });
     const view = container.querySelector('.obs-view-toggle');
@@ -164,6 +164,40 @@ for (const shape of ['Tree', 'List']) {
       ui.update(snapshot);
       assert.equal(grid.scrollTop, 0);
     });
+  });
+}
+
+for (const shape of ['Tree', 'List']) {
+  test(`${shape}: 'Up to' brings the parent's row into view in a table scrolled far down`, () => {
+    for (const [child, parent, label, from] of [[name(60), 'root', 'root', 1500], ['deep', 'last', 'zz', 0]]) {
+      withPage(shape, ({ ui, grid, toggle, press, rowTop, inView }) => {
+        toggle();
+        ui.select(child);
+        grid.scrollTop = from;
+        press(`Up to ${label} ↖`);
+        assert.ok(inView(parent), `${parent} at ${rowTop(parent)}, scrolled to ${grid.scrollTop}`);
+      });
+    }
+  });
+}
+
+// An idle coglet far down with one at work inside it: 'Active only' shows the child in a list, but not the parent.
+const idleParent = structuredClone(snapshot);
+idleParent.root.children[70].children = [{ id: 'kid', label: 'kid', kind: 'coglet', status: 'running' }];
+
+for (const [shape, status] of [['List', 'running'], ['Tree', 'idle']]) {
+  test(`${shape}: 'Up to' shows a parent that 'Active only' hides`, () => {
+    const shown = structuredClone(idleParent);
+    shown.root.children[70].children[0].status = status;
+    withPage(shape, ({ ui, grid, toggle, press, rowTop, inView }) => {
+      toggle();
+      ui.select('kid');
+      press('Active only');
+      grid.scrollTop = 0;
+      assert.equal(rowTop(name(70)), undefined, 'the parent has no row');
+      press(`Up to ${name(70)} ↖`);
+      assert.ok(inView(name(70)), `at ${rowTop(name(70))}, scrolled to ${grid.scrollTop}`);
+    }, shown);
   });
 }
 

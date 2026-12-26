@@ -105,6 +105,9 @@ stream and label of those wires: `To peer` if the selection sends on it, `From p
 `To and from peer`, then the stream and the label, if there is one. A peer's address selects only
 that peer and brings it into view (the map moves to it, the table reveals its row); `+` adds it to the selection.
 
+**Up to** the parent selects it and brings it into view in the same way, also if the table's filter, a state or
+`Active only` hid its row. The keyboard focus stays in the panel: on the next **Up to**, or on the heading.
+
 The panel of one selected node lists what its `stats` have under **Reported numbers**, in place of Metrics:
 totals and what is so now, in the table's formats, with no rates and no history. A missing field has no line, and a
 cost keeps its `+` or `?`. A node with `telemetry.metrics`, or with `metrics` cards in `inspectorSections`, has no

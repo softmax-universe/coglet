@@ -104,6 +104,7 @@ class StubElement extends StubNode {
     if (k === 'class') this.className = s;
     else if (k === 'id') this.id = s;
     else if (k === 'hidden') this.hidden = true;
+    else if (k.startsWith('data-')) this.dataset[k.slice(5)] = s;
   }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
   removeAttribute(k) { this.attrs.delete(k); }
@@ -640,6 +641,42 @@ test('with no card left to take it, the focus goes to Find', () => {
     env.ui.update(null);
     assert.equal(focusNow(env), env.rootEl.querySelector('.obs-find'));
   });
+});
+
+test("'Up to' keeps the focus in the details: on the next 'Up to', then on the heading", () => {
+  for (const table of [false, true]) {
+    withUi((env) => {
+      if (table) env.rootEl.querySelector('.obs-view-toggle').click();
+      env.ui.select('alpha.rcv');
+      const up = () => env.panelEl.querySelector('[data-focus="up"]');
+      let presses = 0;
+      for (let button = up(); button; button = up()) {
+        button.focus();
+        button.click();
+        presses++;
+        assert.equal(focusNow(env), up() ?? env.panelEl.querySelector('h2'), `table ${table}, press ${presses}`);
+        assert.ok(env.panelEl.contains(focusNow(env)));
+      }
+      assert.ok(presses > 1, 'both places were reached');
+    });
+  }
+});
+
+test("'Up to' leaves a focus that the host has put elsewhere", () => {
+  let elsewhere = null;
+  const env = mount({ onSelectionChange: () => elsewhere?.focus() });
+  try {
+    env.ui.update(createDemoSnapshot());
+    env.ui.select('alpha.rcv');
+    const up = env.panelEl.querySelector('[data-focus="up"]');
+    up.focus();
+    elsewhere = env.rootEl.querySelector('.obs-find');
+    up.click();
+    assert.equal(focusNow(env), elsewhere);
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
 });
 
 test('closing the details leaves a focus held elsewhere alone', () => {
