@@ -457,9 +457,12 @@ export function createCanvas(rootEl, instId, callbacks) {
     Math.max(160, vp.height - pad * 2) / Math.max(1, h),
   );
 
+  /** The pixels on the right that the open details lie over. */
+  const covered = () => (selectedIds.size ? panelWidth() : 0);
+
   /** How far out wheel, pinch and keys go: to what Fit shows, if that is below MIN_Z. A camera that is further out
    * than that, after the window or the map changed, stays where it is rather than jumping in. */
-  const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD));
+  const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD, covered()));
 
   function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5, minZ = MIN_Z) {
     stopAnimation();
