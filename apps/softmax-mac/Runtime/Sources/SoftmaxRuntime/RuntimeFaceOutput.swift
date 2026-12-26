@@ -12,6 +12,9 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [UUID: RuntimeAction] = [:]
     private var completed: [UUID: NativeSurfaceResult] = [:]
+    /// Failures that the host has not listed yet. It takes them after each
+    /// completion and on each native stop.
+    private var failures: [(ticket: UUID, code: String)] = []
     private var enabled = false
     private var terminated = false
     private var cancellationEpoch: UInt64 = 0
@@ -39,7 +42,22 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     func complete(_ action: RuntimeAction, error: String?) {
         lock.lock(); defer { lock.unlock() }
         guard pending[action.ticket] != nil, completed[action.ticket] == nil else { return }
-        completed[action.ticket] = error.map { .failed(NativeSurfaceError($0)) } ?? .succeeded(.map([]))
+        if let error { fail(action.ticket, error) }
+        else { completed[action.ticket] = .succeeded(.map([])) }
+    }
+    func takeFailures() -> [(ticket: UUID, code: String)] {
+        lock.lock(); defer { lock.unlock() }
+        defer { failures = [] }
+        return failures
+    }
+    /// The caller holds the lock.
+    private func fail(_ ticket: UUID, _ code: String) {
+        completed[ticket] = .failed(NativeSurfaceError(code))
+        failures.append((ticket, code))
+    }
+    /// The caller holds the lock.
+    private func cancelPending() {
+        for key in pending.keys where completed[key] == nil { fail(key, "cancelled") }
     }
     func drain() -> [Receipt] {
         lock.lock(); defer { lock.unlock() }
@@ -50,9 +68,7 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     }
     func stop() {
         lock.lock()
-        for key in pending.keys where completed[key] == nil {
-            completed[key] = .failed(NativeSurfaceError("cancelled"))
-        }
+        cancelPending()
         lock.unlock()
         // SDK stop is synchronous. RuntimeExecutor never runs ABI calls on the
         // main actor, and its callers await it rather than blocking the UI thread.
@@ -62,9 +78,7 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     func suspend() {
         lock.lock()
         cancellationEpoch &+= 1; enabled = false
-        for key in pending.keys where completed[key] == nil {
-            completed[key] = .failed(NativeSurfaceError("cancelled"))
-        }
+        cancelPending()
         lock.unlock()
         stop()
     }
@@ -80,9 +94,7 @@ final class RuntimeFaceOutput: @unchecked Sendable {
         lock.lock()
         guard !terminated else { lock.unlock(); return }
         terminated = true; enabled = false; cancellationEpoch &+= 1
-        for key in pending.keys where completed[key] == nil {
-            completed[key] = .failed(NativeSurfaceError("cancelled"))
-        }
+        cancelPending()
         lock.unlock()
         stop() // native stop is synchronous and must run outside the mailbox lock
     }

@@ -45,7 +45,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         set { outputStop.callback = newValue }
     }
     private let outputStop: RuntimeOutputStop
-    private let output: RuntimeFaceOutput
+    let output: RuntimeFaceOutput
     private let executor: RuntimeExecutor
     private let custody = RuntimeHelperCustody()
     private var installedBrowserMode = false
@@ -217,8 +217,8 @@ private final class HelperExitRelay: @unchecked Sendable {
     public init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/runtime", isDirectory: true)) {
         self.directory = directory
         let stop = RuntimeOutputStop(); outputStop = stop
-        let output = RuntimeFaceOutput { stop.stop() }; self.output = output
         let relay = HelperExitRelay(); exitRelay = relay
+        let output = RuntimeFaceOutput { stop.stop(); relay.host?.recordFailures() }; self.output = output
         executor = RuntimeExecutor(root: directory, output: output, custody: custody) { pid in
             Task { @MainActor in await relay.host?.helperExited(pid) }
         }
@@ -552,19 +552,30 @@ private final class HelperExitRelay: @unchecked Sendable {
             if generation == expected { deliver(received) }
         } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
     }
-    private func deliver(_ received: [RuntimeAction]) {
+    func deliver(_ received: [RuntimeAction]) {
         guard !isTerminating else { return }
         for var action in received where output.isLive(action) {
-            guard DispatchTime.now().uptimeNanoseconds / 1000 < action.deadline else {
-                complete(action, error: "deadline_exceeded"); continue
-            }
+            let late = DispatchTime.now().uptimeNanoseconds / 1000 >= action.deadline
             action.observedAt = Date()
             actions.append(action); if actions.count > 128 { actions.removeFirst() }
-            if let onAction { onAction(action) } else { complete(action, error: "unavailable") }
+            // A late action is listed with its code and never reaches the renderer.
+            if late { complete(action, error: "deadline_exceeded") }
+            else if let onAction { onAction(action) }
+            else { complete(action, error: "unavailable") }
         }
     }
     /// Called only by the native renderer, never on synthesis completion alone.
-    public func complete(_ action: RuntimeAction, error: String? = nil) { output.complete(action, error: error) }
+    public func complete(_ action: RuntimeAction, error: String? = nil) {
+        output.complete(action, error: error)
+        recordFailures()
+    }
+    /// Lists the code of the receipt that the SDK gets: the first one wins.
+    private func recordFailures() {
+        for failure in output.takeFailures() {
+            guard let index = actions.lastIndex(where: { $0.ticket == failure.ticket }) else { continue }
+            actions[index].errorCode = failure.code
+        }
+    }
     /// Synchronous local off-switch; SDK reconciliation follows on its actor.
     public func cancelOutput() { output.suspend() }
     /// Every runtime fault (helper exit, socket EOF, guest trap) stops speech,
