@@ -227,9 +227,11 @@ async function story(browser) {
     await leave();
     assert.ok(!await inside.evaluate(() => document.hasFocus()), "the keyboard is outside of the frame");
     await page.keyboard.down("Alt");
-    await until(async () => (await heard()).includes("start"), "it listens");
+    // This Cogora does not hear, and the browser's own recognition is never used.
+    await until(async () => await frame.locator("#voice").textContent() === "Voice is not available. You can type to me.", "it says so");
+    await page.waitForTimeout(500);
     await page.keyboard.up("Alt");
-    await until(async () => (await heard()).includes("stop"), "it stops listening");
+    assert.deepEqual(await heard(), []);
     await picture(seen, "6-own-page-visitor");
     await frame.locator("#bear").click(); // Closes the field.
     await leave();
