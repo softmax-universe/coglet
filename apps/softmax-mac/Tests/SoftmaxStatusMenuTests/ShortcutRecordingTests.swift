@@ -20,7 +20,7 @@ final class ShortcutRecordingTests: XCTestCase {
             key.recording = true
         }
 
-        @MainActor func send(_ code: CGKeyCode, _ type: CGEventType = .keyDown, flags: UInt64 = 0) throws {
+        func send(_ code: CGKeyCode, _ type: CGEventType = .keyDown, flags: UInt64 = 0) throws {
             let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type != .keyUp))
             event.type = type
             event.flags = CGEventFlags(rawValue: flags)
