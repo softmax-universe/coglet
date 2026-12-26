@@ -359,8 +359,14 @@ struct BabybearComposerView: View {
     @State private var draftFocused = false
     @Environment(\.softmaxTextScale) private var scale
 
+    /// The router takes at most 4096 UTF-8 bytes, counted on the trimmed text that `submitText` sends.
+    static func isTooLong(_ draft: String) -> Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > 4096
+    }
+
     private func sendDraft() {
         let submitted = draft
+        guard !Self.isTooLong(submitted) else { return }
         Task { @MainActor in
             if await model.submitText(submitted), draft == submitted { draft = "" }
         }
