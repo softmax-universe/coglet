@@ -617,12 +617,16 @@ final class ShellModel: ObservableObject {
     private var browserServiceStorage: BrowserBridgeService?
     private var browserConnectionSubscription: AnyCancellable?
     private var browserEnabledSubscription: AnyCancellable?
+    private var browserServerSubscription: AnyCancellable?
+    private let testingBrowserService: BrowserBridgeService?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
         // Render the real controls in tests without reading/writing the person's
         // policy or ever installing a manifest / starting a socket.
         let service: BrowserBridgeService
-        if testing || headlessRoomHost {
+        if let testingBrowserService {
+            service = testingBrowserService
+        } else if testing || headlessRoomHost {
             // UI-testing and headless adapter-host shells must never construct the
             // user's persistent browser policy or a connection-capable bridge.
             let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
@@ -644,6 +648,9 @@ final class ShellModel: ObservableObject {
         browserEnabledSubscription = service.$enabled.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        browserServerSubscription = service.$serverFailed.dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         return service
     }
     /// Non-initializing read-only browser bridge state for Observability Console.
@@ -655,8 +662,10 @@ final class ShellModel: ObservableObject {
     }
     var browserServiceCreated: Bool { browserServiceStorage != nil }
     var browserBridgeActive: Bool { browserBridgeState == .connected }
+    var browserBridgeFailed: Bool { browserServiceStorage?.serverFailed == true }
     var browserBridgeStatusLabel: String {
-        switch browserBridgeState {
+        if browserBridgeFailed { return "bridge is off" }
+        return switch browserBridgeState {
         case .off: "off"
         case .waitingForExtension: "waiting for the extension"
         case .connected: "connected"
@@ -670,10 +679,13 @@ final class ShellModel: ObservableObject {
     private var updateSubscription: AnyCancellable?
 
     init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing"),
-         testingHubConnection: HubConnection? = nil, testingRuntime: RuntimeHost? = nil) {
+         testingHubConnection: HubConnection? = nil, testingRuntime: RuntimeHost? = nil,
+         testingBrowserService: BrowserBridgeService? = nil) {
         precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
         precondition(testing || testingRuntime == nil, "Runtime fixtures require an isolated testing shell")
+        precondition(testing || testingBrowserService == nil, "Browser fixtures require an isolated testing shell")
         self.testing = testing
+        self.testingBrowserService = testingBrowserService
         runtime = testingRuntime ?? ShellModel.makeRuntime()
         headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
