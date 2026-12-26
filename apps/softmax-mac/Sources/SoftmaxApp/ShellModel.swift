@@ -658,6 +658,7 @@ final class ShellModel: ObservableObject {
         }
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
+        observeHotkeyRecording()
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if let testingHubConnection, testingHubConnection.onConversation == nil {
