@@ -799,6 +799,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     }
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
+    if (refit) emptyBreadcrumbs(); // the buttons of another scope are not kept, nor is their focus
     if (unchanged) holdModel(nextModel);
     else buildScene(nextModel);
     sceneKey = key;
