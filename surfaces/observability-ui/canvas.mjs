@@ -94,6 +94,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let rafId = 0, animRafId = 0, interactTimer = 0;
   let lastT1 = -1, lastT2 = -1, lastZoomPct = -1, lastFlowTier = -1, lastBreadcrumbId = '';
   let sceneKey = null, crumbsKey = ''; // what the map and the breadcrumbs on the page were drawn from
+  const crumbButtons = new Map(); // node id -> its button in the breadcrumbs
   let minimapRect = null;
   let routingContext = null; // null after an update that drew nothing, until a reroute asks for it
   const routing = () => (routingContext ||= createRoutingContext(model)); // costly on a large map
@@ -299,8 +300,11 @@ export function createCanvas(rootEl, instId, callbacks) {
     // The same trail keeps its buttons, and with them hover and keyboard focus.
     const key = JSON.stringify(chain.map(n => [n.id, n.segment]));
     if (key === crumbsKey) return;
+    // A new trail replaces the buttons; one that had the focus hands it on.
+    const active = crumbsEl.getRootNode?.().activeElement;
+    const focused = [...crumbButtons].find(([, b]) => b === active)?.[0];
+    emptyBreadcrumbs();
     crumbsKey = key;
-    crumbsEl.replaceChildren();
     chain.forEach((n, idx) => {
       if (idx > 0) {
         const sep = document.createElement('span');
@@ -313,7 +317,15 @@ export function createCanvas(rootEl, instId, callbacks) {
       b.textContent = n.segment;
       b.addEventListener('click', () => { selectedIds = new Set([n.id]); zoomToNode(n.id); syncSelection(); });
       crumbsEl.append(b);
+      crumbButtons.set(n.id, b);
     });
+    if (focused !== undefined) (crumbButtons.get(focused) || [...crumbButtons.values()].at(-1))?.focus({ preventScroll: true });
+  }
+
+  function emptyBreadcrumbs() {
+    crumbsKey = '';
+    crumbButtons.clear();
+    crumbsEl.replaceChildren();
   }
 
   function applyFlowFilter() {
@@ -505,7 +517,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
     refs.lod0Headers = []; refs.lod1Headers = [];
     refs.lod2Interiors = []; refs.loadBars = []; refs.lod1Bounds = []; refs.lod2Bounds = [];
-    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = ''; crumbsKey = '';
+    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = '';
 
     const nodesLayer = sEl('g');
     const wiresLayer = sEl('g');
@@ -787,6 +799,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     }
     resetBtn.hidden = offsets.size === 0;
     const grown = before && (before.worldW !== nextModel.worldW || before.worldH !== nextModel.worldH);
+    if (refit) emptyBreadcrumbs(); // the buttons of another scope are not kept, nor is their focus
     if (unchanged) holdModel(nextModel);
     else buildScene(nextModel);
     sceneKey = key;
@@ -855,11 +868,11 @@ export function createCanvas(rootEl, instId, callbacks) {
     clear() {
       cancelDrag(); endMapDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
-      model = null; undrawn = null; sceneKey = null; crumbsKey = '';
+      model = null; undrawn = null; sceneKey = null;
       selectedIds.clear();
       worldRoot.replaceChildren();
       minimapSvg.replaceChildren();
-      crumbsEl.replaceChildren();
+      emptyBreadcrumbs();
       selPill.hidden = true;
       refs.nodeGroups.clear();
       refs.wireItems = [];
