@@ -345,6 +345,35 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         XCTAssertGreaterThan(changes, 0)
     }
 
+    func testFaceNodeSaysWhyAnotherVoiceIsInUse() throws {
+        let model = ShellModel(testing: true)
+        model.talkState = .idle
+        let what = "Voice capture, playback, and Babybear expression surface."
+        func assertFace(_ notice: String?, file: StaticString = #filePath, line: UInt = #line) throws {
+            let snapshot = ConsoleSnapshotBuilder.build(model: model)
+            let root = try XCTUnwrap(snapshot["root"] as? [String: Any], file: file, line: line)
+            let face = try XCTUnwrap(find("surface.face", in: root), file: file, line: line)
+            XCTAssertEqual(face["status"] as? String, "healthy", file: file, line: line)
+            XCTAssertEqual(face["note"] as? String, notice, file: file, line: line)
+            XCTAssertEqual(face["description"] as? String, notice.map { "\($0) \(what)" } ?? what,
+                           file: file, line: line)
+        }
+
+        model.preferredVoiceRoute = .openaiRealtime
+        model.activeVoiceRoute = .localMac
+        try assertFace(nil)
+
+        model.voiceRouteReason = "hub_disconnected"
+        try assertFace("On-device Mac speech is in use for now, because the router is offline.")
+
+        model.activeVoiceRoute = .openaiRealtime
+        model.voiceRouteReason = "provider_error"
+        try assertFace("The last voice turn had a problem: the voice provider didn't respond.")
+
+        model.voiceRouteReason = nil
+        try assertFace(nil)
+    }
+
     func testFaceNodeRunsOnlyDuringAVoiceTurn() throws {
         let expected: [AppState: String] = [
             .onboarding: "idle", .idle: "healthy", .listening: "running", .thinking: "running",
