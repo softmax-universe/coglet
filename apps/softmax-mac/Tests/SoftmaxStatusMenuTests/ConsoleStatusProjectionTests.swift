@@ -350,15 +350,25 @@ final class ConsoleStatusProjectionTests: XCTestCase {
             .onboarding: "idle", .idle: "healthy", .listening: "running", .thinking: "running",
             .speaking: "running", .offline: "idle", .error: "error",
         ]
+        let routes: [(VoiceRoute, String)] = [
+            (.openaiRealtime, "OpenAI Realtime"), (.geminiLive, "Gemini Live"),
+            (.localMac, "On-device Mac speech"), (.text, "Text only"),
+        ]
+        let internalNames = ["localMac", "local_mac", "openaiRealtime", "openai_realtime",
+                             "geminiLive", "gemini_live"]
         let model = ShellModel(testing: true)
-        for talk in AppState.allCases {
-            model.talkState = talk
-            let snapshot = ConsoleSnapshotBuilder.build(model: model)
-            let root = try XCTUnwrap(snapshot["root"] as? [String: Any])
-            let face = try XCTUnwrap(find("surface.face", in: root))
-            XCTAssertEqual(face["status"] as? String, expected[talk], talk.rawValue)
-            XCTAssertEqual(face["subtitle"] as? String,
-                           "\(model.activeVoiceRoute.rawValue) · \(talk.rawValue)", talk.rawValue)
+        for (route, label) in routes {
+            model.activeVoiceRoute = route
+            for talk in AppState.allCases {
+                model.talkState = talk
+                let snapshot = ConsoleSnapshotBuilder.build(model: model)
+                let root = try XCTUnwrap(snapshot["root"] as? [String: Any])
+                let face = try XCTUnwrap(find("surface.face", in: root))
+                XCTAssertEqual(face["status"] as? String, expected[talk], talk.rawValue)
+                let subtitle = try XCTUnwrap(face["subtitle"] as? String)
+                XCTAssertEqual(subtitle, "\(label) · \(talk.rawValue)", talk.rawValue)
+                for name in internalNames { XCTAssertFalse(subtitle.contains(name), subtitle) }
+            }
         }
     }
 }
