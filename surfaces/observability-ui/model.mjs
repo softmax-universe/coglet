@@ -224,6 +224,13 @@ export function normalizeSnapshot(raw) {
 function computeLayout(root, externals, substrates, nodes, childrenMap) {
   const LEAF_W = 248, LEAF_H = 96, SUB_W = 114, SUB_H = 34, PAD = 44, GAP = 88, HDR = 48;
 
+  // Columns of the cards inside a node. A group of more than 25 gets about as many as rows, so that it is
+  // about as wide in proportion as a window and a large one does not become a tall strip.
+  function columns(n, count) {
+    if (n.depth === 0) return Math.min(3, Math.max(1, Math.ceil(Math.sqrt(count))));
+    return n.kind === 'group' ? Math.min(count, Math.max(5, Math.ceil(Math.sqrt(count)))) : 1;
+  }
+
   function measure(id) {
     const n = nodes.get(id);
     const kids = childrenMap.get(id) || [];
@@ -243,8 +250,7 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
       return;
     }
     for (const k of kids) measure(k);
-    const cols = n.depth === 0 ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
-      : n.kind === 'group' ? Math.min(5, kids.length) : 1;
+    const cols = columns(n, kids.length);
     let totalH = HDR + PAD, maxRowW = 0;
     for (let i = 0; i < kids.length; i += cols) {
       const row = kids.slice(i, i + cols);
@@ -275,8 +281,7 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
       });
       return;
     }
-    const cols = n.depth === 0 ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
-      : n.kind === 'group' ? Math.min(5, kids.length) : 1;
+    const cols = columns(n, kids.length);
     let cy = y + HDR + PAD / 2;
     for (let i = 0; i < kids.length; i += cols) {
       const row = kids.slice(i, i + cols);
