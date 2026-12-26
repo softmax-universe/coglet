@@ -66,8 +66,11 @@ import SoftmaxCore
         }
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let repeatKey = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        // A key that arrives elsewhere ends recording, then counts as an ordinary key.
+        if recording && !mayRecord() { cancelRecording() }
         if recording {
             guard !repeatKey else { return }
+            if type == .keyDown && code == Self.escapeKeyCode { cancelRecording(); return }
             if type == .flagsChanged, let side = Self.sideBits[code] {
                 if event.flags.rawValue & side != 0 { pendingModifier = code; return }
                 guard pendingModifier == code else { return }
