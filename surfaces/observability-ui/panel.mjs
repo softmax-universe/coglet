@@ -587,6 +587,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const wire = e => [peer(e.source), peer(e.target), e.stream, e.label];
     try { return JSON.stringify([
       nodes.map(({ stats, note, x, y, w, h, ...n }) => [n, model.nodes.get(n.parentId)?.label]),
+      nodes.length > 1 ? nodes.map(n => n.note) : null, // only the list of several nodes shows notes
       model.edges.filter(e => inSelection(e.source) !== inSelection(e.target)).map(wire),
       wiresBetween(model, selectedIds).map(wire),
       nodes.length === 1 ? viewDescriptors(options, nodes[0], 'inspectorSections') : null,
@@ -725,7 +726,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const pills = el('div', { class: 'multi-pill-list' });
       for (const n of selNodes) {
         const pill = el('div', { class: 'multi-pill' });
-        pill.append(el('span', {}, n.address), buttonEl({ 'aria-label': `Remove ${n.label}`, 'data-focus': `remove:${n.id}` }, '×', () => callbacks.onToggleMulti(n.id)));
+        const what = el('div', { class: 'multi-what' }), why = n.note || n.subtitle;
+        what.append(el('div', {}, n.address), el('div', { class: 'multi-status' }, `Status: ${n.status || 'unknown'}`));
+        if (why) what.append(el('div', { class: 'multi-why' }, why));
+        pill.append(what, buttonEl({ 'aria-label': `Remove ${n.label}`, 'data-focus': `remove:${n.id}` }, '×', () => callbacks.onToggleMulti(n.id)));
         pills.append(pill);
       }
       sec.append(pills);

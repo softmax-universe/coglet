@@ -206,6 +206,20 @@ test('focus: with several nodes selected, the remove and peer buttons keep it', 
   }
 });
 
+test('focus: an update of a selected node’s state or reason keeps it on a remove button', () => {
+  const h = setup();
+  h.selected = ['one', 'top'];
+  h.show();
+  for (const over of [{ status: 'error' }, { note: 'exit 1' }]) {
+    const before = h.find('remove:top');
+    before.focus();
+    h.model.nodes.set('one', { ...h.model.nodes.get('one'), ...over });
+    h.show();
+    assertMoved(h, before, 'remove:top');
+  }
+  assert.ok(h.root.querySelector('.multi-pill-list').textContent.includes('Status: errorexit 1'));
+});
+
 test('focus: the logs edge and a patch keep it too', () => {
   const h = setup();
   const edge = h.root.querySelector('.obs-edge-y');
