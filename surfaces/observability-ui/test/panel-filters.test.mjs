@@ -220,6 +220,78 @@ test('events: a filter with no result says "No matching events.", a node without
   assert.equal(none.section('Events').querySelector('button'), null, 'no filter pills');
 });
 
+const olderRow = h => h.section('Events').querySelector('.older-events');
+const olderText = h => olderRow(h)?.querySelector('.obs-empty').textContent ?? null;
+const olderButton = h => olderRow(h).querySelector('button');
+const emptyTexts = h => h.section('Events').querySelectorAll('.obs-empty').map(n => n.textContent);
+
+test('events: only older events than the range are counted in place of the empty text, and can be shown', () => {
+  const h = setup({ events: [ev('a', 'signal', 61), ev('b', 'signal', 90), ev('c', 'signal', 400)] });
+  assert.equal(eventsHeader(h), 'Events (0)');
+  assert.deepEqual(emptyTexts(h), ['3 older than 1h']);
+  assert.equal(olderButton(h).textContent, 'Show');
+  assert.equal(olderButton(h).getAttribute('aria-label'), 'Show older events');
+  olderButton(h).click();
+  assert.deepEqual(eventTypes(h), ['a', 'b', 'c']);
+  assert.equal(eventsHeader(h), 'Events (3)');
+  assert.equal(olderText(h), '3 older than 1h');
+  assert.equal(olderButton(h).getAttribute('aria-label'), 'Hide older events');
+  h.rerender();
+  assert.equal(eventRows(h).length, 3, 'an update keeps them shown');
+  olderButton(h).click();
+  assert.equal(eventRows(h).length, 0);
+  assert.equal(olderText(h), '3 older than 1h');
+});
+
+test('events: events over 24h old, which no range holds, are counted and can be shown', () => {
+  const h = setup({ events: [ev('a', 'signal', 1441), ev('b', 'signal', 10000)] });
+  assert.equal(toolbar(h).hidden, true);
+  assert.deepEqual(emptyTexts(h), ['2 older than 1h']);
+  olderButton(h).click();
+  assert.deepEqual(eventTypes(h), ['a', 'b']);
+  h.panel.setTimeRange('24h');
+  assert.deepEqual(emptyTexts(h), ['2 older than 24h'], 'another range starts without them');
+  olderButton(h).click();
+  assert.deepEqual(eventTypes(h), ['a', 'b']);
+});
+
+test('events: with a mix the older ones are counted under the list, for the range of the table too', () => {
+  const h = setup({ events: [ev('new', 'signal', 1), ev('mid', 'signal', 30), ev('old', 'signal', 2000)] });
+  h.panel.setTimeRange('5m');
+  assert.deepEqual(eventTypes(h), ['new']);
+  assert.equal(olderText(h), '2 older than 5m');
+  const sec = h.section('Events');
+  assert.equal(sec.children.at(-1), olderRow(h));
+  assert.equal(sec.children.at(-2).className, 'event-list');
+  olderButton(h).click();
+  assert.deepEqual(eventTypes(h), ['new', 'mid', 'old']);
+  h.panel.setTimeRange('24h');
+  assert.deepEqual(eventTypes(h), ['new', 'mid']);
+  assert.equal(olderText(h), '1 older than 24h');
+  h.panel.resetState();
+  h.rerender();
+  assert.equal(eventRows(h).length, 2);
+});
+
+test('events: older events are counted after the kind filter, and a filter with no match offers none', () => {
+  const h = setup({ events: [ev('sig', 'signal', 1), ev('old-exc', 'exception', 90), ev('old-sig', 'signal', 90)] });
+  assert.equal(olderText(h), '2 older than 1h');
+  h.pill('Exceptions').click();
+  assert.deepEqual(emptyTexts(h), ['1 older than 1h']);
+  h.pill('Patches').click();
+  assert.deepEqual(emptyTexts(h), ['No matching events.']);
+  assert.equal(olderRow(h), null);
+  h.pill('All').click();
+  olderButton(h).click();
+  h.pill('Exceptions').click();
+  assert.deepEqual(eventTypes(h), ['old-exc']);
+});
+
+test('events: nothing older than the range, no line about older events', () => {
+  const h = setup({ events: [ev('edge', 'signal', 60)] });
+  assert.equal(olderRow(h), null);
+});
+
 test('events: unknown ev.kind renders badge class "signal" but keeps its label', () => {
   const h = setup({ events: [ev('weird', 'custom-kind', 1), ev('exc', 'exception', 1)] });
   const badges = h.root.querySelectorAll('.ev-badge');
