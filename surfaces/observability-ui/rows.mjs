@@ -245,7 +245,7 @@ export function rowsOf(model, rates) {
       // It only holds others, so it is no process itself.
       container: kids.length > 0 && !n.stats && n.cogletType !== 'coglet' && ['cogent', 'group', 'location'].includes(n.kind),
       type: n.cogletType || n.kind, note: n.note ?? (n.role === null ? n.subtitle : n.role || NO_ROLE), role: n.role ?? '',
-      unstated: n.note === null && n.role === '', owner: n.stats?.owner || '', code: n.stats?.code || '',
+      subtitle: n.subtitle, unstated: n.note === null && n.role === '', owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
     };
     // What is outside, such as an adapter, is listed and is no coglet, unless it reports numbers like one.
@@ -346,7 +346,7 @@ export function shownRows(rows, view) {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+    const text = `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.subtitle} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
     return words.every(w => text.includes(w));
   };
   const narrowed = isNarrowed(view);

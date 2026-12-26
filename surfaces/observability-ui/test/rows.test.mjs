@@ -234,6 +234,21 @@ test('a row says what a coglet is for, unless something else matters more', () =
   assert.deepEqual(ids(rows, view({ query: 'fixes', sort: 'name', down: false })), ['a', 'b'], 'found by its role also when it failed');
 });
 
+test('the filter finds a row by its subtitle also when its role fills the column', () => {
+  const { rows } = polled([
+    coglet('a', null, { role: 'Fixes tests', subtitle: 'not connected · 3 waiting' }),
+    coglet('b', null, { role: 'Fixes lints', note: 'Failed: no tokens', subtitle: 'in front' }),
+    coglet('c', null, { role: '', subtitle: 'in front' }),
+    coglet('d', null, { role: 'Voice' }),
+  ]);
+  const found = (query, tree) => ids(rows, view({ query, tree, sort: 'name', down: false }));
+  assert.deepEqual(found('not connected', false), ['a']);
+  assert.deepEqual(found('3 Waiting', false), ['a']);
+  assert.deepEqual(found('in front', false), ['b', 'c']);
+  assert.deepEqual(found('in front', true), ['root', 'b', 'c']);
+  assert.deepEqual(['a', 'b', 'c'].map(id => rows.get(id).note), ['Fixes tests', 'Failed: no tokens', NO_ROLE], 'the column says what it said');
+});
+
 test('the tree keeps children under their parent, and a folded row counts for what it hides', () => {
   const { rows } = polled(FLEET);
   const tree = more => ids(rows, view({ sort: 'time', tree: true, ...more }));
