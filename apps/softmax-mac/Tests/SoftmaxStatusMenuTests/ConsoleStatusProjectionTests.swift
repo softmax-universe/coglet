@@ -184,7 +184,7 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         connection.start()
         let refused = "Could not contact the hub."
         XCTAssertEqual(connection.errorMessage, refused)
-        try assertHub(model, "idle", "offline · \(refused)", reason: refused)
+        try assertHub(model, "attention", "offline · \(refused)", reason: refused, note: refused)
 
         link.event?(.failed)
         let stopped = "Hub connection stopped. Retrying…"
