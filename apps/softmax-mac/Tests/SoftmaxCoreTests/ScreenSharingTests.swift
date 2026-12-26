@@ -230,7 +230,10 @@ import XCTest
     }
 
     func testBonjourHostDerivation() {
-        XCTAssertEqual(RemoteComputerDiscovery.bonjourHost(serviceName: "David’s Mac mini"), "david-s-mac-mini.local")
+        XCTAssertEqual(RemoteComputerDiscovery.bonjourHost(serviceName: "David’s Mac mini"), "davids-mac-mini.local")
+        XCTAssertEqual(RemoteComputerDiscovery.bonjourHost(serviceName: "Jane's Mac mini"), "janes-mac-mini.local")
+        XCTAssertEqual(RemoteComputerDiscovery.bonjourHost(serviceName: "Jane’s Mac mini"), "janes-mac-mini.local")
+        XCTAssertEqual(RemoteComputerDiscovery.bonjourHost(serviceName: "José’s MacBook Pro"), "joses-macbook-pro.local")
         XCTAssertNil(RemoteComputerDiscovery.bonjourHost(serviceName: ""))
         XCTAssertNil(RemoteComputerDiscovery.bonjourHost(serviceName: "!!!"))
     }
