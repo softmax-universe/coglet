@@ -171,6 +171,7 @@ struct ReplyBubbleView: View {
     static let width: CGFloat = 300
     private static let maxTextHeight: CGFloat = 260
     @ObservedObject var state: ReplyBubbleState
+    let copy: () -> Void
     let dismiss: () -> Void
     let hover: (Bool) -> Void
     let resize: (CGSize) -> Void
