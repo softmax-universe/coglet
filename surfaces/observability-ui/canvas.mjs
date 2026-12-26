@@ -300,7 +300,6 @@ export function createCanvas(rootEl, instId, callbacks) {
     // The same trail keeps its buttons, and with them hover and keyboard focus.
     const key = JSON.stringify(chain.map(n => [n.id, n.segment]));
     if (key === crumbsKey) return;
-    crumbsKey = key;
     // A new trail replaces the buttons; one that had the focus hands it on.
     const active = crumbsEl.getRootNode?.().activeElement;
     const focused = [...crumbButtons].find(([, b]) => b === active)?.[0];
