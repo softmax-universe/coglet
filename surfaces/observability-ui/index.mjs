@@ -164,12 +164,26 @@ export function createObservabilityUI(container, options = {}) {
     canvas.focusAndSelect(id, currentModel?.nodes.get(parentId)?._lod2Container ? 2.25 : 1.5);
   }
 
+  /** Selects a node and brings it into view, in the view that is shown. */
+  const goTo = (id) => (showsTable ? showInTable(id) : jumpTo(id));
+
+  /** 'Up to <parent>'. The button goes with the details it is in, so the focus goes on to the next one, or to the heading. */
+  function goUp(id) {
+    const pressed = inDetails() ? focused() : null;
+    goTo(id);
+    const at = focused();
+    // The host may have put the focus elsewhere when it was told of the selection.
+    if (!pressed || (at && at !== pressed && at !== document.body)) return;
+    const details = rootEl.querySelector('.obs-panel');
+    (details.querySelector('[data-focus="up"]') ?? details.querySelector('h2')).focus({ preventScroll: true });
+  }
+
   const panel = createPanel(rootEl, {
     onClearSelection: () => canvas.clearSelection(),
     onZoomToNode: (id) => { showTable(false); canvas.zoomToNode(id); },
-    onSelectSingle: (id) => canvas.selectSingle(id),
+    onSelectSingle: goUp,
     onToggleMulti: (id) => canvas.toggleMulti(id),
-    onFocusAndSelect: (id) => (showsTable ? showInTable(id) : jumpTo(id)),
+    onFocusAndSelect: goTo,
   }, options);
 
   const canvas = createCanvas(rootEl, instId, {
@@ -363,7 +377,7 @@ export function createObservabilityUI(container, options = {}) {
     /** Selects one node by id and moves the camera to it, no closer than it takes to see it among its surroundings. False if there is no such node. */
     select(id) {
       if (!currentModel?.nodes.has(id)) return false;
-      if (showsTable) showInTable(id); else jumpTo(id);
+      goTo(id);
       return true;
     },
     destroy() {
