@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# Keep this free of runtimes and engines: hosts build it to package their guests.
+# Hosts build this to package their guests: no runtime, WAMR or Wasmtime here.
+# coglet-engine is the engine-neutral trait, admission and R3 rewrite.
 [dependencies]
 coglet-engine = { path = "../coglet-engine" }
 coglet-extension-catalog = { path = "../coglet-extension-catalog" }
