@@ -169,9 +169,48 @@ with Seat(library, wasm, manifest, config, seed=1) as seat:
         host.finish(action['id'], perform(action))  # may return new actions
 ```
 
-`provider`, `perform`, the package and the limits are the caller's. See the
-docstrings for failures, step bounds and logs. `tests/test_seat.py` runs against
-the built library and skips those cases without one.
+### Waiting for a change
+
+A guest that watches a long activity should not spend a model call on each look.
+Give it an action for waiting, such as `game.wait`, and have `act` return
+`Until` for it. Then pass each look to `observe`:
+
+```python
+from coglet_surface.seat import Until
+
+shown = None             # the status the guest was last given
+
+def act(action):
+    if action['capability'] == 'game.wait':
+        return Until(shown, limit_us=30_000_000, longest_us=600_000_000)
+    return world.do(action)
+
+def tick():              # on every tick of the game
+    global shown
+    status, chat = world.status(), world.new_chat()
+    seen = {'status': status, 'chat': chat}
+    if host.wake_at is not None:
+        shown = status
+        host.observe(status, seen, news=bool(chat))
+    elif chat:           # the guest's turn is over, so this starts another
+        shown = status
+        host.send('game.view', seen)
+
+with Seat(library, wasm, manifest, config, seed=1) as seat:
+    host = SeatHost(seat, model=model, act=act)
+    shown = world.status()
+    host.send('game.view', {'status': shown})
+    while world.running():
+        tick()
+```
+
+The guest gets the wait's outcome only when the status differs, there is new
+chat, or the time is up, and `ended` in the result says which. A guest limits how
+long it waits with the action's `deadline`, on the host's `clock`.
+
+`provider`, `perform`, `world`, the package and the limits are the caller's. See
+the docstrings for failures, step bounds and logs. `tests/test_seat.py` runs
+against the built library and skips those cases without one.
 
 To answer `llm.chat` through [`coglet-llm`](../../crates/coglet-llm/README.md#hosts-in-other-languages),
 with budgets and recorded replies, use `coglet_surface.gateway` as the `model`:

@@ -3,7 +3,9 @@
 ``Seat`` and ``step_all`` call the C interface in
 ``crates/coglet-seat/include/coglet_seat.h``; records are plain dicts.
 ``SeatHost`` answers what a seated Coglet stages: ``llm.chat`` requests with an
-``llm.reply`` event and actions with an ``action.outcome`` event.
+``llm.reply`` event and actions with an ``action.outcome`` event. An action that
+waits for something to happen is held with ``Until``, so that the guest does not
+spend a model call on each look.
 
 Build the library with ``cargo build --release -p coglet-seat --lib`` and pass
 its path. The first seat installs signal handlers: a program that needs its own
@@ -11,6 +13,7 @@ for SIGSEGV, SIGBUS, SIGILL or SIGFPE must install them before that.
 """
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+import copy
 import ctypes
 from dataclasses import dataclass
 import json
@@ -22,7 +25,8 @@ import weakref
 from .codec import decode_profile, encode_profile, validate
 from .surface import Rejection
 
-__all__ = ['PENDING', 'Seat', 'SeatError', 'SeatHost', 'Step', 'Stopped', 'step_all']
+__all__ = ['PENDING', 'Seat', 'SeatError', 'SeatHost', 'Step', 'Stopped', 'Until',
+           'step_all']
 
 _ACTION, _LLM_REQUEST, _LOGS, _ERROR = range(4)
 
@@ -180,6 +184,46 @@ PENDING = object()
 """Returned by ``act`` for an action whose outcome comes later."""
 
 
+@dataclass(frozen=True)
+class Until:
+    """Returned by ``act`` to hold a wait until there is something new.
+
+    ``seen`` is what the guest was last shown of the thing it waits on. It is
+    copied and compared with ``!=``, so leave out whatever changes all the
+    time, such as a clock. ``SeatHost.observe`` ends the wait when it is given
+    another value or ``news``, or when the time is up: after ``limit_us``
+    microseconds, and at the action's ``deadline`` at the latest, which is the
+    guest's own limit.
+
+    With ``longest_us``, the wait that follows one that ran out is held twice
+    as long as that one, up to ``longest_us``, so that a long quiet spell costs
+    few model calls. ``send``, ``finish``, another action of the guest and a
+    wait that ends for another reason start again at ``limit_us``.
+
+    A held wait is not in ``pending``. ``SeatHost.wake_at`` is set while there is
+    one, and ``finish`` can end it early with the action's id, for example to
+    cancel it.
+    """
+    seen: object
+    limit_us: int | None = None
+    longest_us: int | None = None
+
+    def __post_init__(self):
+        for name in ('limit_us', 'longest_us'):
+            if getattr(self, name) is not None:
+                _uint64(name, getattr(self, name))
+        if self.longest_us is not None and self.limit_us is None:
+            raise ValueError('longest_us needs limit_us')
+
+
+@dataclass(frozen=True)
+class _Held:
+    action: dict
+    seen: object
+    hold_us: int | None
+    end: int
+
+
 def _reply(request, *, output=None, error=None):
     # ``abi::llm-reply``, which the generated Python schema does not include.
     payload = {'request_id': request['id']}
@@ -207,7 +251,8 @@ class SeatHost:
 
     ``model(request)`` gets an ``abi::llm-request`` with capability ``llm.chat``
     and returns the reply's output. ``act(action)`` gets a ``common::action``
-    and returns its result, or ``PENDING`` to report it later with ``finish``.
+    and returns its result, ``PENDING`` to report it later with ``finish``, or
+    ``Until`` to hold it as a wait that ``observe`` ends.
     Outputs and results are CBOR profile maps: dicts without floats. A result of
     ``None`` means an empty one.
     Either raises ``Rejection`` to tell the guest it failed. Actions are not
@@ -217,7 +262,7 @@ class SeatHost:
     Any other exception of a callback, or a result that is not a CBOR profile
     map, also tells the guest that the call failed, without the exception's
     text, and is then raised. The answer stays queued, with everything else the
-    guest staged, until ``resume``, ``send`` or ``finish``.
+    guest staged, until ``resume``, ``send``, ``finish`` or ``observe``.
 
     ``Stopped`` passes through. The stopped step's event is dropped, so a guest
     that waited for it is not told again.
@@ -237,11 +282,18 @@ class SeatHost:
         self._seq = 0
         self._work = deque()
         self._pending = {}
+        self._held = {}
+        self._ran_out_us = 0
 
     @property
     def pending(self) -> list[dict]:
-        """Actions waiting for ``finish``, oldest first."""
+        """Actions waiting for ``finish``, oldest first. Held waits are not here."""
         return list(self._pending.values())
+
+    @property
+    def wake_at(self) -> int | None:
+        """The ``clock`` time at which the next held wait runs out, or ``None``."""
+        return min((held.end for held in self._held.values()), default=None)
 
     def send(self, kind: str, payload: Mapping,
              correlation_id: str | None = None) -> list[dict]:
@@ -249,16 +301,53 @@ class SeatHost:
         event = (kind, dict(payload), correlation_id or uuid.uuid4().hex)
         validate('common::event', self._event(*event, seq=0, logical_time=0))
         self._work.append(('event', event))
+        self._ran_out_us = 0
         return self.resume()
 
     def finish(self, action_id: str, result: Mapping | None = None, *,
                error: Rejection | None = None) -> list[dict]:
-        """Report the outcome of a pending action, then ``resume``."""
-        action = self._pending[action_id]
+        """Report the outcome of a pending action or a held wait, then ``resume``."""
+        held = self._held.get(action_id)
+        action = held.action if held else self._pending[action_id]
         event = (_outcome(action, result=result) if error is None
                  else _outcome(action, error=error.error))
-        del self._pending[action_id]
+        self._pending.pop(action_id, None)
+        self._held.pop(action_id, None)
         self._work.append(('event', event))
+        self._ran_out_us = 0
+        return self.resume()
+
+    def observe(self, seen: object, result: Mapping | None = None, *,
+                news: bool = False) -> list[dict]:
+        """End the held waits that are over, then ``resume``.
+
+        Call it on every look at what the guest waits on, and at ``wake_at``.
+        ``seen`` is compared with each wait's ``Until.seen``, and ``news`` says
+        that there is input the guest has not been shown, which ends every wait.
+        Give such input here rather than to ``send``: the guest is still in the
+        turn that waits. With no
+        wait held, this delivers nothing, so ``send`` what is new then.
+
+        An ended wait succeeds with ``result``, such as the new state and the
+        input, and ``ended`` added: ``input``, ``changed`` or ``timeout``. A look
+        that ends nothing calls neither the guest nor the model.
+        """
+        now = self._clock()
+        ended = []
+        for action_id, held in self._held.items():
+            why = ('input' if news else 'changed' if seen != held.seen
+                   else 'timeout' if now >= held.end else None)
+            if why:
+                event = _outcome(held.action,
+                                 result={**(result or {}), 'ended': why})
+                ended.append((action_id, why, event))
+        if ended:
+            ran_out = all(why == 'timeout' for _, why, _ in ended)
+            self._ran_out_us = max(
+                self._held[i].hold_us or 0 for i, _, _ in ended) if ran_out else 0
+        for action_id, _, event in ended:
+            del self._held[action_id]
+            self._work.append(('event', event))
         return self.resume()
 
     def resume(self) -> list[dict]:
@@ -315,14 +404,29 @@ class SeatHost:
     def _do(self, action):
         try:
             result = self._act(action)
+            if not isinstance(result, Until):
+                self._ran_out_us = 0  # the guest does more than wait
             if result is PENDING:
                 self._pending[action['id']] = action
                 return
+            if isinstance(result, Until):
+                self._hold(action, result)
+                return
             event = _outcome(action, result=result)
         except Rejection as refused:
+            self._ran_out_us = 0
             event = _outcome(action, error=refused.error)
         except Exception:
+            self._ran_out_us = 0
             error = Rejection('unavailable', 'the action failed; it may have happened').error
             self._work.append(('event', _outcome(action, error=error)))
             raise
         self._work.append(('event', event))
+
+    def _hold(self, action, until):
+        hold, end = until.limit_us, action['deadline']
+        if hold is not None:
+            if until.longest_us is not None:
+                hold = max(hold, min(2 * self._ran_out_us, until.longest_us))
+            end = min(end, self._clock() + hold)
+        self._held[action['id']] = _Held(action, copy.deepcopy(until.seen), hold, end)
