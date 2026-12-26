@@ -162,7 +162,8 @@ export function createObservabilityUI(container, options = {}) {
     rootEl.classList.toggle('table-view', show);
     viewBtn.textContent = show ? 'Map' : 'Table';
     viewBtn.title = show ? 'Show who sends to whom, as a map' : 'Show one row per coglet, like top';
-    statusLeft.textContent = show ? TABLE_HELP : MAP_HELP;
+    // The bar cuts the help off in a narrow window: the title still has all of it.
+    statusLeft.textContent = statusLeft.title = show ? TABLE_HELP : MAP_HELP;
     canvas.setShown(!show);
     table.show(show);
   };
