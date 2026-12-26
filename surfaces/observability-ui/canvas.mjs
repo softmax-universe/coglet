@@ -544,7 +544,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
     // Where no card or wire moved, the routes and label places on the page are taken over.
     const kept = routedModel && sameRouting(routedModel, model) ? new Map(refs.wireItems.map(i => [i.edge.id, i])) : null;
-    routedModel = model;
+    routedModel = null; // until the wires are on the page again, also if drawing fails
     if (kept) routingContext?.hold(model);
     else {
       portPlan = createPortPlan(model);
@@ -770,6 +770,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       item.route = route;
       showLabel(item, box);
     }
+    routedModel = model;
 
     // Build minimap
     minimapSvg.setAttribute('viewBox', `0 0 ${model.worldW} ${model.worldH}`);
