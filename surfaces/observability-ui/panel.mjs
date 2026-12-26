@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires, deepestSelectedOwner } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
 import { resizeEdge } from './resize.mjs';
 import { el, sEl, sparklineSvg, viewDescriptors, renderDescriptors, hostPending, dispatchHost, dispatchKey } from './descriptors.mjs';
