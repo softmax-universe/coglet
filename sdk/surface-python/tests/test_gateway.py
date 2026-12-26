@@ -95,6 +95,7 @@ def test_calls_are_charged_and_recorded(program, provider, tmp_path):
     with ModelGateway(program, settings | {'budget': 0}, env=ENV) as gateway:
         assert gateway.ask(ACCOUNT, request(1)) == output
         assert refusal(gateway, ACCOUNT, request(4)) == 'resource_exhausted'
+        assert gateway.ledger(ACCOUNT) == {'budget': 0, 'spent': COST, 'reserved': 0}
         assert refusal(gateway, OTHER, request(1)) == 'resource_exhausted'
     assert provider.calls == 1
 

@@ -17,6 +17,7 @@ use crate::{
     recovery::{AdmissionError, RequestState},
 };
 use coglet_types::encode_typed;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -70,10 +71,6 @@ pub struct Host {
     providers: BTreeMap<String, HttpProvider<Secrets>>,
 }
 
-fn identity(name: &str, model: &str) -> String {
-    format!("{name}/{model}")
-}
-
 fn refused(id: &str, code: &str, message: &str) -> Value {
     failure(id, code, message, 0).reply
 }
@@ -90,7 +87,7 @@ impl Host {
         let mut providers = BTreeMap::new();
         for (name, model) in config.models {
             environment(&model.secret_env)?;
-            let provider = identity(&name, &model.model);
+            let provider = format!("{name}/{}", model.model);
             let http = HttpProvider::new(
                 HttpConfig {
                     api: Api::parse(&model.api)?,
@@ -146,22 +143,19 @@ impl Host {
     }
 
     fn ledger(&self, coglet: &str) -> Result<Value> {
-        let known: bool = self
+        // An account has no row until its first request.
+        let (spent, reserved) = self
             .gateway
             .conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM accounts WHERE coglet=?)",
+                "SELECT spent,reserved FROM accounts WHERE coglet=?",
                 [coglet],
-                |row| row.get(0),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
             )
-            .map_err(db)?;
-        let (budget, spent, reserved) = if known {
-            let ledger = self.gateway.ledger(coglet)?;
-            (ledger.budget, ledger.spent, ledger.reserved)
-        } else {
-            (self.budget, 0, 0)
-        };
-        Ok(json!({"ledger": {"budget": budget, "spent": spent, "reserved": reserved}}))
+            .optional()
+            .map_err(db)?
+            .unwrap_or_default();
+        Ok(json!({"ledger": {"budget": self.budget, "spent": spent, "reserved": reserved}}))
     }
 
     fn ask(&mut self, coglet: &str, request: &Value) -> Result<Value> {

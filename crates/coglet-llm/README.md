@@ -232,7 +232,9 @@ settlement through a fixture writer; not native/private deployment qualification
 4. Implement `http::SecretStore::get` with the hub's existing secret-store accessor
    (or supply a closure). Keys are fetched at dispatch, can rotate without restart,
    and are never stored in the gateway DB, reply or debug logs. The library does
-   not select an OS secret store or read a global environment credential itself.
+   not select an OS secret store or read a global environment credential itself
+   (the `coglet-llm-gateway` program above is a host, and reads the variables
+   its configuration names).
    On Unix, `broker_secrets::TokenBrokerStore` optionally supplies a host-only
    `token-broker` accessor: give it an exact logical-name -> `BrokerSecret { scope,
    env }` map and a nonzero deadline (e.g. `user/coglet-pool-llm-token` /
