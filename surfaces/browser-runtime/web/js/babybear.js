@@ -11,8 +11,9 @@
 // (guests/cogent.rs). PATH is resolved as for `coglet`.
 //
 // A click opens a field to type in. Holding Option (Alt) listens, and letting go sends
-// what was said, as in the app. With the attribute `on-device` nothing listens unless the
-// browser recognizes speech on this computer (babybear/voice.js).
+// what was said, as in the app. Both the voice and the ears are Cogora's (babybear/voice.js).
+// Without them the bear's mouth is zipped if it cannot speak, and a line says what is missing.
+// With the attribute `on-device` nothing listens, so that no sound leaves this computer.
 //
 // With the attribute `floating` the bear is in the bottom right corner of the window, as
 // the app's is on the screen. Otherwise it is where the element is.
@@ -74,13 +75,17 @@ const RETRY = 2000, LONGEST_RETRY = 60_000;
 const MOST_SUBMITTED = 16_000;
 /** Of what a page says, for another bear, in bytes. A cogent takes 12 KiB. */
 const MOST_LENT = 12_000;
+/** What is said while Cogora's voice, its ears or both are missing. */
+const NO_VOICE = "Voice is not available. You can type to me.";
+const NO_SPEECH = "I cannot speak right now. You can type, and read my answers.";
+const NO_HEARING = "Voice input is not available. You can type to me.";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Around the floating bear, in the colors that the app has for the same. */
 const GLOWS = { listening: "#f4f2f8cc", speaking: "#ff2d9a80", thinking: "#9c8fc280" };
 
 class Babybear extends HTMLElement {
-  static observedAttributes = ["words"];
+  static observedAttributes = ["words", "on-device"];
   #player = new Player(expressions);
   #button; #canvas; #next;
   #appRuns; // undefined until known
@@ -89,7 +94,8 @@ class Babybear extends HTMLElement {
   #tab; // {runtime, path} while connected
   #coglet; // {id, url} while it runs here
   #busy = false;
-  #bubble; #form; #field; #mic; #sound;
+  #bubble; #form; #field; #mic; #sound; #notice;
+  #zipped = false; // whether it cannot speak, and says so
   #listening; // {finish, cancel}
   #meanwhile; // the answer that came while somebody had the word
   #lost; // what to say once there is a connection again
@@ -123,6 +129,8 @@ class Babybear extends HTMLElement {
       #bubble { margin: 0 0 .5rem; padding: .5rem .75rem; border: 1px solid; border-radius: .75rem;
         max-height: 14rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; }
       #bubble:empty { display: none; }
+      #voice { margin: 0; font-size: .85em; text-align: center; }
+      #voice:not(:empty) { margin: .25rem 0; }
       #bubble::after { content: "▾ more"; display: block; height: 1.5em; margin-top: -1.5em; position: sticky; bottom: -.75rem;
         text-align: right; font-weight: 600; background: inherit; visibility: hidden; pointer-events: none; }
       #bubble.more::after { visibility: visible; }
@@ -134,21 +142,25 @@ class Babybear extends HTMLElement {
       :host([floating]) > * { pointer-events: auto; }
       :host([floating]) #bear { order: 1; width: 120px; pointer-events: auto; filter: drop-shadow(0 0 3px var(--glow, #9c8fc21a)) drop-shadow(0 7px 12px #0006); }
       :host([floating]) canvas { transform: scale(1.12); }
-      :host([floating]) :is(#bubble, form) { box-sizing: border-box; max-width: 100%; border: 0; border-radius: .75rem;
+      :host([floating]) :is(#bubble, #voice:not(:empty), form) { box-sizing: border-box; max-width: 100%; border: 0; border-radius: .75rem;
         background: Canvas; color: CanvasText; box-shadow: 0 .1rem .8rem #0005; }
+      :host([floating]) #voice:not(:empty) { margin: 0 0 .5rem; padding: .25rem .6rem; }
       :host([floating]) form { width: 100%; margin: 0 0 .5rem; padding: .4rem; }
     </style>
     <p id="bubble" part="bubble" aria-live="polite"></p>
     <button id="bear" part="bear" type="button"><canvas></canvas></button>
+    <p id="voice" part="voice" role="status"></p>
     <form part="form" hidden>
       <input part="field" aria-label="Say something to Babybear" placeholder="Talk to me" maxlength="4000" autocomplete="off">
       <button id="mic" part="mic" type="button" aria-label="Speak" aria-pressed="false" hidden>🎤</button>
-      <button id="sound" part="sound" type="button" aria-label="Answers aloud">🔊</button>
+      <button id="sound" part="sound" type="button" aria-label="Answers aloud" hidden>🔊</button>
     </form>`;
     const find = (selector) => this.shadowRoot.querySelector(selector);
     [this.#button, this.#canvas, this.#bubble] = [find("#bear"), find("canvas"), find("#bubble")];
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
+    this.#notice = find("#voice");
     this.#converse();
+    addEventListener("babybear-voice", () => this.#voice());
     if (this.hasAttribute("early")) this.#open();
     // Many systems show no scroll bar until somebody scrolls.
     const more = () => this.#bubble.classList.toggle("more", this.#bubble.scrollHeight - this.#bubble.scrollTop - this.#bubble.clientHeight > 8);
@@ -177,6 +189,7 @@ class Babybear extends HTMLElement {
       this.#quiet();
       this.#form.hidden = false; // There is no bear to click.
     }
+    this.#voice();
     this.#draw();
   }
 
@@ -245,29 +258,42 @@ class Babybear extends HTMLElement {
       this.#listen(false);
     });
     this.#holdToTalk();
-    this.#sound.hidden = !canSpeak;
     const aloud = (now) => {
       localStorage.setItem("babybear-aloud", now);
       this.#sound.setAttribute("aria-pressed", now);
       this.#sound.textContent = now ? "🔊" : "🔇";
       if (!now) this.#quiet();
+      this.#voice();
     };
     aloud(localStorage.getItem("babybear-aloud") !== "false");
     this.#sound.addEventListener("click", () => aloud(this.#sound.ariaPressed !== "true"));
   }
 
   async talk() {
-    const open = this.#open();
+    this.#open();
     this.#field.focus();
-    await open;
   }
 
-  async #open() {
+  #open() {
     this.#form.hidden = false;
-    await this.#offerMic();
+    this.#voice();
   }
 
-  async #offerMic() { this.#mic.hidden = !await canListen(this.hasAttribute("on-device")); }
+  /** Shows what there is of Cogora's voice and ears. Nothing is said while that is being
+   *  found out, and that it cannot speak not to somebody who turned the sound off. */
+  #voice() {
+    const speaks = canSpeak(), hears = canListen(this.hasAttribute("on-device"));
+    this.#sound.hidden = !speaks;
+    this.#mic.hidden = !hears;
+    const known = speaks !== undefined && hears !== undefined && !this.#onlyWords;
+    const zipped = known && !speaks && this.#sound.getAttribute("aria-pressed") === "true";
+    const deaf = known && !hears;
+    const notice = zipped ? (deaf ? NO_VOICE : NO_SPEECH) : deaf ? NO_HEARING : "";
+    if (this.#notice.textContent !== notice) this.#notice.textContent = notice;
+    if (this.#zipped === zipped) return;
+    this.#zipped = zipped;
+    this.#draw();
+  }
 
   /** For the first `slip` milliseconds an answer goes on being read, in case that nobody
    *  means to talk. */
@@ -323,11 +349,11 @@ class Babybear extends HTMLElement {
       const mine = hold = { since: performance.now() };
       const deviceOnly = this.hasAttribute("on-device");
       const sooner = this.#listening || performance.now() < this.#awaits ? 0 : early(deviceOnly);
-      mine.timer = setTimeout(async () => {
-        const can = await canListen(deviceOnly);
+      mine.timer = setTimeout(() => {
+        const can = canListen(deviceOnly);
         if (hold !== mine || !this.isConnected || this.hidden || this.#onlyWords) return;
         if (can) mine.listening = this.#listen(true, sooner);
-        else if (!deviceOnly) this.#bubble.textContent = "This browser cannot turn speech into text. Click me to type.";
+        else if (can === false && !deviceOnly) this.#bubble.textContent = "Voice input is not available. Click me to type.";
       }, HOLD - sooner);
     }, true);
     addEventListener("keyup", (event) => {
@@ -405,7 +431,7 @@ class Babybear extends HTMLElement {
     this.#show("oops");
   }
 
-  get #aloud() { return canSpeak && !this.#onlyWords && this.#sound.ariaPressed === "true"; }
+  get #aloud() { return !this.#onlyWords && this.#sound.ariaPressed === "true"; }
   #speak() { return speak((now) => { this.#speaks = now; this.#show(now ? "speaking" : "idle"); }); }
 
   #submit(what) {
@@ -501,7 +527,7 @@ class Babybear extends HTMLElement {
         if (this.#coglet?.id && this.#mayShow()) {
           const wanted = () => Boolean(this.isConnected && this.#coglet?.id && this.#mayShow() && !this.hasAttribute("on-device"));
           this.#retry = RETRY;
-          if (wanted()) offer(wanted).then(() => this.#offerMic());
+          if (wanted()) offer(wanted);
           offerVoice();
           this.dispatchEvent(new CustomEvent("cogent-ready"));
           const waiting = this.#waiting;
@@ -592,6 +618,7 @@ class Babybear extends HTMLElement {
     pose.gx += 5 * gaze.x;
     pose.gy += 4 * gaze.y;
     pose.yaw += 0.22 * gaze.x;
+    pose.zip = this.#zipped;
     draw(this.#canvas.getContext("2d"), pose);
     this.posed?.(pose);
     const { showing } = this.#player;

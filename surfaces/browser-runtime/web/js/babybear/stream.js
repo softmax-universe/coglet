@@ -27,7 +27,7 @@ const PATIENCE = 2000;
 /** Milliseconds that go on after the end. People let go of the key with the last word. */
 const TAIL = 120;
 
-let offered = false, granted = false;
+let offered = false, granted = false, known = false;
 let due = Infinity, wanted; // When to ask again, and whether anybody listens at all.
 let context, users = 0; // One for all talks. It rests while nobody uses it.
 
@@ -47,14 +47,21 @@ export async function offer(still) {
   if (!answer || answer.status >= 500) due = performance.now() + REST;
   else offered = answer.status === 204 && Boolean(navigator.mediaDevices && globalThis.AudioWorkletNode);
   granted ||= state === "granted";
+  known = true;
+  tell();
 }
+/** The window gets `babybear-voice` when `hears` may have changed. */
+const tell = () => dispatchEvent(new Event("babybear-voice"));
+/** Whether Cogora hears, or undefined while that is being found out. */
+export const hears = () => known ? offered : undefined;
 export const streams = () => offered;
 /** Whether the microphone starts at once, without a question to the person. */
 export const ready = () => offered && granted;
-/** For a while the browser's own recognition is used. */
+/** For a while nothing is heard. */
 export function giveUp() {
   offered = false;
   due = performance.now() + REST;
+  tell();
 }
 
 const late = (ms) => new Promise((_, reject) => setTimeout(reject, ms, new Error("it takes too long")));

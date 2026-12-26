@@ -54,6 +54,11 @@ export function draw(g, pose) {
   g.clearRect(0, 0, 360, 360);
   const p = { ...pose, yaw: clamp(pose.yaw, -0.4, 0.4), mo: max(0, pose.mo), wide: max(0.2, pose.mw / 24) };
   for (const key of ["earDrop", "glow", "paw"]) p[key] = clamp(p[key]);
+  // A zipped mouth stays shut and flat under the zip, and nothing goes into it.
+  if (p.zip) {
+    Object.assign(p, { mouth: "shape", mo: 0, mc: 0.05, wide: 0.7, mw: 17, tongue: 0 });
+    p.fx = p.fx.filter((name) => name !== "tongueout" && name !== "popsicle");
+  }
   // A feature slides toward the side that the head turns to, and the far side gets narrower.
   p.across = (x) => x + p.yaw * 34 + (x * p.yaw > 0 ? -abs(x) * abs(p.yaw) * 0.25 : 0);
   dot(g, "rgba(0,0,0,.35)", 180 + p.hx * 0.5, 318, 96 * (1 - p.hy * 0.004), 12);
@@ -65,6 +70,7 @@ export function draw(g, pose) {
     g.rotate(p.rot * PI / 180);
     g.scale(p.sx * (1 - 0.6 * p.sq), p.sy * (1 + p.sq));
     if (!solid) plush(g, p);
+    if (p.zip) scoped(g, () => zip(g, p));
     for (const name of p.fx) if (WORN[name]) scoped(g, () => { g.scale(0.9, 0.9); WORN[name](g, p); });
     if (p.paw > 0.01 && !solid) scoped(g, () => paw(g, p));
   });
@@ -227,6 +233,25 @@ function mouth(g, p) {
   fill(g, 0x7a2e2a, lips);
   if (p.mo <= 0.2 && p.tongue <= 0.01) return;
   scoped(g, () => { g.beginPath(); lips(); g.clip(); dot(g, 0xff8a9a, x, y + deep + 2, w * 0.7, deep * 0.45); });
+}
+
+/** Over the mouth, large enough to read on the small bear too. */
+function zip(g, p) {
+  g.translate(p.across(0) * 0.8 + p.mx * 0.9, 51);
+  const seam = () => { g.moveTo(-36, -3); g.quadraticCurveTo(0, 7, 36, -3); };
+  line(g, 17, OUTLINE, seam);
+  line(g, 11, 0x6d6a75, seam);
+  line(g, 2.5, 0xf4f2f8, () => {
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8, x = -36 + 72 * u, y = -3 + 20 * u * (1 - u), up = i % 2 ? -5 : 0;
+      g.moveTo(x, y + up); g.lineTo(x, y + up + 5);
+    }
+  });
+  // The tab that closed it hangs at one end.
+  g.translate(37, -2); g.rotate(-0.25);
+  const tab = () => g.roundRect(-7, 2, 14, 24, 6);
+  fill(g, 0xd9d6e0, tab); line(g, 3.5, OUTLINE, tab);
+  dot(g, OUTLINE, 0, 17, 2.8, 4.5);
 }
 
 function paw(g, p) {
