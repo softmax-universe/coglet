@@ -75,6 +75,8 @@ class ModelGateway:
             except BaseException:
                 # An answer left unread would be taken for the next command's.
                 self._process.kill()
+                with contextlib.suppress(OSError):
+                    self._process.stdin.close()
                 raise
         if not answer:
             raise GatewayError('the gateway ended')
