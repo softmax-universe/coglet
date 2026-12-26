@@ -288,9 +288,14 @@ extension ConsoleCohort {
             add("local.attention", "Attention", "running", "in the hub",
                 role: "Follows which app you are using", hub.attention)
             for domain in hub.domains {
-                add("local.app.\(domain.name)", domain.label, "running", domain.inFront ? "connected · in front" : "connected",
-                    role: "Coglet of the app domain \(domain.name)", domain.coglet,
-                    pid: domain.pid)
+                // "computer" is this app's own registration, not an app coglet. The hub also calls it
+                // in front whenever no app domain matches, so that says nothing about it.
+                let own = domain.name == "computer"
+                add("local.app.\(domain.name)", own ? "Softmax app" : domain.label, "running",
+                    domain.inFront && !own ? "connected · in front" : "connected",
+                    role: own ? "Softmax's own handler for all that no app coglet covers; numbers are the Softmax app's"
+                        : "Coglet of the app domain \(domain.name)",
+                    domain.coglet, pid: domain.pid)
             }
         }
         // A program that connected a coglet to the hub is there already, as that coglet.
