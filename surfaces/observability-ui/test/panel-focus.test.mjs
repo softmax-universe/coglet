@@ -260,6 +260,40 @@ test('focus: an update does not bring it into the panel from outside', () => {
   assert.equal(focused, outside);
 });
 
+// ---- Scroll position ---------------------------------------------------------
+
+test('scroll: another selection or scope starts at the top', () => {
+  const h = setup(), body = h.root.querySelector('.sp-body');
+  const fromEnd = (what, change) => {
+    body.scrollTop = 1080;
+    change();
+    assert.equal(body.scrollTop, 0, what);
+  };
+  fromEnd('a peer', () => h.find('open:peer').click());
+  fromEnd('several nodes', () => { h.selected = ['peer', 'one']; h.show(); });
+  fromEnd('a selection after none', () => { h.selected = []; h.show(); h.selected = ['one']; h.show(); });
+  fromEnd('another scope', () => { h.model.scope = 'other'; h.show(); });
+  fromEnd('a node that comes later', () => {
+    h.selected = ['late'];
+    h.show();
+    h.model.nodes.set('late', node('late'));
+    h.show();
+  });
+});
+
+test('scroll: the same selection keeps its place', () => {
+  const h = setup(), body = h.root.querySelector('.sp-body');
+  const stays = (what, change) => {
+    body.scrollTop = 120;
+    change();
+    assert.equal(body.scrollTop, 120, what);
+  };
+  stays('a changed node', () => h.change());
+  stays('the same model', () => h.show());
+  stays('a filter', () => h.find('events:signal').click());
+  stays('a time range', () => h.panel.setTimeRange('6h'));
+});
+
 // ---- aria-pressed ------------------------------------------------------------
 
 test('aria-pressed: filters, views, ranges, series and WARN only tell what their class draws', () => {
