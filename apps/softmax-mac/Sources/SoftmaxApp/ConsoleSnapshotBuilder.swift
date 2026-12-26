@@ -279,8 +279,9 @@ enum ConsoleSnapshotBuilder {
 
     /// Capture needs both the app's opt-in and the macOS permission; neither implies the other.
     static func screenNode(captureEnabled: Bool, permission: String) -> (status: String, subtitle: String) {
-        (captureEnabled && permission == "granted" ? "healthy" : "idle",
-         "capture \(captureEnabled ? "on" : "off") · permission: \(permission)")
+        let label = (PermissionStatus(rawValue: permission) ?? .unknown).displayLabel
+        return (captureEnabled && permission == "granted" ? "healthy" : "idle",
+                "capture \(captureEnabled ? "on" : "off") · permission: \(label)")
     }
 
     private static func buildSurfaceChildren(model: ShellModel) -> [[String: Any]] {
@@ -305,7 +306,7 @@ enum ConsoleSnapshotBuilder {
                 "label": "Face & Voice",
                 "kind": "coglet",
                 "status": faceStatus(model.talkState),
-                "subtitle": "\(model.activeVoiceRoute.rawValue) · \(model.talkState.rawValue)",
+                "subtitle": "\(model.voiceRouteLabel) · \(model.talkState.rawValue)",
                 "description": "Voice capture, playback, and Babybear expression surface.",
             ],
             [
