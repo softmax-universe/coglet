@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeSnapshot } from '../model.mjs';
+import { normalizeSnapshot, belongsTo } from '../model.mjs';
 import { createDemoSnapshot } from '../demo-fixture.mjs';
+import { createPortPlan, createRoutingContext, routeEdge } from '../routing.mjs';
 
 // ---------------------------------------------------------------------------
 // Minimal SVG/DOM stub + fake rAF / timers. canvas.mjs touches `document`,
@@ -758,6 +759,32 @@ test('an update of stats alone keeps the elements and breadcrumb buttons, and ho
   assert.equal(card.getAttribute('transform'), moved);
   assert.ok(Math.abs(later.nodes.get('alpha.exec').x - (x + 60 / z)) < 1e-6);
   assert.equal(findAll(rootEl, n => n.classList.contains('obs-reset-layout'))[0].hidden, false);
+}));
+
+test('an unchanged update does no routing work; the next drag reroutes around the current cards', withCanvas((ctx) => {
+  const { canvas, rootEl, nodeGroup } = ctx;
+  canvas.setModel(freshModel(), true);
+  dragNode(ctx, 'alpha.exec', 60, 30);
+
+  // Only a routing context reads the children of a held model's cards.
+  const next = freshModel(), get = next.childrenMap.get.bind(next.childrenMap);
+  let reads = 0;
+  next.childrenMap.get = id => { reads++; return get(id); };
+  const card = nodeGroup('alpha.exec');
+  canvas.setModel(next, false);
+  assert.equal(nodeGroup('alpha.exec'), card, 'nothing was drawn');
+  assert.equal(reads, 0);
+
+  dragNode(ctx, 'beta', -80, 120);
+  assert.ok(reads > 0, 'the drag built the context');
+  const moved = next.edges.filter(e => belongsTo(next, e.source, 'beta') || belongsTo(next, e.target, 'beta'));
+  assert.ok(moved.length > 0);
+  // The expected routes know where both dragged cards are now.
+  const ports = createPortPlan(next), context = createRoutingContext(next);
+  for (const edge of moved) {
+    const [wire] = findAll(rootEl, n => n.classList.contains('wire-base') && n.dataset.edgeId === edge.id);
+    assert.equal(wire.getAttribute('d'), routeEdge(next, edge, ports.get(edge.id), context).d, edge.id);
+  }
 }));
 
 test('an update that changes what is drawn redraws, and keeps dragged places', withCanvas((ctx) => {
