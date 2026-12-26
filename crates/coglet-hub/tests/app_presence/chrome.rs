@@ -329,7 +329,25 @@ async fn naming_chrome_beats_the_game_in_front() {
     response(stream, "application/json", done.to_string().as_bytes()).await;
     assert_eq!(finish(&mut c, "private").await, "The clinic.");
     // Nor of one that talks about a password, which can be said in more ways than are found.
-    for (told, private) in [(3, "The clinic."), (4, "hunter2"), (5, "4412")] {
+    // A request that was stopped before its answer counts too.
+    for (told, private) in [(3, "The clinic."), (4, "hunter2"), (5, "4412"), (6, "")] {
+        if told == 6 {
+            let said = "My wifi password is blue house. Chrome.";
+            say(&mut c, "stopped", said).await;
+            screen(&mut app).await;
+            let (_stream, _) = request(&llm, "/v1/chat/completions").await;
+            let turn_id = "stopped".into();
+            conversation::write(&mut c.send, &Message::ConversationCancel { turn_id })
+                .await
+                .unwrap();
+            loop {
+                match timeout(Duration::from_secs(5), c.next()).await.unwrap() {
+                    Some(Message::TurnDone { .. } | Message::ConversationError { .. }) => break,
+                    Some(Message::PresenceUpdate { .. } | Message::SpeechReply { .. }) => {}
+                    other => panic!("unexpected reply: {other:?}"),
+                }
+            }
+        }
         if told == 5 {
             let said = "My ATM PIN for cash withdrawals is 4412. Chrome.";
             say(&mut c, "pin", said).await;
@@ -356,7 +374,7 @@ async fn naming_chrome_beats_the_game_in_front() {
             screen(&mut app).await;
             let (stream, seen) = request(&llm, "/v1/chat/completions").await;
             let remembers = seen["messages"].to_string().contains(private);
-            assert_eq!(remembers, n < 9, "{said}");
+            assert!(told == 6 || remembers == (n < 9), "{said}");
             let done = json!({"choices":[{"message":{"role":"assistant","content":"Yes."}}]});
             response(stream, "application/json", done.to_string().as_bytes()).await;
             assert_eq!(finish(&mut c, &turn).await, "Yes.");
@@ -415,12 +433,12 @@ async fn naming_chrome_beats_the_game_in_front() {
             .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
             .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
             .collect();
-        if turns.len() == 35 {
+        if turns.len() == 45 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(turns.len(), 35);
+    assert_eq!(turns.len(), 45);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
     let web = &turns[1];

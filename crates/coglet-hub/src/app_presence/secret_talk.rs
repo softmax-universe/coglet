@@ -4,6 +4,51 @@
 //! that names one is not passed on at all. Being wrong costs the turns after it too, so words that
 //! are common in other talk ("pin this tab", "the code is broken") need more than themselves.
 use super::turn_log::shaped;
+use coglet_llm::computer::HISTORY_TURNS;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+/// How many more of the app's answered turns the cogent isn't told, because something private
+/// came up. It outlasts what the app remembers, so it also counts for a request that failed.
+#[derive(Clone, Default)]
+pub(super) struct Quiet(Arc<AtomicUsize>);
+impl Quiet {
+    pub fn holds(&self) -> bool {
+        self.0.load(Ordering::Relaxed) > 0
+    }
+    pub fn start(&self) {
+        self.0.store(HISTORY_TURNS, Ordering::Relaxed);
+    }
+    pub fn count(&self) {
+        let less = |left: usize| left.checked_sub(1);
+        let _ = self
+            .0
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, less);
+    }
+    /// For a request from when it arrives. Unless it is answered, what it said counts when
+    /// this is dropped: the person may say the rest in the next one.
+    pub fn unheard(&self, said: &str) -> Unheard {
+        let secret = names_secret(said, "");
+        Unheard(secret.then(|| self.clone()))
+    }
+}
+
+pub(super) struct Unheard(Option<Quiet>);
+impl Unheard {
+    /// Its answer counts together with what was said, so the caller judges both.
+    pub fn answered(&mut self) {
+        self.0 = None;
+    }
+}
+impl Drop for Unheard {
+    fn drop(&mut self) {
+        if let Some(quiet) = &self.0 {
+            quiet.start();
+        }
+    }
+}
 
 /// Anywhere in the text, because many languages join words or don't part them.
 const NAMES: [&str; 22] = [
@@ -66,7 +111,8 @@ pub(super) fn names_secret(said: &str, answer: &str) -> bool {
         let after = words.get(n + 1).copied().unwrap_or_default();
         let given = after == "is" || after == "s" || number(after);
         let owned = matches!(before, "my" | "your" | "his" | "her" | "their" | "our");
-        code |= matches!(*word, "code" | "codes" | "pin");
+        code |= matches!(*word, "code" | "codes" | "pin" | "combination")
+            || *word == "card" && matches!(before, "credit" | "debit");
         let named = match *word {
             // "Senha" is also the end of "desenha".
             "otp" | "cvv" | "cvc" | "pins" | "senha" => true,
@@ -279,12 +325,32 @@ mod tests {
             "the network security key is bluehorse",
             "my key is bluehorse",
             "My P.I.N. is four four one two",
+            "my credit card is 4111 1111 1111 1111",
+            "my debit card, 4111111111111111",
+            "the combination for my safe is 12 34 56",
             "my P I N is bluehorse",
         ] {
             assert!(names_secret(text, ""), "{text}");
             assert!(names_secret("Go on", text), "{text}");
         }
         assert!(names_secret("What's the code in my texts?", "It's 482913."));
+    }
+
+    #[test]
+    fn a_request_without_an_answer_keeps_the_next_turns_quiet() {
+        let quiet = Quiet::default();
+        drop(quiet.unheard("open the shop"));
+        let mut answered = quiet.unheard("my password is blue");
+        answered.answered();
+        drop(answered);
+        assert!(!quiet.holds());
+        drop(quiet.unheard("my password is blue"));
+        for _ in 0..HISTORY_TURNS {
+            assert!(quiet.holds());
+            quiet.count();
+        }
+        quiet.count();
+        assert!(!quiet.holds());
     }
 
     #[test]

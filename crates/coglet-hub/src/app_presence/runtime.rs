@@ -4,6 +4,7 @@ use super::{
     accounts::{self, Accounts},
     bridge::Bridge,
     cogent::{self, Cogent},
+    secret_talk::{self, Quiet},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
 };
@@ -63,8 +64,6 @@ struct Remembered {
     said: (String, String),
     /// Where the person was.
     place: Option<Value>,
-    /// It read what the conversation log hides, such as calendar events.
-    private: bool,
     /// Its answer can repeat something private, so the cogent on Cogora isn't told.
     withheld: bool,
 }
@@ -174,6 +173,7 @@ impl Runtime {
             // Serialize each domain through history commit so immediate follow-ups
             // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
+            let quiet = Quiet::default();
             let mut turn_gates =
                 std::collections::BTreeMap::<String, Arc<tokio::sync::Mutex<()>>>::new();
             let mut cancellations =
@@ -199,6 +199,8 @@ impl Runtime {
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
+                            // Counts if the request ends without an answer, however it does.
+                            let unheard = quiet.unheard(&text);
                             let log = logs.begin(&turn_id);
                             log.set("source", json!(format!("{source:?}")));
                             log.set("heard", json!(text));
@@ -223,6 +225,7 @@ impl Runtime {
                             let cleaner = cleaner.clone();
                             let cogent = cogent.clone();
                             let history = history.clone();
+                            let quiet = quiet.clone();
                             let epoch = backend.computer_session();
                             let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
                             let (backend,bridge,handle,resolver,model,llm_endpoint,language)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone(),settings.language.clone());
@@ -253,6 +256,8 @@ impl Runtime {
                                         guard = turn_gate.lock() => guard,
                                     }
                                 };
+                                // From here on it is noted before the next request can start.
+                                let mut unheard = unheard;
                                 if backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!("stale"));
                                     let _=handle.fail_turn(&turn_id).await;
@@ -264,7 +269,7 @@ impl Runtime {
                                     let session = backend.computer_session();
                                     if h.0 != session { h.1.clear(); h.0 = session; }
                                     let (prior, places) = h.1.iter().map(|r| (r.said.clone(), r.place.clone())).unzip();
-                                    (prior, places, h.1.iter().map(|r| r.withheld).collect(), h.1.iter().any(|r| r.private))
+                                    (prior, places, h.1.iter().map(|r| r.withheld).collect(), quiet.holds())
                                 };
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
@@ -336,11 +341,14 @@ impl Runtime {
                                     Ok(Ok(_)) => None,
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
+                                if completed.is_none() && log.read_private() { quiet.start(); }
                                 if let Some((text, reply)) = completed {
                                     // Cogora can't forget. What the app's own log hides doesn't go there, nor does talk of a
                                     // password, nor an answer that can still repeat it from the conversation.
-                                    let private = log.read_private() || super::secret_talk::names_secret(&text, &reply);
+                                    let private = log.read_private() || secret_talk::names_secret(&text, &reply);
                                     let withheld = private || private_before;
+                                    unheard.answered();
+                                    if private { quiet.start(); } else if private_before { quiet.count(); }
                                     if withheld && cogent.is_some() { log.set("cogent_told", json!(false)); }
                                     if let Some(cogent) = cogent.filter(|_| !withheld) {
                                         // An app that starts again may use a turn's id again.
@@ -358,11 +366,12 @@ impl Runtime {
                                     if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
                                         let said = (coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply));
-                                        history.1.push_back(Remembered { said, place, private, withheld });
+                                        history.1.push_back(Remembered { said, place, withheld });
                                         // Turning it off also forgets where earlier requests were made.
                                         if facts::turned_off(&context) { for r in history.1.iter_mut() { r.place = None; } }
                                     }
                                 }
+                                drop(unheard);
                                 drop(_turn_guard);
                                 let _=backend.attention_call(&target,&turn_id,true).await;
                                 turn_id
