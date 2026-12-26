@@ -13,6 +13,8 @@ import { fitCardTexts } from './cardtext.mjs';
 import { createCameraInput } from './camera-input.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const MIN_Z = 0.14; // the lowest zoom, unless the whole picture of a large map needs less
+const WHOLE_PAD = 32; // the room Fit leaves around the whole picture, in pixels
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smoothstep = (e0, e1, x) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
@@ -437,12 +439,20 @@ export function createCanvas(rootEl, instId, callbacks) {
     revealNode(id);
   }
 
-  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5) {
+  /** The zoom at which a `w` by `h` box fills the view, less `pad` around it and `side` pixels on the right. */
+  const zoomFor = (w, h, pad, side = 0) => Math.min(
+    Math.max(200, vp.width - side - pad * 2) / Math.max(1, w),
+    Math.max(160, vp.height - pad * 2) / Math.max(1, h),
+  );
+
+  /** How far out wheel, pinch and keys go: to what Fit shows, if that is below MIN_Z. A camera that is further out
+   * than that, after the window or the map changed, stays where it is rather than jumping in. */
+  const zoomFloor = () => Math.min(MIN_Z, cam.z, zoomFor(model.worldW, model.worldH, WHOLE_PAD));
+
+  function fitBox(x, y, w, h, pad = 36, animate = false, reservePanel = false, maxZ = 4.5, minZ = MIN_Z) {
     stopAnimation();
     const side = reservePanel ? panelWidth() : 0;
-    const availW = Math.max(200, vp.width - side - pad * 2);
-    const availH = Math.max(160, vp.height - pad * 2);
-    const z = clamp(Math.min(availW / Math.max(1, w), availH / Math.max(1, h)), 0.14, maxZ);
+    const z = clamp(zoomFor(w, h, pad, side), minZ, maxZ);
     const target = {
       x: (vp.width - side - w * z) / 2 - x * z,
       y: (vp.height - h * z) / 2 - y * z,
@@ -462,7 +472,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   function fitWholePicture(animate = false) {
-    if (model) { fitBox(0, 0, model.worldW, model.worldH, 32, animate, false); showsWhole = true; }
+    if (model) { fitBox(0, 0, model.worldW, model.worldH, WHOLE_PAD, animate, false, 4.5, 0); showsWhole = true; }
   }
 
   function zoomToNode(id, maxZ) {
@@ -732,7 +742,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   const input = createCameraInput({
     viewport, svg, marqueeEl, minimapCard,
     model: () => model, camera: () => cam, viewRect: () => vp,
-    markInteracting, scheduleCameraFrame, stopAnimation, moveNode,
+    markInteracting, scheduleCameraFrame, stopAnimation, moveNode, zoomFloor,
     selectSingle, toggleMulti, clearSelection,
     /** Selects what a marquee covers, given in world units. */
     pickBox(box) {

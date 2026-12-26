@@ -438,7 +438,7 @@ const columnsOf = (model, id) => cardsOf(model, id).filter((c, _, all) => c.y ==
 
 test('layout: with a group of 200 the whole world fits a 1216x682 window at the lowest zoom', () => {
   const model = normalizeSnapshot(appSnapshot(200));
-  // 32 px of padding on each side, as Fit leaves; 0.14 is the lowest zoom of the map.
+  // 32 px of padding on each side, as Fit leaves; 0.14 is the lowest zoom of the map unless Fit needs less.
   const zoom = Math.min((1216 - 64) / model.worldW, (682 - 64) / model.worldH);
   assert.ok(zoom >= 0.14, `${model.worldW}x${model.worldH} fits only at ${zoom}`);
 
