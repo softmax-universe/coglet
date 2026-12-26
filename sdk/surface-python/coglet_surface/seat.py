@@ -262,7 +262,7 @@ class SeatHost:
     Any other exception of a callback, or a result that is not a CBOR profile
     map, also tells the guest that the call failed, without the exception's
     text, and is then raised. The answer stays queued, with everything else the
-    guest staged, until ``resume``, ``send`` or ``finish``.
+    guest staged, until ``resume``, ``send``, ``finish`` or ``observe``.
 
     ``Stopped`` passes through. The stopped step's event is dropped, so a guest
     that waited for it is not told again.
