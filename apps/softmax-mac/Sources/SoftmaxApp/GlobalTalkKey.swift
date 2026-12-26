@@ -8,6 +8,12 @@ import SoftmaxCore
     var onRecorded: ((Int, UInt64) -> Void)?
     private(set) var eventTimestamp: TimeInterval?
     var recording = false { didSet { down = false; pendingModifier = nil; onEvent?(.cancelled) } }
+    /// Asked as each event arrives while recording. The tap sees every app's keys, so a key is
+    /// saved only while this holds.
+    var mayRecord: () -> Bool = { false }
+    /// Recording ended without a new shortcut.
+    var onRecordingCancelled: (() -> Void)?
+    private static let escapeKeyCode = 53
     private var pendingModifier: Int?
     var keyCode: Int = 61
     var modifiers: UInt64 = 0
