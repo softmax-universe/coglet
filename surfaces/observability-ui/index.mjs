@@ -87,6 +87,19 @@ export function createObservabilityUI(container, options = {}) {
   findBtn.className = 'obs-find btn-outline';
   findBtn.append(document.createTextNode('Find '), Object.assign(document.createElement('kbd'), { textContent: '/' }));
 
+  // A stream button only changes wires of its stream, so it shows while the drawn snapshot has one. It stays
+  // pressed or not while hidden. Inline styles, as for the lens.
+  const offerStreams = (model) => {
+    const wired = new Set(model?.edges.map(e => e.stream));
+    const at = rootEl.getRootNode?.().activeElement;
+    for (const [key, b] of streamBtns) b.style.display = wired.has(key) ? '' : 'none';
+    const shown = [...streamBtns.values()].filter(b => b.style.display === '');
+    streamGroup.style.display = shown.length ? '' : 'none';
+    // A hidden button drops the focus on the page, where Tab starts over.
+    if ([...streamBtns.values()].includes(at) && !shown.includes(at)) (shown[0] ?? findBtn).focus({ preventScroll: true });
+  };
+  offerStreams(null);
+
   const liveBtn = Object.assign(document.createElement('button'), {
     type: 'button', className: 'btn-outline', textContent: '◉ Live',
   });
