@@ -59,6 +59,9 @@ Build the shared library and use `include/coglet_seat.h`:
 cargo build --release -p coglet-seat --lib
 ```
 
+Python has a binding and a host loop for model requests and actions in the
+[Python SDK](../../sdk/surface-python/README.md#seats-coglets-as-players).
+
 ## Guests
 
 Rust guests that run many times a second should use `#[coglet(raw)]` and

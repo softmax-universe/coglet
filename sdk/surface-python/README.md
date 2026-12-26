@@ -138,6 +138,41 @@ It does no recall, ranking, storage, I/O, model calls or permission checks, and
 reader labels are not authenticated identities or authority. Nothing installs it
 automatically.
 
+## Seats: Coglets as players
+
+`coglet_surface.seat` is the Python side of
+[`coglet-seat`](../../crates/coglet-seat/README.md), imported directly. It needs
+the shared library, which the wheel does not contain:
+
+```sh
+cargo build --release -p coglet-seat --lib
+```
+
+`Seat` and `step_all` bind the C interface. `SeatHost` steps a seat and answers
+what it stages until nothing is left: each `llm.chat` request with an `llm.reply`
+event from your `model`, each action with an `action.outcome` event from your
+`act`. An action that takes time returns `PENDING` and is reported with `finish`.
+Outputs and results are dicts without floats.
+
+```python
+from coglet_surface.seat import PENDING, Seat, SeatHost
+
+def model(request):      # abi::llm-request; return the reply's output
+    return provider.chat(request['model'], request['input'])
+
+def act(action):         # common::action; return its result, or PENDING
+    return PENDING
+
+with Seat(library, wasm, manifest, config, seed=1) as seat:
+    host = SeatHost(seat, model=model, act=act)
+    for action in host.send('game.view', {'room': 'hall'}):
+        host.finish(action['id'], perform(action))  # may return new actions
+```
+
+`provider`, `perform`, the package and the limits are the caller's. See the
+docstrings for failures, step bounds and logs. `tests/test_seat.py` runs against
+the built library and skips those cases without one.
+
 ## Supervisor integration
 
 The trusted supervisor owns identity, permitted coglet bindings, grants, the
