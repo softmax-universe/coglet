@@ -552,6 +552,24 @@ def main():
                         };
                     }""")
 
+                # A theme switch recolours the wires already drawn: no new snapshot in between.
+                def sample_wires():
+                    return page.evaluate("""() => {
+                        const wire = document.querySelector('path.wire-base.wire-rest:not(.wire-hidden)');
+                        const style = getComputedStyle(wire);
+                        const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' > path');
+                        return [style.stroke, getComputedStyle(arrow).fill, style.opacity];
+                    }""")
+
+                page.emulate_media(color_scheme='dark')
+                dark_wires = sample_wires()
+                page.emulate_media(color_scheme='light')
+                light_wires = sample_wires()
+                for stroke, arrow, _ in (dark_wires, light_wires):
+                    assert stroke == arrow, (stroke, arrow)
+                assert dark_wires[0] != light_wires[0], (dark_wires, light_wires)
+                assert (dark_wires[2], light_wires[2]) == ('0.48', '0.75'), (dark_wires, light_wires)
+
                 page.emulate_media(color_scheme='dark')
                 dark_sample = sample_theme()
                 assert dark_sample['bgLum'] < 0.05 and dark_sample['cardLum'] < 0.08, dark_sample
