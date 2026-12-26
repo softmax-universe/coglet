@@ -186,6 +186,7 @@ struct ReplyBubbleView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                    .accessibilityAction(named: "Copy", copy)
             }
             .frame(height: min(textHeight, Self.maxTextHeight))
             .scrollDisabled(textHeight <= Self.maxTextHeight)
