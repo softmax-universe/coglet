@@ -293,8 +293,9 @@ export function chipText(rows, group) {
   return [...words].sort(([a], [b]) => a.localeCompare(b)).map(([word, n]) => `${n} ${word}`).join(', ');
 }
 
+// A row to check needs somebody, so it is never left out, whatever it does.
 const isActive = r => r.own.busy > 0 || r.own.rate > 0 || r.own.waiting > 0 || r.own.tokens > 0
-  || r.group === 'failing' || (r.own.steps === null && r.own.time === null && r.group === 'running');
+  || r.group === 'failing' || r.word === 'check' || (r.own.steps === null && r.own.time === null && r.group === 'running');
 
 /** Whether only some rows are asked for. Then the tree shows every match, folded or not. */
 export const isNarrowed = view => view.query.trim() !== '' || !!view.group || view.activeOnly;
