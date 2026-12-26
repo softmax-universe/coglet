@@ -161,6 +161,72 @@ test('an update that changes a wire of a child of the selected group draws the p
   assert.deepEqual(h.rows(), []);
 });
 
+// Of the section for the wires between the selected nodes: its heading, then each row's lines, or what it says.
+const between = h => {
+  const sec = h.root.querySelector('.selected-wires');
+  if (!sec) return null;
+  const rows = sec.querySelectorAll('.wire-row');
+  return [sec.querySelector('h3').textContent,
+    ...(rows.length ? rows.map(r => r.children.map(c => c.textContent)) : [sec.querySelector('.obs-empty').textContent])];
+};
+const NONE = ['Wires Between Selected (0)', 'No wire between the selected nodes.'];
+
+test('several selected nodes list each wire between them, from and to, and none that leaves them', () => {
+  const h = shown([
+    wire('a', 'b', 'data', 'task'),
+    wire('b', 'a', 'exceptions'),
+    wire('a', 'c', 'data', 'leaves'),
+    wire('c', 'd', 'data', 'outside'),
+  ], 'a', 'b');
+  assert.deepEqual(between(h), ['Wires Between Selected (2)',
+    [`${address('a')} → ${address('b')}`, 'data · task'],
+    [`${address('b')} → ${address('a')}`, 'exceptions'],
+  ]);
+  assert.deepEqual(h.rows(), [[address('c'), 'To peer · data · leaves']]);
+});
+
+test('several selected nodes without a wire between them say that there is none', () => {
+  assert.deepEqual(between(shown([wire('a', 'c'), wire('d', 'b')], 'a', 'b')), NONE);
+});
+
+test('one selected node has no section for wires between nodes', () => {
+  assert.equal(between(shown([wire('a', 'b')], 'a')), null);
+});
+
+test('an update that adds, changes or removes a wire between the selected nodes changes the list', () => {
+  const h = shown([], 'a', 'b');
+  assert.deepEqual(between(h), NONE);
+  for (const [next, ends, kind] of [
+    [wire('a', 'b', 'data', 'one'), ['a', 'b'], 'data · one'],
+    [wire('b', 'a', 'data', 'one'), ['b', 'a'], 'data · one'],
+    [wire('b', 'a', 'policy', 'two'), ['b', 'a'], 'policy · two'],
+  ]) {
+    h.render([next]);
+    assert.deepEqual(between(h), ['Wires Between Selected (1)', [ends.map(address).join(' → '), kind]]);
+  }
+  const row = h.root.querySelector('.wire-row');
+  h.render([wire('b', 'a', 'policy', 'two')]);
+  assert.equal(h.root.querySelector('.wire-row'), row, 'nothing changed, so nothing is drawn again');
+  h.render([]);
+  assert.deepEqual(between(h), NONE);
+});
+
+test('an end inside a selected group counts for it, and a wire inside one selected node is not between two', () => {
+  const edges = [wire('c', 'b', 'data', 'from.inside'), wire('a', 'c', 'data', 'within'), wire('b', 'd')];
+  assert.deepEqual(between(shown(edges, grouped, 'g', 'b')),
+    ['Wires Between Selected (1)', [`${at('c')} → ${at('b')}`, 'data · from.inside']]);
+  // With the child selected too, it is an end of its own.
+  assert.deepEqual(between(shown(edges, grouped, 'g', 'a')),
+    ['Wires Between Selected (1)', [`${at('a')} → ${at('c')}`, 'data · within']]);
+});
+
+test('a label of a wire between selected nodes is shown as text', () => {
+  const label = '<img src=x onerror=alert(1)>';
+  const h = shown([wire('a', 'b', 'data', label)], 'a', 'b');
+  assert.equal(between(h)[1][1], `data · ${label}`);
+  assert.equal(h.root.querySelector('img'), null);
+});
+
 test('a label is shown as text, whatever it looks like', () => {
   const label = '<img src=x onerror=alert(1)>';
   const h = shown([wire('a', 'b', 'data', label)], 'a');
