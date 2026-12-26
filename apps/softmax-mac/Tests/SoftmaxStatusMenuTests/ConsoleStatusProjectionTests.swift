@@ -282,17 +282,26 @@ final class ConsoleStatusProjectionTests: XCTestCase {
     }
 
     func testScreenNodeNeedsBothTheOptInAndThePermission() {
-        let cases: [(Bool, String, String, String)] = [
-            (false, "granted", "idle", "capture off · permission: granted"),
-            (false, "notGranted", "idle", "capture off · permission: notGranted"),
-            (true, "granted", "healthy", "capture on · permission: granted"),
-            (true, "notGranted", "idle", "capture on · permission: notGranted"),
-            (true, "unknown", "idle", "capture on · permission: unknown"),
+        let cases: [(Bool, PermissionStatus, String, String)] = [
+            (false, .granted, "idle", "capture off · permission: Granted"),
+            (false, .notGranted, "idle", "capture off · permission: Not granted"),
+            (false, .notDetermined, "idle", "capture off · permission: Not asked yet"),
+            (false, .denied, "idle", "capture off · permission: Denied"),
+            (false, .restricted, "idle", "capture off · permission: Restricted by macOS"),
+            (false, .unknown, "idle", "capture off · permission: Unknown"),
+            (true, .granted, "healthy", "capture on · permission: Granted"),
+            (true, .notGranted, "idle", "capture on · permission: Not granted"),
+            (true, .notDetermined, "idle", "capture on · permission: Not asked yet"),
+            (true, .denied, "idle", "capture on · permission: Denied"),
+            (true, .restricted, "idle", "capture on · permission: Restricted by macOS"),
+            (true, .unknown, "idle", "capture on · permission: Unknown"),
         ]
+        XCTAssertEqual(Set(cases.map { $0.1 }), Set(PermissionStatus.allCases))
         for (enabled, permission, status, subtitle) in cases {
-            let node = ConsoleSnapshotBuilder.screenNode(captureEnabled: enabled, permission: permission)
+            let node = ConsoleSnapshotBuilder.screenNode(captureEnabled: enabled, permission: permission.rawValue)
             XCTAssertEqual(node.status, status, subtitle)
             XCTAssertEqual(node.subtitle, subtitle)
+            XCTAssertFalse(node.subtitle.contains("notGranted"), subtitle)
         }
     }
 
