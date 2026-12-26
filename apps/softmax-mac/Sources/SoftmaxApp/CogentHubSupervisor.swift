@@ -21,6 +21,9 @@ import SoftmaxCore
 
     init(executable: URL, root: URL) { self.executable = executable; self.root = root }
 
+    /// The running hub's process.
+    var pid: Int32? { child.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
+
     func start(device: String, face: String) {
         guard HubPairing.isHex(device), face.hasPrefix("coglet:"), HubPairing.isHex(String(face.dropFirst(7))) else { return }
         guard !transitioning else { return }

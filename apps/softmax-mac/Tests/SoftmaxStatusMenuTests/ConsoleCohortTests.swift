@@ -328,6 +328,93 @@ final class ConsoleCohortTests: XCTestCase {
         XCTAssertEqual(read([10: 100, 20: 2, 30: 501], started: [20: 10_000], at: 15_000, &tally), [10: 109])
     }
 
+    /// This app (pid 1000) with its hub (10, which has a worker, 11), its runtime (20), the runtime's
+    /// work router (30) and its link to the hub (60); then a program from elsewhere (40) and a helper
+    /// that an earlier run of the app left behind (50). Each used as much as its pid says.
+    private func helpers(_ tally: inout ConsoleCohort.Tally, running pids: [Int32] = [10, 11, 20, 30, 40, 50, 60],
+                         hub: Int32? = 10, connected: Set<Int32> = [],
+                         unreadable: Set<Int32> = []) -> [ConsoleCohort.Program] {
+        let all: [Int32: (Int32, String)] = [
+            10: (1000, "/own/coglet-hub"), 11: (10, "/own/cogletd"), 20: (1000, "/own/cogletd"),
+            30: (1000, "/own/coglet-hub"), 40: (1, "/x/reachy/bin/cogletd"), 50: (1, "/own/cogletd"),
+            60: (1000, "/own/softmax-hub-link"), 70: (1000, "/own/coglet-browser-host"),
+            80: (1000, "/own/coglet-router-receiver"),
+        ]
+        return ConsoleCohort.programs(
+            of: pids.map { .init(pid: $0, parent: all[$0]!.0, path: all[$0]!.1) }, excluding: "/own/",
+            connected: connected, app: 1000, hub: hub, at: 1_000, tally: &tally,
+            use: { unreadable.contains($0) ? nil : ConsoleCohort.Use(at: 1_000, cpuSeconds: Double($0), residentBytes: Double($0) * 10) })
+    }
+
+    private func stats(_ programs: [ConsoleCohort.Program], _ id: String) -> NSDictionary? {
+        var cohort = ConsoleCohort()
+        cohort.programs = programs
+        return nodes(snapshot(cohort))[id]?["stats"] as? NSDictionary
+    }
+
+    private func measured(_ pid: Int, _ seconds: Double) -> NSDictionary {
+        ["pid": pid, "at": 1_000.0, "busySeconds": seconds, "rssBytes": seconds * 10]
+    }
+
+    func testThisAppsHubAndRuntimeShowWhatTheyUse() {
+        var tally = ConsoleCohort.Tally()
+        let programs = helpers(&tally)
+        XCTAssertEqual(stats(programs, "sub.hub"), measured(10, 21), "with its worker")
+        XCTAssertEqual(stats(programs, "softmax.runtime"), measured(20, 50), "with its work router")
+        XCTAssertNil(stats(programs, "sub.macos"))
+        XCTAssertEqual(programs.map(\.pid), [10, 20, 40])
+        let counted: [Double] = programs.compactMap { $0.use?.cpuSeconds }
+        let each: [Double] = [10, 11, 20, 30, 40]
+        XCTAssertEqual(counted.reduce(0, +), each.reduce(0, +), "each once")
+        var cohort = ConsoleCohort()
+        cohort.programs = programs
+        let nodes = nodes(snapshot(cohort))
+        XCTAssertEqual((nodes["local"]?["children"] as? [[String: Any]])?.compactMap { $0["id"] as? String },
+                       ["local.program.40"])
+        XCTAssertEqual(nodes["local.program.40"]?["label"] as? String, "reachy")
+        XCTAssertEqual(nodes["local.program.40"]?["stats"] as? NSDictionary, measured(40, 40))
+    }
+
+    func testAHelperThatIsNotRunningOrCannotBeReadShowsNothing() {
+        var tally = ConsoleCohort.Tally()
+        XCTAssertNil(stats([], "sub.hub"))
+        XCTAssertNil(stats([], "softmax.runtime"))
+        // As with a remote hub: the app runs none, and the work router is no hub of its own.
+        let remote = helpers(&tally, running: [20, 30, 40], hub: nil)
+        XCTAssertNil(stats(remote, "sub.hub"))
+        XCTAssertEqual(stats(remote, "softmax.runtime"), measured(20, 50))
+        let unread = helpers(&tally, unreadable: [10, 20])
+        XCTAssertNil(stats(unread, "sub.hub"), "its worker alone is not its use")
+        XCTAssertNil(stats(unread, "softmax.runtime"))
+        XCTAssertNil(stats(helpers(&tally, running: [30, 40], hub: nil), "softmax.runtime"), "no runtime helper")
+        let connected = helpers(&tally, connected: [20])
+        XCTAssertNil(stats(connected, "softmax.runtime"), "it is on the app coglet's row")
+    }
+
+    func testAStoppedHubThatStillRunsIsNotTheRuntimes() {
+        var tally = ConsoleCohort.Tally()
+        _ = helpers(&tally)
+        let programs = helpers(&tally, hub: nil)
+        XCTAssertNil(stats(programs, "sub.hub"))
+        XCTAssertEqual(stats(programs, "softmax.runtime"), measured(20, 50))
+    }
+
+    /// The installed browser runtime starts another helper in the place of `cogletd`.
+    func testTheRuntimesBrowserHostIsMeasuredToo() {
+        for pid: Int32 in [70, 80] {
+            var tally = ConsoleCohort.Tally()
+            XCTAssertEqual(stats(helpers(&tally, running: [pid], hub: nil), "softmax.runtime"), measured(Int(pid), Double(pid)))
+        }
+    }
+
+    func testARemoteHubShowsNothingOfAProcessHere() {
+        var tally = ConsoleCohort.Tally()
+        var cohort = ConsoleCohort()
+        cohort.programs = helpers(&tally)
+        XCTAssertNil(cohort.measured(["id": "sub.hub"], remoteHub: true)["stats"])
+        XCTAssertNotNil(cohort.measured(["id": "softmax.runtime"], remoteHub: true)["stats"])
+    }
+
     func testDomainsOfOneProgramCountItOnce() {
         var cohort = ConsoleCohort()
         cohort.hub = .init(face: "coglet:f", facePresent: true, attention: "coglet:a",

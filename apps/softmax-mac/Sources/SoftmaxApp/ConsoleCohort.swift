@@ -18,11 +18,14 @@ struct ConsoleCohort: Equatable, Sendable {
         var attention: String
         var domains: [Domain]
     }
+    /// A helper of this app that has a node of its own in the Console, and so no row among the programs.
+    enum Helper: Equatable, Sendable { case hub, runtime }
     struct Program: Equatable, Sendable {
         var pid: Int32
         var path: String
         /// Its own, with that of its workers that have no row. See `Tally` for the processor time.
         var use: Use?
+        var helper: Helper?
     }
     /// A process of this user.
     struct Running: Equatable, Sendable {
@@ -45,6 +48,9 @@ struct ConsoleCohort: Equatable, Sendable {
         var rows: [Key: Double] = [:]
         /// When the last read began, in milliseconds since 1970.
         var at: Double?
+        /// The running processes that were seen as the local hub. One that was stopped can run on for
+        /// a moment, and is not the runtime's then.
+        var hubs: Set<Key> = []
     }
     /// What a program has used of this Mac.
     struct Use: Equatable, Sendable {
@@ -168,33 +174,51 @@ extension ConsoleCohort {
         return name == "cogletd" || name.hasPrefix("cogletd-") || name == "coglet-hub" || name.hasSuffix("-coglet-companion")
     }
 
-    /// The coglet programs to list, and the program behind every app domain (`connected`) whatever
-    /// its name or place. A coglet program that another one started is a worker: it is not listed,
-    /// and what it used counts for the nearest program above it that is listed or connected.
+    /// The coglet programs to list, this app's helpers, and the program behind every app domain
+    /// (`connected`) whatever its name or place. A coglet program that another one started is a
+    /// worker: it is not listed, and what it used counts for the nearest program above it that is
+    /// listed or connected.
     /// So no process counts twice. A program whose own use can't be read has none.
+    ///
+    /// Of this app's own helpers, those that it (`app`) started have a `helper`: the local hub,
+    /// whose pid is `hub`, and the runtime's: its `cogletd`, or the browser host that it starts in
+    /// its place. The `coglet-hub` that the runtime starts to route its work is the app's child too,
+    /// and counts as a worker of the runtime.
     ///
     /// A row begins with the processor time of its processes. From then on each read (`at`, when it
     /// began) adds what each of them used since it was last measured: a worker that ended stays in
     /// the total, and one that joins the row brings none of its earlier time. Memory is a plain sum.
     static func programs(of running: [Running], excluding own: String, connected: Set<Int32>,
+                         app: Int32? = nil, hub: Int32? = nil,
                          at: Double, tally: inout Tally, use: (Int32) -> Use?) -> [Program] {
         let coglets = Dictionary(running.filter { isCogletProgram($0.path) }.map { ($0.pid, $0) },
                                  uniquingKeysWith: { first, _ in first })
+        func key(_ process: Running) -> Tally.Key { .init(pid: process.pid, started: process.started) }
+        func name(_ process: Running) -> String { (process.path as NSString).lastPathComponent }
+        let helpers = running.filter { $0.parent == app && $0.path.hasPrefix(own) && !connected.contains($0.pid) }
+        let localHub = helpers.first { $0.pid == hub && name($0) == "coglet-hub" }
+        var hubs = tally.hubs.intersection(running.map(key))
+        if let localHub { hubs.insert(key(localHub)) }
+        let hosts: Set<String> = ["cogletd", "coglet-browser-host", "coglet-router-receiver"]
+        let ofRuntime = helpers.filter { (hosts.contains(name($0)) || name($0) == "coglet-hub") && !hubs.contains(key($0)) }
+        let runtime = ofRuntime.filter { hosts.contains(name($0)) }.min { ($0.started, $0.pid) < ($1.started, $1.pid) }
+        let runtimeWorkers = Set(ofRuntime.map(\.pid))
         /// The coglet program whose worker this one is. One of this app's takes in no outside one.
         func starter(of process: Running) -> Running? {
+            if let runtime, process.pid != runtime.pid, runtimeWorkers.contains(process.pid) { return runtime }
             guard coglets[process.pid] != nil, let above = coglets[process.parent],
                   !above.path.hasPrefix(own) || process.path.hasPrefix(own) else { return nil }
             return above
         }
         var workers: [Int32: [Running]] = [:]
-        for coglet in coglets.values {
+        for coglet in Array(coglets.values) + ofRuntime.filter({ coglets[$0.pid] == nil }) {
             var top = coglet, passed: Set<Int32> = [coglet.pid]
             // The list is not read at one instant, so a reused pid could close a circle.
             while !connected.contains(top.pid), let above = starter(of: top), passed.insert(above.pid).inserted { top = above }
             if top.pid != coglet.pid { workers[top.pid, default: []].append(coglet) }
         }
         let before = tally
-        var next = Tally(at: at)
+        var next = Tally(at: at, hubs: hubs)
         /// Its use, and how much processor time is new in it.
         func measure(_ process: Running) -> (use: Use, added: Double)? {
             let key = Tally.Key(pid: process.pid, started: process.started)
@@ -210,9 +234,12 @@ extension ConsoleCohort {
             return (now, 0)
         }
         var programs: [Program] = []
-        for process in running where connected.contains(process.pid)
-            || (coglets[process.pid] != nil && !process.path.hasPrefix(own) && starter(of: process) == nil) {
-            let key = Tally.Key(pid: process.pid, started: process.started)
+        for process in running {
+            let helper: Helper? = process.pid == localHub?.pid ? .hub : process.pid == runtime?.pid ? .runtime : nil
+            guard helper != nil || connected.contains(process.pid)
+                    || (coglets[process.pid] != nil && !process.path.hasPrefix(own) && starter(of: process) == nil)
+            else { continue }
+            let rowKey = key(process)
             let mine = measure(process)
             var lifetime = mine?.use.cpuSeconds ?? 0, added = mine?.added ?? 0, memory = mine?.use.residentBytes ?? 0
             for worker in workers[process.pid] ?? [] {
@@ -221,15 +248,15 @@ extension ConsoleCohort {
                 added += more.added
                 memory += more.use.residentBytes
             }
-            var total: Double? = before.rows[key].map { $0 + added }
+            var total: Double? = before.rows[rowKey].map { $0 + added }
             if total == nil, mine != nil { total = lifetime }
-            next.rows[key] = total
+            next.rows[rowKey] = total
             var sum: Use? = mine?.use
             if let total {
                 sum?.cpuSeconds = total
                 sum?.residentBytes = memory
             }
-            programs.append(Program(pid: process.pid, path: process.path, use: sum))
+            programs.append(Program(pid: process.pid, path: process.path, use: sum, helper: helper))
         }
         tally = next
         return programs.sorted { $0.pid < $1.pid }
@@ -303,7 +330,7 @@ extension ConsoleCohort {
         }
         // A program that connected a coglet to the hub is there already, as that coglet.
         let connected = Set(hub?.domains.compactMap(\.pid) ?? [])
-        let apart = programs.filter { !connected.contains($0.pid) }
+        let apart = programs.filter { $0.helper == nil && !connected.contains($0.pid) }
         // Programs of one project have one name. The page makes a row's address of its name
         // without spaces, so that is what has to differ from every other row's here.
         func unspaced(_ label: String) -> String { label.filter { !$0.isWhitespace } }
@@ -325,6 +352,21 @@ extension ConsoleCohort {
             : ("unknown", "Softmax's hub isn't answering")
         return (["id": "local", "segment": "Mac", "label": "On this Mac", "kind": "group",
                  "status": status, "subtitle": subtitle, "children": children], edges)
+    }
+
+    /// The node of the Console with what its helper of this app uses, if that was measured.
+    /// A remote hub (`remoteHub`) is not measured, whatever still runs here.
+    func measured(_ node: [String: Any], remoteHub: Bool) -> [String: Any] {
+        let helper: Helper? = switch node["id"] as? String {
+        case "sub.hub": remoteHub ? nil : .hub
+        case "softmax.runtime": .runtime
+        default: nil
+        }
+        guard let helper, let program = programs.first(where: { $0.helper == helper }), let use = program.use
+        else { return node }
+        var node = node
+        node["stats"] = Self.stats(of: program.pid, use)
+        return node
     }
 
     private static func stats(of pid: Int32, _ use: Use?) -> [String: Any] {
