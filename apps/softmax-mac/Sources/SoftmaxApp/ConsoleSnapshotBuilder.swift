@@ -75,16 +75,18 @@ enum ConsoleSnapshotBuilder {
         // Both reasons are fixed texts of their owners (at most with a startup stage name), so no
         // token, key or path can reach the page. An owner that starts to quote an error must not be shown.
         let hub = hubNode(model.hubConnection?.state, errorMessage: model.hubConnection?.errorMessage)
+        var hubEntry: [String: Any] = [
+            "id": "sub.hub",
+            "segment": "CogletHub",
+            "label": "Coglet Hub",
+            "kind": "substrate",
+            "status": hub.status,
+            "subtitle": hub.subtitle,
+            "description": hub.description,
+        ]
+        if let note = hub.note { hubEntry["note"] = note }
         let substrates: [[String: Any]] = [
-            [
-                "id": "sub.hub",
-                "segment": "CogletHub",
-                "label": "Coglet Hub",
-                "kind": "substrate",
-                "status": hub.status,
-                "subtitle": hub.subtitle,
-                "description": hub.description,
-            ],
+            hubEntry,
             hostNode(permissions: model.permissions, accessibility: model.settingsConsent.accessibility,
                      screenRecording: model.settingsConsent.screenRecording),
         ]
