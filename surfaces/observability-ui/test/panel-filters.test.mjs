@@ -244,22 +244,23 @@ test('events: summary and payload rows render only when present', () => {
   assert.equal(rows[1].querySelector('.ev-payload'), null);
 });
 
-test('events: with several nodes selected each row says its source, with one node none does', () => {
-  const h = setup({ events: [ev('a', 'signal', 1, { source: 'root.one', payload: '{"x":1}' }), ev('c', 'signal', 3, { source: '' })] });
+test('events: with several nodes selected each row says which node has it and who sent it, with one node none does', () => {
+  // As in a live console, the source is the sender: here the same surface delivers to both nodes.
+  const h = setup({ events: [ev('a', 'signal', 1, { source: 'surface:x', payload: '{"x":1}' }), ev('c', 'signal', 3, { source: '' })] });
   const one = h.model.nodes.get('n1');
-  h.model.nodes.set('n2', { ...one, id: 'n2', address: 'root.two', label: 'Two',
-    telemetry: { ...one.telemetry, events: [ev('b', 'signal', 2, { source: 'root.two' })] } });
-  const sources = () => eventRows(h).map(r => [r.querySelector('.ev-type').textContent,
-    r.querySelector('.ev-source')?.textContent ?? null]);
+  h.model.nodes.set('n2', { ...one, id: 'n2', address: 'root.two', label: 'Two', telemetry: { ...one.telemetry,
+    events: [ev('b', 'signal', 2, { source: 'surface:x' }), ev('d', 'signal', 4, { source: 'root.two' })] } });
+  const origins = () => eventRows(h).map(r => [r.querySelector('.ev-type').textContent,
+    r.querySelector('.ev-origin')?.textContent ?? null]);
 
   h.panel.render(h.model, new Set(['n1', 'n2']));
-  assert.deepEqual(sources(), [['a', 'root.one'], ['b', 'root.two'], ['c', null]]);
-  // An event without a source gets no line at all; the payload keeps its own.
-  assert.deepEqual(eventRows(h).map(r => r.querySelectorAll('.ev-payload').map(n => n.textContent)),
-    [['root.one', '{"x":1}'], ['root.two'], []]);
+  assert.deepEqual(origins(), [['a', 'root.one · from surface:x'], ['b', 'root.two · from surface:x'],
+    ['c', 'root.one'], ['d', 'root.two']]);
+  // The payload keeps its own line.
+  assert.equal(eventRows(h)[0].querySelectorAll('.ev-payload')[1].textContent, '{"x":1}');
 
   h.panel.render(h.model, new Set(['n1']));
-  assert.deepEqual(sources(), [['a', null], ['c', null]]);
+  assert.deepEqual(origins(), [['a', null], ['c', null]]);
 });
 
 // ---- Logs -------------------------------------------------------------------

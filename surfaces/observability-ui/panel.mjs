@@ -336,8 +336,9 @@ export function createPanel(rootEl, callbacks, options = {}) {
     }
   }
 
-  /** With `sourced`, for several nodes in one list, each event says which of them it came from. */
-  function renderEvents(telemetry, sourced) {
+  /** For several nodes, whose events are in one list, each says which of them has it, and its source if that is another. */
+  function renderEvents(telemetry, nodes) {
+    const owners = nodes.length > 1 ? new Map(nodes.flatMap(n => n.telemetry.events.map(e => [e, n.address]))) : null;
     if (!telemetry.events.length) { const sec = headed('Events (0)'); sec.append(el('div', { class: 'obs-empty' }, 'No events reported.')); return sec; }
     const pills = el('div', { class: 'obs-pill-group' });
     const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
@@ -356,7 +357,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const kindCls = ['signal', 'policy', 'exception', 'patch', 'lifecycle'].includes(ev.kind) ? ev.kind : 'signal';
       eh.append(el('span', { class: `ev-badge ${kindCls}` }, ev.kind), el('span', { class: 'ev-type' }, ev.type), el('span', { class: 'ev-ts' }, ev.ts));
       row.append(eh);
-      if (sourced && ev.source) row.append(el('div', { class: 'ev-payload ev-source' }, ev.source));
+      const owner = owners?.get(ev);
+      if (owner) row.append(el('div', { class: 'ev-payload ev-origin' }, ev.source && ev.source !== owner ? `${owner} · from ${ev.source}` : owner));
       if (ev.summary) row.append(el('div', { class: 'ev-summary' }, ev.summary));
       if (ev.payload) row.append(el('div', { class: 'ev-payload' }, ev.payload));
       list.append(row);
@@ -691,7 +693,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
     if (state.summary.section) body.append(state.summary.section);
-    body.append(renderEvents(telemetry, selNodes.length > 1), renderLogs(telemetry));
+    body.append(renderEvents(telemetry, selNodes), renderLogs(telemetry));
 
     // Connected peers: the address selects only that peer, + adds it into the multi-select
     const peers = peerWires(model, selectedIds);
