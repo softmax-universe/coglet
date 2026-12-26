@@ -136,7 +136,7 @@ class CiBudgetTests(unittest.TestCase):
         jobs = budgeted_jobs()
         self.assertEqual({name for _, name, _ in jobs}, {
             "rust", "conformance", "swift-codegen", "python", "go", "apple-check",
-            "docs", "softmax-mac-gate",
+            "docs", "softmax-mac-gate", "browser-face",
         })
         for wf_name, job_name, job in jobs:
             with self.subTest(workflow=wf_name, job=job_name):

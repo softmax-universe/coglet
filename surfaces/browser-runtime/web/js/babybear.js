@@ -575,6 +575,8 @@ class Babybear extends HTMLElement {
   }
 
   #show(name) {
+    // A beat returns to the state before it, and after a failure nothing is thought about.
+    if (name === "oops") this.#player.show("idle", seconds());
     this.#player.show(name, seconds());
     this.#draw();
   }

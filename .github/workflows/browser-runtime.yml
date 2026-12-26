@@ -1,0 +1,41 @@
+name: browser-runtime
+# The part of surfaces/browser-runtime's web files that a test covers without Cogora
+# and without a browser: Babybear's face after a failed answer. It is not a required
+# context. The other dev/*.test.mjs need a cogorad or a browser and run locally.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/browser-runtime.yml
+      - apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json
+      - surfaces/browser-runtime/**
+  pull_request:
+    paths:
+      - .github/workflows/browser-runtime.yml
+      - apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json
+      - surfaces/browser-runtime/**
+permissions:
+  contents: read
+concurrency:
+  group: browser-runtime-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  browser-face:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Record checkout end time (left out of the CI budget)
+        run: echo "CI_CHECKOUT_DONE_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test Babybear's face after a failed answer
+        working-directory: surfaces/browser-runtime
+        run: node --test dev/face.test.mjs
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job browser-face --budget 55
