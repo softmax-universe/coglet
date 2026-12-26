@@ -402,7 +402,8 @@ struct BabybearComposerView: View {
                     adapterSynchronous: false, failure: model.appControlFailure) { model.ptt.toggleUICapture() }
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
-                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || Self.isTooLong(draft))
             }
         }
         .padding(14)
