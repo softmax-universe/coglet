@@ -80,7 +80,8 @@ class Node extends EventTarget {
   }
 }
 let Babybear;
-const page = new EventTarget(), browsers = [];
+const browsers = [];
+let page = new EventTarget();
 const observers = [];
 Object.assign(globalThis, {
   HTMLElement: Node,
@@ -88,8 +89,8 @@ Object.assign(globalThis, {
   matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
   MutationObserver: class { constructor(tell) { this.tell = tell; } observe(node) { observers.push({ node, tell: this.tell }); } },
   ResizeObserver: class { observe() {} },
-  addEventListener: page.addEventListener.bind(page),
-  dispatchEvent: page.dispatchEvent.bind(page),
+  addEventListener: (...all) => page.addEventListener(...all),
+  dispatchEvent: (event) => page.dispatchEvent(event),
   // The browser's own, which must not be used.
   speechSynthesis: { speak() { browsers.push("speak"); }, cancel() {} },
   SpeechSynthesisUtterance: class {},
@@ -106,6 +107,7 @@ async function bear({ running = true, cogora = {}, onDevice = false } = {}) {
   timers = [];
   globalThis.cogora = { speaks: true, hears: true, ...cogora };
   browsers.length = 0;
+  page = new EventTarget(); // Earlier bears are gone.
   const element = new Babybear();
   element.setAttribute("always", "");
   element.setAttribute("early", ""); // It shows before its coglet runs.
