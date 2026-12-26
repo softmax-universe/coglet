@@ -323,7 +323,7 @@ await check("a voice that fails is left alone until Cogora says again that it sp
 });
 await check("when Cogora's voice fails or is missing, the answer is text and the browser says nothing", async () => {
   // A refused key comes last: after it Cogora says that it has no voice.
-  for (const how of [{ status: 500 }, { breaks: true }, { status: 401 }]) {
+  for (const how of [{ status: 500 }, { breaks: true, slow: 150 }, { status: 401 }]) {
     const page = await open();
     Object.assign(voice, { status: 200, breaks: false }, how);
     answers = async (say) => { say("One. "); await wait(200); say("Two."); };
