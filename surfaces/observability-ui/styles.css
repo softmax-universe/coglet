@@ -580,6 +580,7 @@ pre.io-struct {
 .obs-root button.peer-open { flex: 1 1 auto; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--mint); }
 /* A connected peer's wires stand on their own lines, below its address and `+`. */
 .connected-peers .peer-row { flex-wrap: wrap; }
+.wire-row { overflow-wrap: anywhere; }
 .obs-root .connected-peers button.peer-open { flex-basis: 0; }
 .peer-wires { flex: 0 0 100%; min-width: 0; font: 10px var(--mono); color: var(--ink-soft); overflow-wrap: anywhere; }
 .ev-badge { font: 9.5px var(--mono); padding: 1px 5px; border-radius: 3px; text-transform: uppercase; }
