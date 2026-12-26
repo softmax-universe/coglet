@@ -133,8 +133,9 @@ export function createCanvas(rootEl, instId, callbacks) {
       const parent = model.nodes.get(n.parentId), parentStart = scenePositions.get(n.parentId);
       const px = parent ? parent.x - parentStart.x : 0, py = parent ? parent.y - parentStart.y : 0;
       g.setAttribute('transform', `translate(${(n.x - px).toFixed(1)} ${(n.y - py).toFixed(1)})`);
-      const mini = refs.minimapNodes.get(nid);
-      if (mini) { mini.setAttribute('x', n.x); mini.setAttribute('y', n.y); }
+      for (const mini of [refs.minimapNodes.get(nid), refs.minimapMarks.get(nid)]) {
+        if (mini) { mini.setAttribute('x', n.x); mini.setAttribute('y', n.y); }
+      }
     }
     routing().refresh(moved);
     const nextPorts = createPortPlan(model), changed = new Set(), movedNodes = [...moved].map(id => model.nodes.get(id));
@@ -174,6 +175,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   const refs = {
     nodeGroups: new Map(),
     minimapNodes: new Map(),
+    minimapMarks: new Map(), // selected node id -> its mark on the small map
     wireItems: [],
     lod0Summaries: [],
     lod0Headers: [], // summary lines that show in the header once the insides do, see swapHeaders
@@ -388,10 +390,35 @@ export function createCanvas(rootEl, instId, callbacks) {
     return visible;
   }
 
+  /** Marks each selected card on the small map, at any depth. The border is in screen pixels, so a small card on a large
+   * map stays visible. The view rectangle stays on top, and an unchanged selection keeps its elements. */
+  function markSelected() {
+    if (!minimapRect) return;
+    const marks = new Map();
+    let added = false;
+    for (const id of selectedIds) {
+      const n = model.nodes.get(id); // a paused table can select a card the map does not have yet
+      if (!n) continue;
+      let mark = refs.minimapMarks.get(id);
+      if (!mark) {
+        added = true;
+        mark = sEl('rect', {
+          class: 'obs-minimap-mark', rx: 14, fill: 'var(--cyan)', 'fill-opacity': 0.35, stroke: 'var(--cyan)',
+          'stroke-width': 5, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none',
+        });
+      }
+      for (const [name, value] of [['x', n.x], ['y', n.y], ['width', n.w], ['height', n.h]]) mark.setAttribute(name, value);
+      marks.set(id, mark);
+    }
+    const changed = added || marks.size !== refs.minimapMarks.size;
+    refs.minimapMarks = marks;
+    if (changed) minimapSvg.replaceChildren(...refs.minimapNodes.values(), ...marks.values(), minimapRect);
+  }
+
   function syncSelection() {
     const visible = shown ? applyFlowFilter()
       : !model ? 0 : model.edges.filter(e => edgeMatchesSelection(model, e, selectedIds)).length;
-    if (shown) updateBreadcrumbs(true);
+    if (shown) { updateBreadcrumbs(true); markSelected(); }
     callbacks.onSelectionChange(selectedIds, visible);
   }
 
@@ -732,6 +759,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     minimapSvg.setAttribute('viewBox', `0 0 ${model.worldW} ${model.worldH}`);
     minimapSvg.replaceChildren();
     refs.minimapNodes.clear();
+    refs.minimapMarks.clear();
     for (const n of model.nodes.values()) {
       if (n.depth > 1) continue;
       // A failure's border is in screen pixels, so it stays visible however large the tree.
@@ -879,6 +907,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       selPill.hidden = true;
       refs.nodeGroups.clear();
       refs.wireItems = [];
+      refs.minimapMarks.clear();
       minimapRect = null;
     },
     destroy() {
