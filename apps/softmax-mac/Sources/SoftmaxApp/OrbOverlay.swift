@@ -359,8 +359,14 @@ struct BabybearComposerView: View {
     @State private var draftFocused = false
     @Environment(\.softmaxTextScale) private var scale
 
+    /// The router takes at most 4096 UTF-8 bytes, counted on the trimmed text that `submitText` sends.
+    static func isTooLong(_ draft: String) -> Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > 4096
+    }
+
     private func sendDraft() {
         let submitted = draft
+        guard !Self.isTooLong(submitted) else { return }
         Task { @MainActor in
             if await model.submitText(submitted), draft == submitted { draft = "" }
         }
@@ -368,7 +374,12 @@ struct BabybearComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error = model.textSendError { Text(error).modifier(SoftmaxErrorText()) }
+            if Self.isTooLong(draft) {
+                Text("Message is too long to send. Shorten it and try again.")
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+            } else if let error = model.textSendError {
+                Text(error).modifier(SoftmaxErrorText())
+            }
             ConversationDraftEditor(text: $draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss)
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
@@ -391,7 +402,8 @@ struct BabybearComposerView: View {
                     adapterSynchronous: false, failure: model.appControlFailure) { model.ptt.toggleUICapture() }
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
-                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || Self.isTooLong(draft))
             }
         }
         .padding(14)
