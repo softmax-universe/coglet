@@ -517,7 +517,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     refs.lod0Summaries = []; refs.lod1Interiors = []; refs.lod1Compact = [];
     refs.lod0Headers = []; refs.lod1Headers = [];
     refs.lod2Interiors = []; refs.loadBars = []; refs.lod1Bounds = []; refs.lod2Bounds = [];
-    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = ''; crumbsKey = '';
+    lastT1 = -1; lastT2 = -1; lastFlowTier = -1; lastBreadcrumbId = '';
 
     const nodesLayer = sEl('g');
     const wiresLayer = sEl('g');
