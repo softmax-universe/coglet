@@ -1,0 +1,30 @@
+name: console-browser
+# The observability UI's Playwright scripts. Too slow for a pull request: runs on
+# main after each merge; dispatch it on a branch to check before merging.
+on:
+  push:
+    branches: [main]
+    paths: ['surfaces/observability-ui/**', '.github/workflows/console-browser.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: console-browser-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  console-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Playwright and Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install playwright==1.58.0
+          "$RUNNER_TEMP/venv/bin/playwright" install --with-deps chromium
+      - name: Run the three browser scripts
+        working-directory: surfaces/observability-ui/test
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" test_browser.py
+          "$RUNNER_TEMP/venv/bin/python" test_host_hooks.py
+          "$RUNNER_TEMP/venv/bin/python" test_live_gate.py
