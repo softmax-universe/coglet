@@ -725,6 +725,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const matches = [...state.lastModel.nodes.values()].filter(n => !q
         || `${n.address} ${n.label} ${n.role ?? ''} ${n.description} ${n.status} ${n.note ?? ''} ${n.subtitle ?? ''} ${n.stats?.pid ?? ''} ${n.stats?.owner ?? ''}`
           .toLowerCase().includes(q));
+      // The name typed goes first, or the limit of 20 can hide it behind nodes that only mention it.
+      const rank = n => {
+        const name = n.label.toLowerCase();
+        return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) || n.address.toLowerCase().includes(q) ? 2 : 3;
+      };
+      if (q) matches.sort((a, b) => rank(a) - rank(b)); // a stable sort: tree order within each group
       for (const [i, n] of matches.slice(0, 20).entries()) {
         const btn = el('button', { type: 'button', class: 'obs-search-item', role: 'option', id: `${rootEl.id}-search-${i}` });
         btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
