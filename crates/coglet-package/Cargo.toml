@@ -1,0 +1,19 @@
+[package]
+name = "coglet-package"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Keep this free of runtimes and engines: hosts build it to package their guests.
+[dependencies]
+coglet-engine = { path = "../coglet-engine" }
+coglet-extension-catalog = { path = "../coglet-extension-catalog" }
+coglet-types = { path = "../coglet-types" }
+anyhow = "1"
+libc = "0.2"
+serde_json = "1"
+tempfile = "3"
+wasmparser = "=0.245.1"
+
+[dev-dependencies]
+wat = "1.245.1"
