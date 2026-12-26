@@ -240,7 +240,7 @@ export function rowsOf(model, rates) {
     const [word, group] = stateOf(n.status);
     const own = valuesOf(n, rates);
     const row = {
-      id, depth, kids, prefix, name: n.label, word, group, own, sum: own, below: 0,
+      id, depth, kids, prefix, address: n.address, name: n.label, word, group, own, sum: own, below: 0,
       parent: n.parentId, branch: { word, group },
       // It only holds others, so it is no process itself.
       container: kids.length > 0 && !n.stats && n.cogletType !== 'coglet' && ['cogent', 'group', 'location'].includes(n.kind),
@@ -346,7 +346,7 @@ export function shownRows(rows, view) {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
     if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+    const text = `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
     return words.every(w => text.includes(w));
   };
   const narrowed = isNarrowed(view);

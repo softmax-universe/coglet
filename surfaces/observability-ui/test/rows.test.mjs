@@ -19,6 +19,18 @@ function polled(...polls) {
 }
 const ids = (rows, v) => shownRows(rows, v).map(r => r.id);
 
+test('the filter finds a row by its dotted address and by part of one, in the tree and the list', () => {
+  const { rows } = polled([folder('mac', [coglet('hub', undefined, { label: 'Coglet Hub', segment: 'CogletHub' }), coglet('other')],
+    { label: 'On this Mac', segment: 'Mac' })]);
+  const found = (query, tree) => ids(rows, view({ query, tree, sort: 'name', down: false }));
+  for (const query of ['root.Mac.CogletHub', 'mac.cogleth', 'CogletHub']) {
+    assert.deepEqual(found(query, false), ['hub'], query);
+    assert.deepEqual(found(query, true), ['root', 'mac', 'hub'], query);
+  }
+  const [hub] = shownRows(rows, view({ query: 'root.Mac.CogletHub' }));
+  assert.deepEqual([hub.name, hub.prefix], ['Coglet Hub', 'On this Mac/'], 'the row shows its labels');
+});
+
 test('rates come from the growth of the counters over the last minute', () => {
   const at = (s, steps, busySeconds) => [coglet('a', { at: s * 1000, steps, failed: 0, busySeconds, sent: 0 })];
   const { rows } = polled(at(0, 0, 0), at(30, 100, 1), at(60, 110, 4), at(90, 130, 7));
