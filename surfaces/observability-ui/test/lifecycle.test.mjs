@@ -236,6 +236,26 @@ test('invalid snapshot shows an alert banner and the next valid snapshot recover
   }
 });
 
+// The bar cuts the help with an ellipsis in a narrow window, so the title must carry the whole of it.
+test('the full keyboard and mouse help of the current view can be reached after each switch', () => {
+  const env = mount();
+  try {
+    const { rootEl } = env;
+    const help = rootEl.querySelector('.obs-statusbar').children[0];
+    const toggle = rootEl.querySelector('.obs-view-toggle');
+    const views = { map: /^Scroll .* multi-select$/, table: /^↑ ↓: move .* r: reverse$/ };
+    for (const [i, view] of ['map', 'table', 'map', 'table'].entries()) {
+      if (i > 0) toggle.click();
+      assert.equal(rootEl.classList.contains('table-view'), view === 'table');
+      assert.match(help.title, views[view]);
+      assert.equal(help.title, help.textContent);
+    }
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
 test('a scope change resets panel state; the same scope preserves it', () => {
   const env = mount();
   try {
