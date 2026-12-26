@@ -306,7 +306,7 @@ enum ConsoleSnapshotBuilder {
                 "label": "Face & Voice",
                 "kind": "coglet",
                 "status": faceStatus(model.talkState),
-                "subtitle": "\(model.activeVoiceRoute.rawValue) · \(model.talkState.rawValue)",
+                "subtitle": "\(model.voiceRouteLabel) · \(model.talkState.rawValue)",
                 "description": "Voice capture, playback, and Babybear expression surface.",
             ],
             [
