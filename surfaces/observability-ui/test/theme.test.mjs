@@ -97,8 +97,8 @@ test('canvas.mjs, panel.mjs, and styles.css define and consume dark/light theme 
     'component rules in styles.css must use semantic CSS custom properties only',
   );
 
-  // Extract default dark block and explicit light block.
-  const darkMatch = css.match(/\.obs-root\s*\{([\s\S]*?)\n\}/);
+  // Extract the dark block (also the default) and the explicit light block.
+  const darkMatch = css.match(/\.obs-root\[data-theme="dark"\],\s*\[data-theme="dark"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/);
   const lightMatch = css.match(/\.obs-root\[data-theme="light"\],\s*\[data-theme="light"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/);
   assert.ok(darkMatch && lightMatch, 'expected dark and light token blocks');
   const darkTokens = parseBlockTokens(darkMatch[1]);
