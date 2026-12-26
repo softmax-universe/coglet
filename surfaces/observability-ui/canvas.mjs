@@ -440,7 +440,7 @@ export function createCanvas(rootEl, instId, callbacks) {
     if (folded) {
       showsWhole = false;
       // The zoom that select() goes to, but never one that leaves the card undrawn.
-      fitBox(n.x, n.y, n.w, n.h, 48, false, true, compact ? 2.25 : 1.5);
+      fitBox(n.x, n.y, n.w, n.h, 48, false, panelWidth(), compact ? 2.25 : 1.5);
       const z = compact ? 2.25 : 0.62;
       if (cam.z < z) { cam = { x: 12 - n.x * z, y: 48 - n.y * z, z }; applyCamera(); }
       return;
