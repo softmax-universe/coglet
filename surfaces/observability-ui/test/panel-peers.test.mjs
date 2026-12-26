@@ -227,6 +227,47 @@ test('a label of a wire between selected nodes is shown as text', () => {
   assert.equal(h.root.querySelector('img'), null);
 });
 
+// Of each entry in the list of selected nodes: its lines.
+const picked = h => h.root.querySelectorAll('.multi-what').map(e => e.children.map(c => c.textContent));
+const withNodes = children => () => normalizeSnapshot({ scope: 's', edges: [], root: { id: 'r', label: 'r', children } });
+const built = children => withNodes(children)().nodes;
+
+test('several selected nodes each show their state and reason, and no text for one without any', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const children = [
+    { id: 'a', label: 'a', status: 'faulted', note: 'disk quota exceeded', subtitle: 'stopped' },
+    { id: 'b', label: 'b', status: 'paused', subtitle: evil },
+    { id: 'c', label: 'c', status: 'healthy' },
+    { id: 'd', label: 'd', note: '', subtitle: '' },
+  ];
+  const h = shown([], withNodes(children), 'a', 'b', 'c', 'd');
+  const at = id => built(children).get(id).address;
+  assert.deepEqual(picked(h), [
+    [at('a'), 'Status: faulted', 'disk quota exceeded'],
+    [at('b'), 'Status: paused', evil],
+    [at('c'), 'Status: healthy'],
+    [at('d'), 'Status: unknown'],
+  ]);
+  assert.equal(h.root.querySelector('img'), null);
+});
+
+test('an update that changes the state, note or subtitle of a selected node changes its entry', () => {
+  const a = { id: 'a', label: 'a', status: 'healthy' };
+  const children = [a, { id: 'b', label: 'b', status: 'healthy' }];
+  const h = shown([], withNodes(children), 'a', 'b');
+  for (const [change, expected] of [
+    [{ status: 'error' }, ['Status: error']],
+    [{ note: 'exit 1' }, ['Status: error', 'exit 1']],
+    [{ note: 'exit 2' }, ['Status: error', 'exit 2']],
+    [{ note: null, subtitle: 'restarting' }, ['Status: error', 'restarting']],
+    [{ subtitle: '' }, ['Status: error']],
+  ]) {
+    Object.assign(a, change);
+    h.render([]);
+    assert.deepEqual(picked(h)[0].slice(1), expected);
+  }
+});
+
 test('a label is shown as text, whatever it looks like', () => {
   const label = '<img src=x onerror=alert(1)>';
   const h = shown([wire('a', 'b', 'data', label)], 'a');

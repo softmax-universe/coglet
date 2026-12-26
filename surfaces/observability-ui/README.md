@@ -95,6 +95,10 @@ The panel of one selected node shows its `subtitle`, what it says it is doing no
 description or the role says the same. An `update()` that changes it keeps the event draft, the memory query and the
 log filter.
 
+A selection of several nodes names each one by its address with its state and, if it has one, its `note` (a fault's
+reason) or else its `subtitle`. An `update()` that changes these brings the list up to date and keeps the keyboard
+focus on a remove button.
+
 A selection of several nodes lists each wire between them under **Wires Between Selected**: from, to, stream and label,
 if there is one, or says that there is none. Which wires these are is decided as on the map: each end is a selected node
 or lies inside one, and the two ends belong to different ones (to the deepest selected node around each). The map's
