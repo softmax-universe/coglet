@@ -724,3 +724,17 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         }
     }
 }
+
+/// The Console's window: Cmd+M minimizes it. The window takes the key itself, ahead of the page,
+/// so it needs no menu item.
+private final class ConsoleWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+              event.charactersIgnoringModifiers == "m" else {
+            return super.performKeyEquivalent(with: event)
+        }
+        performMiniaturize(nil)
+        return true
+    }
+}
