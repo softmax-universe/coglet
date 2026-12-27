@@ -4,8 +4,10 @@
 mod run {
     use coglet_mcp_surface::{McpBackend, config::Config, surface_config};
     use coglet_surface_rust::{Surface, transport::SocketConnection};
+    use std::io::Write;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     const USAGE: &str = "coglet-mcp-surface --config FILE --socket PATH --runtime-uid UID \
         --surface ID --coglet ID --state DIR [--kill-file PATH] [--grant-seconds N] \
@@ -62,7 +64,20 @@ mod run {
             }
             let socket = PathBuf::from(value("--socket")?);
             SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
+                let grant = Duration::from_secs(seconds);
+                let (mut started, mut ended) = (None, false);
                 link.serve(|| {
+                    // The first call comes after `serve` has started the
+                    // surface clock, so this is never before the grant ends.
+                    if !ended && started.get_or_insert_with(Instant::now).elapsed() >= grant {
+                        ended = true;
+                        // A closed stderr must not end the adapter.
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "coglet-mcp-surface: the grant has ended (--grant-seconds {seconds}): \
+                             every MCP call is now refused; restart the adapter for a new grant"
+                        );
+                    }
                     if kill_file
                         .as_ref()
                         .is_some_and(|p| p.try_exists().unwrap_or(true))
