@@ -48,9 +48,16 @@ function inspect(node) {
   const owner=data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id));
   const captured=liveMode?liveLogs.get(node.id):null;
   const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
-  for(const [label,value] of sections)fields.append(el('h3',{},label),el('pre',{},typeof value==='string'?value:JSON.stringify(value,null,2)));
-  if(liveMode && tailEnabled && node.kind==='coglet'){
-    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');
+  const blocks=sections.map(([label,value])=>[label,typeof value==='string'?value:JSON.stringify(value,null,2)]);
+  const tailLabel=liveMode && tailEnabled && node.kind==='coglet'?(captured?'Read next log tail':'Read log tail'):null;
+  // Live polls inspect again every second. Keep the elements, and any text selected
+  // in them, while they already show this; clear() and update() may have emptied them.
+  const fields=$('#details'),next=JSON.stringify([blocks,tailLabel,tailLabel && tailBusy]);
+  if(next===drawn && fields.children.length)return;
+  drawn=next;fields.replaceChildren();
+  for(const [label,text] of blocks)fields.append(el('h3',{},label),el('pre',{},text));
+  if(tailLabel){
+    const button=el('button',{id:'read-tail',type:'button'},tailLabel);
     // A disabled button cannot hold focus; readTail already ignores clicks while busy.
     button.disabled=tailBusy && !tailFocused;button.setAttribute('aria-disabled',String(tailBusy));
     button.onclick=()=>readTail(node);fields.prepend(button);
