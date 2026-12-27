@@ -238,12 +238,6 @@ impl Config {
                     let guard = self.guard(protected);
                     let program = executable(command).map_err(fail)?;
                     guard.check(&program, false).map_err(fail)?;
-                    for path in allow_read.iter().chain(allow_write).chain([command]) {
-                        if self.swappable(path).map_err(fail)? {
-                            let why = "lies inside a writable directory";
-                            return Err(fail(format!("{}: {why}", path.display())));
-                        }
-                    }
                     let read = allow_read.iter().chain(cwd).map(|p| (p, false));
                     for (path, write) in read.chain(allow_write.iter().map(|p| (p, true))) {
                         if !path.is_absolute() {
@@ -259,6 +253,13 @@ impl Config {
                         }
                     }
                 }
+                    let listed = allow_read.iter().chain(allow_write).chain([command]);
+                    for path in listed.chain(guard.0.iter().map(|(path, _)| path)) {
+                        if self.swappable(path).map_err(fail)? {
+                            let why = "lies inside a writable directory";
+                            return Err(fail(format!("{}: {why}", path.display())));
+                        }
+                    }
             }
         }
         Ok(())

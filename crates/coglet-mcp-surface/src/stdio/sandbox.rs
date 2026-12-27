@@ -152,13 +152,12 @@ impl Ruleset {
     }
 }
 
-pub struct Rules<'a> {
-    pub program: &'a Path,
-    pub read: &'a [PathBuf],
-    pub write: &'a [PathBuf],
-}
-
-fn ruleset(rules: &Rules, guard: &Guard) -> Result<Ruleset, String> {
+fn ruleset(
+    program: &Path,
+    read: &[PathBuf],
+    write: &[PathBuf],
+    guard: &Guard,
+) -> Result<Ruleset, String> {
     let ruleset = Ruleset::new()?;
     let allow = |path: &Path, write: bool, file: u64, dir: u64| {
         let path = path
@@ -167,11 +166,11 @@ fn ruleset(rules: &Rules, guard: &Guard) -> Result<Ruleset, String> {
         guard.check(&path, write)?;
         ruleset.allow(&path, file, dir)
     };
-    let program = EXECUTE | READ_FILE;
-    allow(rules.program, false, program, program)?;
+    let run = EXECUTE | READ_FILE;
+    allow(program, false, run, run)?;
     for dir in SYSTEM_DIRS.map(Path::new) {
         if dir.exists() {
-            allow(dir, false, program, program | READ_DIR)?;
+            allow(dir, false, run, run | READ_DIR)?;
         }
     }
     for (file, rights) in SYSTEM_FILES {
@@ -180,10 +179,10 @@ fn ruleset(rules: &Rules, guard: &Guard) -> Result<Ruleset, String> {
             allow(Path::new(file), false, rights, rights)?;
         }
     }
-    for path in rules.read {
-        allow(path, false, READ_FILE, program | READ_DIR)?;
+    for path in read {
+        allow(path, false, READ_FILE, run | READ_DIR)?;
     }
-    for path in rules.write {
+    for path in write {
         allow(path, true, RW_FILE, RW_DIR)?;
     }
     Ok(ruleset)
@@ -344,13 +343,15 @@ fn enter(ruleset: i32) -> io::Result<()> {
     }
 }
 
-/// Spawn `command` confined to `rules`.
+/// Spawn `command`, confined to `program`, `read` and `write`.
 pub fn spawn(
     mut command: Command,
-    rules: &Rules,
+    program: &Path,
+    read: &[PathBuf],
+    write: &[PathBuf],
     guard: &Guard,
 ) -> Result<std::process::Child, String> {
-    let ruleset = ruleset(rules, guard)?;
+    let ruleset = ruleset(program, read, write, guard)?;
     let fd = ruleset.0.as_raw_fd();
     // SAFETY: `enter` is async-signal-safe.
     unsafe { command.pre_exec(move || enter(fd)) };

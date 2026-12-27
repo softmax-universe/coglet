@@ -177,34 +177,19 @@ impl Worker {
                 target_os = "linux",
                 any(target_arch = "x86_64", target_arch = "aarch64")
             ))]
-            Transport::LocalStdio {
-                command,
-                args,
-                cwd,
-                allow_read,
-                allow_write,
-                env,
-            } => {
-                let launch = crate::stdio::Launch {
-                    command,
-                    args,
-                    cwd: cwd.as_deref(),
-                    allow_read,
-                    allow_write,
-                    env,
-                };
+            local => {
                 // Nothing is launched while the off-switch is on.
                 if self.shared.killed() {
                     return Err(Error::Stopped);
                 }
-                let server = crate::stdio::Server::spawn(&launch, &self.shared.guard)?;
+                let server = crate::stdio::Server::spawn(local, &self.shared.guard)?;
                 Ok(Box::new(server))
             }
             #[cfg(not(all(
                 target_os = "linux",
                 any(target_arch = "x86_64", target_arch = "aarch64")
             )))]
-            Transport::LocalStdio { .. } => Err(Error::Broken("local_stdio needs Linux".into())),
+            _ => Err(Error::Broken("local_stdio needs Linux".into())),
         }
     }
 
