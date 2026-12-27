@@ -377,21 +377,32 @@ committed before acknowledgements. Exact retries recover historical receipts
 before current admission checks and never repeat an effect. Conflicting reuse
 is rejected. Event sequence, grant epoch, snapshots, kill latch and the last
 surface clock survive restart. Uncertain pending work is stopped and recorded
-failed/unavailable during recovery. Receipts are conservatively retained
-**indefinitely** (satisfying the minimum 24-hour window); production operators
-must budget storage. There is no unsafe automatic ledger eviction.
+failed/unavailable during recovery.
+
+A finished or rejected receipt is kept for at least 24 hours past the later of
+its end time and deadline, then removed before the next action is looked up.
+(Earlier versions kept every receipt.) Unfinished actions are never removed.
+Callers must not retry an ID after that window; an identical envelope sent
+again is past its deadline and is rejected, never executed. The window is
+measured on the surface clock, which may not run backwards: with the default
+clock, time while the host was down is not counted. An injected clock that jumps
+ahead of real time removes receipts early. Records from a ledger without end
+times age from the first `open` that loads them. End times are in a separate
+`retention` table, so an earlier version can still open the ledger; it keeps
+every receipt while it runs.
 
 Retained receipts are bounded: `Surface(..., max_receipts=4096)` (positive
 integer; default matches the Go SDK) caps the durable action rows, counting
-accepted and rejected receipts alike. Exact-ID retries and conflicting-reuse
-checks run first and still answer from retained history at capacity. A *new*
-action ID at capacity raises `ProtocolError('resource_exhausted: receipt
-retention')` before any row insert, acknowledgement or effect, so `receive()`
-aborts the connection (native stop, pending work cancelled) rather than emit an
-unretained receipt that could later execute. Nothing is evicted or pruned; an
-existing ledger already at or above the bound keeps all rows, serves retries,
-and refuses new IDs. Provision a new identity and fresh ledger (after
-reconciling effects) to raise capacity, never reset history in place.
+accepted and rejected receipts alike, so it bounds what one window holds.
+Exact-ID retries and conflicting-reuse checks run first and still answer from
+retained history at capacity. A *new* action ID at capacity raises
+`ProtocolError('resource_exhausted: receipt retention')` before any row
+insert, acknowledgement or effect, so `receive()` aborts the connection
+(native stop, pending work cancelled) rather than emit an unretained receipt
+that could later execute. Nothing inside its window is evicted to make room: a
+ledger at or above the bound serves retries and refuses new IDs until enough
+receipts age out. Raise `max_receipts` for a higher rate; never reset history
+in place.
 
 The default clock is monotonic microseconds. If the saved surface clock is ahead
 of it at open, as after a host reboot, it carries on from the saved value plus
