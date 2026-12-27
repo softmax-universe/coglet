@@ -201,6 +201,8 @@ final class ShellModel: ObservableObject {
                 }
             }
             hubConnection = connection
+            hubReconnectTriggers = HubReconnectTriggers(connection: connection)
+            hubReconnectTriggers?.watchNetwork()
         }
         hubConnection?.start()
         startLocalHubIfReady()
