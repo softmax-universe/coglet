@@ -71,6 +71,7 @@ struct Submitted {
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     let manifest = manifest(ctx)?;
+    let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         let shown = match event.kind.as_str() {
@@ -147,9 +148,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
             }
-            "runtime.inbox" => {
-                let outcome = inbox(ctx, payload["index"].as_u64())?;
+            // The first one finds all that is new.
+            "runtime.inbox" if !inbox_read => {
+                inbox_read = true;
                 let mut talk: Talk = read(ctx)?;
+                let wanted: Vec<_> = talk.open.iter().map(|open| open.id.clone()).collect();
+                let outcome = inbox::news(ctx, &wanted)?.pop().unwrap_or_default();
                 // That a cogent got the question is not its answer.
                 let Some(open) = talk.open.take_if(|open| {
                     outcome["id"] == *open.id
