@@ -26,11 +26,9 @@ struct SpeechVoiceCandidate {
 
 enum SpeechVoiceChoice {
     /// 0 for an ordinary voice, 1 for Eloquence, 2 for a robotic or novelty one.
-    /// Alex is a natural voice that has the old synthesizer's prefix.
-    private static func kind(_ identifier: String) -> Int {
+    private static func tier(_ identifier: String) -> Int {
         if identifier.hasPrefix("com.apple.eloquence.") { return 1 }
-        if identifier.hasPrefix("com.apple.speech.synthesis.voice."),
-           identifier != "com.apple.speech.synthesis.voice.Alex" { return 2 }
+        if identifier.hasPrefix("com.apple.speech.synthesis.voice.") { return 2 }
         return 0
     }
 
