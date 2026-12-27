@@ -155,12 +155,9 @@ impl Config {
             (&protected.kill_file, true),
             (&protected.socket_path, true),
         ];
-        // Replacing the adapter would end the sandbox at its next start.
-        let program = std::env::current_exe().ok().map(|p| (p, false));
         let mut paths: Vec<_> = own
             .into_iter()
             .filter_map(|(path, parent)| Some((path.clone()?, parent)))
-            .chain(program)
             .collect();
         for s in &self.servers {
             let secrets = s.accounts.iter().filter_map(|a| a.bearer_file.as_ref());
@@ -169,12 +166,33 @@ impl Config {
         Guard(paths)
     }
 
-    /// Every local server's command that resolves.
+    /// What any local server may write, and whether `path`, listed by one of
+    /// them, lies inside it: that server could then swap a symlink into `path`.
+    fn swappable(&self, path: &Path) -> Result<bool, String> {
+        let listed = [std::path::absolute(path), Ok(normalize(path)?)];
+        for s in &self.servers {
+            let Transport::LocalStdio { allow_write, .. } = &s.transport else {
+                continue;
+            };
+            for writable in allow_write {
+                let writable = normalize(writable)?;
+                let inside = |p: &PathBuf| p != &writable && p.starts_with(&writable);
+                if listed.iter().flatten().any(inside) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The adapter and every local server's command. Rewriting one would give
+    /// the writer its rights.
     fn programs(&self) -> impl Iterator<Item = PathBuf> {
-        self.servers.iter().filter_map(|s| match &s.transport {
+        let commands = self.servers.iter().filter_map(|s| match &s.transport {
             Transport::LocalStdio { command, .. } => command.canonicalize().ok(),
             Transport::RemoteHttp { .. } => None,
-        })
+        });
+        commands.chain(std::env::current_exe())
     }
 
     pub fn validate_with(&self, protected: &ProtectedPaths) -> Result<(), String> {
@@ -220,6 +238,12 @@ impl Config {
                     let guard = self.guard(protected);
                     let program = executable(command).map_err(fail)?;
                     guard.check(&program, false).map_err(fail)?;
+                    for path in allow_read.iter().chain(allow_write).chain([command]) {
+                        if self.swappable(path).map_err(fail)? {
+                            let why = "lies inside a writable directory";
+                            return Err(fail(format!("{}: {why}", path.display())));
+                        }
+                    }
                     let read = allow_read.iter().chain(cwd).map(|p| (p, false));
                     for (path, write) in read.chain(allow_write.iter().map(|p| (p, true))) {
                         if !path.is_absolute() {
@@ -227,11 +251,9 @@ impl Config {
                         }
                         let path = normalize(path).map_err(fail)?;
                         guard.check(&path, write).map_err(fail)?;
-                        // Rewriting another server's program would take over
-                        // its rights.
                         if write && self.programs().any(|p| p.starts_with(&path)) {
                             return Err(fail(format!(
-                                "{}: a server's command must not be writable",
+                                "{}: a program must not be writable",
                                 path.display()
                             )));
                         }

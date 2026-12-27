@@ -113,6 +113,11 @@ mod local {
             let why = check(config("allow_write", &at(beside)), &protected).unwrap_err();
             assert!(why.contains("overlaps"), "{beside}: {why}");
         }
+        // A server could turn a listed path inside its own into a symlink.
+        let mut nested = config("allow_write", &at("data"));
+        nested["servers"][0]["transport"]["allow_read"] = json!([at("data/sub")]);
+        let why = check(nested, &protected).unwrap_err();
+        assert!(why.contains("inside a writable"), "{why}");
         // Nor may a server rewrite a server's program.
         let why = check(config("allow_write", &at("bin")), &protected).unwrap_err();
         assert!(why.contains("command"), "{why}");
