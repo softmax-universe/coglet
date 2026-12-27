@@ -1,13 +1,13 @@
-// WASI preview 1 host for the runtime core. It serves one directory of files
-// that were opened before the core asked for them, and nothing else: no
-// network, no environment, no ambient paths.
+// WASI preview 1 host for the runtime core. It serves one directory, in which the
+// core makes and deletes files of its own, in memory, inside the folders that the
+// host names. There is no network, no environment and no ambient path.
 const OK = 0, BADF = 8, EXIST = 20, INVAL = 28, NOENT = 44, NOSYS = 52, NOTDIR = 54;
 const ROOT_FD = 3, ROOT = "/wal";
 const DIRECTORY = 3, REGULAR = 4;
 const O_CREAT = 1, O_DIRECTORY = 2, O_EXCL = 4, O_TRUNC = 8;
 
-/** In-memory file with the same methods as an OPFS sync access handle. */
-export class MemoryFile {
+/** A file in memory. */
+class MemoryFile {
   #bytes = new Uint8Array(65536);
   #size = 0;
   getSize() { return this.#size; }
@@ -30,8 +30,6 @@ export class MemoryFile {
     if (size < this.#size) this.#bytes.fill(0, size, this.#size);
     this.#size = size;
   }
-  flush() {}
-  close() {}
 }
 
 export class Wasi {
@@ -42,16 +40,6 @@ export class Wasi {
   #nextFd = ROOT_FD + 1;
   #memory = null;
 
-  /** Make a file available as `/wal/<name>`. `file` must already be exclusive. */
-  mount(name, file) {
-    if (this.#files.has(name)) throw new Error(`${name} is already mounted`);
-    this.#files.set(name, { file, created: file.getSize() > 0 });
-    return `${ROOT}/${name}`;
-  }
-  unmount(name) {
-    this.#files.get(name)?.file.close();
-    this.#files.delete(name);
-  }
   attach(memory) { this.#memory = memory; }
   /** Let the core make and delete files of its own, in memory, whose names start with
    *  `/wal/<name>/`. */
@@ -205,21 +193,14 @@ export class Wasi {
           const open = this.#fds.get(fd);
           if (!open?.entry) return BADF;
           for (const from of parts) {
-            // A short write would tear a frame silently, so make it loud.
-            const n = open.entry.file.write(from, { at: open.at });
-            if (n !== from.length) throw new Error("storage refused a full write");
-            open.at += n;
+            open.at += open.entry.file.write(from, { at: open.at });
           }
         }
         u32(out, total);
         return OK;
       },
-      fd_sync: (fd) => {
-        const open = this.#fds.get(fd);
-        if (!open) return BADF;
-        open.entry?.file.flush();
-        return OK;
-      },
+      // Memory has nothing to flush.
+      fd_sync: (fd) => (this.#fds.has(fd) ? OK : BADF),
       fd_datasync: (fd) => known.fd_sync(fd),
     };
     return new Proxy(known, {
