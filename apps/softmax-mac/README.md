@@ -246,7 +246,9 @@ After onboarding, hold **Right Option** in any app. The listen-only CGEventTap d
 not swallow shortcuts. A non-activating HUD near the top-right menu bar displays
 RMS input level and elapsed time; the status icon becomes a microphone. Release
 moves to thinking and emits PCM. Under 250 ms is discarded; 120 s ends the session
-without rearming until release. Settings › Voice & Shortcuts records a key/chord (or standalone
+without rearming until release. When the talk key is a modifier and another key goes down while
+it is held (an accented character or a shortcut), the recording that this press started is discarded;
+a reply that the press stopped stays stopped. Settings › Voice & Shortcuts records a key/chord (or standalone
 modifier), persists the binding, and offers toggle mode, reset and optional start sound.
 A denied/missing Input Monitoring grant opens Privacy; grant there and relaunch if
 macOS requires it. Microphone and Input Monitoring settings links remain available.

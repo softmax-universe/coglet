@@ -92,5 +92,7 @@ import SoftmaxCore
         }
         if active && !down && !repeatKey && code == keyCode { down = true; onEvent?(.press) }
         else if !active && down { down = false; onEvent?(.release) }
+        // A held modifier talk key with a new key is a character or a shortcut.
+        else if down && type == .keyDown && !repeatKey && Self.sideBits[keyCode] != nil { onEvent?(.otherKey) }
     }
 }

@@ -1,0 +1,156 @@
+import AppKit
+import FaceMac
+import SoftmaxCore
+import XCTest
+@testable import Softmax
+
+/// Events are made here and handed to the key source, so no event tap is started.
+@MainActor
+final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
+    /// The real key source, without the tap and the Input Monitoring grant that `start` needs.
+    @MainActor private final class Keys: PushToTalkKeySource {
+        let key = GlobalTalkKey()
+        var onEvent: ((PushToTalkKeyEvent) -> Void)? {
+            get { key.onEvent }
+            set { key.onEvent = newValue }
+        }
+        var eventTimestamp: TimeInterval? { key.eventTimestamp }
+        func start() -> Bool { true }
+        func stop() {}
+    }
+
+    @MainActor private final class Audio: AudioCapture {
+        let frames = AsyncStream<PCMFrame> { $0.finish() }
+        var inputLevel: Float { 0 }
+        var stops = 0
+        func start() throws {}
+        func stop() -> [PCMFrame] {
+            stops += 1
+            return [PCMFrame(samples: [0.5, -0.5], sampleRate: 16000, timestamp: 0)]
+        }
+    }
+
+    @MainActor private final class Talk {
+        let keys = Keys()
+        let audio = Audio()
+        let ptt: PushToTalk
+
+        init(_ mode: TalkMode = .hold) {
+            ptt = PushToTalk(keys: keys, audio: audio, now: { 10 })
+            ptt.mode = mode
+            ptt.permissions = .init(microphone: .granted, inputMonitoring: .granted)
+            ptt.start()
+        }
+
+        func send(_ code: CGKeyCode, _ type: CGEventType, at time: Double, flags: UInt64 = 0,
+                  repeated: Bool = false) throws {
+            let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type != .keyUp))
+            event.type = type
+            event.flags = CGEventFlags(rawValue: flags)
+            event.timestamp = UInt64(time * 1_000_000_000)
+            event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+            keys.key.receive(type, event)
+        }
+
+        func option(down: Bool, at time: Double) throws {
+            try send(61, .flagsChanged, at: time, flags: down ? TalkKeyTypingTests.rightOption : 0)
+        }
+
+        func type(at time: Double, flags: UInt64 = 0) throws {
+            try send(0, .keyDown, at: time, flags: flags)
+            try send(0, .keyUp, at: time, flags: flags)
+        }
+    }
+
+    private static let rightOption = CGEventFlags.maskAlternate.rawValue | 0x40
+
+    /// The stream is ordered, so the first value proves that nothing was sent before it.
+    private func assertFirstUtterance(_ talk: Talk, from start: Double, to end: Double,
+                                      line: UInt = #line) async {
+        var inputs = talk.ptt.speechInput.makeAsyncIterator()
+        guard case .utterance(let utterance) = await inputs.next() else {
+            return XCTFail("No utterance", line: line)
+        }
+        XCTAssertEqual(utterance.startedAt, start, line: line)
+        XCTAssertEqual(utterance.endedAt, end, line: line)
+    }
+
+    func testTypingWithTheTalkKeySendsNothingInHoldMode() async throws {
+        let talk = Talk()
+        try talk.option(down: true, at: 10)
+        XCTAssertEqual(talk.ptt.state, .listening)
+        try talk.type(at: 10.5, flags: Self.rightOption)
+        XCTAssertEqual(talk.ptt.state, .idle)
+        XCTAssertEqual(talk.audio.stops, 1)
+        try talk.type(at: 10.6, flags: Self.rightOption)
+        try talk.option(down: false, at: 11)
+        XCTAssertEqual(talk.ptt.state, .idle)
+
+        // Right Option alone still talks.
+        try talk.option(down: true, at: 20)
+        try talk.option(down: false, at: 21)
+        XCTAssertEqual(talk.ptt.state, .thinking)
+        await assertFirstUtterance(talk, from: 20, to: 21)
+        talk.ptt.shutdown()
+    }
+
+    func testTypingWithTheTalkKeySendsNothingInToggleMode() async throws {
+        let talk = Talk(.toggle)
+        try talk.option(down: true, at: 10)
+        try talk.type(at: 10.5, flags: Self.rightOption)
+        try talk.option(down: false, at: 11)
+        XCTAssertEqual(talk.ptt.state, .idle)
+
+        try talk.option(down: true, at: 20)
+        try talk.option(down: false, at: 20.1)
+        XCTAssertEqual(talk.ptt.state, .listening)
+        try talk.option(down: true, at: 30)
+        try talk.option(down: false, at: 30.1)
+        XCTAssertEqual(talk.ptt.state, .thinking)
+        await assertFirstUtterance(talk, from: 20, to: 30)
+        talk.ptt.shutdown()
+    }
+
+    func testTypingDoesNotDiscardAToggleRecording() async throws {
+        let talk = Talk(.toggle)
+        try talk.option(down: true, at: 10)
+        try talk.option(down: false, at: 11)
+        try talk.type(at: 12)
+        XCTAssertEqual(talk.ptt.state, .listening, "typed after the key was released")
+        try talk.option(down: true, at: 30)
+        XCTAssertEqual(talk.ptt.state, .thinking)
+        try talk.type(at: 30.1, flags: Self.rightOption)
+        XCTAssertEqual(talk.ptt.state, .thinking, "the press that stops has sent the request")
+        try talk.option(down: false, at: 30.2)
+        await assertFirstUtterance(talk, from: 10, to: 30)
+        talk.ptt.shutdown()
+    }
+
+    func testRecordingFromTheTalkButtonSurvivesTyping() throws {
+        let talk = Talk(.toggle)
+        talk.ptt.toggleUICapture(at: 10)
+        try talk.type(at: 11)
+        XCTAssertEqual(talk.ptt.state, .listening)
+        XCTAssertEqual(talk.audio.stops, 0)
+        talk.ptt.shutdown()
+    }
+
+    func testRepeatOfAKeyHeldBeforeTalkingDoesNotCancel() throws {
+        let talk = Talk()
+        try talk.option(down: true, at: 10)
+        try talk.send(0, .keyDown, at: 10.5, flags: Self.rightOption, repeated: true)
+        XCTAssertEqual(talk.ptt.state, .listening)
+        talk.ptt.shutdown()
+    }
+
+    func testOrdinaryTalkKeyIgnoresOtherKeys() async throws {
+        let talk = Talk()
+        talk.keys.key.keyCode = 96 // F5
+        try talk.send(96, .keyDown, at: 10)
+        try talk.type(at: 10.5)
+        XCTAssertEqual(talk.ptt.state, .listening)
+        try talk.send(96, .keyUp, at: 11)
+        await assertFirstUtterance(talk, from: 10, to: 11)
+        talk.ptt.shutdown()
+    }
+}

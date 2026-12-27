@@ -1,7 +1,11 @@
 import Foundation
 import FaceMac
 
-public enum PushToTalkKeyEvent: Sendable { case press, release, cancelled, permissionDenied }
+public enum PushToTalkKeyEvent: Sendable {
+    case press, release, cancelled, permissionDenied
+    /// Another key went down while a modifier talk key was held: it was typing, not talking.
+    case otherKey
+}
 @MainActor public protocol PushToTalkKeySource: AnyObject {
     var onEvent: ((PushToTalkKeyEvent) -> Void)? { get set }
     var eventTimestamp: TimeInterval? { get }
@@ -60,6 +64,8 @@ public struct Utterance: Sendable, Equatable {
     private var captureOpenedAt: TimeInterval = 0
     private var startedAt: TimeInterval?
     private var keyDown = false
+    /// True while the capture that the held key press started is still running.
+    private var pressOwnsCapture = false
     /// True while a capture was started from on-screen UI (no Input Monitoring needed).
     private var uiCaptureActive = false
     private var enabled = false
@@ -126,8 +132,12 @@ public struct Utterance: Sendable, Equatable {
         case .permissionDenied:
             enabled = false; cancel(); routeToPermissions?()
         case .cancelled: cancel()
+        case .otherKey:
+            // Not a capture from the Talk button, one that runs on after the key
+            // was released, or a request that this press just stopped and sent.
+            if pressOwnsCapture { cancel() }
         case .release:
-            keyDown = false
+            keyDown = false; pressOwnsCapture = false
             if mode == .hold { finish(at: timestamp) }
         case .press:
             guard enabled, !keyDown else { return }
@@ -137,6 +147,7 @@ public struct Utterance: Sendable, Equatable {
             guard permissions.canUseGlobalPushToTalk else { routeToPermissions?(); return }
             guard state != .onboarding else { routeToPermissions?(); return }
             beginCapture(at: timestamp ?? now())
+            pressOwnsCapture = startedAt != nil
         }
     }
     /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
@@ -191,13 +202,13 @@ public struct Utterance: Sendable, Equatable {
         if startedAt != nil { _ = audio.stop() }
         let wasActive = state == .listening || state == .thinking || wasSpeaking
         if wasActive { state = .idle }
-        startedAt = nil; elapsed = 0; keyDown = false; uiCaptureActive = false; onChange?()
+        startedAt = nil; elapsed = 0; keyDown = false; pressOwnsCapture = false; uiCaptureActive = false; onChange?()
         if wasActive && !settingState { onCancel?() }
         if wasSpeaking { stopPlayback?() }
     }
     private func finish(at timestamp: TimeInterval? = nil) {
         guard let start = startedAt else { return }
-        timer?.cancel(); timer = nil; startedAt = nil; uiCaptureActive = false
+        timer?.cancel(); timer = nil; startedAt = nil; pressOwnsCapture = false; uiCaptureActive = false
         let end = min(timestamp ?? now(), start + 120)
         onMilestone?(.keyUp)
         let captured = audio.stop()
