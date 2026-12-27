@@ -48,6 +48,7 @@ mod linux {
                     "read_config": io(std::fs::File::open(&config)),
                     "read_pins": io(std::fs::File::open(&pins)),
                     "truncate_pins": errno(libc::truncate(name.as_ptr(), 0).into()),
+                    "chmod_pins": errno(libc::chmod(name.as_ptr(), 0o666).into()),
                     "create_beside_pins": io(std::fs::File::create(pins.with_extension("new"))),
                     "read_parent": io(std::fs::File::open(format!("/proc/{parent}/environ"))),
                     "kill_parent": errno(libc::kill(parent, 0).into()),

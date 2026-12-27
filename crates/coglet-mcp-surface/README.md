@@ -86,7 +86,8 @@ The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
 or lies in the configuration file, the `--state` directory, the kill file, the
 socket or any server's pin manifest or `bearer_file`. `allow_write` may also not
 hold the directory of any of these files (the state directory has no such rule),
-nor any local server's `command`. The adapter does not know the runtime's own
+nor any local server's `command`; nothing may hold the adapter's executable. It does
+not know the runtime's own
 files: keep them out of these lists.
 
 Processes, by seccomp: no `ptrace`, no access to other processes' memory, and no
@@ -94,7 +95,10 @@ signals to other processes (`tgkill` within the server's own process is
 allowed). No new session or process group, so that stopping the server stops all
 it started. No Unix sockets, except stream `socketpair`: through a local service,
 such as a user's service manager, the server could leave the sandbox. No
-`io_uring` and no kernel keyrings.
+`io_uring` and no kernel keyrings. No change of mode, owner or extended
+attributes by path, its own files included, since Landlock does not cover those.
+It can still see that a file exists and its size and times, and reach System V
+and POSIX message queues and shared memory of its user.
 
 The adapter makes itself undumpable on Linux, so other processes of its user
 cannot trace it or read its memory.
