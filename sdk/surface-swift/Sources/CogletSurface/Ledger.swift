@@ -180,7 +180,41 @@ final class SurfaceLedger {
                 guard accept["accepted"] == .boolean(true), outcome["id"] == action["id"],
                       outcome["correlation_id"] == action["correlation_id"] else { throw SurfaceFailure.protocolViolation("corrupt ledger outcome") }
             }
-            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcome)
+            // Both keys are optional: older ledgers have neither.
+            let age: SurfaceRecordAge?
+            switch (row.value["retain_since"], row.value["retain_hold"]) {
+            case (nil, nil): age = nil
+            case (.unsigned(let since), .unsigned(let hold)): age = .init(since: since, hold: hold)
+            default: throw SurfaceFailure.protocolViolation("corrupt action ledger")
+            }
+            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcome, age: age)
+        }
+    }
+    static let retentionMicroseconds: UInt64 = 24 * 60 * 60 * 1_000_000
+    private static let maximumDeadlineLead: UInt64 = 60_000_000
+
+    /// Starts the retention window of a final record at `now`, which must be a
+    /// fresh clock reading: a stale one would end the window early.
+    func startRetention(_ key: String, now: UInt64) throws {
+        guard let record = records[key], record.isFinal, record.age == nil else { return }
+        let message = try SurfaceWire.decode(record.envelope, from: .runtime, contractProfile: contractProfile)
+        let deadline = message["body"]!["action"]!["deadline"]!.uintValue!
+        var hold = deadline > now ? deadline - now : 0
+        // Admission bounds the lead, so a larger one on an admitted action is a
+        // deadline from before the clock restarted. A rejected one may be real.
+        if record.accept["accepted"] == .boolean(true) { hold = min(hold, Self.maximumDeadlineLead) }
+        records[key]?.age = .init(since: now, hold: hold)
+    }
+    /// Drops final records whose window has passed. A record without a window,
+    /// or one stamped later than `now` (the clock restarted), ages from `now`.
+    func prune(now: UInt64) throws {
+        for (key, record) in records where record.isFinal {
+            guard var age = record.age else { try startRetention(key, now: now); continue }
+            if age.since > now {
+                age.since = now; records[key]?.age = age
+            } else if now - age.since >= age.hold, now - age.since - age.hold >= Self.retentionMicroseconds {
+                records[key] = nil
+            }
         }
     }
     private static func encodeReceipt(_ value: CBORValue) throws -> CBORValue {
