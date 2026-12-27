@@ -86,6 +86,10 @@ type Surface struct {
 	clock                                                    func() uint64
 	stop                                                     func()
 	ledger                                                   *ledger
+	// open and done index ledger.data.Actions so that no tick or frame decodes
+	// retained records: accepted unfinished actions by deadline, and prunable
+	// records by the time their retention counts from. Never persisted.
+	open, done                                               map[string]uint64
 	identity                                                 string
 	coglets                                                  map[string]bool
 	operations                                               map[string]registered
@@ -150,7 +154,7 @@ func New(c Config) (*Surface, error) {
 		base := uint64(start.UnixMicro())
 		c.Clock = func() uint64 { return base + uint64(time.Since(start).Microseconds()) }
 	}
-	s := &Surface{identity: c.Identity, coglets: map[string]bool{}, operations: map[string]registered{}, state: "closed", clock: c.Clock, stop: c.Stop, revision: 1, reads: map[string]bool{},
+	s := &Surface{identity: c.Identity, coglets: map[string]bool{}, operations: map[string]registered{}, state: "closed", clock: c.Clock, stop: c.Stop, revision: 1, reads: map[string]bool{}, open: map[string]uint64{}, done: map[string]uint64{},
 		profile: profile, strict: strict, wide: wide, local: map[string]Binding{}, localRes: map[string][]string{}, sel: map[string]*artifactSel{}}
 	if cat := c.TrustedCatalog; cat != nil {
 		for name, op := range cat.art.Operations {
@@ -215,6 +219,7 @@ func New(c Config) (*Surface, error) {
 			r.Outcome, _ = types.Encode("common::action-outcome", outcome(a, "failed", nil, "unavailable"))
 			r.End = s.clock()
 		}
+		s.settle(key, r, a["deadline"].(uint64))
 	}
 	if _, err = s.now(); err == nil {
 		err = l.save()
@@ -255,12 +260,12 @@ func (s *Surface) abort() error {
 	s.ledger.data.Running = false
 	s.grants = nil
 	s.queue = nil
-	for _, r := range s.ledger.data.Actions {
-		if accepted(r) && r.Outcome == nil {
-			a, _ := actionFrom(r.Envelope)
-			r.Outcome, _ = types.Encode("common::action-outcome", outcome(a, "cancelled", nil, "unavailable"))
-			r.End = s.lastClock
-		}
+	for key, deadline := range s.open {
+		r := s.ledger.data.Actions[key]
+		a, _ := actionFrom(r.Envelope)
+		r.Outcome, _ = types.Encode("common::action-outcome", outcome(a, "cancelled", nil, "unavailable"))
+		r.End = s.lastClock
+		s.settle(key, r, deadline)
 	}
 	return s.save()
 }
@@ -615,10 +620,6 @@ func actionFrom(raw []byte) (map[string]any, error) {
 	return m["body"].(map[string]any)["action"].(map[string]any), nil
 }
 func actionKey(a map[string]any) string { return a["coglet"].(string) + "/" + a["id"].(string) }
-func accepted(r *record) bool {
-	v, e := types.Decode("common::action-accept", r.Accept)
-	return e == nil && v.(map[string]any)["accepted"] == true
-}
 func receipt(a map[string]any, code string) map[string]any {
 	m := map[string]any{"id": a["id"], "correlation_id": a["correlation_id"], "accepted": code == ""}
 	if code != "" {
@@ -737,6 +738,12 @@ func (s *Surface) act(raw []byte, b map[string]any) error {
 		r.End = s.lastClock
 	}
 	s.ledger.data.Actions[key] = r
+	// Indexed before the save, so that a failed save still aborts this action.
+	if code == "" {
+		s.open[key] = a["deadline"].(uint64)
+	} else {
+		s.settle(key, r, a["deadline"].(uint64))
+	}
 	if err = s.save(); err != nil {
 		return err
 	}
@@ -781,10 +788,12 @@ func (s *Surface) complete(ctx RequestContext, status string, result map[string]
 	if ctx.surface != s {
 		return false, Refuse("permission_denied")
 	}
-	r := s.ledger.data.Actions[ctx.Coglet+"/"+ctx.ItemID]
-	if r == nil || !accepted(r) || r.Outcome != nil {
+	key := ctx.Coglet + "/" + ctx.ItemID
+	deadline, unfinished := s.open[key]
+	if !unfinished {
 		return false, nil
 	}
+	r := s.ledger.data.Actions[key]
 	a, err := actionFrom(r.Envelope)
 	if err != nil {
 		return false, err
@@ -821,6 +830,7 @@ func (s *Surface) complete(ctx RequestContext, status string, result map[string]
 	}
 	r.Outcome = raw
 	r.End = n
+	s.settle(key, r, deadline)
 	if err = s.save(); err != nil {
 		return false, err
 	}
@@ -964,25 +974,24 @@ func (s *Surface) read(b map[string]any) error {
 	}
 	return s.emit("read_reply", reply)
 }
-func (s *Surface) pending() int {
-	n := 0
-	for _, r := range s.ledger.data.Actions {
-		if accepted(r) && r.Outcome == nil {
-			n++
-		}
+func (s *Surface) pending() int { return len(s.open) }
+
+// settle moves a finished record from open to done. A record without an end time
+// is never pruned.
+func (s *Surface) settle(key string, r *record, deadline uint64) {
+	delete(s.open, key)
+	if r.End != 0 {
+		s.done[key] = max(r.End, deadline)
 	}
-	return n
 }
 func (s *Surface) contextFor(r *record) RequestContext {
 	a, _ := actionFrom(r.Envelope)
 	return RequestContext{Coglet: a["coglet"].(string), ItemID: a["id"].(string), surface: s}
 }
 func (s *Surface) cancel(status, code string) error {
-	keys := make([]string, 0)
-	for key, r := range s.ledger.data.Actions {
-		if accepted(r) && r.Outcome == nil {
-			keys = append(keys, key)
-		}
+	keys := make([]string, 0, len(s.open))
+	for key := range s.open {
+		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
@@ -994,14 +1003,10 @@ func (s *Surface) cancel(status, code string) error {
 	return nil
 }
 func (s *Surface) prune() {
-	for k, r := range s.ledger.data.Actions {
-		if r.End == 0 {
-			continue
-		}
-		a, _ := actionFrom(r.Envelope)
-		end := max(r.End, a["deadline"].(uint64))
+	for key, end := range s.done {
 		if s.lastClock > end && s.lastClock-end >= retention {
-			delete(s.ledger.data.Actions, k)
+			delete(s.ledger.data.Actions, key)
+			delete(s.done, key)
 		}
 	}
 }
@@ -1044,14 +1049,11 @@ func (s *Surface) Tick() (err error) {
 			return err
 		}
 	}
-	for _, r := range s.ledger.data.Actions {
-		if accepted(r) && r.Outcome == nil {
-			a, _ := actionFrom(r.Envelope)
-			if a["deadline"].(uint64) <= n {
-				s.stopNative()
-				if _, err = s.complete(s.contextFor(r), "expired", nil, "deadline_exceeded"); err != nil {
-					return err
-				}
+	for key, deadline := range s.open {
+		if deadline <= n {
+			s.stopNative()
+			if _, err = s.complete(s.contextFor(s.ledger.data.Actions[key]), "expired", nil, "deadline_exceeded"); err != nil {
+				return err
 			}
 		}
 	}
