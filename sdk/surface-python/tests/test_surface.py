@@ -50,6 +50,68 @@ def act(surface, **changes):
     return [decode('surface::surface-message', raw) for raw in surface.drain()]
 
 
+def test_default_clock_carries_on_after_a_reboot(tmp_path):
+    from coglet_surface.surface import Surface, Operation, ProtocolError
+
+    saved = 1 << 60  # Far ahead of any monotonic clock, as before a reboot.
+
+    def start(clock=None, create=False):
+        surface = Surface(SURFACE, {COGLET}, tmp_path / 'state.db', create=create,
+                          clock=clock, stop=lambda: None)
+        surface.register(Operation('expression.set_expression', 'expression.control',
+            'action', 'expression::set-expression', 'surface::empty-map',
+            ('display.face',), lambda args, context: None, lambda args, context: None))
+        return surface
+
+    def negotiate(surface):
+        hello = decode('surface::surface-message', surface.open(CID))
+        surface.receive(encode('surface::surface-message', {'type': 'hello_reply', 'body': {
+            'selection': {'version': '0.1'}, 'correlation_id': CID}}))
+        surface.grant([{'coglet': COGLET, 'operations': ['expression.set_expression'],
+                        'resources': ['display.face'], 'expires': saved + 60_000_000}])
+        surface.drain()
+        return hello['body']['clock']
+
+    surface = start(lambda: saved, create=True)
+    negotiate(surface)
+    assert act(surface, deadline=saved + 1_000_000)[0]['body']['accepted'] is True
+    surface.ledger.close()  # The host goes down with the action unfinished.
+
+    surface = start()  # Recovers the unfinished action.
+    first = negotiate(surface)
+    assert saved < first <= surface.now() <= surface.now()
+    outcome = act(surface, deadline=saved + 1_000_000)[1]['body']['payload']
+    assert outcome['status'] == 'failed'
+    last = surface.now()
+    surface.close()
+
+    surface = start()  # The next restart carries on again.
+    assert negotiate(surface) > last
+    surface.close()
+
+    lower = start(lambda: saved - 1)
+    with pytest.raises(ProtocolError, match='clock rollback'):
+        lower.open(CID)
+    lower.close()
+
+
+def test_default_clock_is_the_monotonic_clock_when_not_behind(tmp_path, monkeypatch):
+    from coglet_surface.surface import Surface
+
+    def start(create=False):
+        return Surface(SURFACE, {COGLET}, tmp_path / 'state.db', create=create, stop=lambda: None)
+
+    monkeypatch.setattr('time.monotonic_ns', lambda: 5_000_000)
+    surface = start(create=True)
+    assert surface.now() == 5000
+    surface.close()
+    for monotonic in (5000, 9000):
+        monkeypatch.setattr('time.monotonic_ns', lambda: monotonic * 1000)
+        surface = start()
+        assert surface.now() == monotonic
+        surface.close()
+
+
 def test_durable_retry_never_reexecutes_and_conflicts(tmp_path):
     surface, calls = make_surface(tmp_path)
     first = act(surface)
