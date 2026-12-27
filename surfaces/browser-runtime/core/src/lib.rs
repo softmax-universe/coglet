@@ -16,13 +16,17 @@ mod memcmp;
 pub mod meter;
 pub mod packaged;
 
-use coglet_runtime::{Engine, RuntimeService, TrustedExtensionCatalog, digest};
+use coglet_runtime::{CheckpointChange, Engine, RuntimeService, TrustedExtensionCatalog, digest};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, String>;
 
 const QUEUE: usize = 128;
+/// A journal keeps every step, and the browser holds it in memory. After this many steps, or
+/// once its file has grown by [`JOURNAL_BYTES`], a coglet goes on in a new one.
+pub const JOURNAL_STEPS: u64 = 32;
+pub const JOURNAL_BYTES: u64 = 8 << 20;
 /// What a coglet may do with the page. `web/js/coglet-runtime.js`
 /// implements it.
 const PAGE_CATALOG: &str = include_str!("page.catalog.json");
@@ -34,6 +38,32 @@ pub struct Hosted<E> {
     context: Value,
     source: String,
     seq: u64,
+    catalog: TrustedExtensionCatalog,
+    /// The manifest's `forget_read_answers`.
+    forget: bool,
+    /// The launch's, from which each later journal gets its own.
+    trace_id: Value,
+    seed: Value,
+    journal: Journal,
+    /// Over all journals.
+    steps: u64,
+    /// Failed attempts in earlier journals.
+    failed: usize,
+}
+
+/// The journal in use.
+struct Journal {
+    /// The path of the first one. Later ones are named after it.
+    first: PathBuf,
+    file: PathBuf,
+    number: u64,
+    steps: u64,
+    /// The size of the file when it was new.
+    start: u64,
+}
+
+fn size(file: &Path) -> u64 {
+    std::fs::metadata(file).map_or(0, |m| m.len())
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
@@ -69,8 +99,13 @@ impl<E: Engine> Hosted<E> {
             })
             .collect::<Result<Vec<_>>>()?;
         let catalog = TrustedExtensionCatalog::compose(catalogs)?;
+        // The host's own field, which the runtime's manifest does not have.
+        let mut plain = manifest.clone();
+        let forget = plain
+            .as_object_mut()
+            .and_then(|m| m.remove("forget_read_answers"));
         let setup = json!({
-            "manifest": manifest, "initial_files": launch["files"],
+            "manifest": plain, "initial_files": launch["files"],
             "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
             "initial_inbox_wakes": [], "initial_timers": [], "initial_llm_requests": [],
         });
@@ -79,9 +114,23 @@ impl<E: Engine> Hosted<E> {
             "engine": engine.metadata().ok_or("engine metadata")?,
             "budgets": manifest["budgets"], "grants": manifest["required_capabilities"], "boundary": [],
         });
+        let service = RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog.clone())?;
         Ok(Self {
-            service: RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog)?,
+            service,
             engine,
+            catalog,
+            forget: forget.is_some_and(|f| f == true),
+            trace_id: launch["trace_id"].clone(),
+            seed: launch["seed"].clone(),
+            journal: Journal {
+                first: wal.into(),
+                file: wal.into(),
+                number: 0,
+                steps: 0,
+                start: size(wal),
+            },
+            steps: 0,
+            failed: 0,
             context,
             // The runtime accepts hosted events only from this derived identity.
             source: format!(
@@ -93,8 +142,58 @@ impl<E: Engine> Hosted<E> {
     }
 
     pub fn status(&self) -> Value {
-        json!({"steps": self.service.records().len(), "queued": self.service.queued(),
-            "failed": self.service.failed_attempts()})
+        json!({"steps": self.steps, "queued": self.service.queued(),
+            "failed": self.failed + self.service.failed_attempts()})
+    }
+
+    /// Goes on in a new journal if this one has grown long. A coglet that cannot be
+    /// checkpointed keeps its journal, and this is tried again later.
+    fn renew(&mut self) {
+        let full = self.journal.steps >= JOURNAL_STEPS
+            || size(&self.journal.file) >= self.journal.start + JOURNAL_BYTES;
+        if full && let Err(error) = self.checkpoint() {
+            eprintln!("the journal goes on: {error}");
+            self.journal.steps = 0;
+            self.journal.start = size(&self.journal.file);
+        }
+    }
+
+    fn checkpoint(&mut self) -> Result<()> {
+        let setup = self.service.checkpoint(CheckpointChange {
+            forget: self.forget,
+            ..CheckpointChange::default()
+        })?;
+        let number = self.journal.number + 1;
+        // A first journal's name ends in `.wal`, so no other coglet has this one.
+        let file = PathBuf::from(format!("{}.{number}", self.journal.first.display()));
+        let service = RuntimeService::open_with_catalog(&file, &setup, QUEUE, self.catalog.clone())
+            .inspect_err(|_| drop(std::fs::remove_file(&file)))?;
+        self.failed += self.service.failed_attempts();
+        self.service = service;
+        // The host frees its memory. A file that stays costs only that.
+        let _ = std::fs::remove_file(&self.journal.file);
+        self.journal = Journal {
+            first: std::mem::take(&mut self.journal.first),
+            start: size(&file),
+            file,
+            number,
+            steps: 0,
+        };
+        // A new journal is a new trace. Its steps count from zero again, so it needs
+        // another seed too: guests derive the ids of their effects from both.
+        let trace = digest(format!("{}/{number}", self.trace_id).as_bytes());
+        self.context["trace_id"] = json!(&trace[..32]);
+        let seed = digest(format!("{}/{number}", self.seed).as_bytes());
+        // 52 bits, which JavaScript holds exactly.
+        let seed = u64::from_str_radix(&seed[..13], 16).map_err(|e| e.to_string())?;
+        self.context["seed"] = json!(seed);
+        Ok(())
+    }
+
+    /// Ends the coglet and deletes its journal.
+    pub fn discard(self) {
+        drop(self.service);
+        let _ = std::fs::remove_file(&self.journal.file);
     }
 
     /// Queue one catalog event. `now` is runtime logical time in microseconds.
@@ -111,6 +210,11 @@ impl<E: Engine> Hosted<E> {
 
     /// Run at most one step, then hand over newly committed actions.
     pub fn step(&mut self, now: u64) -> Result<Value> {
+        // Only before a step, so that the trace of an idle coglet keeps its steps.
+        let due = self.next_timer().as_u64().is_some_and(|at| at <= now);
+        if due || self.service.queued() > 0 {
+            self.renew();
+        }
         self.context["logical_time"] = json!(now);
         let record = self.service.step_hosted(&self.context, &mut self.engine)?;
         let actions: Vec<Value> = self
@@ -119,9 +223,14 @@ impl<E: Engine> Hosted<E> {
             .into_iter()
             .map(|d| d.action)
             .collect();
+        if record.is_some() {
+            self.journal.steps += 1;
+            self.steps += 1;
+        }
         let step = record.map(|r| {
             let j = &r["journal"];
-            json!({"step": j["step"], "status": j["status"], "failure": j["failure"],
+            // The journal's own number starts again with each journal.
+            json!({"step": self.steps - 1, "status": j["status"], "failure": j["failure"],
                 "events": j["events"].as_array().map_or(0, Vec::len),
                 "input_hash": j["input_hash"], "output_hash": j["output_hash"],
                 "record_hash": j["record_hash"], "usage": j["usage"],
@@ -150,7 +259,7 @@ impl<E: Engine> Hosted<E> {
         json!({"hex": self.service.state_snapshot().files.get(path)})
     }
 
-    /// The standard ABI trace, replayable by any conforming engine.
+    /// The standard ABI trace of the current journal.
     pub fn trace(&mut self, now: u64) -> Result<Value> {
         let trace_id = self.context["trace_id"].clone();
         self.service.export_trace(&trace_id, now)
@@ -206,13 +315,16 @@ mod exports {
                 let hosted = Hosted::open(Path::new(wal), &request["launch"], |code, budgets| {
                     packaged::check(&code)?;
                     PortableEngine::new(Browser, code, budgets)
-                })?;
+                })
+                // A later launch must not find it.
+                .inspect_err(|_| drop(std::fs::remove_file(wal)))?;
                 let status = hosted.status();
                 coglets.insert(id.into(), hosted);
                 return Ok(status);
             }
             if op == "close" {
-                return Ok(json!({"closed": coglets.remove(id).is_some()}));
+                let coglet = coglets.remove(id);
+                return Ok(json!({"closed": coglet.map(Hosted::discard).is_some()}));
             }
             let coglet = coglets
                 .get_mut(id)

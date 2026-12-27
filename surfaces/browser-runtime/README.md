@@ -28,6 +28,19 @@ The scope is the connection. Journals are in memory, and when the tab closes or
 the connection drops, the runtime and its coglets are gone. A tab that connects
 again registers as a new, empty runtime.
 
+A journal keeps every step, so a coglet goes on in a new one after 32 steps, or
+once its file has grown by 8 MB, and the old one is deleted
+(`RuntimeService::checkpoint`). Files, timers, queued events and open actions
+carry over, and `status` counts on. But:
+
+- the `trace` command covers only the current journal
+- the guest's step number starts from zero again, and its seed changes, so that
+  the ids that it derives from both stay new. A guest that fails a step whose number is not
+  higher than the last one, as `coglets/face` does, ends at its first step in the new journal
+- a second answer to an action that already has one is refused
+- only with `forget_read_answers` in the manifest, inbox rows that were read and the ids of
+  finished effects are dropped. Without it, both grow for as long as the coglet runs
+
 ## In a Chrome extension
 
 A page of the Softmax extension can be a runtime too, also a hidden (offscreen) one. Cogora
@@ -398,8 +411,8 @@ the two `cargo` commands, or change the last argument.
 - A step that overruns its time limit ends the whole Worker, and with it the
   other coglets in the tab.
 - A failed step ends the coglet. It has to be launched again, which Babybear does by itself.
-- A journal grows in memory for as long as its coglet runs. When the memory is
-  full, the Worker starts again without its coglets.
+- What a coglet keeps, in its files or, without `forget_read_answers`, in its inbox, is in
+  memory. When the memory is full, the Worker starts again without its coglets.
 - ABI 1.2 reads, Work and database coglets are refused.
 - A step takes about 40 ms with a 0.9 MB guest, and more with a larger one, because
   the runtime hashes the whole snapshot, code included.

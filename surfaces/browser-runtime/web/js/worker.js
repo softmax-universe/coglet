@@ -3,7 +3,7 @@
 // state. Everything here lasts as long as that connection.
 import { loadCore } from "./core.js";
 import { openSocket, openStream, signedOut } from "./link.js";
-import { hex, MemoryFile } from "./wasi.js";
+import { hex } from "./wasi.js";
 
 const asked = new URL(self.location.href).searchParams;
 const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
@@ -14,27 +14,24 @@ const LONGEST_WAIT = 30_000; // Between two tries to connect.
 const CHECK_AGAIN = 3000;
 const LONGEST_TIMER = 2 ** 31 - 1; // A longer one would fire at once.
 
-const coglets = new Map(); // id -> {name, wall, subscriptions, timer}
+const coglets = new Map(); // id -> {wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
 let core, send;
 let runtime; // The id here, while Cogora knows it.
 let checked = -Infinity; // When that was last looked up.
+let journals; // The core's folder for them.
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
 const status = (event, detail = {}) => post({ type: "status", event, ...detail });
 
 function launch({ coglet_id: id, path, launch }) {
-  const name = `${id.replace(/^coglet:/, "")}.wal`;
-  const wal = core.wasi.mount(name, new MemoryFile());
-  try {
-    core.command({ op: "open", coglet: id, wal, launch });
-  } catch (error) {
-    core.wasi.unmount(name);
-    throw error;
-  }
+  journals ??= core.wasi.folder("journals");
+  // The core makes the journal, goes on in new ones and deletes them.
+  const wal = `${journals}/${id.replace(/^coglet:/, "")}.wal`;
+  core.command({ op: "open", coglet: id, wal, launch });
   const { budgets, subscriptions } = launch.manifest;
-  coglets.set(id, { name, wall: budgets.wall_time_us, subscriptions });
+  coglets.set(id, { wall: budgets.wall_time_us, subscriptions });
   status("launched", { coglet: id, path });
 }
 
@@ -45,7 +42,6 @@ function stop(id) {
   coglets.delete(id);
   for (const [action, owner] of waiting) if (owner === id) waiting.delete(action);
   core.command({ op: "close", coglet: id });
-  core.wasi.unmount(coglet.name);
 }
 
 /** Run steps until the queue is empty. Reports each before anything else. */
