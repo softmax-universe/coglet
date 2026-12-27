@@ -193,6 +193,16 @@ final class SurfaceLedger {
     static let retentionMicroseconds: UInt64 = 24 * 60 * 60 * 1_000_000
     private static let maximumDeadlineLead: UInt64 = 60_000_000
 
+    /// Marks the ledger running and ends what was pending with `failed`, then
+    /// prunes. The caller saves, so records from before a clock restart age from here.
+    func recover(now: UInt64, failed: (SurfaceActionRecord) -> CBORValue) throws {
+        running = true
+        for (key, record) in records where !record.isFinal {
+            records[key]?.outcome = failed(record)
+        }
+        try prune(now: now)
+    }
+
     /// Drops final records whose window has passed. A new final record gets its
     /// window here, so the window never starts before the record ended. A record
     /// stamped later than `now` (the clock restarted) ages from `now`.
