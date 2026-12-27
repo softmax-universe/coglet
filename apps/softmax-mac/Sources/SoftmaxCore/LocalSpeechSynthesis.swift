@@ -17,10 +17,49 @@ public enum LocalSpeechSynthesisError: Error, Equatable, Sendable {
     case cancelled
 }
 
+/// The parts of an installed system voice that the choice depends on.
+struct SpeechVoiceCandidate {
+    let identifier: String
+    let language: String
+    let quality: Int
+}
+
+enum SpeechVoiceChoice {
+    /// 0 for an ordinary voice, 1 for Eloquence, 2 for a robotic or novelty one.
+    private static func tier(_ identifier: String) -> Int {
+        if identifier.hasPrefix("com.apple.eloquence.") { return 1 }
+        if identifier.hasPrefix("com.apple.speech.synthesis.voice.") { return 2 }
+        return 0
+    }
+
+    /// An ordinary voice in the person's first preferred language, else an ordinary
+    /// English one, else an Eloquence or novelty voice in either language. Within
+    /// a language Eloquence comes before novelty, then the person's region, higher
+    /// quality and the identifier decide.
+    static func identifier(among voices: [SpeechVoiceCandidate],
+                           preferredLanguages: [String]) -> String? {
+        let preferred = subtags(preferredLanguages.first ?? "")
+        let ranked = voices.compactMap { voice -> (Int, Int, Int, Int, Int, String)? in
+            let spoken = subtags(voice.language)
+            guard let language = [preferred.code, "en"].firstIndex(of: spoken.code) else { return nil }
+            let rank = tier(voice.identifier)
+            return (min(rank, 1), language, rank, spoken.region == preferred.region ? 0 : 1,
+                    -voice.quality, voice.identifier)
+        }
+        return ranked.min { $0 < $1 }?.5
+    }
+
+    /// `zh-Hans-CN` and `zh_CN` are both language `zh` in region `cn`.
+    private static func subtags(_ tag: String) -> (code: String, region: String?) {
+        let parts = tag.lowercased().split { $0 == "-" || $0 == "_" }.map(String.init)
+        return (parts.first ?? "", parts.dropFirst().first { $0.count == 2 || $0.count == 3 })
+    }
+}
+
 #if os(macOS)
 @preconcurrency import AVFoundation
 
-/// Uses an explicitly selected, already-installed English system voice.
+/// Uses an explicitly selected, already-installed system voice.
 @MainActor
 public final class AppleSpeechSynthesis: LocalSpeechSynthesis {
     private final class Request {
@@ -61,9 +100,14 @@ public final class AppleSpeechSynthesis: LocalSpeechSynthesis {
         }
         // speechVoices enumerates installed voices; never ask the OS to resolve
         // an unspecified/default language voice or download one implicitly.
-        guard let voice = AVSpeechSynthesisVoice.speechVoices()
-            .filter({ $0.language.lowercased() == "en" || $0.language.lowercased().hasPrefix("en-") })
-            .sorted(by: { $0.identifier < $1.identifier }).first else {
+        let installed = AVSpeechSynthesisVoice.speechVoices()
+        let chosen = SpeechVoiceChoice.identifier(
+            among: installed.map {
+                SpeechVoiceCandidate(identifier: $0.identifier, language: $0.language,
+                                     quality: $0.quality.rawValue)
+            },
+            preferredLanguages: Locale.preferredLanguages)
+        guard let voice = installed.first(where: { $0.identifier == chosen }) else {
             finish(token: token, result: .failure(LocalSpeechSynthesisError.unavailable))
             return cancel
         }

@@ -109,6 +109,53 @@ final class LocalSpeechSynthesisTests: XCTestCase {
         }
     }
 
+    func testOrdinaryVoiceIsPreferredOverEloquenceAndNoveltyVoices() {
+        let voices = [
+            voice("com.apple.eloquence.en-US.Eddy", "en-US", quality: 3),
+            voice("com.apple.speech.synthesis.voice.Zarvox", "en-US", quality: 3),
+            voice("com.apple.voice.compact.en-GB.Daniel", "en-GB")
+        ]
+        XCTAssertEqual(choose(voices, ["en-US"]), "com.apple.voice.compact.en-GB.Daniel")
+    }
+
+    func testPreferredLanguageAndRegionWinOverEnglishAndQuality() {
+        let voices = [
+            voice("com.apple.voice.premium.en-US.Ava", "en-US", quality: 3),
+            voice("com.apple.voice.premium.de-DE.Anna", "de-DE", quality: 3),
+            voice("com.apple.voice.compact.de-CH.Test", "de-CH")
+        ]
+        XCTAssertEqual(choose(voices, ["de-CH", "en-US"]), "com.apple.voice.compact.de-CH.Test")
+        XCTAssertEqual(choose(voices, ["de_DE"]), "com.apple.voice.premium.de-DE.Anna")
+        XCTAssertEqual(choose(voices, ["de"]), "com.apple.voice.premium.de-DE.Anna")
+        let chinese = [voice("a.zh-CN", "zh-CN"), voice("b.zh-TW", "zh-TW")]
+        XCTAssertEqual(choose(chinese, ["zh-Hant-TW"]), "b.zh-TW")
+    }
+
+    func testHigherQualityIsPreferred() {
+        let voices = [
+            voice("com.apple.voice.compact.en-US.Samantha", "en-US"),
+            voice("com.apple.voice.enhanced.en-US.Samantha", "en-US", quality: 2),
+            voice("com.apple.voice.premium.en-US.Zoe", "en-US", quality: 3)
+        ]
+        XCTAssertEqual(choose(voices, ["en-US"]), "com.apple.voice.premium.en-US.Zoe")
+    }
+
+    func testFallbacksKeepSpeechAvailable() {
+        let english = voice("com.apple.voice.compact.en-US.Samantha", "en-US")
+        let englishEloquence = voice("com.apple.eloquence.en-US.Eddy", "en-US")
+        let englishNovelty = voice("com.apple.speech.synthesis.voice.Zarvox", "en-US")
+        let germanEloquence = voice("com.apple.eloquence.de-DE.Eddy", "de-DE")
+        let french = voice("com.apple.voice.compact.fr-FR.Thomas", "fr-FR")
+        XCTAssertEqual(choose([french, germanEloquence, english], ["de-DE"]), english.identifier)
+        XCTAssertEqual(choose([englishNovelty, germanEloquence], ["de-DE"]), germanEloquence.identifier)
+        XCTAssertEqual(choose([englishNovelty, englishEloquence], ["de-DE"]), englishEloquence.identifier)
+        let britishEloquence = voice("com.apple.eloquence.en-GB.Eddy", "en-GB")
+        XCTAssertEqual(choose([englishNovelty, britishEloquence], ["en-US"]), britishEloquence.identifier)
+        XCTAssertEqual(choose([englishNovelty], []), englishNovelty.identifier)
+        XCTAssertNil(choose([french], ["de-DE"]))
+        XCTAssertNil(choose([], ["en-US"]))
+    }
+
     @MainActor
     func testEmptyTextCompletesOnceAndReturnedCancellationIsStale() {
         let synthesis = AppleSpeechSynthesis()
@@ -121,6 +168,14 @@ final class LocalSpeechSynthesisTests: XCTestCase {
         cancel()
         cancel()
         XCTAssertEqual(calls, 1)
+    }
+
+    private func voice(_ identifier: String, _ language: String, quality: Int = 1) -> SpeechVoiceCandidate {
+        SpeechVoiceCandidate(identifier: identifier, language: language, quality: quality)
+    }
+
+    private func choose(_ voices: [SpeechVoiceCandidate], _ languages: [String]) -> String? {
+        SpeechVoiceChoice.identifier(among: voices, preferredLanguages: languages)
     }
 
     private func assertFailure(_ result: Result<[PCMFrame], Error>?,
