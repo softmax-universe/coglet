@@ -51,6 +51,78 @@ final class HubConversationLinkTests: XCTestCase {
         }
     }
 
+    /// A presence line of exactly `bytes` bytes, padded with JSON whitespace.
+    private func presenceLine(revision: Int, bytes: Int? = nil) -> String {
+        let head = "{\"type\":\"presence_update\",\"revision\":\(revision),\"active_app\":\"fixture\""
+        let padding = bytes.map { String(repeating: " ", count: $0 - head.utf8.count - 1) } ?? ""
+        return head + padding + "}"
+    }
+
+    /// A helper that writes `output` after ready and then stays alive.
+    private func replayHelper(_ output: String, in directory: URL) throws -> URL {
+        let helper = directory.appendingPathComponent("helper")
+        let payload = directory.appendingPathComponent("payload")
+        try Data(output.utf8).write(to: payload)
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        cat '\(payload.path)'
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        return helper
+    }
+
+    @MainActor func testLongestLineFollowedByMoreLinesIsDelivered() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let long = presenceLine(revision: 1, bytes: 16384)
+        XCTAssertEqual(long.utf8.count, 16384)
+        let helper = try replayHelper([
+            "{\"state\":\"connected\",\"conversation_version\":3}",
+            long, presenceLine(revision: 2), presenceLine(revision: 3),
+        ].joined(separator: "\n") + "\n", in: directory)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let last = expectation(description: "last presence")
+        var revisions: [UInt64] = [], failed = 0
+        link.onConversation = { event in
+            guard case .presenceUpdate(let revision, _, _, _) = event else { return }
+            revisions.append(revision)
+            if revision == 3 { last.fulfill() }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { event in
+            if case .failed = event { failed += 1 }
+        }
+        await fulfillment(of: [last], timeout: 3)
+        XCTAssertEqual(revisions, [1, 2, 3])
+        XCTAssertEqual(failed, 0)
+    }
+
+    @MainActor func testOversizedOrUnterminatedLineFails() async throws {
+        let oversized = presenceLine(revision: 1, bytes: 16385)
+        for output in [oversized + "\n", String(repeating: "x", count: 16385)] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":3}\n" + output,
+                                          in: directory)
+            let link = ProcessHubLink(executable: helper)
+            defer { link.stop() }
+            let failed = expectation(description: "failed")
+            var delivered = 0
+            link.onConversation = { _ in delivered += 1 }
+            try link.start(key: Data(repeating: 3, count: 32)) { event in
+                if case .failed = event { failed.fulfill() }
+            }
+            await fulfillment(of: [failed], timeout: 3)
+            XCTAssertEqual(delivered, 0)
+        }
+    }
+
     @MainActor func testPipeNegotiationCorrelatesRepliesAndCancelDiscardsLateOutput() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
