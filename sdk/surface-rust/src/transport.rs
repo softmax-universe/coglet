@@ -385,13 +385,9 @@ impl<P: ControlPeer> SocketConnection<P> {
                 };
                 let frames = self.peer.receive(&body, now)?;
                 self.last_valid = now;
-                let wait = self.link.reply_slice();
                 self.link.queue(frames)?;
-                // Tick before writing: it may revoke part of the backlog.
-                let due = self.peer.tick(now)?;
-                self.link.queue(due)?;
-                self.link.flush_within(wait)?;
             }
+            // Nothing is written before the tick, which may revoke part of the backlog.
             let frames = self.peer.tick(now)?;
             self.link.queue(frames)?;
             self.link.flush()

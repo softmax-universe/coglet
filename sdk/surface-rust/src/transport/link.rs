@@ -116,31 +116,19 @@ impl Link {
         Ok(())
     }
 
-    /// How long the next replies may wait for room: not at all if something is
-    /// queued already, so that a stalled peer does not cost each of them a wait.
-    pub(super) fn reply_slice(&self) -> Duration {
-        if self.output.is_empty() {
-            FLUSH_SLICE
-        } else {
-            Duration::ZERO
-        }
-    }
-
     pub(super) fn flush(&mut self) -> Result<(), String> {
         self.flush_within(FLUSH_SLICE)
     }
 
-    /// Writes pending output until the socket is full for `slice`, reading
-    /// meanwhile. What is left
+    /// Writes pending output for about `slice`, reading meanwhile. What is left
     /// stays queued; no progress for `STALL_LIMIT` is an error.
-    pub(super) fn flush_within(&mut self, slice: Duration) -> Result<(), String> {
+    fn flush_within(&mut self, slice: Duration) -> Result<(), String> {
         let started = Instant::now();
         let mut open = true;
         while !self.output.is_empty() {
             let left = slice.saturating_sub(started.elapsed());
             let reading = open && self.received.len() < QUEUE_BOUND;
             let (readable, writable) = self.ready(reading, true, left)?;
-            let mut progressed = false;
             if writable && let Some(front) = self.output.front() {
                 match self.stream.write(&front.wire[self.sent..]) {
                     Ok(0) => return Err("closed: write".into()),
@@ -151,7 +139,6 @@ impl Link {
                             self.sent = 0;
                         }
                         self.stalled = Some(Instant::now());
-                        progressed = true;
                     }
                     Err(e) if retry(&e) => {}
                     Err(e) => return Err(e.to_string()),
@@ -161,7 +148,7 @@ impl Link {
                 // EOF is reported by `receive`, after the frames read before it.
                 open = self.read()?;
             }
-            if left.is_zero() && !progressed {
+            if left.is_zero() {
                 break;
             }
         }
