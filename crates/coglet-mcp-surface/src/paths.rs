@@ -1,0 +1,75 @@
+//! The files a local server must never reach, and the check that no sandbox
+//! rule covers them.
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+/// The adapter's own files. Every server's pins and secrets are protected too.
+#[derive(Clone, Default, Debug)]
+pub struct ProtectedPaths {
+    pub config_file: Option<PathBuf>,
+    pub state_dir: Option<PathBuf>,
+    pub kill_file: Option<PathBuf>,
+    pub socket_path: Option<PathBuf>,
+}
+
+/// A protected path, and whether its directory must stay unwritable as well.
+#[derive(Default)]
+pub(crate) struct Guard(pub Vec<(PathBuf, bool)>);
+
+/// Resolve the deepest existing ancestor and append the rest, so that a path
+/// that does not exist yet can still be compared.
+pub(crate) fn normalize(path: &Path) -> Result<PathBuf, String> {
+    let fail = |why: &str| format!("{}: {why}", path.display());
+    let absolute = std::path::absolute(path).map_err(|e| fail(&e.to_string()))?;
+    let (mut base, mut rest) = (absolute.as_path(), Vec::new());
+    loop {
+        match base.canonicalize() {
+            Ok(mut found) => {
+                found.extend(rest.iter().rev());
+                return Ok(found);
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                if base.symlink_metadata().is_ok() {
+                    return Err(fail("dangling symlink or unresolvable path"));
+                }
+                // `file_name` is `None` for a path ending in `..`.
+                let name = base.file_name().ok_or_else(|| fail("`..` after a missing part"))?;
+                rest.push(name);
+                base = base.parent().ok_or_else(|| fail("no existing ancestor"))?;
+            }
+            Err(e) => return Err(fail(&e.to_string())),
+        }
+    }
+}
+
+fn overlap(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+impl Guard {
+    /// Refuse `path` (already normalized) if it is, holds or lies in a
+    /// protected path, or, to `write`, a protected file's directory.
+    pub fn check(&self, path: &Path, write: bool) -> Result<(), String> {
+        for (protected, with_parent) in &self.0 {
+            let mut forbidden = vec![normalize(protected)?];
+            if let (Some(parent), Some(name)) = (protected.parent(), protected.file_name()) {
+                // A bare file name has an empty parent: the current directory.
+                let parent = Path::new(".").join(parent);
+                let parent = normalize(&parent)?;
+                // The entry itself, should it be a symlink.
+                forbidden.push(parent.join(name));
+                if write && *with_parent {
+                    forbidden.push(parent);
+                }
+            }
+            if forbidden.iter().any(|f| overlap(path, f)) {
+                return Err(format!(
+                    "{} overlaps the protected {}",
+                    path.display(),
+                    protected.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
