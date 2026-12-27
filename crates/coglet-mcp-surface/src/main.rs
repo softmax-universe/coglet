@@ -4,8 +4,10 @@
 mod run {
     use coglet_mcp_surface::{McpBackend, config::Config, surface_config};
     use coglet_surface_rust::{Surface, transport::SocketConnection};
+    use std::io::Write;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     const USAGE: &str = "coglet-mcp-surface --config FILE --socket PATH --runtime-uid UID \
         --surface ID --coglet ID --state DIR [--kill-file PATH] [--grant-seconds N] \
