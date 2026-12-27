@@ -100,10 +100,8 @@ type Surface struct {
 	local                                                    map[string]Binding
 	localRes                                                 map[string][]string
 	sel                                                      map[string]*artifactSel
-
-	// open and done index ledger.data.Actions so that no tick or frame decodes
-	// retained records: accepted unfinished actions by deadline, and prunable
-	// records by the time their retention counts from. Never persisted.
+	// In-memory index of ledger.data.Actions, so no tick or frame decodes records:
+	// open = accepted unfinished deadlines, done = when retention counts from.
 	open, done map[string]uint64
 }
 
@@ -977,8 +975,7 @@ func (s *Surface) read(b map[string]any) error {
 }
 func (s *Surface) pending() int { return len(s.open) }
 
-// settle moves a finished record from open to done. A record without an end time
-// is never pruned.
+// settle moves a finished record from open to done; without an End it is never pruned.
 func (s *Surface) settle(key string, r *record, deadline uint64) {
 	delete(s.open, key)
 	if r.End != 0 {
