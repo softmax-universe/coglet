@@ -183,6 +183,74 @@ final class HubConnectionTests: XCTestCase {
         XCTAssertNil(try store.loadKey())
         XCTAssertNil(try store.loadHub())
     }
+    func testInterruptionRetryConnectsAtOnceFromOfflineAndOtherwiseSendsNothing() throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.key = Data(repeating: 8, count: 32)
+        store.hub = try HubPairing.parse(#"{"name":"Stored router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:1234"]}"#)
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 0, "A connection that never started stays stopped")
+        hub.start()
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 1); XCTAssertEqual(link.connects, 0, "The helper must finish startup")
+        link.emit(.ready(device: String(repeating: "a", count: 64)))
+        XCTAssertEqual(hub.state, .connecting)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.connects, 1)
+        link.emit(.connected)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.connects, 1); XCTAssertEqual(hub.state, .connected)
+        link.emit(.offline); link.emit(.offline); link.emit(.offline)
+        XCTAssertEqual(hub.attempts, 3)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.connects, 2); XCTAssertEqual(hub.state, .connecting)
+        XCTAssertEqual(hub.attempts, 0, "The backoff starts again from the beginning")
+        XCTAssertEqual(link.starts, 1)
+        hub.stop()
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 1); XCTAssertEqual(link.connects, 2)
+        hub.start(); link.emit(.ready(device: String(repeating: "a", count: 64))); link.emit(.offline)
+        hub.signOut()
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 2); XCTAssertEqual(link.connects, 3); XCTAssertEqual(hub.state, .offline)
+    }
+
+    func testInterruptionRetryRunsAWaitingRestartAtOnce() throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        let hub = HubConnection(account: HubAccount(store: store, generate: { Data(repeating: 9, count: 32) }), link: link)
+        hub.start()
+        defer { hub.stop() }
+        link.emit(.ready(device: String(repeating: "a", count: 64)))
+        link.emit(.failed)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 2)
+        XCTAssertEqual(hub.attempts, 0)
+        link.emit(.ready(device: String(repeating: "a", count: 64)))
+        XCTAssertEqual(link.connects, 0, "An unpaired connection has nothing to send")
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 2); XCTAssertEqual(link.connects, 0)
+    }
+
+    func testInterruptionRetryLeavesAnExplicitReconnectAlone() async throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.key = Data(repeating: 8, count: 32)
+        store.hub = try HubPairing.parse(#"{"name":"Stored router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:1234"]}"#)
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        hub.start(); link.emit(.ready(device: String(repeating: "a", count: 64)))
+        let started = expectation(description: "fresh helper started")
+        link.didStart = { started.fulfill() }
+        let task = Task { try await hub.reconnectOnce() }
+        await fulfillment(of: [started], timeout: 2)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.starts, 2); XCTAssertEqual(link.connects, 1)
+        link.emit(.ready(device: String(repeating: "a", count: 64)))
+        hub.retryAfterInterruption()
+        XCTAssertEqual(link.connects, 2, "Only the command's own connect is sent")
+        link.emit(.connected)
+        try await task.value
+        hub.stop()
+    }
+
     func testHelperCrashBeforePairingRestartsWithoutRotatingIdentity() async throws {
         let store = MemoryHubStore(), link = FakeHubLink()
         let hub = HubConnection(account: HubAccount(store: store, generate: { Data(repeating: 9, count: 32) }), link: link)
