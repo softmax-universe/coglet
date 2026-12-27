@@ -38,6 +38,8 @@ export function hush() {
 }
 /** Whether answers can be said, or undefined while that is being found out. */
 export const canSpeak = () => aloud.voice();
+/** Whether the browser keeps the sound back until somebody clicks. */
+export const soundHeld = () => aloud.held();
 /** Whether speech can be turned into text, or undefined while that is being found out. */
 export const canListen = (deviceOnly) => deviceOnly ? false : stream.hears();
 /** Milliseconds before anybody can know that a key is held on purpose at which `listen`

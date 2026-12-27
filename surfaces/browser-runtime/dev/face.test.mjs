@@ -29,6 +29,7 @@ stand("babybear/stream.js", `export const offer = async () => {}, ready = () => 
   talk = () => { throw new Error("nobody talks here"); };`);
 stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
+  held = () => Boolean(globalThis.cogora.held),
   utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid", emit = () => {},
   watch = (tell) => { globalThis.runtime = tell; };`);
@@ -225,6 +226,17 @@ test("nothing shows while it is being found out", async () => {
   const it = await bear({ cogora: { speaks: undefined, hears: undefined } });
   await it.open();
   it.voice(false, "", none);
+});
+
+test("sound that the browser holds back asks for a click, without a zip", async () => {
+  const it = await bear();
+  await it.open();
+  globalThis.cogora.held = true;
+  tell();
+  it.voice(false, "Click the page to turn the sound on.");
+  globalThis.cogora.held = false;
+  tell();
+  it.voice(false, "");
 });
 
 test("somebody who turned the sound off sees no zip", async () => {

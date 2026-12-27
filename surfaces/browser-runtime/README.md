@@ -155,11 +155,17 @@ Everywhere else the element is hidden and its coglet is stopped.
   each sentence is said as soon as it is there (`web/js/babybear/aloud.js`). What the coglet
   renders at the end is what counts, and only then the page's actions happen. It is not the
   app's voice, which OpenRouter does not have. The browser's own voice is never used.
-- **Without its voice**, or for two minutes once it failed, the bear's mouth is zipped, a line
-  says that voice is not available and that one can type, and the answers show as text. If the
-  voice fails in the middle of an answer, the sound stops. The zip goes once Cogora says again
-  that it speaks, which the page asks when somebody uses it. Somebody who turned the sound off
-  sees no zip.
+- **Without its voice** the bear's mouth is zipped, a line says that voice is not available
+  and that one can type, and the answers show as text. The zip goes once Cogora says that it
+  speaks. The page asks when its coglet starts and when an answer begins, and the answer's
+  sound waits up to two seconds for that, the text never. After a check without an answer it
+  asks again when somebody uses the page or the network comes back, at first after two
+  seconds and then less often, and after a "no" at first after half a minute. An idle page
+  does not ask. Somebody who turned the sound off sees no zip.
+- **If sound is late or breaks off**, the page asks once more for that piece. If it fails
+  again, or Cogora refuses, the sound stops and the voice rests, five seconds at first and two
+  minutes at most. If the browser does not allow sound yet, the line asks for a click and the
+  mouth stays as it is. The console says why the voice is off, without any words.
 - **If the connection breaks** while an answer is awaited, the next one asks the question
   again. A question without any answer for a minute ends with a line that says so. The page
   looks whether Cogora still knows it when somebody asks something or comes back to the tab,

@@ -94,7 +94,11 @@ function prepare() {
   Object.defineProperty(window, "speechSynthesis", { value: synthesis });
   Object.defineProperty(navigator.permissions, "query", { value: async () => ({ state: "granted" }) });
 }
-async function open(attributes = 'cogent="cogent"', also, url = cogora.url) {
+/** `checks` answers the page's checks whether Cogora speaks, the first one with the first of
+ *  them: a status, "lost", "never", or a promise until which Cogora does not get it. Without
+ *  one left, Cogora answers. With `early` the page is used before the first check is back,
+ *  and with `unused` nobody touches it. */
+async function open(attributes = 'cogent="cogent"', also, url = cogora.url, { checks = [], early, unused } = {}) {
   const page = await browser.newPage();
   await page.addInitScript(prepare);
   if (also) await page.addInitScript(also);
@@ -103,18 +107,38 @@ async function open(attributes = 'cogent="cogent"', also, url = cogora.url) {
   page.on("response", (response) => { if (response.url().endsWith("/speak") && response.request().method() === "GET") offers.push(response.status()); });
   await page.route("**/runtime/bear.html", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><p>A page</p>
     <coglet-babybear always ${attributes}></coglet-babybear><script type="module" src="/runtime/js/babybear.js"></script>` }));
+  let checked = 0;
+  const warned = [];
+  page.on("console", (message) => { if (message.type() === "warning") warned.push(message.text()); });
+  await page.route("**/v1/runtimes/speak", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const how = checks[checked++];
+    if (how === "never") return;
+    if (how === "lost") return route.abort();
+    if (typeof how === "number") return route.fulfill({ status: how });
+    await how;
+    await route.continue();
+  });
   await page.goto(`${url}/runtime/bear.html`);
   await until(() => bear.isVisible(), "the bear shows");
-  await until(() => offers.length, "it asks who speaks");
+  await until(() => early ? checked : offers.length || checks[0] === "lost" && checked, "it asks who speaks");
   await wait(50);
   const bubble = bear.locator("#bubble");
-  await bear.locator("#bear").click();
+  if (!unused) await bear.locator("#bear").click();
   return Object.assign(page, {
-    bear, offers,
-    ask: async (text) => { await bear.locator("input").fill(text); await bear.locator("input").press("Enter"); },
+    bear, offers, warned,
+    checked: () => checked,
+    ask: async (text) => {
+      if (unused) return bear.evaluate((bear, text) => bear.ask(text), text);
+      await bear.locator("input").fill(text); await bear.locator("input").press("Enter");
+    },
     bubble: () => bubble.textContent(),
     /** Waits for the line about the voice to read `text`. */
-    notice: (text, ms) => until(async () => await bear.locator("#voice").textContent() === text, `the voice line reads "${text}"`, ms),
+    notice: async (text, ms) => {
+      const line = () => bear.locator("#voice").textContent();
+      try { return await until(async () => await line() === text, `the voice line reads "${text}"`, ms); }
+      catch (error) { throw new Error(`${error.message}, and not "${await line()}"`); }
+    },
     says: async (text, ms) => {
       try { return await until(async () => await bubble.textContent() === text, `it says "${text}"`, ms); }
       catch (error) { throw new Error(`${error.message}, and not "${await bubble.textContent()}"`); }
@@ -263,7 +287,7 @@ await check("nobody waits long for a voice that takes the text and says nothing"
   const began = performance.now();
   await page.notice(NO_SPEECH);
   const ms = performance.now() - began;
-  assert.ok(ms < 4500, `it took ${ms} ms`);
+  assert.ok(ms < 7500, `it took ${ms} ms`); // It tries twice.
   await page.says("Done."); await page.looks("idle");
   assert.deepEqual(await page.get("system"), []);
   await page.close();
@@ -343,6 +367,145 @@ await check("when Cogora's voice fails or is missing, the answer is text and the
   await page.close();
   await cogora.stop(); await cogora.start(); // It forgets that.
   await until(async () => (await cogora.call("GET", "/v1/runtimes/speak")).status === 204, "the adapter is back", 40_000);
+});
+/** Cogora's sound goes wrong on its way to the page. `faults` has what happens to the next
+ *  requests for sound: after a 200 the body "breaks" off, stays "empty", or "stalls" after
+ *  its first part. `posts` notes what was asked for. */
+function faulty() {
+  window.faults = []; window.posts = [];
+  const real = fetch;
+  window.fetch = async (url, how) => {
+    if (how?.method !== "POST" || !String(url).endsWith("/speak")) return real(url, how);
+    window.posts.push(JSON.parse(how.body).text);
+    const fault = window.faults.shift();
+    if (!fault) return real(url, how);
+    const body = new ReadableStream({
+      start(to) {
+        how.signal.addEventListener("abort", () => to.error(how.signal.reason));
+        if (fault === "stalls") to.enqueue(new Uint8Array(9600));
+        if (fault === "breaks") setTimeout(() => to.error(new TypeError("network error")), 50);
+      },
+    });
+    return new Response(body, { headers: { "content-type": "audio/pcm;rate=24000" } });
+  };
+}
+/** Asks, and waits until the answer was heard. */
+async function hears(page, text = "Count") {
+  const before = (await page.get("heard")).length;
+  await page.ask(text);
+  await until(async () => (await page.get("heard")).length > before, `an answer to "${text}" is heard`, 8000);
+  await page.looks("idle");
+}
+await check("after a first check that fails, the next answer has Cogora's voice", async () => {
+  const page = await open(undefined, undefined, undefined, { checks: ["lost"], unused: true });
+  await page.notice(NO_SPEECH);
+  await hears(page);
+  await page.notice("");
+  assert.equal(page.checked(), 2);
+  assert.deepEqual(page.warned.filter((line) => line.includes("voice is off")), ["Babybear's voice is off: the check got no answer"]);
+  await page.close();
+});
+await check("an answer that begins before the first check is back still has the voice", async () => {
+  let release;
+  const checks = [new Promise((resolve) => { release = resolve; })];
+  const page = await open(undefined, undefined, undefined, { checks, early: true });
+  answers = async (say) => say("Here.");
+  await page.ask("Hi");
+  await page.says("Here.", 1000); // The text does not wait.
+  assert.deepEqual(page.offers, []);
+  release();
+  await until(async () => (await page.get("heard")).length, "it is heard", 5000);
+  await page.close();
+});
+await check("a check that never returns holds back no text, and is given up", async () => {
+  const page = await open(undefined, undefined, undefined, { checks: ["never"], early: true });
+  await page.ask("Hi");
+  await page.says("Done.", 1000);
+  await page.looks("idle");
+  await page.notice(NO_SPEECH, 12_000);
+  assert.ok(page.warned.includes("Babybear's voice is off: the check got no answer"), `${page.warned}`);
+  await hears(page);
+  await page.notice("");
+  await page.close();
+});
+await check("after a 503 an idle page asks nothing, and using it brings the voice", async () => {
+  const page = await open(undefined, undefined, undefined, { checks: [503], unused: true });
+  await page.notice(NO_SPEECH);
+  await wait(4000);
+  assert.equal(page.checked(), 1, "an idle page does not ask");
+  await page.mouse.move(5, 5);
+  await page.notice("", 3000);
+  assert.equal(page.checked(), 2);
+  await page.close();
+});
+await check("after a 503 the voice comes back with the network", async () => {
+  const page = await open(undefined, undefined, undefined, { checks: [503], unused: true });
+  await page.notice(NO_SPEECH);
+  // The network's return also starts the bear anew, which asks again. Here that never ends.
+  await page.route(/\/v1\/runtimes\/[^/]+\/coglets/, () => {});
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await page.notice("", 3000);
+  await page.close();
+});
+await check("after a 404 using the page brings the voice, without an answer in between", async () => {
+  const page = await open(undefined, undefined, undefined, { checks: [404] });
+  await page.notice(NO_SPEECH);
+  await later(page);
+  await page.mouse.move(5, 5);
+  await page.notice("", 3000);
+  await hears(page);
+  await page.close();
+});
+for (const [fault, reason] of [["breaks", "the response broke off"], ["empty", "no sound in time"], ["stalls", "the sound stopped"]]) {
+  await check(`sound that ${fault === "empty" ? "stays away" : fault} after a 200 is asked for once more`, async () => {
+    const page = await open(undefined, faulty);
+    answers = async (say) => say("One secret. Two.");
+    await page.evaluate((fault) => window.faults.push(fault), fault);
+    await page.ask("Count");
+    await until(async () => (await page.get("posts")).length === 3, "it asks again", 9000);
+    await until(() => spoken.length === 2, "both pieces come from Cogora");
+    await page.looks("idle");
+    assert.deepEqual((await page.get("posts")).sort(), ["One secret.", "One secret.", "Two."]);
+    const seconds = (await page.get("heard")).reduce((all, { seconds }) => all + seconds, 0);
+    assert.ok(seconds >= 0.99, `${seconds} s are heard`);
+    await page.notice("");
+    await hears(page);
+    assert.ok(page.warned.some((line) => line.startsWith(`Babybear cannot speak through Cogora: ${reason} (`)), `${page.warned}`);
+    assert.ok(!page.warned.some((line) => /secret|Count/.test(line)), "no text is logged");
+    await page.close();
+  });
+}
+await check("two failures in a row rest shortly, and using the page brings the voice back", async () => {
+  const page = await open(undefined, faulty);
+  await page.evaluate(() => window.faults.push("breaks", "breaks"));
+  await page.ask("One"); await page.notice(NO_SPEECH); await page.says("Done.");
+  await page.ask("Two"); await page.says("Done."); await page.looks("idle");
+  assert.equal((await page.get("posts")).length, 2, "it rests");
+  await wait(5500);
+  await page.mouse.move(5, 5);
+  await page.notice("", 3000);
+  await hears(page);
+  await page.close();
+});
+/** The browser lets no sound start until a click once `window.clicks` is true. */
+function silent() {
+  let allowed = false;
+  addEventListener("pointerdown", () => { allowed ||= Boolean(window.clicks); }, true);
+  const { resume } = AudioContext.prototype, state = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "state");
+  AudioContext.prototype.resume = function () { return allowed ? resume.call(this) : new Promise(() => {}); };
+  Object.defineProperty(AudioContext.prototype, "state", { get() { return allowed ? state.get.call(this) : "suspended"; } });
+}
+await check("sound that the browser does not allow yet asks for a click", async () => {
+  const page = await open(undefined, silent);
+  await page.ask("One");
+  await page.notice("Click the page to turn the sound on.", 5000);
+  assert.deepEqual(await page.get("heard"), []);
+  await page.evaluate(() => { window.clicks = true; });
+  await page.mouse.click(5, 5);
+  await page.notice("", 3000);
+  await hears(page, "Two");
+  assert.deepEqual(page.warned.filter((line) => line.includes("voice is off")), ["Babybear's voice is off: the browser does not allow sound yet"]);
+  await page.close();
 });
 await check("a question under way while Cogora restarts is asked again", async () => {
   const page = await open();

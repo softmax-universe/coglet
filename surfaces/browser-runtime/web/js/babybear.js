@@ -60,7 +60,7 @@ import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
 import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
-import { canListen, canSpeak, early, hush, listen, speak } from "./babybear/voice.js";
+import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
 import { check, cogora, emit, watch } from "./coglet-runtime.js";
 import { watchSoftmaxApp } from "./softmax-app.js";
 
@@ -79,6 +79,7 @@ const MOST_LENT = 12_000;
 const NO_VOICE = "Voice is not available. You can type to me.";
 const NO_SPEECH = "I cannot speak right now. You can type, and read my answers.";
 const NO_HEARING = "Voice input is not available. You can type to me.";
+const CLICK_FOR_SOUND = "Click the page to turn the sound on.";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Around the floating bear, in the colors that the app has for the same. */
@@ -288,7 +289,9 @@ class Babybear extends HTMLElement {
     const known = speaks !== undefined && hears !== undefined && !this.#onlyWords;
     const zipped = known && !speaks && this.#sound.getAttribute("aria-pressed") === "true";
     const deaf = known && !hears;
-    const notice = zipped ? (deaf ? NO_VOICE : NO_SPEECH) : deaf ? NO_HEARING : "";
+    const held = known && speaks && soundHeld() && this.#sound.getAttribute("aria-pressed") === "true";
+    const notice = zipped ? (deaf ? NO_VOICE : NO_SPEECH)
+      : [held && CLICK_FOR_SOUND, deaf && NO_HEARING].filter(Boolean).join(" ");
     if (this.#notice.textContent !== notice) this.#notice.textContent = notice;
     if (this.#zipped === zipped) return;
     this.#zipped = zipped;
