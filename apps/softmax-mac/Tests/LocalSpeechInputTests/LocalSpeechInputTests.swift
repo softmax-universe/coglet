@@ -104,6 +104,43 @@ import SpeechCallbackFixture
         XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
     }
 
+    private var noSpeech: NSError { NSError(domain: "kAFAssistantErrorDomain", code: 1110) }
+
+    func testNoSpeechIsAnEmptyTranscriptAndOtherErrorsStillThrow() throws {
+        XCTAssertEqual(try LocalSpeechInput.outcome(of: noSpeech).get(), "")
+        for other in [NSError(domain: "kAFAssistantErrorDomain", code: 1101), NSError(domain: "elsewhere", code: 1110)] {
+            XCTAssertThrowsError(try LocalSpeechInput.outcome(of: other).get())
+        }
+    }
+
+    func testBackgroundNoSpeechErrorCompletesWithEmptyText() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        let task = Task { try await input.transcribe(utterance) }
+        try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
+        await authorize(0, .authorized)
+        try await waitFor { SpeechFixtureRecognitionCount() == 1 }
+        await withCheckedContinuation { continuation in
+            SpeechFixtureFail(0, noSpeech) { @Sendable in continuation.resume() }
+        }
+        let text = try await task.value
+        XCTAssertEqual(text, "")
+        XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
+    }
+
+    func testPreferredLanguageIsUsedWhenItIsRecognizedOnThisMac() {
+        let local: Set = ["de-DE", "en-AU", "en-US"]
+        for (languages, expected) in [(["de-DE", "en-US"], "de-DE"), (["en-AU"], "en-AU"), (["en-DE"], "en-US")] {
+            XCTAssertEqual(LocalSpeechInput.recognitionLanguage(languages, onDevice: local.contains), expected)
+        }
+    }
+
+    func testUnsupportedPreferredLanguageKeepsTheDefault() {
+        for languages in [["fr-FR", "en-US"], ["tlh"], []] {
+            XCTAssertNil(LocalSpeechInput.recognitionLanguage(languages) { $0 == "en-US" })
+        }
+    }
+
     func testBackgroundPartialIsNotDeliveredAsFinal() async throws {
         SpeechFixtureInstall()
         let input = LocalSpeechInput(); defer { input.cancel() }
