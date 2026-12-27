@@ -215,8 +215,8 @@ const fn only(call: libc::c_long, body: u8) -> libc::sock_filter {
 /// Refused: tracing and signalling others (`tgkill` of itself excepted), also
 /// through a file's signal owner; leaving the process group the adapter kills;
 /// Unix sockets, through which a local service could act outside the sandbox;
-/// `io_uring`, which would pass this filter by; and the x32 system calls.
-fn filter(pid: u32) -> [libc::sock_filter; 70] {
+/// `io_uring`, which would pass this filter by; keyrings; and x32 system calls.
+fn filter(pid: u32) -> [libc::sock_filter; 76] {
     let allow = step(0x06, 0x7fff_0000, 0, 0);
     let deny = step(0x06, 0x0005_0000 | libc::EPERM as u32, 0, 0);
     // Offsets of `nr`, `arch` and the low and high words of the arguments.
@@ -253,6 +253,13 @@ fn filter(pid: u32) -> [libc::sock_filter; 70] {
         only(libc::SYS_setpgid, 1),
         deny,
         only(libc::SYS_io_uring_setup, 1),
+        deny,
+        // The user's keyrings can hold secrets.
+        only(libc::SYS_add_key, 1),
+        deny,
+        only(libc::SYS_request_key, 1),
+        deny,
+        only(libc::SYS_keyctl, 1),
         deny,
         // Limits of the adapter's process are not the server's to set.
         only(libc::SYS_prlimit64, 5),

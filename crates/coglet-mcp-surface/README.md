@@ -79,7 +79,8 @@ Files, by Landlock: run `command`; read and run what is under `/lib`, `/lib64`,
 `/dev/urandom`; use `/dev/null`; read and change what is under `allow_write`.
 Everything else is refused, `/proc` included. A script's interpreter, and
 libraries kept elsewhere, must be listed in `allow_read`. Listed paths must
-exist when the server starts.
+exist when the server starts. A server that looks up host names also needs the
+resolver files, such as `/etc/resolv.conf`, in `allow_read`.
 
 The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
 or lies in the configuration file, the `--state` directory, the kill file, the
@@ -93,7 +94,7 @@ signals to other processes (`tgkill` within the server's own process is
 allowed). No new session or process group, so that stopping the server stops all
 it started. No Unix sockets, except stream `socketpair`: through a local service,
 such as a user's service manager, the server could leave the sandbox. No
-`io_uring`.
+`io_uring` and no kernel keyrings.
 
 The adapter makes itself undumpable on Linux, so other processes of its user
 cannot trace it or read its memory.
@@ -112,10 +113,12 @@ seccomp filters. The network is **not** closed:
 UDP is never restricted. Treat whatever this host serves over the network
 without authentication as reachable by the server.
 
-The server is launched when the adapter starts, unless the kill file exists, and
-is killed with everything it started on the kill file, on revocation of its
-connection and when the adapter closes. One that exits is started again after 5
-seconds. The executable is not fingerprinted: whoever can replace it decides what
+The server is launched when the adapter starts, unless the kill file exists. It
+is killed with everything it started on the kill file or the kill switch, when a
+call to it is cancelled or times out, and when the adapter closes; one that exits
+or is killed for a failed call is started again after 5 seconds. If the adapter
+itself is killed, the server gets `SIGTERM`, but processes it started may live
+on. The executable is not fingerprinted: whoever can replace it decides what
 runs, within the sandbox.
 
 ## Limits
