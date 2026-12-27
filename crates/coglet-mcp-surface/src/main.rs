@@ -62,7 +62,20 @@ mod run {
             }
             let socket = PathBuf::from(value("--socket")?);
             SocketConnection::connect(&socket, uid, surface, 0).and_then(|mut link| {
+                let grant = Duration::from_secs(seconds);
+                let (mut started, mut ended) = (None, false);
                 link.serve(|| {
+                    // The first call comes after `serve` has started the
+                    // surface clock, so this is never before the grant ends.
+                    if !ended && started.get_or_insert_with(Instant::now).elapsed() >= grant {
+                        ended = true;
+                        // A closed stderr must not end the adapter.
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "coglet-mcp-surface: the grant has ended (--grant-seconds {seconds}): \
+                             every MCP call is now refused; restart the adapter for a new grant"
+                        );
+                    }
                     if kill_file
                         .as_ref()
                         .is_some_and(|p| p.try_exists().unwrap_or(true))
