@@ -315,6 +315,13 @@ test('tailBusy blocks a second concurrent readTail', async () => {
   assert.equal(tailRequests(h), 2, 'allowed again once the first settled');
 });
 
+// The demo topology with other fields on the inspected coglet.
+function relabelled(over = {label: 'Router, renamed'}) {
+  const topology = structuredClone(demo);
+  Object.assign(topology.nodes.find(n => n.id === COGLET), over);
+  return topology;
+}
+
 // ---- (7) focus survives redraws ---------------------------------------------
 async function nextPoll(h, over) {
   await h.fire();
