@@ -22,7 +22,6 @@ const MAKE_FIFO: u64 = 1 << 10;
 const MAKE_SYM: u64 = 1 << 12;
 const REFER: u64 = 1 << 13;
 const TRUNCATE: u64 = 1 << 14;
-const IOCTL_DEV: u64 = 1 << 15;
 /// Every right of ABI 3: bits 0 to 14.
 const ABI3_FS: u64 = (1 << 15) - 1;
 const RW_FILE: u64 = READ_FILE | WRITE_FILE | TRUNCATE;
@@ -109,7 +108,7 @@ impl Ruleset {
             return Err(format!("local_stdio needs Landlock ABI 3, found {abi}"));
         }
         let attr = RulesetAttr {
-            handled_access_fs: ABI3_FS | if abi >= 5 { IOCTL_DEV } else { 0 },
+            handled_access_fs: ABI3_FS,
             // TCP bind and connect, with no rule allowing either.
             handled_access_net: if abi >= 4 { 3 } else { 0 },
             // Abstract Unix sockets and signals.
@@ -217,7 +216,7 @@ const fn only(call: libc::c_long, body: u8) -> libc::sock_filter {
 /// through a file's signal owner; leaving the process group the adapter kills;
 /// Unix sockets, through which a local service could act outside the sandbox;
 /// `io_uring`, which would pass this filter by; and the x32 system calls.
-fn filter(pid: u32) -> [libc::sock_filter; 64] {
+fn filter(pid: u32) -> [libc::sock_filter; 70] {
     let allow = step(0x06, 0x7fff_0000, 0, 0);
     let deny = step(0x06, 0x0005_0000 | libc::EPERM as u32, 0, 0);
     // Offsets of `nr`, `arch` and the low and high words of the arguments.
@@ -254,6 +253,13 @@ fn filter(pid: u32) -> [libc::sock_filter; 64] {
         only(libc::SYS_setpgid, 1),
         deny,
         only(libc::SYS_io_uring_setup, 1),
+        deny,
+        // Limits of the adapter's process are not the server's to set.
+        only(libc::SYS_prlimit64, 5),
+        load(arg0),
+        jeq(0, 1, 0),
+        jeq(pid, 0, 1),
+        allow,
         deny,
         only(libc::SYS_tgkill, 6),
         load(arg0),

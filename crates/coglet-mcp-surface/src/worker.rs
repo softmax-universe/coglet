@@ -51,6 +51,7 @@ pub struct Shared {
     pub scrub: Scrubber,
     pub approver: Box<dyn Approver>,
     /// What no local server may reach.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub guard: Guard,
     /// The operator's off-switch file.
     pub kill_file: Option<PathBuf>,

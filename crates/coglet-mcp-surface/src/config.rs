@@ -34,6 +34,7 @@ pub enum Transport {
         url: String,
     },
     /// A sandboxed child process. Linux x86_64 and aarch64 only.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     LocalStdio {
         command: PathBuf,
         #[serde(default)]

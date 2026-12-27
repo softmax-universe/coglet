@@ -1,7 +1,8 @@
 //! The surface `Backend`: synchronous checks and reads answer from the last
 //! discovery; effects go to the connection's worker.
 use crate::approval::{Approver, Denied, Tty};
-use crate::config::{self, Config, Effect, Server};
+use crate::config::{self, Config, Effect, Server, Transport};
+use crate::paths::ProtectedPaths;
 use crate::schema;
 use crate::worker::{Conn, Job, MAX_JSON, Shared, View, Worker, lock, pinned};
 use coglet_surface_rust::ApiError;
@@ -44,12 +45,40 @@ impl McpBackend {
         Self::with_approver(config, kill_file, Box::new(Tty::default()))
     }
 
+    /// `new` or, with `terminal`, `with_terminal_approval`, also keeping local
+    /// servers away from all of the adapter's own files.
+    pub fn with_protected(
+        config: Config,
+        protected: ProtectedPaths,
+        terminal: bool,
+    ) -> Result<Arc<Self>, String> {
+        let approver: Box<dyn Approver> = if terminal {
+            Box::new(Tty::default())
+        } else {
+            Box::new(Denied)
+        };
+        Self::build(config, protected, approver)
+    }
+
     pub(crate) fn with_approver(
         config: Config,
         kill_file: Option<PathBuf>,
         approver: Box<dyn Approver>,
     ) -> Result<Arc<Self>, String> {
-        config.validate()?;
+        let protected = ProtectedPaths {
+            kill_file,
+            ..Default::default()
+        };
+        Self::build(config, protected, approver)
+    }
+
+    fn build(
+        config: Config,
+        protected: ProtectedPaths,
+        approver: Box<dyn Approver>,
+    ) -> Result<Arc<Self>, String> {
+        config.validate_with(&protected)?;
+        let guard = config.guard(&protected);
         let mut pins = BTreeMap::new();
         let mut conns = BTreeMap::new();
         for s in &config.servers {
@@ -65,7 +94,8 @@ impl McpBackend {
             sink: Mutex::new(None),
             scrub: Default::default(),
             approver,
-            kill_file,
+            guard,
+            kill_file: protected.kill_file,
             closing: AtomicBool::new(false),
         });
         let (mut workers, mut threads) = (BTreeMap::new(), Vec::new());
@@ -181,12 +211,16 @@ impl McpBackend {
                 } else {
                     "unconfigured"
                 };
+                let kind = match s.transport {
+                    Transport::RemoteHttp { .. } => "remote_http",
+                    Transport::LocalStdio { .. } => "local_stdio",
+                };
                 let accounts: Vec<Value> = s
                     .accounts
                     .iter()
                     .map(|a| json!({"id": a.id, "label": a.label}))
                     .collect();
-                json!({"server": s.server, "kind": "remote_http", "status": status, "accounts": accounts})
+                json!({"server": s.server, "kind": kind, "status": status, "accounts": accounts})
             })
             .collect();
         json!({ "servers": servers })
