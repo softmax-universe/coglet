@@ -277,13 +277,21 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
-- **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
-  enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
-  `screen_share.connect` with `voice.screen-sharing`, `music.*` with `music-control`, `reminders.*` with `reminders`,
-  `calendar.events` with `calendar`, `slack.search` with `slack`, `github.notifications` with `github`, `gmail.search` with `gmail`. The bridge re-reads the catalog at
-  every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
-  (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
-  disabled plugin returns `Unavailable`.
+- **Plugins own their tools.** Each plugin declares a `PluginToolSet` (`SoftmaxCore/Plugins/PluginTool.swift`):
+  its plugin id and, for each `PluginTool`, the name, description, closed argument schema and `perform`.
+  The declaration sits with the plugin: `display.*` in `DisplayTools`, the others as `toolSet` on
+  `AppLauncherCore`, `ScreenSharingCore`, `MusicControlCore`, `RemindersCore`, `CalendarCore` and
+  `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
+- **Routing and gating.** `AgentToolDispatcher` only routes. `catalog()` offers a tool only while its plugin is
+  enabled, and a call reaches only an enabled owner; otherwise it returns `Unavailable`. A tool name has one
+  owner: `register` rejects a set with a taken name. Switching a plugin off
+  (`PluginRegistry.onSwitchOff`) cancels its running calls, which answer `Unavailable`. Cancellation is
+  cooperative: an effect that has already happened, such as an opened app, stays.
+- **Registration.** The bridge re-reads the catalog at every registration, and
+  `ShellModel.observeAgentToolPlugins` reconnects the bridge (`ComputerDomainBridge.refreshCatalog`)
+  when a toggle changes the offered set.
+- **A new tool** is added to its plugin's set and names (`AgentToolName.all` is the bridge's allowlist),
+  and the hub must allow it too.
 - **Policy reuse.** `display.show` goes through `DisplaySurfaceManager`, so `DisplayURLPolicy`
   applies unchanged (https; http loopback only; `file://` only inside allowed folders; no
   credentials, `javascript:`, `data:`). Agents cannot open arbitrary local paths. The policy
@@ -297,7 +305,7 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 - **Why not in the frozen catalog.** The original five tools are validated against CBOR rules
   from the frozen surface contract (`apps/softmax-mac/Surface/catalog.v1.*`, `spec/`), which
   this change does not edit. The plugin tools are Mac-local plugin entry points, so
-  `AgentToolArguments` (`SoftmaxCore/Plugins/AgentTools.swift`) validates them with a strict
+  `AgentToolArguments` (`SoftmaxCore/Plugins/PluginToolSupport.swift`) validates them with a strict
   local JSON check (closed objects, string types, byte limits) before any native effect, and
   `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
   later move into the surface contract that needs an ADR (`docs/adr/`).

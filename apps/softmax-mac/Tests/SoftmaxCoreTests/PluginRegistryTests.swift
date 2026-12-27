@@ -12,6 +12,8 @@ import XCTest
         func deactivate() { deactivations += 1 }
     }
 
+    private final class Reports { var ids: [String] = [] }
+
     private func makeDefaults() throws -> (UserDefaults, () -> Void) {
         let suite = "PluginRegistryTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -60,6 +62,19 @@ import XCTest
         registry.deactivateAll()
         XCTAssertEqual(disabled.deactivations, 1)
         XCTAssertEqual(enabled.deactivations, 1)
+    }
+
+    func testOnlySwitchingAKnownPluginOffIsReported() throws {
+        let (defaults, cleanup) = try makeDefaults(); defer { cleanup() }
+        let registry = PluginRegistry(defaults: defaults)
+        registry.register(Probe(id: "plugin", enabledByDefault: true))
+        let reported = Reports()
+        registry.onSwitchOff { reported.ids.append($0) }
+        registry.setEnabled(true, id: "plugin")
+        registry.setEnabled(false, id: "unknown")
+        XCTAssertTrue(reported.ids.isEmpty)
+        registry.setEnabled(false, id: "plugin")
+        XCTAssertEqual(reported.ids, ["plugin"])
     }
 
     func testPreviouslyDisabledPluginIsNotActivatedAtLaunch() throws {
