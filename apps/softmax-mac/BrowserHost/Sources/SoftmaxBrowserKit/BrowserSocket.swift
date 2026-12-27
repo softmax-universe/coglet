@@ -161,13 +161,28 @@ public struct AuthenticatedBrowserHost: Sendable {
 /// per-session bearer token (constant time), and that the claimed browser is
 /// paired and fully pinned. Anything else is closed without a reply.
 public final class BrowserSocketServer: @unchecked Sendable {
+    /// One `accept(2)`: the client descriptor, or -1 and its errno. Tests replace it to fail on demand.
+    public typealias Accept = @Sendable (_ listenFD: Int32) -> (fd: Int32, error: Int32)
+    public static let systemAccept: Accept = { listenFD in
+        let fd = Darwin.accept(listenFD, nil, nil)
+        return (fd, fd < 0 ? errno : 0)
+    }
+
     private let configuration: BrowserServerConfiguration
+    private let acceptClient: Accept
+    private let onFailure: @Sendable (BrowserSocketServer) -> Void
     private let onHost: @Sendable (AuthenticatedBrowserHost) -> Void
     private let lock = NSLock()
     private var running = false
 
-    public init(configuration: BrowserServerConfiguration, onHost: @escaping @Sendable (AuthenticatedBrowserHost) -> Void) {
+    /// `onFailure` is called once, from the accept thread, if the server stops listening by itself.
+    /// Its owner should then `stop()` it and start another one.
+    public init(configuration: BrowserServerConfiguration, acceptClient: @escaping Accept = BrowserSocketServer.systemAccept,
+                onFailure: @escaping @Sendable (BrowserSocketServer) -> Void = { _ in },
+                onHost: @escaping @Sendable (AuthenticatedBrowserHost) -> Void) {
         self.configuration = configuration
+        self.acceptClient = acceptClient
+        self.onFailure = onFailure
         self.onHost = onHost
     }
 
@@ -242,15 +257,36 @@ public final class BrowserSocketServer: @unchecked Sendable {
             if !alive { return }
             var descriptor = pollfd(fd: listenFD, events: Int16(POLLIN), revents: 0)
             let ready = poll(&descriptor, 1, 200)
-            if ready < 0 { if errno == EINTR { continue }; return }
             if ready == 0 { continue }
-            let client = accept(listenFD, nil, nil)
-            if client < 0 { if errno == EINTR || errno == EAGAIN { continue }; return }
-            lock.lock(); let stillAlive = running; lock.unlock()
-            if !stillAlive { Darwin.close(client); return }
-            let thread = Thread { [weak self] in self?.handshake(fd: client) }
-            thread.name = "softmax.browser.handshake"
-            thread.start()
+            var failure = ready < 0 ? errno : 0
+            if ready > 0 {
+                let (client, error) = acceptClient(listenFD)
+                if client >= 0 {
+                    lock.lock(); let stillAlive = running; lock.unlock()
+                    if !stillAlive { Darwin.close(client); return }
+                    let thread = Thread { [weak self] in self?.handshake(fd: client) }
+                    thread.name = "softmax.browser.handshake"
+                    thread.start()
+                    continue
+                }
+                failure = error
+            }
+            guard let pause = Self.pauseBeforeRetry(after: failure) else { break }
+            if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+        }
+        // The listener is unusable. Say so, unless `stop()` got here first.
+        lock.lock(); let wasRunning = running; running = false; lock.unlock()
+        if wasRunning { onFailure(self) }
+    }
+
+    /// Seconds to wait before listening again, or nil when the listener cannot recover.
+    private static func pauseBeforeRetry(after error: Int32) -> TimeInterval? {
+        switch error {
+        // One client's connection, or an interrupted call.
+        case EINTR, EAGAIN, ECONNABORTED, EPROTO: return 0
+        // Out of descriptors or memory. The client stays queued, so polling again at once would spin.
+        case EMFILE, ENFILE, ENOBUFS, ENOMEM: return 0.1
+        default: return nil
         }
     }
 

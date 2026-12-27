@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import Foundation
 import AppKit
 import CoreGraphics
@@ -492,7 +493,72 @@ final class BrowserBridgeProtocolTests: XCTestCase {
 
     // MARK: Socket authentication
 
+    /// Fails with each of `errors` in turn, then accepts as the system does.
+    private func failingAccept(_ errors: [Int32]) -> BrowserSocketServer.Accept {
+        let pending = LockedBox<[Int32]>(errors)
+        return { listenFD in
+            var next: Int32?
+            pending.mutate { if !$0.isEmpty { next = $0.removeFirst() } }
+            if let next { return (-1, next) }
+            return BrowserSocketServer.systemAccept(listenFD)
+        }
+    }
+
+    func testTransientAcceptErrorsLeaveTheServerAcceptingTheNextClient() throws {
+        let accepted = expectation(description: "host accepted")
+        let ended = expectation(description: "server ended"); ended.isInverted = true
+        let (server, dir, _) = try startServer(
+            acceptClient: failingAccept([ECONNABORTED, EMFILE, ENFILE, EINTR]),
+            onFailure: { _ in ended.fulfill() }, onHost: { _ in accepted.fulfill() })
+        defer { server.stop() }
+        let origin = try XCTUnwrap(fixtureTrust.entry(for: .chrome)?.extensionOrigin)
+        let connection = try BrowserSocketClient.connect(runDirectory: dir,
+            hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
+        defer { connection.close() }
+        wait(for: [accepted, ended], timeout: 2)
+    }
+
+    /// A fatal accept error is reported, and the service serves again by itself.
+    @MainActor
+    func testServiceReportsAServerThatEndsAndStartsANewOne() async throws {
+        let directory = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let name = "browser-restart-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let run = BrowserRunDirectory(url: directory.appendingPathComponent("r", isDirectory: true))
+        let service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), trust: fixtureTrust,
+            verifier: FakeVerifier(), runDirectory: run,
+            manifestInstaller: BrowserManifestInstaller(applicationSupport: directory,
+                hostExecutable: directory.appendingPathComponent("SoftmaxBrowserHost")),
+            acceptClient: failingAccept([EBADF]), restartDelay: .milliseconds(100))
+        defer { service.shutdown() }
+        var failures: [Bool] = []
+        let observation = service.$serverFailed.dropFirst().sink { failures.append($0) }
+        defer { observation.cancel() }
+        service.enable(.chrome)
+        let firstToken = try run.readToken()
+
+        let origin = try XCTUnwrap(fixtureTrust.entry(for: .chrome)?.extensionOrigin)
+        let connect: @Sendable () throws -> BrowserBridgeConnection = {
+            try BrowserSocketClient.connect(runDirectory: run,
+                hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
+        }
+        do {
+            try await Task.detached { try connect() }.value.close()
+            XCTFail("the first server should have ended")
+        } catch {}
+        for _ in 0..<500 where failures != [true, false] { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(failures, [true, false])
+        XCTAssertNil(service.message)
+        XCTAssertNotEqual(try run.readToken(), firstToken)
+        let connection = try await Task.detached { try connect() }.value
+        connection.close()
+    }
+
     private func startServer(verifier: FakeVerifier = FakeVerifier(), enabled: Set<BrowserKind> = [.chrome],
+                             acceptClient: @escaping BrowserSocketServer.Accept = BrowserSocketServer.systemAccept,
+                             onFailure: @escaping @Sendable (BrowserSocketServer) -> Void = { _ in },
                              onHost: @escaping @Sendable (AuthenticatedBrowserHost) -> Void = { _ in }) throws
         -> (BrowserSocketServer, BrowserRunDirectory, String) {
         let dir = BrowserRunDirectory(url: try tempDirectory().appendingPathComponent("r", isDirectory: true))
@@ -500,7 +566,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let server = BrowserSocketServer(
             configuration: BrowserServerConfiguration(runDirectory: dir, token: token, trust: fixtureTrust, verifier: verifier,
                                                       enabledBrowsers: { enabled }),
-            onHost: onHost)
+            acceptClient: acceptClient, onFailure: onFailure, onHost: onHost)
         try server.start()
         return (server, dir, token)
     }
