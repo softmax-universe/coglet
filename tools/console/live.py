@@ -43,6 +43,29 @@ def grid_position(order, cells):
     return dict(x=30+210*column+20*layer, y=45+130*row-10*layer)
 
 
+def known(source, *keys):
+    """The router's telemetry numbers that are usable, by name.
+
+    These fields are optional and null when unmeasured. A missing or unusable
+    value is left out, never shown as 0. The upper bound is the topology schema's.
+    """
+    if not isinstance(source, dict):
+        return {}
+    return {k: source[k] for k in keys if type(source.get(k)) in (int, float) and 0 <= source[k] <= 1e15}
+
+
+def coglet_metrics(target):
+    metrics = known(target.get('usage'), 'tokens_per_min')
+    latency = target.get('turn_latency')
+    rolling = latency.get('rolling') if isinstance(latency, dict) else None
+    summary = rolling.get('submit_to_first_reply_ms') if isinstance(rolling, dict) else None
+    # Percentiles over the router's retained turns; without a sample they say nothing.
+    reply = known(summary, 'count', 'p50', 'p95')
+    if reply.get('count', 0) > 0 and len(reply) > 1:
+        metrics['submit_to_first_reply_ms'] = reply
+    return metrics
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
@@ -78,6 +101,9 @@ class LiveExport:
         if not isinstance(session, str) or not ID.fullmatch(session):
             raise ValueError('Invalid producer session')
         nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
+        process = known(value.get('process'), 'cpu_pct', 'rss_bytes')
+        if process:
+            nodes[0]['metrics'] = process
         devices, seen, events = {}, set(), []
         for i, target in enumerate(targets):
             coglet, device = target.get('coglet'), target.get('device')
@@ -94,7 +120,7 @@ class LiveExport:
             logs = 'Not requested: use Read log tail (explicit authorized observation)'
             state = target.get('status')
             lifecycle = state.get('state') if isinstance(state,dict) else None
-            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=grid_position(len(host['children'])-1,COGLET_CELLS),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=grid_position(len(host['children'])-1,COGLET_CELLS),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics=coglet_metrics(target)))
             observed = target.get('events')
             if not isinstance(observed,list) or len(observed)>64:
                 raise ValueError('Invalid event bound')
