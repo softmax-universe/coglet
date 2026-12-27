@@ -392,7 +392,7 @@ the two `cargo` commands, or change the last argument.
   connection.
 - A step that overruns its time limit ends the whole Worker, and with it the
   other coglets in the tab.
-- A failed step ends the coglet. It has to be launched again.
+- A failed step ends the coglet. It has to be launched again, which Babybear does by itself.
 - A journal grows in memory for as long as its coglet runs. When the memory is
   full, the Worker starts again without its coglets.
 - ABI 1.2 reads, Work and database coglets are refused.
