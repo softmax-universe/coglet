@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -262,4 +263,132 @@ func TestFixtureClockAcknowledgesAfterOutputAndRejectsRetrograde(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("retrograde advance did not stop the server")
 	}
+}
+
+// Several hundred actions in one write cause far more output than the queues
+// hold. Each still gets its answer and the link stays up.
+func TestServeFDAnswersBurstLargerThanOutputQueue(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%v", async), func(t *testing.T) {
+			count := 300
+			if async {
+				count = 150
+			}
+			h := newHost(t, async)
+			must(t, h.s.Disconnect())
+			fd, peer := socketPair(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- ServeFD(ctx, h.s, fd, fd, ServeOptions{HelloID: testID,
+					Configured: func() error { return h.s.Grant(h.grants()) }})
+			}()
+			if readFrame(t, peer)["type"] != "hello" {
+				t.Fatal("no hello")
+			}
+			raws := [][]byte{cancellationReply(t)}
+			for i := range count {
+				raws = append(raws, action(t, fmt.Sprintf("%032x", i), 2, 10000, args()))
+			}
+			must(t, peer.SetWriteDeadline(time.Now().Add(3*time.Second)))
+			_, err := peer.Write(cancellationBatch(t, raws...))
+			must(t, err)
+			// Unfinished actions are limited to 64: the rest are refused, without
+			// an outcome.
+			wantAccepted, wantOutcomes := count, count
+			if async {
+				wantAccepted, wantOutcomes = 64, 0
+			}
+			accepts, outcomes := map[any]bool{}, map[any]bool{}
+			accepted := 0
+			for len(accepts) < count || len(outcomes) < wantOutcomes {
+				switch m := readFrame(t, peer); {
+				case m["type"] == "accept":
+					accepts[body(m)["id"]] = true
+					if body(m)["accepted"] == true {
+						accepted++
+					}
+				case m["type"] == "event" && body(m)["kind"] == "action.outcome":
+					outcome := body(m)["payload"].(map[string]any)
+					if outcome["status"] != "succeeded" {
+						t.Fatal(outcome)
+					}
+					outcomes[outcome["id"]] = true
+				}
+			}
+			if accepted != wantAccepted {
+				t.Fatalf("accepted %d, want %d", accepted, wantAccepted)
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("link dropped: %v", err)
+			default:
+			}
+			cancel()
+			awaitCancellation(t, done)
+		})
+	}
+}
+
+// Frames that wait for output room, the peer's health among them, must not let
+// the heartbeat expire while the peer keeps sending.
+func TestServeFDCountsWaitingFramesAsHeartbeat(t *testing.T) {
+	h := newHost(t, false)
+	must(t, h.s.Disconnect())
+	fd, peer := socketPair(t)
+	// A small buffer stalls output after a few frames, so input has to wait.
+	must(t, syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_SNDBUF, 4096))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- ServeFD(ctx, h.s, fd, fd, ServeOptions{HelloID: testID,
+			Configured: func() error { return h.s.Grant(h.grants()) }})
+	}()
+	raws := [][]byte{cancellationReply(t)}
+	for i := range 100 {
+		raws = append(raws, action(t, fmt.Sprintf("%032x", i), 2, 30_000_000, args()))
+	}
+	_, err := peer.Write(cancellationBatch(t, raws...))
+	must(t, err)
+	health, err := message("health", map[string]any{"state": "ready", "clock": uint64(1), "pending": 0, "correlation_id": testID})
+	must(t, err)
+	alive := func() {
+		t.Helper()
+		select {
+		case err := <-done:
+			t.Fatalf("link dropped: %v", err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	// Move time only once output has stalled and frames really wait: until then
+	// every received action refreshes the heartbeat by itself.
+	admitted := func() int {
+		h.s.mu.Lock()
+		defer h.s.mu.Unlock()
+		return len(h.s.ledger.data.Actions)
+	}
+	for last := -1; last != admitted() || last == 0; {
+		last = admitted()
+		alive()
+		alive()
+	}
+	if n := admitted(); n >= 100 {
+		t.Fatalf("output did not stall: %d actions received", n)
+	}
+	// 5.8 s of surface time pass with a health frame half way.
+	h.n.Add(2_900_000)
+	_, err = peer.Write(cancellationBatch(t, health))
+	must(t, err)
+	alive()
+	h.n.Add(2_900_000)
+	alive()
+	for outcomes := 0; outcomes < 100; {
+		if m := readFrame(t, peer); m["type"] == "event" {
+			outcomes++
+		}
+	}
+	cancel()
+	awaitCancellation(t, done)
 }
