@@ -14,6 +14,8 @@ import FaceAudioKit
     func readCapture(maximumFrames: Int) -> [Int16]
     /// Registers a main-actor wakeup invoked when capture PCM is queued.
     func observeCapture(_ handler: (@MainActor () -> Void)?)
+    /// Tears down a stopped graph that was kept for the next start.
+    func releaseParkedGraph()
 }
 extension CapturePCMSource {
     func observeCapture(_ handler: (@MainActor () -> Void)?) {}
@@ -98,4 +100,6 @@ extension FaceAudioKit: CapturePCMSource {}
         let result = captured; captured = []
         return captureFailed ? [] : result
     }
+    /// Only a stopped graph is parked, so this never interrupts a running capture.
+    public func discardParkedGraph() { source.releaseParkedGraph() }
 }

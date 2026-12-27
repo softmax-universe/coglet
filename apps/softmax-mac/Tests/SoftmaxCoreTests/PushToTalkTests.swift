@@ -12,6 +12,39 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         ptt.start(); keys.send(.press); time = 11; keys.send(.release)
         XCTAssertEqual(ptt.state, .idle)
     }
+    func testLongPressWithoutSamplesFailsAndNextPressRecords() async {
+        for empty in [[], [PCMFrame(samples: [], sampleRate: 16000, timestamp: 10)]] {
+            let (ptt, keys, audio, clock) = fixture()
+            defer { ptt.shutdown() }
+            let recorded = audio.result
+            audio.result = empty
+            keys.send(.press); clock.time = 12; keys.send(.release)
+            XCTAssertEqual(ptt.state, .error)
+            XCTAssertEqual(audio.discards, 1)
+            audio.result = recorded
+            clock.time = 10; keys.send(.press)
+            XCTAssertEqual(ptt.state, .listening)
+            clock.time = 13; keys.send(.release)
+            XCTAssertEqual(ptt.state, .thinking)
+            XCTAssertEqual(audio.discards, 1)
+        }
+    }
+    func testShortPressWithoutSamplesStaysQuiet() async {
+        let (ptt, keys, audio, clock) = fixture()
+        defer { ptt.shutdown() }
+        audio.result = []
+        keys.send(.press); clock.time = 11.999; keys.send(.release)
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(audio.discards, 0)
+    }
+    func testLongSilenceIsStillAnUtterance() async {
+        let (ptt, keys, audio, clock) = fixture()
+        defer { ptt.shutdown() }
+        audio.result = [PCMFrame(samples: [0, 0], sampleRate: 16000, timestamp: 10)]
+        keys.send(.press); clock.time = 20; keys.send(.release)
+        XCTAssertEqual(ptt.state, .thinking)
+        XCTAssertEqual(audio.discards, 0)
+    }
     func testToggleIgnoresReleaseAndRepeat() async {
         let (ptt, keys, audio, clock) = fixture()
         ptt.mode = .toggle
@@ -352,6 +385,8 @@ private final class FakeAudio: AudioCapture {
     var inputLevel: Float { 0.5 }
     var stops = 0
     var starts = 0
+    var discards = 0
+    func discardParkedGraph() { discards += 1 }
     var fail = false
     var captureFailed = false
     var result = [PCMFrame(samples: [0.5, -0.5], sampleRate: 16000, timestamp: 10)]

@@ -247,8 +247,9 @@ speech-provider result is fabricated.
 After onboarding, hold **Right Option** in any app. The listen-only CGEventTap does
 not swallow shortcuts. A non-activating HUD near the top-right menu bar displays
 RMS input level and elapsed time; the status icon becomes a microphone. Release
-moves to thinking and emits PCM. Under 250 ms is discarded; 120 s ends the session
-without rearming until release. When the talk key is a modifier and another key goes down while
+moves to thinking and emits PCM. Under 250 ms is discarded. A press of 2 s or more that delivered
+no sample at all shows the microphone notice, and the next press builds a new audio graph.
+120 s ends the session without rearming until release. When the talk key is a modifier and another key goes down while
 it is held (an accented character or a shortcut), the recording that this press started is discarded;
 a reply that the press stopped stays stopped. Settings › Voice & Shortcuts records a key/chord (or standalone
 modifier), persists the binding, and offers toggle mode, reset and optional start sound.

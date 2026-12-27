@@ -215,6 +215,12 @@ public struct Utterance: Sendable, Equatable {
         if audio.captureFailed { state = .error; onChange?(); return }
         elapsed = max(0, end - start)
         guard elapsed >= 0.250 else { state = .idle; onChange?(); return }
+        // A press this long outlasts any cold start, so a capture without a single sample
+        // (silence still has samples) means the microphone delivered nothing: say so, and
+        // don't resume the same graph on the next press.
+        if elapsed >= 2, captured.allSatisfy({ $0.samples.isEmpty }) {
+            audio.discardParkedGraph(); state = .error; onChange?(); return
+        }
         // Trim any device callback that crosses the hard deadline.
         let frames = captured.compactMap { frame -> PCMFrame? in
             guard frame.sampleRate.isFinite, frame.sampleRate > 0, frame.timestamp < end else { return nil }
