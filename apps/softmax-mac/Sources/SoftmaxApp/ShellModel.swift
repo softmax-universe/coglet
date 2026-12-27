@@ -146,6 +146,7 @@ final class ShellModel: ObservableObject {
         }
     }
     @Published private(set) var hubConnection: HubConnection?
+    private(set) var hubReconnectTriggers: HubReconnectTriggers?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
         case .connected: return "Router connected"
