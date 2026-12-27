@@ -25,15 +25,9 @@ const TRUNCATE: u64 = 1 << 14;
 /// Every right of ABI 3: bits 0 to 14.
 const ABI3_FS: u64 = (1 << 15) - 1;
 const RW_FILE: u64 = READ_FILE | WRITE_FILE | TRUNCATE;
-const RW_DIR: u64 = RW_FILE
-    | READ_DIR
-    | REMOVE_DIR
-    | REMOVE_FILE
-    | MAKE_DIR
-    | MAKE_REG
-    | MAKE_FIFO
-    | MAKE_SYM
-    | REFER;
+#[rustfmt::skip]
+const RW_DIR: u64 =
+    RW_FILE | READ_DIR | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG | MAKE_FIFO | MAKE_SYM | REFER;
 
 const SYSTEM_DIRS: [&str; 4] = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"];
 const SYSTEM_FILES: [(&str, u64); 3] = [
@@ -206,39 +200,20 @@ const fn jeq(k: u32, jt: u8, jf: u8) -> libc::sock_filter {
 }
 /// Refused whatever the arguments. Changes of mode, owner and extended
 /// attributes by path are here because Landlock does not cover them.
+#[rustfmt::skip]
 const REFUSED: &[libc::c_long] = &[
-    libc::SYS_ptrace,
-    libc::SYS_process_vm_readv,
-    libc::SYS_process_vm_writev,
-    libc::SYS_kill,
-    libc::SYS_tkill,
-    libc::SYS_pidfd_open,
-    libc::SYS_pidfd_getfd,
-    libc::SYS_pidfd_send_signal,
-    libc::SYS_rt_sigqueueinfo,
-    libc::SYS_rt_tgsigqueueinfo,
-    libc::SYS_setsid,
-    libc::SYS_setpgid,
-    libc::SYS_io_uring_setup,
-    libc::SYS_add_key,
-    libc::SYS_request_key,
-    libc::SYS_keyctl,
-    libc::SYS_setxattr,
-    libc::SYS_lsetxattr,
-    463, // setxattrat
-    libc::SYS_fchownat,
-    libc::SYS_fchmodat,
-    452, // fchmodat2
-    466, // removexattrat
-    469, // file_setattr
-    libc::SYS_removexattr,
-    libc::SYS_lremovexattr,
-    #[cfg(target_arch = "x86_64")]
-    libc::SYS_chmod,
-    #[cfg(target_arch = "x86_64")]
-    libc::SYS_chown,
-    #[cfg(target_arch = "x86_64")]
-    libc::SYS_lchown,
+    libc::SYS_ptrace, libc::SYS_process_vm_readv, libc::SYS_process_vm_writev,
+    libc::SYS_kill, libc::SYS_tkill, libc::SYS_rt_sigqueueinfo, libc::SYS_rt_tgsigqueueinfo,
+    libc::SYS_pidfd_open, libc::SYS_pidfd_getfd, libc::SYS_pidfd_send_signal,
+    libc::SYS_setsid, libc::SYS_setpgid, libc::SYS_io_uring_setup,
+    libc::SYS_add_key, libc::SYS_request_key, libc::SYS_keyctl,
+    libc::SYS_setxattr, libc::SYS_lsetxattr, libc::SYS_removexattr, libc::SYS_lremovexattr,
+    // setxattrat, removexattrat, file_setattr, fchmodat2
+    463, 466, 469, 452,
+    libc::SYS_fchownat, libc::SYS_fchmodat,
+    #[cfg(target_arch = "x86_64")] libc::SYS_chmod,
+    #[cfg(target_arch = "x86_64")] libc::SYS_chown,
+    #[cfg(target_arch = "x86_64")] libc::SYS_lchown,
 ];
 
 /// Run the next `body` instructions only for this system call.
