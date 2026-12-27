@@ -538,7 +538,7 @@ final class ShellModel: ObservableObject {
             onTalkChange?()
         }
         ptt.permissions = permissions
-        ptt.start()
+        ptt.start(routingIfRefused: false)
         configureRuntime()
         if realtimeVoice == nil { realtimeVoice = AppRealtimeVoice(shell: self) }
     }

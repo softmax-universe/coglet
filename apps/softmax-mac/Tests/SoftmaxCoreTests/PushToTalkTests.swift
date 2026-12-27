@@ -82,6 +82,31 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         keys.allowed = false; ptt.start()
         XCTAssertEqual(routes, 2)
     }
+    func testRefusedAutomaticStartOpensNothingAndTalkStillWorks() async {
+        let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
+        keys.allowed = false
+        let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
+        defer { ptt.shutdown() }
+        var routes = 0, live: [Double] = []
+        ptt.routeToPermissions = { routes += 1 }
+        ptt.onLiveFrame = { frame, _ in live.append(frame.timestamp) }
+        ptt.permissions = .init(microphone: .granted, inputMonitoring: .notGranted)
+        ptt.start(routingIfRefused: false)
+        XCTAssertEqual(routes, 0)
+        ptt.toggleUICapture()
+        XCTAssertEqual(ptt.state, .listening)
+        audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: 10.01))
+        for _ in 0..<50 where live.isEmpty { await Task.yield() }
+        XCTAssertEqual(live, [10.01], "the quiet start still forwards live frames")
+        clock.time = 11; ptt.toggleUICapture()
+        XCTAssertEqual(ptt.state, .thinking)
+        XCTAssertEqual(routes, 0)
+        ptt.permissions = .init(microphone: .denied, inputMonitoring: .notGranted)
+        ptt.toggleUICapture()
+        XCTAssertEqual(routes, 1, "Talk without the microphone still leads to Permissions")
+        keys.send(.permissionDenied)
+        XCTAssertEqual(routes, 2, "a refused key tap still leads to Permissions")
+    }
     func testPermissionLossAndShutdownDiscard() async {
         let (ptt, keys, audio, _) = fixture()
         keys.send(.press)

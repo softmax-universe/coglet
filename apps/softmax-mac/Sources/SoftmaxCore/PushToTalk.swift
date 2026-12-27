@@ -70,13 +70,15 @@ public struct Utterance: Sendable, Equatable {
         self.keys = keys; self.audio = audio; self.now = now
         (speechInput, output) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(4))
     }
-    public func start() {
+    /// `routingIfRefused: false` is for a start nobody asked for (launch, end of onboarding): a key
+    /// source that refuses then opens nothing, because the global shortcut is optional.
+    public func start(routingIfRefused: Bool = true) {
         keys.onEvent = { [weak self] event in
             guard let self else { return }
             handle(event, at: keys.eventTimestamp)
         }
         enabled = keys.start()
-        if !enabled { routeToPermissions?() }
+        if !enabled && routingIfRefused { routeToPermissions?() }
         startLiveForwarding()
     }
     public func shutdown() {
