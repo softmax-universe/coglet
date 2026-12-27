@@ -41,14 +41,14 @@ enum SpeechVoiceChoice {
     static func identifier(among voices: [SpeechVoiceCandidate],
                            preferredLanguages: [String]) -> String? {
         let preferred = subtags(preferredLanguages.first ?? "")
-        let ranked = voices.compactMap { voice -> (Int, Int, Int, Int, String)? in
+        let ranked = voices.compactMap { voice -> (Int, Int, Int, Int, Int, String)? in
             let spoken = subtags(voice.language)
             guard let language = [preferred.code, "en"].firstIndex(of: spoken.code) else { return nil }
-            let lastResort = lastResortPrefixes.contains { voice.identifier.hasPrefix($0) }
-            return (lastResort ? 1 : 0, language, spoken.region == preferred.region ? 0 : 1,
+            let kind = kind(voice.identifier)
+            return (min(kind, 1), language, kind, spoken.region == preferred.region ? 0 : 1,
                     -voice.quality, voice.identifier)
         }
-        return ranked.min { $0 < $1 }?.4
+        return ranked.min { $0 < $1 }?.5
     }
 
     /// `zh-Hans-CN` and `zh_CN` are both language `zh` in region `cn`.
