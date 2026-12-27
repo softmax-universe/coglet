@@ -1,7 +1,7 @@
 name: browser-runtime
 # The part of surfaces/browser-runtime's web files that a test covers without Cogora
 # and without a browser: Babybear's face after a failed answer, and the Worker's start
-# when core.wasm cannot be loaded. It is not a required context. The other
+# when it or core.wasm cannot be loaded. It is not a required context. The other
 # dev/*.test.mjs need a cogorad or a browser and run locally.
 on:
   push:
