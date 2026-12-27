@@ -205,15 +205,24 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         guard case .map(let rows) = root["records"] else { return XCTFail("missing records") }
         XCTAssertEqual(rows.count, 1)
         XCTAssertNotNil(rows.first?.value["outcome"])
+        // A reopen starts the finished record's retention window: it adds the clock
+        // (10) and the time left to the deadline (990). Nothing else may change.
+        let stamped = V.map(try rows.map { row in
+            guard case .map(let fields) = row.value else { throw SurfaceFailure.protocolViolation("record is not a map") }
+            return CogletTypes.CBORMapEntry(row.key, .map(fields + [
+                .init("retain_hold", .unsigned(990)), .init("retain_since", .unsigned(10))]))
+        })
         let reopened = try open(p)
         let opened = try CogletTypes.CBORCodec.decodeProfile(FileSurfaceLedger(directory: dir).load())
-        for key in ["identity", "catalog_pin", "contract_profile", "records", "sequence"] { XCTAssertEqual(opened[key], root[key], key) }
+        for key in ["identity", "catalog_pin", "contract_profile", "sequence"] { XCTAssertEqual(opened[key], root[key], key) }
+        XCTAssertEqual(opened["records"], stamped)
         // A supported reopen advances epoch/work_epoch and marks running; it
         // must not reset the identity, sequence allocator or receipt history.
         XCTAssertGreaterThan(reopened.grantEpoch, session.grantEpoch)
         try reopened.start(); try reopened.close()
         let after = try CogletTypes.CBORCodec.decodeProfile(FileSurfaceLedger(directory: dir).load())
-        for key in ["identity", "catalog_pin", "contract_profile", "records", "sequence"] { XCTAssertEqual(after[key], root[key], key) }
+        for key in ["identity", "catalog_pin", "contract_profile", "sequence"] { XCTAssertEqual(after[key], root[key], key) }
+        XCTAssertEqual(after["records"], stamped)
         XCTAssertGreaterThan(reopened.grantEpoch, session.grantEpoch)
         let retained = try FileSurfaceLedger(directory: dir).load()
         XCTAssertThrowsError(try open(provision(legacy: false, names: ["overlay.clear"])))
