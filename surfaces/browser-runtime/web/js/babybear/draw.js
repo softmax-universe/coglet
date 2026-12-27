@@ -54,6 +54,11 @@ export function draw(g, pose) {
   g.clearRect(0, 0, 360, 360);
   const p = { ...pose, yaw: clamp(pose.yaw, -0.4, 0.4), mo: max(0, pose.mo), wide: max(0.2, pose.mw / 24) };
   for (const key of ["earDrop", "glow", "paw"]) p[key] = clamp(p[key]);
+  // A zipped mouth stays shut and flat under the zip, and nothing goes into it.
+  if (p.zip) {
+    Object.assign(p, { mouth: "shape", mo: 0, mc: 0.05, wide: 0.7, mw: 17, tongue: 0 });
+    p.fx = p.fx.filter((name) => !["tongueout", "popsicle", "book"].includes(name));
+  }
   // A feature slides toward the side that the head turns to, and the far side gets narrower.
   p.across = (x) => x + p.yaw * 34 + (x * p.yaw > 0 ? -abs(x) * abs(p.yaw) * 0.25 : 0);
   dot(g, "rgba(0,0,0,.35)", 180 + p.hx * 0.5, 318, 96 * (1 - p.hy * 0.004), 12);
@@ -66,6 +71,7 @@ export function draw(g, pose) {
     g.scale(p.sx * (1 - 0.6 * p.sq), p.sy * (1 + p.sq));
     if (!solid) plush(g, p);
     for (const name of p.fx) if (WORN[name]) scoped(g, () => { g.scale(0.9, 0.9); WORN[name](g, p); });
+    if (p.zip) scoped(g, () => zip(g, p));
     if (p.paw > 0.01 && !solid) scoped(g, () => paw(g, p));
   });
   for (const name of p.fx) if (AROUND[name]) scoped(g, () => AROUND[name](g, p));
@@ -227,6 +233,24 @@ function mouth(g, p) {
   fill(g, 0x7a2e2a, lips);
   if (p.mo <= 0.2 && p.tongue <= 0.01) return;
   scoped(g, () => { g.beginPath(); lips(); g.clip(); dot(g, 0xff8a9a, x, y + deep + 2, w * 0.7, deep * 0.45); });
+}
+
+/** Over the mouth, large enough to read on the small bear too. */
+function zip(g, p) {
+  g.translate(p.across(0) * 0.8 + p.mx * 0.9, 51);
+  const seam = () => { g.moveTo(-48, -5); g.quadraticCurveTo(0, 9, 48, -5); };
+  line(g, 27, OUTLINE, seam);
+  line(g, 19, 0xb9b6c4, seam);
+  // Teeth that take turns from above and below.
+  for (let i = 0; i <= 10; i++) {
+    const u = i / 10, x = -48 + 96 * u, y = -5 + 28 * u * (1 - u);
+    line(g, 5.5, OUTLINE, () => { g.moveTo(x, y + (i % 2 ? -6 : 0)); g.lineTo(x, y + (i % 2 ? 0 : 6)); });
+  }
+  // The tab that closed it hangs at one end.
+  g.translate(50, -3); g.rotate(-0.25);
+  const tab = () => g.roundRect(-10, 2, 20, 34, 8);
+  fill(g, 0xf4f2f8, tab); line(g, 5, OUTLINE, tab);
+  dot(g, OUTLINE, 0, 25, 4, 6);
 }
 
 function paw(g, p) {

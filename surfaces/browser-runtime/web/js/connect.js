@@ -11,8 +11,6 @@
   const frame = document.createElement("iframe");
   frame.src = page;
   frame.title = "Your Cogent";
-  // For the microphone button, which shows only if speech stays on the computer.
-  frame.allow = "microphone; on-device-speech-recognition";
   // The page in it has the same color scheme. Otherwise its background is opaque.
   // Not in rem, which is whatever the site around it says.
   frame.style.cssText = `position: fixed; right: 0; bottom: 0; width: min(100vw, 304px); height: 0;

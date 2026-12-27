@@ -51,17 +51,14 @@ const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.run
 function extension() {
   const ports = [], ends = [];
   let running = true, gone = false;
-  // Headless Chromium has neither a voice nor on-device recognition.
-  window.spoken = [];
+  // The browser's own voice and recognition are there and must stay unused.
+  window.browsers = [];
   Object.defineProperty(window, "speechSynthesis", { value: {
-    speak(utterance) { window.spoken.push(utterance); utterance.onstart(); },
-    cancel() { window.spoken.splice(0).forEach((u) => u.onend()); },
+    speak() { window.browsers.push("speak"); }, cancel() {},
   } });
-  window.SpeechRecognition = class {
-    static async available({ processLocally }) { return processLocally ? "available" : "unavailable"; }
-    start() { window.heard = this; setTimeout(() => this.onaudiostart()); }
-    stop() { if (!window.stuck) this.onend(); }
-    abort() { this.onend(); }
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    static async available() { window.browsers.push("available"); return "available"; }
+    start() { window.browsers.push("listen"); }
   };
   window.softmaxApp = (now) => { running = now; for (const tell of ports) tell({ running }); };
   /** Chrome ends the extension's worker, which starts again if the extension is still there. */
@@ -231,7 +228,7 @@ await check("another coglet changes Babybear's expression through Cogora", async
   await page.close();
   await until(async () => (await runtimes()).length === 1, "the page is gone");
 });
-await check("Babybear holds a conversation, typed and spoken", async () => {
+await check("Babybear holds a typed conversation, and says that it has no voice", async () => {
   const page = await open();
   await page.evaluate(() => window.softmaxApp(false));
   const bear = page.locator("coglet-babybear"), face = bear.locator("#bear"), field = bear.locator("input");
@@ -246,116 +243,35 @@ await check("Babybear holds a conversation, typed and spoken", async () => {
   await ask("Hello, my name is Kim");
   await looks("thinking");
   await until(() => release, "the model is asked"); release();
-  await says("Hi, I am Babybear."); await looks("speaking");
+  await says("Hi, I am Babybear."); await looks("idle");
   const [first] = model.asked;
   assert.equal(first.model, "openai/gpt-5.4");
   assert.match(first.messages[0].content, /^You are Babybear, a warm.*wall-clock time: \w+day, .*The user typed this turn/);
   assert.deepEqual(first.messages.slice(1), [{ role: "user", content: "Hello, my name is Kim" }]);
   await field.press("Escape"); await looks("idle");
 
-  // By voice. It remembers what was said, and speaking to it interrupts it.
-  model.answer = () => "You are Kim.";
-  const mic = bear.locator("#mic");
-  // The first time the browser asks for the microphone. Nobody can hold a key meanwhile.
-  await page.keyboard.down("Alt"); await says("I can hear you now. Hold Option again and talk.");
-  await page.keyboard.up("Alt"); await looks("idle");
-  await mic.click(); await looks("listening");
-  await until(() => page.evaluate(() => window.heard?.processLocally), "it listens on this computer");
-  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "Who am I?" }]] }));
-  await mic.click();
-  await says("You are Kim."); await looks("speaking");
-  const second = model.asked.at(-1).messages;
-  assert.match(second[0].content, /The user spoke aloud/);
-  assert.deepEqual(second.slice(1).map((m) => m.content), ["Hello, my name is Kim", "Hi, I am Babybear.", "Who am I?"]);
-
-  // Option leaves alone what the button started.
-  const alone = model.asked.length;
-  await mic.click(); await looks("listening");
-  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "half a" }]] }));
-  await page.keyboard.press("Alt"); await page.keyboard.press("Alt+e");
-  assert.equal(await face.getAttribute("aria-label"), "Babybear, listening");
-  assert.equal(model.asked.length, alone);
-  await field.press("Escape"); await looks("idle");
-
-  // Escape drops what was half said.
-  const before = model.asked.length;
-  await mic.click(); await looks("listening");
-  await page.evaluate(() => window.heard.onresult({ results: [[{ transcript: "never mind" }]] }));
-  await field.press("Escape"); await looks("idle");
-  assert.equal(await mic.getAttribute("aria-pressed"), "false");
-
-  // Holding Option talks, anywhere on the page. With another key or for a moment it does not.
-  const heard = (text) => page.evaluate((text) => window.heard.onresult({ results: [[{ transcript: text }]] }), text);
-  const { down, up } = page.keyboard, option = [down, up].map((press) => () => press.call(page.keyboard, "Alt"));
-  model.answer = () => "Still Kim.";
+  // This Cogora neither speaks nor hears. dev/speak.test.mjs and dev/hear.test.mjs have one that does.
+  await until(async () => await bear.locator("#voice").textContent() === "Voice is not available. You can type to me.", "it says so");
+  assert.ok(!await bear.locator("#mic").isVisible());
+  assert.ok(!await bear.getByRole("button", { name: "Answers aloud" }).isVisible());
   await page.locator("#log").click();
-  await option[0](); await looks("listening");
-  await until(() => page.evaluate(() => window.heard.continuous), "it listens until the key is let go");
-  await heard("And now?");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await option[1]();
-  await says("Still Kim."); await looks("speaking");
-  assert.match(model.asked.at(-1).messages[0].content, /The user spoke aloud/);
-  const held = model.asked.length;
-
-  // It shows the words as they come, and says what went wrong.
-  const event = (name, value) => page.evaluate(([name, value]) => window.heard[name](value), [name, value]);
-  const press = async () => { await option[0](); await looks("listening"); };
-  await press(); await heard("so f"); await says("so f"); await page.keyboard.press("a");
-  await says("I stopped listening, because the key a was pressed."); await looks("idle"); await option[1]();
-  await press(); await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await says("I stopped listening, because something else took the keyboard."); await option[1]();
-  await press(); await option[1](); await says("I heard no sound. Is the right microphone chosen, and is it on?");
-  await page.evaluate(() => { window.stuck = true; }); await press();
-  assert.equal(await page.evaluate(() => window.heard.processLocally), true, "one slip does not send the sound away");
-  await option[1]();
-  await says("The speech recognition on this computer does not answer."); await looks("idle");
-  await page.evaluate(() => { window.stuck = false; });
-  await press(); await event("onerror", { error: "odd" }); await option[1](); await says("The browser stopped listening (odd).");
-  await press(); await event("onspeechstart"); await option[1]();
-  await says("I heard you, but could not make out any words.");
-  await press(); await event("onerror", { error: "language-not-supported" }); await option[1]();
-  await says("This browser does not understand speech in the language en-US.");
-  await press(); assert.equal(await page.evaluate(() => window.heard.processLocally), undefined, "next by the browser's service");
-  await event("onerror", { error: "network" }); await option[1]();
-  await says("I cannot reach the service that turns speech into text."); await looks("idle");
-  assert.equal(model.asked.length, held, "nothing was asked");
-  await page.evaluate(() => { window.heard = undefined; });
-  await option[0](); await new Promise((resolve) => setTimeout(resolve, 50)); await option[1]();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(await page.evaluate(() => window.heard), undefined, "a slip does not reach the microphone");
-  await option[0](); await looks("listening"); await heard("a shortcut");
-  await page.keyboard.press("a"); await looks("idle");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await option[1]();
-
-  // Without recognition on the computer the browser's own is used, unless the page forbids it.
-  await page.evaluate(() => { window.SpeechRecognition.available = async () => "unavailable"; });
-  await option[0](); await looks("listening");
-  await until(() => page.evaluate(() => !window.heard.processLocally), "the browser may send the sound away");
-  await page.keyboard.press("a"); await looks("idle"); await option[1]();
-  await bear.evaluate((element) => element.setAttribute("on-device", ""));
-  await page.evaluate(() => { window.heard = undefined; });
-  await option[0]();
+  await page.keyboard.down("Alt");
   await new Promise((resolve) => setTimeout(resolve, 500));
-  await option[1]();
-  assert.equal(await page.evaluate(() => window.heard), undefined, "the sound stays on this computer");
-  assert.equal(model.asked.length, held, "nothing else was asked");
+  await page.keyboard.up("Alt");
+  await says("Hi, I am Babybear.");
+  const before = model.asked.length;
 
   // An answer that comes after the next question is not shown.
   const late = {};
   model.answer = (text) => new Promise((resolve) => { late[text] = resolve; });
   await ask("one"); await until(() => late.one, "one is asked");
   await ask("two"); await until(() => late.two, "two is asked");
-  assert.equal(model.asked.length, before + 3, "what was dropped was not asked");
+  assert.equal(model.asked.length, before + 2);
   late.one("first"); late.two("second");
   await says("second");
-  assert.equal(await page.evaluate(() => window.spoken.map((u) => u.text).join()), "second");
-
-  await bear.getByRole("button", { name: "Answers aloud" }).click(); await looks("idle");
   model.answer = () => null;
   await ask("three"); await says("My model did not accept the key that the chat adapter has."); await looks("idle");
-  assert.equal(await page.evaluate(() => window.spoken.length), 0, "it was told to be silent");
+  assert.deepEqual(await page.evaluate(() => window.browsers), []);
   await page.close();
   await until(async () => (await runtimes()).length === 1, "the page is gone");
 });
