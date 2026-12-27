@@ -8,8 +8,9 @@ import Glibc
 
 /// A snapshot is committed before receipts or native effects are released. Store
 /// implementations must make save durable atomically, or throw. Never fall back
-/// to an empty store on corruption/loss. Records are retained indefinitely (a
-/// safe strengthening of the 24h minimum); a full ledger refuses new IDs.
+/// to an empty store on corruption/loss. A finished or rejected record is kept
+/// for at least 24h after the later of its end time and deadline, then may be
+/// dropped; pending records are kept. A full ledger refuses new IDs.
 public protocol SurfaceLedgerStore: AnyObject {
     func load() throws -> [UInt8]
     func save(_ bytes: [UInt8]) throws
