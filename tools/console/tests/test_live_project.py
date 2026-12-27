@@ -9,9 +9,8 @@ import sys
 import time
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from schema import validate
 from live import LiveExport
-from schema import parse
+from schema import parse, validate
 
 H = 'aa' * 32
 SESSION = 'ee' * 32
