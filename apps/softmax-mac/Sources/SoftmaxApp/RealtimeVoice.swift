@@ -49,7 +49,7 @@ import SoftmaxCore
             return try await shell.recognizer.transcribe(utterance)
         }
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
-        manager.localSpeechAvailable = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
+        manager.localSpeechAvailable = LocalSpeechInput.recognizer()?.supportsOnDeviceRecognition == true
         session = RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
         session.transcriptionOnly = false

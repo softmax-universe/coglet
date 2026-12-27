@@ -81,3 +81,7 @@ void SpeechFixtureRecognize(NSUInteger index, NSString *text, BOOL final, BOOL f
     NSError *error = failed ? [NSError errorWithDomain:@"SpeechCallbackFixture" code:1 userInfo:nil] : nil;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ dispatch_assert_queue_not(dispatch_get_main_queue()); callback(result, error); delivered(); });
 }
+void SpeechFixtureFail(NSUInteger index, NSError *error, dispatch_block_t delivered) {
+    void (^callback)(SFSpeechRecognitionResult *, NSError *) = recognitions[index];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ dispatch_assert_queue_not(dispatch_get_main_queue()); callback(nil, error); delivered(); });
+}

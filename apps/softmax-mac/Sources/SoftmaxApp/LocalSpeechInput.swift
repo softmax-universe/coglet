@@ -16,6 +16,26 @@ import SoftmaxCore
         case unavailable
         var errorDescription: String? { "On-device speech recognition unavailable or permission denied. No audio was uploaded." }
     }
+    /// The person's language if this Mac can recognize it locally; nil keeps the process's default
+    /// locale. Their own region comes first: the cloud list narrows `en-AU` to `en-US`.
+    static func recognitionLanguage(
+        _ languages: [String] = Locale.preferredLanguages,
+        onDevice: (String) -> Bool = { SFSpeechRecognizer(locale: Locale(identifier: $0))?.supportsOnDeviceRecognition == true }
+    ) -> String? {
+        [languages.first, VoiceLanguage.preferred(languages)?.tag].compactMap { $0 }.first(where: onDevice)
+    }
+    /// The recognizer for a turn, and for asking whether this Mac has local speech at all.
+    static func recognizer() -> SFSpeechRecognizer? {
+        guard let language = recognitionLanguage() else { return SFSpeechRecognizer() }
+        return SFSpeechRecognizer(locale: Locale(identifier: language))
+    }
+    /// Silence ends recognition with an error, not an empty result: that one is an empty transcript.
+    nonisolated static func outcome(of error: any Error) -> Result<String, any Error> {
+        let error = error as NSError
+        // 1110 is "No speech detected".
+        if error.domain == "kAFAssistantErrorDomain", error.code == 1110 { return .success("") }
+        return .failure(Failure.unavailable)
+    }
     func transcribe(_ utterance: Utterance) async throws -> String {
         let current = UUID(); revision = current
         let allowed = await withCheckedContinuation { continuation in
@@ -24,7 +44,7 @@ import SoftmaxCore
                 continuation.resume(returning: status == .authorized)
             }
         }
-        guard revision == current, allowed, let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
+        guard revision == current, allowed, let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
@@ -48,11 +68,11 @@ import SoftmaxCore
             recognition = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
                 let final = result?.isFinal == true
                 let text = result?.bestTranscription.formattedString
-                let failed = error != nil
+                let failure = error.map { LocalSpeechInput.outcome(of: $0) }
                 Task { @MainActor in
                     guard self?.revision == current else { return }
                     if final, let text { self?.finish(.success(text)) }
-                    else if failed { self?.finish(.failure(Failure.unavailable)) }
+                    else if let failure { self?.finish(failure) }
                 }
             }
             timeout = Task { [weak self] in

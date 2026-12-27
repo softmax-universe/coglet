@@ -204,14 +204,16 @@ Its test-only Objective-C fixture replaces Speech SDK methods in the xctest proc
 and invokes their original block signatures on background queues; it never asks
 for TCC access or uses the microphone. A Swift-closure-only fake does not reproduce
 the legacy Objective-C isolation thunk that caused the first-permission crash.
-Run the six callback regressions with production Swift 6 concurrency checking:
+Run these regressions with production Swift 6 concurrency checking:
 
 ```sh
 swift test -Xswiftc -strict-concurrency=complete --filter LocalSpeechInputTests
 ```
 
 They cover authorized/denied completion, recognition final/error/partial callbacks,
-and cancelled authorization/recognition callbacks against a fresh revision.
+and cancelled authorization/recognition callbacks against a fresh revision. They also
+cover silence (an empty transcript, not a failure) and the choice of recognition language:
+the Mac's first preferred language where it is recognized on device, else the default.
 The fixture acknowledges actual callback return, and verifies background ingress
 and main-queue cancellation. It is not compiled into the application.
 
