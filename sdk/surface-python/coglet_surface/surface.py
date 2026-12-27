@@ -23,6 +23,7 @@ from .catalog import TrustedExtensionCatalog, profile, name as validate_name, wi
 WIRE = 'surface::surface-message'
 MAX_FRAME = 1_048_576
 MAX_RECEIPTS = 4096  # Default retained-receipt admission bound (matches the Go SDK).
+RETENTION = 24 * 60 * 60 * 1_000_000  # spec/surface-protocol.md, Admission, recovery and bounds.
 CATALOG = json.loads(files(__package__).joinpath('bindings.json').read_text())['operations']
 RESOURCES = {
     'expression.set_expression': ('display.face',),
@@ -145,8 +146,14 @@ class Surface:
         if not clock and (ahead := self.last_clock - self.clock()) > 0:
             self.clock = lambda: time.monotonic_ns() // 1000 + ahead + 1
         self.closed = False
+        self.unstamped = {}  # Finished records without an end time yet: (coglet, id) -> deadline.
         try:
             self._recover()
+            # Records that predate end times, or lost theirs in a crash, age from this load.
+            for coglet, aid, envelope in self.db.execute(
+                    'SELECT coglet,id,envelope FROM actions WHERE NOT EXISTS (SELECT 1 FROM retention '
+                    'WHERE retention.coglet=actions.coglet AND retention.id=actions.id)'):
+                self.unstamped[coglet, aid] = decode_profile(envelope)['body']['action']['deadline']
         except BaseException:
             self.ledger.close()
             raise
@@ -179,6 +186,23 @@ class Surface:
         now = self._sample()
         self._set('clock', now)
         return now
+
+    def _stamp(self):
+        """Save the later of end time and deadline. Call only right after a clock sample."""
+        if not self.unstamped:
+            return
+        with self.db:
+            self.db.executemany('INSERT OR REPLACE INTO retention VALUES (?,?,?)', [
+                (*key, min(max(self.last_clock, deadline), 2**63 - 1))  # SQLite integers are signed.
+                for key, deadline in self.unstamped.items()])
+        self.unstamped.clear()
+
+    def _prune(self):
+        oldest = self.last_clock - RETENTION
+        with self.db:
+            self.db.execute('DELETE FROM actions WHERE (coglet,id) IN '
+                            '(SELECT coglet,id FROM retention WHERE ended<=?)', (oldest,))
+            self.db.execute('DELETE FROM retention WHERE ended<=?', (oldest,))
 
     def _sample(self):
         """Fresh monotonic sample; absolutely no blocking storage on this path."""
@@ -267,6 +291,7 @@ class Surface:
                             'correlation_id': self.cid})
         self.state = 'negotiating'
         self.last_received = self.last_health = self.now()
+        self._stamp()
         return raw
 
     def _capabilities(self):
@@ -407,6 +432,7 @@ class Surface:
         if action['coglet'] not in self.coglets:
             self._emit('accept', self._receipt(action, Rejection('permission_denied').error))
             return
+        self._prune()
         previous = self.db.execute('SELECT envelope,receipt,outcome FROM actions '
                                    'WHERE coglet=? AND id=?', key).fetchone()
         if previous:
@@ -417,8 +443,8 @@ class Surface:
                 if previous[2] is not None:
                     self._event(decode_profile(previous[2]))
             return
-        # Receipts are never evicted. A new action (accepted OR rejected) needs a
-        # durable row, so at capacity fail closed before any insert or effect;
+        # A receipt inside its retention window is never evicted. A new action (accepted
+        # OR rejected) needs a durable row, so at capacity fail closed before any insert or effect;
         # receive() aborts the connection. Exact retries above still succeed.
         if self.db.execute('SELECT COUNT(*) FROM actions').fetchone()[0] >= self.max_receipts:
             raise ProtocolError('resource_exhausted: receipt retention')
@@ -434,6 +460,9 @@ class Surface:
                             (*key, raw, encode_profile(receipt)))
         if receipt['accepted']:
             self.open_actions[key] = raw
+        else:
+            self.unstamped[key] = action['deadline']
+            self._stamp()
         self._emit('accept', receipt)
         if receipt['accepted']:
             try:
@@ -492,7 +521,9 @@ class Surface:
             self.db.execute('UPDATE actions SET outcome=? WHERE coglet=? AND id=?',
                             (encode_profile(outcome), coglet, aid))
         self.open_actions.pop((coglet, aid), None)
-        self._event(outcome)
+        self.unstamped[coglet, aid] = action['deadline']
+        self._event(outcome)  # Samples the clock.
+        self._stamp()
         return True
 
     def _event(self, outcome):
@@ -696,12 +727,15 @@ class Surface:
         self.queue.clear()
         # No clock or output queue is usable on the fatal path. Commit terminal
         # cancellation before reconciliation, without manufacturing a delivery.
+        ended = {}
         with self.db:
             for coglet, aid, raw in self._pending():
                 action = self._decode_saved(raw)['body']['action']
                 outcome = self._outcome(action, 'cancelled', error=Rejection('unavailable').error)
                 self.db.execute('UPDATE actions SET outcome=? WHERE coglet=? AND id=?',
                                 (encode_profile(outcome), coglet, aid))
+                ended[coglet, aid] = action['deadline']
+        self.unstamped.update(ended)  # Stamped at the next clock sample that stamps.
         self.open_actions.clear()
 
     def disconnect(self):

@@ -75,8 +75,8 @@ during a restart and say `hello` again afterwards. Remove a stale control socket
 
 - **One permission for all of an app's actuators.** `--allow` covers `aide.act`, not single actuators.
 - **The workspace's owner only.** A bootstrap with `frontend_bindings` (several people's connections) is refused.
-- **100,000 actions per ledger.** The SDK never discards a receipt. At the limit the link closes, and the adapter
-  needs a new ledger and identity.
+- **100,000 retained actions.** The SDK drops a finished receipt once it is 24 hours past its end and deadline,
+  so the limit is on roughly a day's actions. While 100,000 are retained, a new action closes the link.
 - **No lifecycle socket.** Sleep, wake and the inference lease are still the workspace harness's.
 
 ## Checks

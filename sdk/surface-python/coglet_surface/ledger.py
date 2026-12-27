@@ -66,6 +66,11 @@ class Ledger:
                     if catalog is not None:
                         self.db.executemany('INSERT INTO meta VALUES (?,?)',
                             catalog_identity.items())
+            # A separate table: older versions insert into actions with positional VALUES.
+            with self.db:
+                self.db.execute('CREATE TABLE IF NOT EXISTS retention (coglet TEXT, id TEXT, '
+                                'ended INTEGER, PRIMARY KEY (coglet,id))')
+                self.db.execute('CREATE INDEX IF NOT EXISTS retention_ended ON retention (ended)')
         except BaseException as exc:
             self.close()
             if isinstance(exc, FileExistsError):
