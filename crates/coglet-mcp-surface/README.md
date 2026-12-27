@@ -1,7 +1,8 @@
 # coglet-mcp-surface
 
-Mounts MCP servers reached over https (Streamable HTTP) as a Surface 0.2 peer on
-any Unix host, under the ADR-0049 trust rules in
+Mounts MCP servers reached over https (Streamable HTTP), or [run sandboxed on
+Linux](#local-servers), as a Surface 0.2 peer on
+a Unix host, under the ADR-0049 trust rules in
 `spec/capabilities/browser-mcp-macos.md` section 2. It does not replace the macOS
 `SoftmaxMCPHost`, and `softmax-runtime` still reserves `mcp.*` for that host.
 
@@ -43,14 +44,60 @@ A pin manifest is
 `effect`/`approval` is `read`/`none` or `write`/`person`, and `schema_sha256` is
 the SHA-256 of the tool's `inputSchema` as compact JSON with sorted keys.
 
-## Local servers are left out
+## Local servers
 
-There is no local stdio transport, and plain `http` is refused to every address,
-`127.0.0.1`, `[::1]` and `localhost` included. A server on this host running as
-the adapter's user could read every account's secret and rewrite the pin
-manifests, and ADR-0049 says servers can never write pins. Local servers need a
-separate user or a sandbox first. The adapter cannot tell where an `https` URL
-leads, so do not point one at a server running as the adapter's user.
+Plain `http` is refused to every address, loopback included, and do not point an
+`https` URL at a server running as the adapter's user: it could read the secrets
+and rewrite the pins. On Linux (x86_64 and aarch64) the adapter can instead
+launch the server itself, sandboxed, and talk to it over stdin and stdout:
+
+```json
+{"server": "notes", "pins": "/etc/coglet/notes.pins.json", "transport": {
+  "kind": "local_stdio", "command": "/opt/notes/bin/notes-mcp", "args": ["--stdio"],
+  "allow_read": ["/opt/notes"], "allow_write": ["/srv/notes"]}}
+```
+
+Only `command` is required: an absolute path to an executable that group and
+others cannot write. The server gets `PATH=/usr/bin:/bin` and `env`, no other
+variable or descriptor; its stderr is discarded. `cwd` (default `/`) grants no
+access. Accounts take no `bearer_file`; put no secret in `env` or `args`.
+
+**Files** (Landlock). The server may run `command`; read and run what is under
+`/lib`, `/lib64`, `/usr/lib`, `/usr/lib64` and `allow_read`; read
+`/etc/ld.so.cache` and `/dev/urandom`; use `/dev/null`; and read and change what
+is under `allow_write`. A script's interpreter, libraries kept elsewhere and, to
+look up host names, files such as `/etc/resolv.conf` belong in `allow_read`.
+
+The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
+or lies in the configuration file, the `--state` directory, the kill file, the
+socket or any pin manifest or `bearer_file`. `allow_write` may also not hold the
+directory of those files, any local server's `command` or the adapter's
+executable; and none of those files, a `command` or an `allow_` path may lie
+inside an `allow_write`.
+The adapter does not know the runtime's files: keep them out yourself.
+
+**Processes** (seccomp). No `ptrace`, access to other processes' memory or
+signals to them (`tgkill` within its first process only); no new session or
+process group; no Unix sockets but stream `socketpair`; no `io_uring` or
+keyrings; no change of mode, owner or extended attributes, which Landlock does
+not cover. It can still see that a file exists and its size, read and set its
+times, reach its user's System V and POSIX IPC, and reprioritise or pin its
+user's processes. The adapter is undumpable: its user's other processes cannot
+trace it or read its memory. Do not run it as root: the server would keep its
+capabilities.
+
+**Kernel and network.** The server needs Landlock ABI 3 (Linux 6.2) and seccomp
+filters. The network is **not** closed: TCP bind and connect are refused from
+ABI 4 (Linux 6.7), abstract Unix sockets and signals outside the sandbox from
+ABI 6 (6.12), UDP never. Treat unauthenticated services of this host as
+reachable.
+
+The server starts with the adapter, unless the kill file exists. It is killed
+with all it started on the kill file or kill switch, a cancelled or timed-out
+call and on close; 5 seconds after it fails or closes its output it is started
+again. A killed adapter only sends it `SIGTERM`. Accounts do not reach it.
+Unlike the macOS host, the adapter neither fingerprints the executable nor
+stops an idle server.
 
 ## Limits
 

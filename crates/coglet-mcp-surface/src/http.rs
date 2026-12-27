@@ -1,6 +1,6 @@
 //! MCP Streamable HTTP: each message is a POST answered by JSON or an SSE
 //! stream. No redirects, so a bearer token never leaves its configured origin.
-use crate::rpc::{self, Error, Incoming, MAX_MESSAGE};
+use crate::rpc::{self, Error, Incoming, MAX_MESSAGE, Wire};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
@@ -197,16 +197,17 @@ impl Server {
             }
         }
     }
+}
 
-    /// Queue a request without blocking; this is where an effect starts.
-    pub fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
+impl Wire for Server {
+    fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
         self.next += 1;
         let message = rpc::request(self.next, method, params);
         self.pending = Some((self.next, self.post(&message, Some(self.next))));
         Ok(self.next)
     }
 
-    pub fn wait(
+    fn wait(
         &mut self,
         id: u64,
         deadline: Instant,
@@ -219,7 +220,7 @@ impl Server {
             .unwrap_or_else(|| Err(Error::Broken("stream ended without a response".into())))
     }
 
-    pub fn notify(
+    fn notify(
         &mut self,
         method: &str,
         deadline: Instant,
@@ -229,8 +230,7 @@ impl Server {
         self.finish(&receive, deadline, stop).map(drop)
     }
 
-    /// True once per batch of `notifications/tools/list_changed`.
-    pub fn take_list_changed(&mut self) -> bool {
+    fn take_list_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }
 }
