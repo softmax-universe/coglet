@@ -51,16 +51,19 @@ impl Guard {
     /// protected path, or, to `write`, a protected file's directory.
     pub fn check(&self, path: &Path, write: bool) -> Result<(), String> {
         for (protected, with_parent) in &self.0 {
-            let mut forbidden = vec![normalize(protected)?];
+            let resolved = normalize(protected)?;
+            // The directories that hold the file, and its link if it is one.
+            let mut parents: Vec<_> = resolved.parent().map(Path::to_path_buf).into_iter().collect();
+            let mut forbidden = vec![resolved];
             if let (Some(parent), Some(name)) = (protected.parent(), protected.file_name()) {
                 // A bare file name has an empty parent: the current directory.
-                let parent = Path::new(".").join(parent);
-                let parent = normalize(&parent)?;
+                let parent = normalize(&Path::new(".").join(parent))?;
                 // The entry itself, should it be a symlink.
                 forbidden.push(parent.join(name));
-                if write && *with_parent {
-                    forbidden.push(parent);
-                }
+                parents.push(parent);
+            }
+            if write && *with_parent {
+                forbidden.extend(parents);
             }
             if forbidden.iter().any(|f| overlap(path, f)) {
                 return Err(format!(
