@@ -228,12 +228,17 @@ final class SurfaceLedger {
     }
     func save() throws {
         let rows = try records.sorted { $0.key < $1.key }.map { key, record in
-            CBORMapEntry(key, .record([
-                // Base64 is internal storage, not a new wire type. Keeping all
-                // wire values opaque preserves their independent depth budgets.
+            // Base64 is internal storage, not a new wire type. Keeping all
+            // wire values opaque preserves their independent depth budgets.
+            var fields: [(String, CBORValue)] = [
                 ("envelope", .text(Data(record.envelope).base64EncodedString())),
                 ("accept", try Self.encodeReceipt(record.accept)),
-                ("outcome", try record.outcome.map(Self.encodeReceipt) ?? .null)]))
+                ("outcome", try record.outcome.map(Self.encodeReceipt) ?? .null)]
+            // Older loaders ignore these keys.
+            if let age = record.age {
+                fields += [("retain_since", .unsigned(age.since)), ("retain_hold", .unsigned(age.hold))]
+            }
+            return CBORMapEntry(key, .record(fields))
         }
         let bytes = try CBORCodec.encodeProfile(.record([
             ("identity", .text(identity)), ("contract_profile", .text(contractProfile.rawValue)),
