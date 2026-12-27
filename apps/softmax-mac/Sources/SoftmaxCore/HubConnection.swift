@@ -96,7 +96,7 @@ public final class HubConnection {
     private var running = false
     private var ready = false
     private var retry: Task<Void, Never>?
-    private var attempts = 0
+    private(set) var attempts = 0
     private var pending: HubPairing?
     private struct ReconnectCommand {
         let id: UUID
