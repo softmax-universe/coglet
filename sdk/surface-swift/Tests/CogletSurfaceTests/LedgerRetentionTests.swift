@@ -103,7 +103,7 @@ final class LedgerRetentionTests: XCTestCase {
         _ = try send(first, action(2, epoch: first.grantEpoch + 1, deadline: clock.now + second)) // rejected
         backend.result = nil
         _ = try send(first, action(3, epoch: first.grantEpoch, deadline: clock.now + second)) // pending
-        first.disconnect()
+        first.disconnect() // cancels it, before any window has started
 
         clock.now = 0
         _ = try open(store, backend, clock)
