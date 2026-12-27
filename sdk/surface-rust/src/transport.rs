@@ -352,7 +352,9 @@ impl<P: ControlPeer> SocketConnection<P> {
             last_valid: now,
             closed: false,
         };
-        let result = link.peer.start().and_then(|frames| link.link.write(frames));
+        let result = (link.peer.start())
+            .and_then(|frames| link.link.queue(frames))
+            .and_then(|()| link.link.flush());
         if let Err(e) = result {
             let _ = link.disconnect(now);
             return Err(e);
@@ -383,9 +385,9 @@ impl<P: ControlPeer> SocketConnection<P> {
                 };
                 let frames = self.peer.receive(&body, now)?;
                 self.last_valid = now;
-                self.link.write(frames)?;
+                self.link.queue(frames)?;
             }
-            // The backlog is written after the tick, which may revoke part of it.
+            // Nothing is written before the tick, which may revoke part of the backlog.
             let frames = self.peer.tick(now)?;
             self.link.queue(frames)?;
             self.link.flush()
@@ -395,6 +397,8 @@ impl<P: ControlPeer> SocketConnection<P> {
         }
         result
     }
+    /// Closes the link at once. Frames that are still unsent, because the runtime
+    /// was not reading, are discarded; so they are when `serve` is stopped.
     pub fn disconnect(&mut self, now: u64) -> Result<(), String> {
         if self.closed {
             return Ok(());

@@ -65,23 +65,9 @@ impl Link {
         }
     }
 
-    /// Queues one batch from the peer and writes as much as the socket takes.
-    /// Waits for room only if nothing was queued already, so that a stalled peer
-    /// does not cost every reply another wait.
-    pub(super) fn write(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
-        let wait = if self.output.is_empty() {
-            FLUSH_SLICE
-        } else {
-            Duration::ZERO
-        };
-        self.queue(frames)?;
-        self.flush_within(wait)
-    }
-
+    /// Queues one batch from the peer, first dropping what it revokes from the
+    /// backlog. Writes nothing: the caller decides when, with `flush`.
     pub(super) fn queue(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
-        if frames.len() > QUEUE_BOUND.saturating_sub(self.output.len()) {
-            return Err("resource_exhausted: control queue".into());
-        }
         // Check the entire batch before queueing any of it.
         for frame in &frames {
             valid_size(frame.len()).map_err(|e| e.to_string())?;
@@ -113,13 +99,16 @@ impl Link {
         }
         // As in Python and Go, what an earlier batch left unsent does not outlive
         // a new grant snapshot or a kill. A frame cannot be taken back half sent.
-        if grants || kill {
-            let revoked = |p: &Pending| p.private || (kill && p.authority);
-            if self.sent > 0 && self.output.front().is_some_and(revoked) {
-                return Err("revoked partial private frame".into());
-            }
-            self.output.retain(|p| !revoked(p));
+        let revoked = |p: &Pending| (grants || kill) && (p.private || (kill && p.authority));
+        if self.sent > 0 && self.output.front().is_some_and(revoked) {
+            return Err("revoked partial private frame".into());
         }
+        // The bound applies to what remains after that.
+        let remaining = self.output.iter().filter(|p| !revoked(p)).count();
+        if batch.len() > QUEUE_BOUND.saturating_sub(remaining) {
+            return Err("resource_exhausted: control queue".into());
+        }
+        self.output.retain(|p| !revoked(p));
         self.output.extend(batch);
         if !self.output.is_empty() {
             self.stalled.get_or_insert_with(Instant::now);
@@ -260,7 +249,7 @@ impl Link {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{MAX_FRAME, read_frame};
+    use super::super::{ControlPeer, MAX_FRAME, SocketConnection, read_frame, write_frame};
     use super::*;
 
     fn message(kind: &str, event: &str) -> Vec<u8> {
@@ -278,7 +267,8 @@ mod tests {
         let (stream, peer) = UnixStream::pair().unwrap();
         stream.set_nonblocking(true).unwrap();
         let mut link = Link::new(stream);
-        link.write(vec![vec![7; MAX_FRAME]]).unwrap();
+        link.queue(vec![vec![7; MAX_FRAME]]).unwrap();
+        link.flush().unwrap();
         assert_eq!(link.output.len(), 1);
         (link, peer)
     }
@@ -306,8 +296,8 @@ mod tests {
         ];
         for (next, kept) in [("grants", &[0, 1, 4, 5][..]), ("kill", &[4, 5][..])] {
             let (mut link, peer) = stalled();
-            link.write(held.to_vec()).unwrap();
-            link.write(vec![message(next, "")]).unwrap();
+            link.queue(held.to_vec()).unwrap();
+            link.queue(vec![message(next, "")]).unwrap();
             let mut expected = vec![vec![7; MAX_FRAME]];
             expected.extend(kept.iter().map(|&i| held[i].clone()));
             expected.push(message(next, ""));
@@ -319,7 +309,58 @@ mod tests {
     fn a_revoked_half_sent_frame_ends_the_link() {
         let (mut link, _peer) = stalled();
         link.output[0].private = true;
-        let error = link.write(vec![message("kill", "")]).unwrap_err();
+        let error = link.queue(vec![message("kill", "")]).unwrap_err();
         assert!(error.contains("revoked partial"), "{error}");
+    }
+
+    #[test]
+    fn a_full_backlog_of_revoked_frames_makes_room_for_the_revocation() {
+        for next in ["grants", "kill"] {
+            let (mut link, peer) = stalled();
+            let event = message("event", "speech.heard");
+            link.queue(vec![event; QUEUE_BOUND - 1]).unwrap();
+            assert_eq!(link.output.len(), QUEUE_BOUND);
+            link.queue(vec![message(next, "")]).unwrap();
+            let expected = vec![vec![7; MAX_FRAME], message(next, "")];
+            assert_eq!(drain(link, peer), expected, "{next}");
+        }
+    }
+
+    /// Answers each frame with health; the next tick reports a kill.
+    struct Killing;
+    impl ControlPeer for Killing {
+        fn start(&mut self) -> Result<Vec<Vec<u8>>, String> {
+            Ok(vec![])
+        }
+        fn receive(&mut self, _: &[u8], _: u64) -> Result<Vec<Vec<u8>>, String> {
+            Ok(vec![message("health", "")])
+        }
+        fn tick(&mut self, _: u64) -> Result<Vec<Vec<u8>>, String> {
+            Ok(vec![message("kill", "")])
+        }
+        fn disconnect(&mut self, _: u64) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_tick_revokes_the_backlog_before_any_of_it_is_written() {
+        let (stream, mut runtime) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut link = Link::new(stream);
+        let private = vec![message("event", "speech.heard"), message("read_reply", "")];
+        link.queue(private).unwrap();
+        let mut surface = SocketConnection {
+            link,
+            peer: Killing,
+            now: 0,
+            last_valid: 0,
+            closed: false,
+        };
+        write_frame(&mut runtime, &message("health", "")).unwrap();
+        surface.poll(1).unwrap();
+        drop(surface);
+        let sent: Vec<_> = std::iter::from_fn(|| read_frame(&mut runtime).unwrap()).collect();
+        assert_eq!(sent, [message("health", ""), message("kill", "")]);
     }
 }
