@@ -84,7 +84,9 @@ actor/ticket, arbitrary manage method, write, pause, step, start, or patch is ex
 
 - Presence remains an independent overlay. Absence does not imply stopped/disconnected or remove traffic.
 - Device connection and coglet lifecycle are separate: lifecycle is the actual authenticated health report,
-  no older than 30 seconds; missing/stale health is unknown. Paused/faulted details remain visible in State.
+  no older than 30 seconds; missing/stale health is unknown. A paused or faulted report shows that word on the
+  coglet's card, tooltip, accessible text and interior view, and a faulted card is highlighted. The node's
+  `status`, also in an exported topology, stays `unknown` for both; the full report is visible in State.
 - Message signals pulse only for newly seen retained event identities, then become idle; polling the same
   snapshot does not perpetually animate it. World, traffic and runtime regions coexist and remain draggable.
 - A poll redraws the inspector only when what it shows changes, so selected text stays until then.
