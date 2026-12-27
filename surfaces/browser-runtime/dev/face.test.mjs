@@ -181,8 +181,8 @@ test("the coglet faults before it answers", async () => {
 test("after a failed step the coglet starts again, and the bear stays", async (t) => {
   const real = globalThis.fetch;
   t.after(() => { globalThis.fetch = real; });
-  let launches = 0;
-  globalThis.fetch = (url, how) => { if (how.method === "POST") launches += 1; return real(url, how); };
+  let launches = 0, stops = 0;
+  globalThis.fetch = (url, how) => { if (how.method === "POST") launches += 1; else stops += 1; return real(url, how); };
   const it = await bear({ early: false });
   const fail = async () => {
     globalThis.runtime({ event: "fault", coglet: "c1" });
@@ -206,6 +206,7 @@ test("after a failed step the coglet starts again, and the bear stays", async (t
   it.element.ask("hello");
   await fail();
   stays();
+  assert.equal(stops, 1, "Cogora is told to stop the old one");
   await startsAfter(2000);
   stays();
   // It fails again before it has answered anything, so the wait grows.
