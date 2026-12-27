@@ -326,8 +326,8 @@ mod tests {
         }
     }
 
-    /// Answers each frame with health; the first tick reports a kill.
-    struct Killing(bool);
+    /// Answers each frame with health; the next tick reports a kill.
+    struct Killing;
     impl ControlPeer for Killing {
         fn start(&mut self) -> Result<Vec<Vec<u8>>, String> {
             Ok(vec![])
@@ -336,8 +336,7 @@ mod tests {
             Ok(vec![message("health", "")])
         }
         fn tick(&mut self, _: u64) -> Result<Vec<Vec<u8>>, String> {
-            let first = !std::mem::replace(&mut self.0, true);
-            Ok(first.then(|| message("kill", "")).into_iter().collect())
+            Ok(vec![message("kill", "")])
         }
         fn disconnect(&mut self, _: u64) -> Result<(), String> {
             Ok(())
@@ -353,7 +352,7 @@ mod tests {
         link.queue(private).unwrap();
         let mut surface = SocketConnection {
             link,
-            peer: Killing(false),
+            peer: Killing,
             now: 0,
             last_valid: 0,
             closed: false,
