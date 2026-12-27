@@ -352,7 +352,9 @@ impl<P: ControlPeer> SocketConnection<P> {
             last_valid: now,
             closed: false,
         };
-        let result = (link.peer.start())
+        let result = link
+            .peer
+            .start()
             .and_then(|frames| link.link.queue(frames))
             .and_then(|()| link.link.flush());
         if let Err(e) = result {
