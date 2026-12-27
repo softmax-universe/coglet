@@ -1,5 +1,4 @@
-//! Test-only JSON-line adapter; the shared CBOR bridge supplies harness framing.
-//! The WAMR and Wasmtime conformance examples include this file by path.
+//! Test-only JSON-line adapter of the WAMR and Wasmtime examples; the CBOR bridge frames it.
 use coglet_engine::{
     Engine, Error, GuestMemory, Host, Instance, Limits, Result, StepBudget, StepInput, StepOutcome,
 };
