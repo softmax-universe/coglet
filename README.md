@@ -19,25 +19,48 @@ cargo build --locked -p coglet-cli -p coglet-runtime --features coglet-runtime/n
 `coglet --help` exposes:
 
 ```text
+Coglet sandbox CLI. Runs real Wasm under cogletd with explicit local grants; never dispatches effects or contacts providers during replay. Local packages are unsigned, not hub publications.
+
 Usage: coglet <COMMAND>
 
 Commands:
-  build     Validate and R3-rewrite a Wasm + manifest into a new unsigned package
-  run       Run explicit event batches in a child cogletd; save a private frozen trace
-  replay    Independently re-execute a journal with package-pinned real Wasm
-  inspect   Validate a trace and print only run metadata, not private files or events
-  list      List metadata for *.json frozen traces in a local directory (sorted by name)
-  identity  Create a new private device key; print its public node ID
-  enroll    Enroll this device with a pinned hub; invite is read from a private file
-  deploy    Build/sign, transfer, install and start through the router's local admin socket
-  push      Build/sign and transfer only; does not install or start
-  status    Obtain a durable runtime status observation (fresh ID for a fresh sample)
-  stop      Stop at a confirmed runtime boundary
-  help      Print this message or the help of the given subcommand(s)
+  view-catalog              Offline pinned JSON view authoring and snapshot-only index preview
+  build                     Validate and R3-rewrite a Wasm + manifest into a new unsigned package
+  run                       Run explicit event batches in a child cogletd; save a private frozen trace
+  replay                    Independently re-execute a journal with package-pinned real Wasm
+  inspect                   Validate a trace and print only run metadata, not private files or events
+  dev-mcp                   Start a private stdio MCP session on a supervisor-selected MOCK fixture only
+  journal-query             Query step metadata in ONE frozen trace (16 MiB/4096 steps max); no payloads
+  list                      List metadata for *.json frozen traces in a local directory (sorted by name)
+  identity                  Create a new private device key; print its public node ID
+  enroll                    Enroll this device with a pinned hub; invite is read from a private file
+  provision-receiver        Provision a NEW receiver Authority from explicit public pins and signed delegations
+  recover-receiver-receipt  Repair only omitted hub.receipt using a higher retained-key delegation
+  deploy                    Build/sign, transfer, install and start through the router's local admin socket
+  push                      Build/sign and transfer only; does not install or start
+  status                    Obtain a durable runtime status observation (fresh ID for a fresh sample)
+  stop                      Stop at a confirmed runtime boundary
+  backup                    Quiesced host backup (daemon stopped): WAL-locked, SQLite online backup, manifest digest
+  verify-backup             Restore an archive into a NEW isolated root and replay its traces; never activates it
+  hub                       Live-hub state export and offline replica (never blocks writers, never exports secrets)
+  attach                    Read-only manage observations through the router (ADR-0047 local-2); no write or control
+  help                      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
 ```
 
+More: [view catalogs](docs/view-catalog.md) and [their replay](docs/cli-view-catalog-replay.md),
+[receiver provisioning](docs/receiver-authority.md),
+[backup and restore check](deploy/cogletd/README.md),
+[log tail](tools/console/LIVE.md).
+
 Use `<command> --help` for flags. Successful commands return one JSON value on
-stdout; errors go to stderr with nonzero exit status. `run` reports the final
+stdout (`dev-mcp` instead speaks MCP over stdio); errors go to stderr with nonzero exit status. `run` reports the final
 journal status (`committed` or `aborted`); an archived guest abort is a completed
 sandbox attempt, not a successful guest result.
 
