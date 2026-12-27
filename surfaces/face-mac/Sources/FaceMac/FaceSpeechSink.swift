@@ -8,8 +8,14 @@ import Foundation
     func stop()
     /// Flushes like `stop`, but more speech may follow: the output may stay ready for it.
     func flush()
+    /// Called when the output device changes: scheduled audio may then never complete.
+    var onOutputChange: (@MainActor () -> Void)? { get set }
 }
-public extension FacePlaybackDevice { func flush() { stop() } }
+public extension FacePlaybackDevice {
+    func flush() { stop() }
+    /// For devices whose output never changes.
+    var onOutputChange: (@MainActor () -> Void)? { get { nil } set {} }
+}
 public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
 
 /// TTS PCM consumer. The caller owns synthesis, grants, action outcomes and deadlines.
@@ -24,9 +30,18 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     private var envelopes: [(end: Int64, level: Double)] = []
     public private(set) var level: Double = 0
     public var active: Bool { token != nil }
+    /// The token that an output change ended. Its producer may continue on a new one.
+    public private(set) var lostToken: UUID?
     public var onChange: (() -> Void)?
     public var onFinish: ((_ cancelled: Bool) -> Void)?
-    public init(device: any FacePlaybackDevice) { self.device = device }
+    public init(device: any FacePlaybackDevice) {
+        self.device = device
+        device.onOutputChange = { [weak self] in
+            guard let self, active else { return }
+            lostToken = token
+            stop()
+        }
+    }
     public func begin() -> UUID {
         if active { stop() } else { device.flush(); clear() }
         let value = UUID(); token = value; return value
@@ -108,9 +123,21 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     private let player = AVAudioPlayerNode()
     private var rate: Double?
     private let linger: Linger
+    public var onOutputChange: (@MainActor () -> Void)?
+    nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
     public init() {
         linger = Linger(for: .seconds(5)) { [engine] in engine.stop() }
         engine.attach(player)
+        // macOS stops the engine when the output device changes, e.g. with headphones.
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                                          object: engine, queue: nil) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.outputChanged() }
+        }
+    }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    private func outputChanged() {
+        rate = nil // The next schedule connects the player to the new output.
+        onOutputChange?()
     }
     public var renderedFrames: Int64 {
         guard let time = player.lastRenderTime, let position = player.playerTime(forNodeTime: time) else { return 0 }

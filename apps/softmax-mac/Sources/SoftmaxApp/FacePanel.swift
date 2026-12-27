@@ -139,7 +139,9 @@ final class FaceHost: ObservableObject {
         return token
     }
     func enqueueRealtime(_ frames: [PCMFrame]) throws {
-        if realtimeToken == nil { realtimeToken = beginSpeech() }
+        // An output change ends playback under a reply that may still be arriving. The rest plays on
+        // a new token: the old one's stale error would close the voice session.
+        if realtimeToken == nil || realtimeToken == speech.lostToken { realtimeToken = beginSpeech() }
         guard let token = realtimeToken else { return }
         for frame in frames { try speech.enqueue(frame, token: token) }
     }

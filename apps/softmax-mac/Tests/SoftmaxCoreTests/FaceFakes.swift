@@ -8,6 +8,7 @@ import SoftmaxCore
     var playing = false
     var completions: [@MainActor () -> Void] = []
     var onStop: (() -> Void)?
+    var onOutputChange: (@MainActor () -> Void)?
     func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws {
         playing = true; completions.append(completion)
     }
