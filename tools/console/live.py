@@ -26,6 +26,23 @@ def surface_position(order):
     return dict(x=450-210*column+20*step, y=300-120*row-10*step)
 
 
+# (row, column) cells for coglet and device cards, left to right and top to bottom.
+COGLET_CELLS = tuple((row, column) for row in range(3) for column in range(3))
+# The traffic card covers the bottom left cell of the world view.
+DEVICE_CELLS = tuple(cell for cell in COGLET_CELLS if cell != (2, 0))
+
+
+def grid_position(order, cells):
+    """Where a card goes, by its order in its runtime or in the world view.
+
+    Later cards reuse the cells, stepped right and up so that part of each card
+    stays visible.
+    """
+    layer, cell = divmod(order, len(cells))
+    row, column = cells[cell]
+    return dict(x=30+210*column+20*layer, y=45+130*row-10*layer)
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
