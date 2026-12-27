@@ -755,7 +755,7 @@ public final class SurfaceSession {
             output.removeAll { $0.observationOwner != nil }
             for token in Array(observationTokens.values) { try fenceSpeechWork(token, deliver: false) }
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
-            try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false, fresh: false)
+            try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             try saveLedger()
             guard !savingLedger else { throw NativeSurfaceError("conflict") }
             if connected && negotiated {
@@ -776,7 +776,7 @@ public final class SurfaceSession {
         disconnect()
         retired = true
         do {
-            try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false, fresh: false)
+            try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             ledger.running = false
             try saveLedger()
         } catch {
@@ -804,7 +804,7 @@ public final class SurfaceSession {
         observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
         // Even on storage failure, never resume effects. Reopen must reconcile.
         do {
-            try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false, fresh: false)
+            try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
             try saveLedger()
         } catch { /* no further receipt or work is permitted on this instance */ }
@@ -966,7 +966,6 @@ public final class SurfaceSession {
         } catch let error as NativeSurfaceError { rejection = error }
         let receipt = accept(action, error: rejection)
         ledger.records[key] = .init(envelope: bytes, accept: receipt)
-        try ledger.startRetention(key, now: now) // no-op while admitted and pending
         try saveLedger() // admission/rejection before ack or physical effect
         try emit(.message("accept", receipt))
         guard rejection == nil else { return }
@@ -1010,13 +1009,11 @@ public final class SurfaceSession {
         .record([("id", record.accept["id"]!), ("correlation_id", record.accept["correlation_id"]!),
             ("status", .text(status)), (status == "succeeded" ? "result" : "error", result)])
     }
-    private func terminal(key: String, status: String, value: CBORValue, now: UInt64, deliver: Bool = true, fresh: Bool = true) throws {
+    private func terminal(key: String, status: String, value: CBORValue, now: UInt64, deliver: Bool = true) throws {
         guard let record = ledger.records[key], record.outcome == nil else { return }
         let outcome = Self.outcome(record: record, status: status, result: value)
         try CBORCodec.validate("common::action-outcome", outcome)
         ledger.records[key]?.outcome = outcome
-        // Otherwise the next prune starts the window, with a later time.
-        if fresh { try ledger.startRetention(key, now: now) }
         try saveLedger()
         if deliver { try emitOutcome(outcome, now: now) }
     }
@@ -1041,9 +1038,9 @@ public final class SurfaceSession {
             ("seq", .unsigned(seq)), ("logical_time", .unsigned(now)), ("payload", payload),
             ("correlation_id", .text(correlationID))])), observationOwner: observationOwner, extensionOperation: extensionOperation)
     }
-    private func cancelPending(status: String, code: String, now: UInt64, deliver: Bool = true, fresh: Bool = true) throws {
+    private func cancelPending(status: String, code: String, now: UInt64, deliver: Bool = true) throws {
         for (key, record) in ledger.records where record.accept["accepted"] == .boolean(true) && record.outcome == nil {
-            try terminal(key: key, status: status, value: NativeSurfaceError(code).value, now: now, deliver: deliver, fresh: fresh)
+            try terminal(key: key, status: status, value: NativeSurfaceError(code).value, now: now, deliver: deliver)
         }
     }
     private func emitHealth(now: UInt64) throws {

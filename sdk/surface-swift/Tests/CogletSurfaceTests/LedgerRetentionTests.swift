@@ -125,11 +125,12 @@ final class LedgerRetentionTests: XCTestCase {
         _ = try send(session, action(1, epoch: 1, deadline: second))
         // Rejected: the deadline is too far ahead. It counts from that deadline.
         _ = try send(session, action(2, epoch: 1, deadline: day))
+        _ = try send(session, action(3, epoch: 1, deadline: second)) // starts the window of 2
         clock.now = 2 * day - 1
-        _ = try send(session, action(3, epoch: 1, deadline: clock.now + second))
-        XCTAssertEqual(try records(store).keys.sorted(), [key(1), key(2), key(3)])
-        clock.now = 2 * day
         _ = try send(session, action(4, epoch: 1, deadline: clock.now + second))
-        XCTAssertEqual(try records(store).keys.sorted(), [key(1), key(3), key(4)])
+        XCTAssertEqual(try records(store).keys.sorted(), [key(1), key(2), key(3), key(4)])
+        clock.now = 2 * day
+        _ = try send(session, action(5, epoch: 1, deadline: clock.now + second))
+        XCTAssertEqual(try records(store).keys.sorted(), [key(1), key(3), key(4), key(5)])
     }
 }

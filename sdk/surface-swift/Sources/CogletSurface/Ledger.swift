@@ -106,9 +106,9 @@ public struct SurfaceActionRecord {
     var isFinal: Bool { outcome != nil || accept["accepted"] != .boolean(true) }
 }
 
-/// When a final record's retention window starts, on the host's clock. `since`
-/// is the end time and moves back to `now` if the clock restarted. `hold` is how
-/// far the deadline lay beyond the end time: a duration, so a restart keeps it.
+/// Where a final record's retention window starts, on the host's clock. `since`
+/// is at or after its end time and moves back to `now` if the clock restarted.
+/// `hold` is how far the deadline lay beyond that: a duration, so it survives.
 struct SurfaceRecordAge: Equatable {
     var since: UInt64
     let hold: UInt64
@@ -193,29 +193,28 @@ final class SurfaceLedger {
     static let retentionMicroseconds: UInt64 = 24 * 60 * 60 * 1_000_000
     private static let maximumDeadlineLead: UInt64 = 60_000_000
 
-    /// Starts the retention window of a final record at `now`, which must be a
-    /// fresh clock reading: a stale one would end the window early.
-    func startRetention(_ key: String, now: UInt64) throws {
-        guard let record = records[key], record.isFinal, record.age == nil else { return }
-        let message = try SurfaceWire.decode(record.envelope, from: .runtime, contractProfile: contractProfile)
-        let deadline = message["body"]!["action"]!["deadline"]!.uintValue!
-        var hold = deadline > now ? deadline - now : 0
-        // Admission bounds the lead, so a larger one on an admitted action is a
-        // deadline from before the clock restarted. A rejected one may be real.
-        if record.accept["accepted"] == .boolean(true) { hold = min(hold, Self.maximumDeadlineLead) }
-        records[key]?.age = .init(since: now, hold: hold)
-    }
-    /// Drops final records whose window has passed. A record without a window,
-    /// or one stamped later than `now` (the clock restarted), ages from `now`.
+    /// Drops final records whose window has passed. A new final record gets its
+    /// window here, so the window never starts before the record ended. A record
+    /// stamped later than `now` (the clock restarted) ages from `now`.
+    /// `now` must be a fresh clock reading: a stale one ends the window early.
     func prune(now: UInt64) throws {
         for (key, record) in records where record.isFinal {
-            guard var age = record.age else { try startRetention(key, now: now); continue }
+            guard var age = record.age else { records[key]?.age = try newAge(record, now: now); continue }
             if age.since > now {
                 age.since = now; records[key]?.age = age
             } else if now - age.since >= age.hold, now - age.since - age.hold >= Self.retentionMicroseconds {
                 records[key] = nil
             }
         }
+    }
+    private func newAge(_ record: SurfaceActionRecord, now: UInt64) throws -> SurfaceRecordAge {
+        let message = try SurfaceWire.decode(record.envelope, from: .runtime, contractProfile: contractProfile)
+        let deadline = message["body"]!["action"]!["deadline"]!.uintValue!
+        var hold = deadline > now ? deadline - now : 0
+        // Admission bounds the lead, so a larger one on an admitted action is a
+        // deadline from before the clock restarted. A rejected one may be real.
+        if record.accept["accepted"] == .boolean(true) { hold = min(hold, Self.maximumDeadlineLead) }
+        return .init(since: now, hold: hold)
     }
     private static func encodeReceipt(_ value: CBORValue) throws -> CBORValue {
         .text(Data(try CBORCodec.encodeProfile(value)).base64EncodedString())
