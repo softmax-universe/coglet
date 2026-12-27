@@ -216,6 +216,14 @@ impl Config {
                         }
                         let path = normalize(path).map_err(fail)?;
                         guard.check(&path, write).map_err(fail)?;
+                        // Rewriting another server's program would take over
+                        // its rights.
+                        if write && self.programs().any(|p| p.starts_with(&path)) {
+                            return Err(fail(format!(
+                                "{}: a server's command must not be writable",
+                                path.display()
+                            )));
+                        }
                     }
                 }
             }
