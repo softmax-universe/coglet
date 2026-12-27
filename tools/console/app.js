@@ -4,6 +4,7 @@ const $ = s => document.querySelector(s);
 const plane=$('#plane'), viewport=$('#viewport');
 const W=700,H=490;
 let data=null,index=new Map(),regions=[],zoom=1,pan={x:0,y:0},z=0,serial=0,epoch=0;
+let drawn='';
 let liveMode=false,selected=null,liveSession=null,seenEvents=new Set(),activity=new Map();
 let tailEnabled=false,tailBusy=false,liveLogs=new Map();
 const liveToken=new URLSearchParams(location.hash.slice(1)).get('live');
