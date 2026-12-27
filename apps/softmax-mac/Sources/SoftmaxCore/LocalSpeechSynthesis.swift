@@ -95,9 +95,14 @@ public final class AppleSpeechSynthesis: LocalSpeechSynthesis {
         }
         // speechVoices enumerates installed voices; never ask the OS to resolve
         // an unspecified/default language voice or download one implicitly.
-        guard let voice = AVSpeechSynthesisVoice.speechVoices()
-            .filter({ $0.language.lowercased() == "en" || $0.language.lowercased().hasPrefix("en-") })
-            .sorted(by: { $0.identifier < $1.identifier }).first else {
+        let installed = AVSpeechSynthesisVoice.speechVoices()
+        let chosen = SpeechVoiceChoice.identifier(
+            among: installed.map {
+                SpeechVoiceCandidate(identifier: $0.identifier, language: $0.language,
+                                     quality: $0.quality.rawValue)
+            },
+            preferredLanguages: Locale.preferredLanguages)
+        guard let voice = installed.first(where: { $0.identifier == chosen }) else {
             finish(token: token, result: .failure(LocalSpeechSynthesisError.unavailable))
             return cancel
         }
