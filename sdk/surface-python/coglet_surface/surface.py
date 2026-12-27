@@ -140,6 +140,10 @@ class Surface:
         assert self.ledger.db is not None
         self.db = self.ledger.db
         self.last_clock = self._get('clock')
+        # A reboot restarts the monotonic clock below the saved value, so the default
+        # clock carries on from there. An injected clock is never adjusted.
+        if not clock and (ahead := self.last_clock - self.clock()) > 0:
+            self.clock = lambda: time.monotonic_ns() // 1000 + ahead + 1
         self.closed = False
         try:
             self._recover()

@@ -393,9 +393,11 @@ existing ledger already at or above the bound keeps all rows, serves retries,
 and refuses new IDs. Provision a new identity and fresh ledger (after
 reconciling effects) to raise capacity, never reset history in place.
 
-The default clock is monotonic microseconds. Inject `clock=` for a simulator;
-it must preserve the surface epoch across restarts. Rollback fails closed.
-After a host reboot invalidating that epoch, reconcile and rotate identity.
+The default clock is monotonic microseconds. If the saved surface clock is ahead
+of it at open, as after a host reboot, it carries on from the saved value plus
+one, so the same identity and ledger stay usable. Time that passed while the
+surface was down is then not counted. Inject `clock=` for a simulator; it must
+preserve the surface epoch across restarts, and its rollback fails closed.
 The runtime, not this SDK, maps its action deadlines into this surface epoch.
 
 ### Adapter API and threading
