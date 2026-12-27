@@ -251,14 +251,13 @@ closed rather than issuing an unrecorded rejection.
 The window is measured on the host's clock, which may start again at zero after a
 restart: a record stamped later than the current time ages from the current time.
 That is safe for a clock that restarts at zero; one that jumps ahead of real
-time across a restart would drop records early. Time while
-the surface is off does not count, so a host that restarts more often than every
-24h of clock time keeps its records. A record written by an earlier version has
-no stamp and ages from its first load. Each
-stamp is stored in two optional keys that earlier versions ignore. Callers must
-not retry an ID after its window; `retainedAdmittedActions()` no longer lists
-dropped actions. This is an initial bounded store,
-not a high-throughput production database or exactly-once physical-effects claim.
+time across a restart would drop records early. A host whose clock restarts more
+often than every 24h (for example one that counts from process start) may keep
+its records and still fill the ledger. A record written by an earlier version has
+no stamp and ages from its first load. Each stamp is stored in two optional keys
+that earlier versions ignore. Callers must not retry an ID after its window;
+`retainedAdmittedActions()` no longer lists dropped actions.
+This is an initial bounded store, not a high-throughput production database or exactly-once physical-effects claim.
 
 `SpeechObservations` provides UTF-8-byte-bounded transcript revision/final
 filtering and owner/epoch-bound append-only alignment spans. Heard text includes
