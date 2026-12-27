@@ -61,7 +61,7 @@ function inspect(node) {
     const button=el('button',{id:'read-tail',type:'button'},tailLabel);
     // A disabled button cannot hold focus; readTail already ignores clicks while busy.
     button.disabled=tailBusy && !tailFocused;button.setAttribute('aria-disabled',String(tailBusy));
-    button.onclick=()=>readTail(node);fields.prepend(button);
+    button.onclick=()=>readTail(index.get(node.id));fields.prepend(button);
     if(tailFocused)button.focus({preventScroll:true});
   }
 }
