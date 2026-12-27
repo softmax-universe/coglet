@@ -242,9 +242,18 @@ The file store fsyncs a private temporary file, atomically renames, then fsyncs
 the parent directory before releasing receipts. Exact (coglet,id) retries precede
 current epoch/deadline admission and return retained receipts with fresh event
 sequence numbers, never repeat effects. A changed full envelope conflicts.
-Records are retained indefinitely, conservatively exceeding the 24h minimum;
-1024 recorded IDs / 256 MiB bound the store. At capacity the link fails closed
-rather than issuing an unrecorded rejection. This is an initial bounded store,
+A finished or rejected record is kept for 24h after the later of its end time and
+deadline, then dropped when a session opens or receives an action; a pending one
+is kept. 1024 recorded IDs / 256 MiB bound the store. At capacity the link fails
+closed rather than issuing an unrecorded rejection.
+
+The window is measured on the host's clock, which may start again at zero after a
+restart: a record stamped later than the current time ages from the current time.
+The clock must never advance faster than real time across restarts. A record
+written by an earlier version has no stamp and ages from its first load. Each
+stamp is stored in two optional keys that earlier versions ignore. Callers must
+not retry an ID after its window; `retainedAdmittedActions()` no longer lists
+dropped actions. This is an initial bounded store,
 not a high-throughput production database or exactly-once physical-effects claim.
 
 `SpeechObservations` provides UTF-8-byte-bounded transcript revision/final
