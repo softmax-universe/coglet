@@ -245,9 +245,11 @@ class ProjectTests(unittest.TestCase):
     def test_device_grid_positions_wrap_every_three(self):
         ts = [target(i, device(i)) for i in range(7)]
         r = self.project(export(ts))
-        for i in range(7):
+        for i in range(6):
             p = self.node(r, device(i))['position']
             self.assertEqual(p, {'x': 30 + 210 * (i % 3), 'y': 45 + 130 * (i // 3)}, i)
+        # The 7th skips the bottom left cell, which the traffic card covers.
+        self.assertEqual(self.node(r, device(6))['position'], {'x': 240, 'y': 305})
         self.assertEqual(self.node(r, 'runtime:' + device(0))['position'], {'x': 35, 'y': 60})
 
     def test_coglet_grid_positions_within_runtime(self):
