@@ -221,7 +221,8 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         XCTAssertGreaterThan(reopened.grantEpoch, session.grantEpoch)
         try reopened.start(); try reopened.close()
         let after = try CogletTypes.CBORCodec.decodeProfile(FileSurfaceLedger(directory: dir).load())
-        for key in ["identity", "catalog_pin", "contract_profile", "records", "sequence"] { XCTAssertEqual(after[key], root[key], key) }
+        for key in ["identity", "catalog_pin", "contract_profile", "sequence"] { XCTAssertEqual(after[key], root[key], key) }
+        XCTAssertEqual(after["records"], stamped)
         XCTAssertGreaterThan(reopened.grantEpoch, session.grantEpoch)
         let retained = try FileSurfaceLedger(directory: dir).load()
         XCTAssertThrowsError(try open(provision(legacy: false, names: ["overlay.clear"])))
