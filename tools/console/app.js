@@ -41,8 +41,10 @@ function inspect(node) {
   const tailFocused=selected===node.id && document.activeElement?.id==='read-tail';
   selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
-  $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
-  const fields=$('#details');fields.replaceChildren();
+  $('#inspector').hidden=false;
+  // Writing equal text still replaces the text node and drops a selection in it.
+  const heading=$('#detail-title'),title=node.label ?? node.id;
+  if(heading.textContent!==title)heading.textContent=title;
   const owner=data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id));
   const captured=liveMode?liveLogs.get(node.id):null;
   const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
