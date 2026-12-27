@@ -84,7 +84,25 @@
   const call = (method, path, body) => fetch(`/v1/connect${path}`, {
     method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body),
   });
-  const about = async () => (await call("GET", "")).json();
+  /** Like `call` for /v1/connect itself, but an answer that is not ok is a failure too. */
+  const take = async (method) => {
+    const answer = await call(method, "");
+    if (!answer.ok) throw new Error(`${method} /v1/connect: ${answer.status}`);
+    return answer;
+  };
+  const about = async () => (await take("GET")).json();
+  /** Tries until it works: after a growing wait, or when the frame gets the focus or is online again. */
+  async function retry(attempt) {
+    for (let pause = 1000; ; pause = Math.min(2 * pause, 60_000)) {
+      try { return await attempt(); } catch (error) { console.warn(error); }
+      await new Promise((resolve) => {
+        const waiting = new AbortController();
+        const go = () => { waiting.abort(); clearTimeout(timer); resolve(); };
+        const timer = setTimeout(go, pause);
+        for (const type of ["focus", "online"]) addEventListener(type, go, { signal: waiting.signal });
+      });
+    }
+  }
   /** Starts over as whoever the browser is now. */
   const again = () => { if (!claiming) location.reload(); };
   // Adopting ends the visitor's session, and a reload then would lose the answer with the new one.
@@ -105,15 +123,22 @@
     says("Hello! I am a Cogent and nobody has adopted me yet. Will you talk to me?");
     $("wake").hidden = $("have").hidden = false;
     paint();
-    for (const id of ["wake", "talk"]) $(id).addEventListener("click", meet, { once: true });
+    for (const id of ["wake", "talk"]) $(id).addEventListener("click", meet);
   }
 
-  /** The visitor gets a Cogent of their own. */
+  /** The visitor gets a Cogent of their own. A click after a failure tries again. */
+  let meeting = false;
   async function meet() {
+    if (meeting) return;
+    meeting = true;
     says("One moment…");
-    const met = await call("POST", "").catch(() => undefined);
-    if (!met?.ok) return says("I cannot talk to anybody new right now. Please come back later.");
-    now = await about();
+    try {
+      await take("POST");
+      now = await about();
+    } catch {
+      meeting = false;
+      return says("I cannot talk to anybody new right now. Please come back later.");
+    }
     if (now.state !== "nobody") return talk(true);
     // The browser kept no cookie for this frame.
     says("Your browser keeps me from remembering you here. ");
@@ -173,18 +198,18 @@
   $("leave").addEventListener("click", async () => { await call("POST", "/sign-out"); again(); });
   // If somebody signed in elsewhere, or that window could not say so.
   addEventListener("focus", async () => {
-    const { state, cogent } = await about().catch(() => now) ?? {};
-    if (now && (state !== now.state || cogent !== now.cogent)) again();
+    if (!now) return; // It is still being asked.
+    const { state, cogent } = await about().catch(() => now);
+    if (state !== now.state || cogent !== now.cogent) again();
   });
 
   if (!page && sessionStorage.getItem("hidden")) hide();
   else {
     await known;
-    now = await about();
+    now = await retry(about);
     if (now.state === "nobody") wait();
     // Their Cogent is made if it is not there, and gets new code if there is some.
-    else if ((await call("POST", "")).ok) talk();
-    else says("Your Cogent is not available right now. Please come back later.");
+    else await take("POST").then(() => talk(), () => says("Your Cogent is not available right now. Please come back later."));
   }
 </script>
 </html>
