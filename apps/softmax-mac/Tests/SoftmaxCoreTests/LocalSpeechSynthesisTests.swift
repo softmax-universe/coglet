@@ -151,6 +151,8 @@ final class LocalSpeechSynthesisTests: XCTestCase {
         XCTAssertEqual(choose([french, germanEloquence, english], ["de-DE"]), english.identifier)
         XCTAssertEqual(choose([englishNovelty, germanEloquence], ["de-DE"]), germanEloquence.identifier)
         XCTAssertEqual(choose([englishNovelty, englishEloquence], ["de-DE"]), englishEloquence.identifier)
+        let britishEloquence = voice("com.apple.eloquence.en-GB.Eddy", "en-GB")
+        XCTAssertEqual(choose([englishNovelty, britishEloquence], ["en-US"]), britishEloquence.identifier)
         XCTAssertEqual(choose([englishNovelty], []), englishNovelty.identifier)
         XCTAssertNil(choose([french], ["de-DE"]))
         XCTAssertNil(choose([], ["en-US"]))
