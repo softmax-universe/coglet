@@ -133,7 +133,6 @@ impl Ruleset {
         if done != 0 {
             return Err(fail(io::Error::last_os_error()));
         }
-        // `opened` closes here, before any fork.
         Ok(())
     }
 }
@@ -161,7 +160,6 @@ fn ruleset(
     }
     for (file, rights) in SYSTEM_FILES {
         if Path::new(file).exists() {
-            // The device rules hold nothing of the adapter's.
             allow(Path::new(file), false, rights, rights)?;
         }
     }
@@ -214,12 +212,8 @@ const fn only(call: libc::c_long, body: u8) -> libc::sock_filter {
     jeq(call as u32, 0, body)
 }
 
-/// The filter of the process `pid`, and its length. Built on the stack: it runs
-/// after `fork`.
-///
-/// Besides `REFUSED` and the x32 calls: signals and limits of other processes
-/// (also through a file's signal owner), and Unix sockets, through which a local
-/// service could act outside the sandbox.
+/// The filter of the process `pid`, and its length, on the stack after `fork`.
+/// Unix sockets are refused: a local service could act through one.
 fn filter(pid: u32) -> ([libc::sock_filter; 128], u16) {
     let allow = step(0x06, 0x7fff_0000, 0, 0);
     let deny = step(0x06, 0x0005_0000 | libc::EPERM as u32, 0, 0);
@@ -328,6 +322,5 @@ pub fn spawn(
     let fd = ruleset.0.as_raw_fd();
     // SAFETY: `enter` is async-signal-safe.
     unsafe { command.pre_exec(move || enter(fd)) };
-    // The parent's ruleset descriptor closes on return.
     command.spawn().map_err(|e| format!("cannot start: {e}"))
 }

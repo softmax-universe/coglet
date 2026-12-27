@@ -172,7 +172,6 @@ mod linux {
             }
             let server = env.path("server");
             std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
-            // The command is a script, its interpreter a single listed file.
             let script = env.path("script");
             std::fs::write(&script, format!("#!{}\n", server.display())).unwrap();
             for program in [&server, &script] {

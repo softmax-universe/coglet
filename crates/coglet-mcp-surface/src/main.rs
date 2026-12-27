@@ -19,8 +19,7 @@ mod run {
     }
 
     pub fn main() -> Result<(), String> {
-        // No process of this user may trace the adapter or read its memory,
-        // where the bearer tokens are.
+        // Keeps this user's processes from reading the bearer tokens in memory.
         #[cfg(target_os = "linux")]
         // SAFETY: this prctl takes plain integers.
         if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {

@@ -48,7 +48,6 @@ pub(crate) fn normalize(path: &Path) -> Result<PathBuf, String> {
 pub(crate) fn lookups(path: &Path) -> Result<Vec<PathBuf>, String> {
     let mut rest = std::path::absolute(path).map_err(|e| e.to_string())?;
     let (mut at, mut found) = (PathBuf::new(), Vec::new());
-    // As many links as the kernel follows.
     'link: for _ in 0..=40 {
         let mut parts = rest.components();
         while let Some(part) = parts.next() {

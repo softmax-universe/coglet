@@ -52,17 +52,15 @@ and rewrite the pins. On Linux (x86_64 and aarch64) the adapter can instead
 launch the server itself, sandboxed, and talk to it over stdin and stdout:
 
 ```json
-{"server": "notes", "pins": "/etc/coglet/notes.pins.json",
- "transport": {"kind": "local_stdio", "command": "/opt/notes/bin/notes-mcp",
-               "args": ["--stdio"], "cwd": "/srv/notes", "env": {"LANG": "C.UTF-8"},
-               "allow_read": ["/opt/notes"], "allow_write": ["/srv/notes"]}}
+{"server": "notes", "pins": "/etc/coglet/notes.pins.json", "transport": {
+  "kind": "local_stdio", "command": "/opt/notes/bin/notes-mcp", "args": ["--stdio"],
+  "allow_read": ["/opt/notes"], "allow_write": ["/srv/notes"]}}
 ```
 
 Only `command` is required: an absolute path to an executable that group and
 others cannot write. The server gets `PATH=/usr/bin:/bin` and `env`, no other
-variable or descriptor, and its stderr is discarded. `cwd` defaults to `/` and
-grants no access. An account may not have a `bearer_file`; put no secret in
-`env` or `args`.
+variable or descriptor; its stderr is discarded. `cwd` (default `/`) grants no
+access. Accounts take no `bearer_file`; put no secret in `env` or `args`.
 
 **Files** (Landlock). The server may run `command`; read and run what is under
 `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64` and `allow_read`; read

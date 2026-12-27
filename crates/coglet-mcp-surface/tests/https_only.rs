@@ -118,7 +118,6 @@ mod local {
         nested["servers"][0]["transport"]["allow_read"] = json!([at("data/sub")]);
         let why = check(nested.clone(), &protected).unwrap_err();
         assert!(why.contains("inside a writable"), "{why}");
-        // Also through a symlink that only another one leads to.
         std::os::unix::fs::symlink(at("data"), at("alias")).unwrap();
         std::os::unix::fs::symlink(at("bin"), at("data/bin")).unwrap();
         nested["servers"][0]["transport"]["allow_read"] = json!([at("alias/bin/server")]);

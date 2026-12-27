@@ -51,7 +51,6 @@ fn read_lines(pipe: ChildStdout, lines: SyncSender<Line>) {
 }
 
 impl Server {
-    /// Launch a `Transport::LocalStdio`.
     pub fn spawn(transport: &Transport, guard: &Guard) -> Result<Self, Error> {
         let Transport::LocalStdio {
             command: path,
