@@ -116,6 +116,8 @@ final class LocalSpeechSynthesisTests: XCTestCase {
             voice("com.apple.voice.compact.en-GB.Daniel", "en-GB")
         ]
         XCTAssertEqual(choose(voices, ["en-US"]), "com.apple.voice.compact.en-GB.Daniel")
+        let alex = voice("com.apple.speech.synthesis.voice.Alex", "en-US", quality: 2)
+        XCTAssertEqual(choose(voices + [alex], ["en-US"]), alex.identifier)
     }
 
     func testPreferredLanguageAndRegionWinOverEnglishAndQuality() {
