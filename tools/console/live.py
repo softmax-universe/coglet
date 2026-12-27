@@ -43,6 +43,29 @@ def grid_position(order, cells):
     return dict(x=30+210*column+20*layer, y=45+130*row-10*layer)
 
 
+def known(source, *keys):
+    """The router's telemetry numbers that are usable, by name.
+
+    These fields are optional and null when unmeasured. A missing or unusable
+    value is left out, never shown as 0. The upper bound is the topology schema's.
+    """
+    if not isinstance(source, dict):
+        return {}
+    return {k: source[k] for k in keys if type(source.get(k)) in (int, float) and 0 <= source[k] <= 1e15}
+
+
+def coglet_metrics(target):
+    metrics = known(target.get('usage'), 'tokens_per_min')
+    latency = target.get('turn_latency')
+    rolling = latency.get('rolling') if isinstance(latency, dict) else None
+    summary = rolling.get('submit_to_first_reply_ms') if isinstance(rolling, dict) else None
+    # Percentiles over the router's retained turns; without a sample they say nothing.
+    reply = known(summary, 'count', 'p50', 'p95')
+    if reply.get('count', 0) > 0 and len(reply) > 1:
+        metrics['submit_to_first_reply_ms'] = reply
+    return metrics
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
