@@ -8,8 +8,9 @@ import Glibc
 
 /// A snapshot is committed before receipts or native effects are released. Store
 /// implementations must make save durable atomically, or throw. Never fall back
-/// to an empty store on corruption/loss. Records are retained indefinitely (a
-/// safe strengthening of the 24h minimum); a full ledger refuses new IDs.
+/// to an empty store on corruption/loss. A finished or rejected record is kept
+/// for at least 24h after the later of its end time and deadline, then may be
+/// dropped; pending records are kept. A full ledger refuses new IDs.
 public protocol SurfaceLedgerStore: AnyObject {
     func load() throws -> [UInt8]
     func save(_ bytes: [UInt8]) throws
@@ -97,9 +98,20 @@ public struct SurfaceActionRecord {
     public let envelope: [UInt8]
     public let accept: CBORValue
     public var outcome: CBORValue?
-    init(envelope: [UInt8], accept: CBORValue, outcome: CBORValue? = nil) {
-        self.envelope = envelope; self.accept = accept; self.outcome = outcome
+    var age: SurfaceRecordAge?
+    init(envelope: [UInt8], accept: CBORValue, outcome: CBORValue? = nil, age: SurfaceRecordAge? = nil) {
+        self.envelope = envelope; self.accept = accept; self.outcome = outcome; self.age = age
     }
+    /// Rejected or with an outcome. Only such a record can ever be dropped.
+    var isFinal: Bool { outcome != nil || accept["accepted"] != .boolean(true) }
+}
+
+/// Where a final record's retention window starts, on the host's clock. `since`
+/// is at or after its end time and moves back to `now` if the clock restarted.
+/// `hold` is how far the deadline lay beyond that: a duration, so it survives.
+struct SurfaceRecordAge: Equatable {
+    var since: UInt64
+    let hold: UInt64
 }
 
 /// Internal durable state; not a wire schema and not a second authority catalog.
@@ -168,8 +180,51 @@ final class SurfaceLedger {
                 guard accept["accepted"] == .boolean(true), outcome["id"] == action["id"],
                       outcome["correlation_id"] == action["correlation_id"] else { throw SurfaceFailure.protocolViolation("corrupt ledger outcome") }
             }
-            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcome)
+            // Both keys are optional: older ledgers have neither.
+            let age: SurfaceRecordAge?
+            switch (row.value["retain_since"], row.value["retain_hold"]) {
+            case (nil, nil): age = nil
+            case (.unsigned(let since), .unsigned(let hold)): age = .init(since: since, hold: hold)
+            default: throw SurfaceFailure.protocolViolation("corrupt action ledger")
+            }
+            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcome, age: age)
         }
+    }
+    static let retentionMicroseconds: UInt64 = 24 * 60 * 60 * 1_000_000
+    private static let maximumDeadlineLead: UInt64 = 60_000_000
+
+    /// Marks the ledger running and ends what was pending with `failed`, then
+    /// prunes. The caller saves, so records from before a clock restart age from here.
+    func recover(now: UInt64, failed: (SurfaceActionRecord) -> CBORValue) throws {
+        running = true
+        for (key, record) in records where !record.isFinal {
+            records[key]?.outcome = failed(record)
+        }
+        try prune(now: now)
+    }
+
+    /// Drops final records whose window has passed. A new final record gets its
+    /// window here, so the window never starts before the record ended. A record
+    /// stamped later than `now` (the clock restarted) ages from `now`.
+    /// `now` must be a fresh clock reading: a stale one ends the window early.
+    func prune(now: UInt64) throws {
+        for (key, record) in records where record.isFinal {
+            guard var age = record.age else { records[key]?.age = try newAge(record, now: now); continue }
+            if age.since > now {
+                age.since = now; records[key]?.age = age
+            } else if now - age.since >= age.hold, now - age.since - age.hold >= Self.retentionMicroseconds {
+                records[key] = nil
+            }
+        }
+    }
+    private func newAge(_ record: SurfaceActionRecord, now: UInt64) throws -> SurfaceRecordAge {
+        let message = try SurfaceWire.decode(record.envelope, from: .runtime, contractProfile: contractProfile)
+        let deadline = message["body"]!["action"]!["deadline"]!.uintValue!
+        var hold = deadline > now ? deadline - now : 0
+        // Admission bounds the lead, so a larger one on an admitted action is a
+        // deadline from before the clock restarted. A rejected one may be real.
+        if record.accept["accepted"] == .boolean(true) { hold = min(hold, Self.maximumDeadlineLead) }
+        return .init(since: now, hold: hold)
     }
     private static func encodeReceipt(_ value: CBORValue) throws -> CBORValue {
         .text(Data(try CBORCodec.encodeProfile(value)).base64EncodedString())
@@ -182,12 +237,17 @@ final class SurfaceLedger {
     }
     func save() throws {
         let rows = try records.sorted { $0.key < $1.key }.map { key, record in
-            CBORMapEntry(key, .record([
-                // Base64 is internal storage, not a new wire type. Keeping all
-                // wire values opaque preserves their independent depth budgets.
+            // Base64 is internal storage, not a new wire type. Keeping all
+            // wire values opaque preserves their independent depth budgets.
+            var fields: [(String, CBORValue)] = [
                 ("envelope", .text(Data(record.envelope).base64EncodedString())),
                 ("accept", try Self.encodeReceipt(record.accept)),
-                ("outcome", try record.outcome.map(Self.encodeReceipt) ?? .null)]))
+                ("outcome", try record.outcome.map(Self.encodeReceipt) ?? .null)]
+            // Older loaders ignore these keys.
+            if let age = record.age {
+                fields += [("retain_since", .unsigned(age.since)), ("retain_hold", .unsigned(age.hold))]
+            }
+            return CBORMapEntry(key, .record(fields))
         }
         let bytes = try CBORCodec.encodeProfile(.record([
             ("identity", .text(identity)), ("contract_profile", .text(contractProfile.rawValue)),
