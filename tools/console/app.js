@@ -102,8 +102,11 @@ function edgePath(edge) {
   return `M${a.x+85} ${a.y+45} C${(a.x+b.x)/2+85} ${a.y+45},${(a.x+b.x)/2+85} ${b.y+45},${b.x+85} ${b.y+45}`;
 }
 let cancelComponentDrag=null;
+// The topology's `status` has no word for a paused or faulted coglet; the hub report in `state` does.
+const execStatus=n=>n.kind==='coglet' && ['paused','faulted'].includes(n.state?.state)?n.state.state:n.status ?? 'unknown';
 function nodeView(n) {
-  const p=presenceOf(data,n.id), g=s('g',{class:`node ${p}`,transform:`translate(${n.position.x} ${n.position.y})`,tabindex:0,role:'button','aria-label':n.label,'data-node':n.id,'data-presence':p});
+  const p=presenceOf(data,n.id),exec=execStatus(n),halted=exec==='paused'||exec==='faulted';
+  const g=s('g',{class:`node ${p}${halted?' '+exec:''}`,transform:`translate(${n.position.x} ${n.position.y})`,tabindex:0,role:'button','aria-label':halted?`${n.label} · ${exec}`:n.label,'data-node':n.id,'data-presence':p});
   const visual=n.visual ?? 'card';
   if(p!=='absent') {g.append(s('rect',{class:'halo',x:-7,y:-8,width:184,height:112,rx:11}),s('text',{class:'presence-label',x:0,y:-15},presenceLabel(p)));}
   g.dataset.kind=n.kind;
@@ -113,7 +116,7 @@ function nodeView(n) {
     for(let i=0;i<3;i++)g.append(s('rect',{class:'runtime-slot',x:12+i*50,y:41,width:43,height:23,rx:2}));
     g.append(s('text',{class:'minor',x:10,y:80},`${n.children.length} COGLETS · HOST`));
   } else if(n.kind==='coglet') {
-    g.append(s('path',{class:'coglet-body plate',d:'M15 0H154L170 16V72L154 88H15L0 72V16Z'}),s('path',{class:'execution-mark',d:'M12 16L19 22L12 28M24 28H34'}),s('text',{x:41,y:25},n.label.slice(0,17)),s('text',{class:'minor',x:12,y:48},'EXEC · '+(n.status ?? 'unknown')));
+    g.append(s('path',{class:'coglet-body plate',d:'M15 0H154L170 16V72L154 88H15L0 72V16Z'}),s('path',{class:'execution-mark',d:'M12 16L19 22L12 28M24 28H34'}),s('text',{x:41,y:25},n.label.slice(0,17)),s('text',{class:'minor exec',x:12,y:48},'EXEC · '+exec));
     for(const x of [32,62,92,122])g.append(s('path',{class:'component-pin',d:`M${x} -5V0M${x} 88V93`}));
     g.append(s('text',{class:'minor',x:12,y:73},'EVENT → STEP → STATE'));
   } else if(n.kind==='surface') {
@@ -133,7 +136,7 @@ function nodeView(n) {
   if(['mac','phone','dog'].includes(visual))g.append(s('text',{x:18,y:111},n.label.slice(0,25)));
   const caption=n.preview?.caption;
   if(typeof caption==='string')g.append(s('text',{class:'minor',x:0,y:129},caption.slice(0,35)));
-  g.append(s('title',{},`${n.label} · ${n.id}\n${n.connection ?? 'unknown'} · ${n.status ?? 'unknown'}\nClick: inspect · double-click: interior`));
+  g.append(s('title',{},`${n.label} · ${n.id}\n${n.connection ?? 'unknown'} · ${exec}\nClick: inspect · double-click: interior`));
   let dragged=false;
   g.addEventListener('pointerdown',e=>{
     if(e.button!==0 || cancelComponentDrag)return;
@@ -177,7 +180,7 @@ function draw(r) {
   if(!children.length) {
     container.append(s('text',{class:'leaf-copy',x:35,y:55},n.label),s('text',{class:'summary',x:35,y:85},'LEAF OBJECT · NO CHILDREN IN FILE'));
     let y=125;
-    for(const [key,value] of [['Status',n.status ?? 'unknown'],['Connection',n.connection ?? 'unknown'],['State',n.state ?? 'unknown'],['Metrics',n.metrics ?? 'unknown']]) {
+    for(const [key,value] of [['Status',execStatus(n)],['Connection',n.connection ?? 'unknown'],['State',n.state ?? 'unknown'],['Metrics',n.metrics ?? 'unknown']]) {
       const text=`${key}: ${typeof value==='string'?value:JSON.stringify(value)}`;
       container.append(s('text',{class:'summary',x:35,y},text.slice(0,92)));y+=35;
     }

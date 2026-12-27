@@ -10,7 +10,7 @@ import time
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from live import LiveExport
-from schema import parse
+from schema import parse, validate
 
 H = 'aa' * 32
 SESSION = 'ee' * 32
@@ -147,6 +147,14 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(n3['state'], {'state': 'weird'})
         for n in (n4, n5):
             self.assertEqual(n['state'], 'unknown: fresh health not available')
+
+    def test_paused_and_faulted_stay_valid_topology(self):
+        r = self.project(export([target(1, status={'state': 'paused'}),
+                                 target(2, status={'state': 'faulted'})]))
+        for i, word in ((1, 'paused'), (2, 'faulted')):
+            n = self.node(r, coglet(i))
+            self.assertEqual((n['status'], n['state']), ('unknown', {'state': word}))
+        validate(r['topology'])
 
     # --- event bounds -------------------------------------------------------
     def test_event_list_bound_64(self):

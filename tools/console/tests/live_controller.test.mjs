@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {parseTopology} from '../model.js';
 
 const demo = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/demo.json', import.meta.url)), 'utf8'));
 const hex = s => Buffer.from(s, 'utf8').toString('hex');
@@ -724,4 +725,42 @@ test('a new coglet does not land on a surviving one when the source reorders the
   await nextPoll(h, runtime('late.a', 'late.b'));
   assert.equal(at('late.b'), kept);
   assert.equal(at('late.a'), 'translate(240 45)');
+});
+
+// ---- paused and faulted coglets ----------------------------------------------
+test('paused and faulted show on the card, tooltip and accessible text; export stays valid', async () => {
+  const reports = {
+    'phone.voice': {state: 'faulted'}, 'phone.avatar': {state: 'paused'},
+    'dog.motion': 'unknown: fresh health not available',
+  };
+  const topology = structuredClone(demo);
+  for (const n of topology.nodes) if (n.id in reports) Object.assign(n, {status: 'unknown', state: reports[n.id]});
+  const h = await live({topology});
+  const card = id => {
+    const g = h.nodeGroup(id), seen = {classes: g.getAttribute('class').split(' '), name: g.getAttribute('aria-label')};
+    walk(g, e => {
+      if (e.tag === 'title') seen.tooltip = e.textContent;
+      else if (e.textContent?.startsWith('EXEC')) seen.exec = e.textContent;
+    });
+    return seen;
+  };
+  for (const runtime of ['phone.runtime', 'dog.runtime']) {
+    openInterior(h, runtime.split('.')[0]);
+    openInterior(h, runtime);
+  }
+  for (const [id, word] of [['phone.voice', 'faulted'], ['phone.avatar', 'paused']]) {
+    const {classes, name, tooltip, exec} = card(id);
+    assert.equal(exec, `EXEC \u00b7 ${word}`);
+    assert.ok(classes.includes(word));
+    assert.ok(name.endsWith(` \u00b7 ${word}`));
+    assert.ok(tooltip.includes(`\u00b7 ${word}\n`));
+  }
+  assert.equal(card('dog.motion').exec, 'EXEC \u00b7 unknown');
+
+  let blob;
+  URL.createObjectURL = b => { blob = b; return 'blob:test'; };
+  URL.revokeObjectURL = () => {};
+  h.byId('export').onclick();
+  const exported = parseTopology(await blob.text()).nodes.find(n => n.id === 'phone.voice');
+  assert.deepEqual([exported.status, exported.state], ['unknown', {state: 'faulted'}]);
 });
