@@ -42,8 +42,8 @@ enum SpeechVoiceChoice {
         let ranked = voices.compactMap { voice -> (Int, Int, Int, Int, Int, String)? in
             let spoken = subtags(voice.language)
             guard let language = [preferred.code, "en"].firstIndex(of: spoken.code) else { return nil }
-            let tier = tier(voice.identifier)
-            return (min(tier, 1), language, tier, spoken.region == preferred.region ? 0 : 1,
+            let rank = tier(voice.identifier)
+            return (min(rank, 1), language, rank, spoken.region == preferred.region ? 0 : 1,
                     -voice.quality, voice.identifier)
         }
         return ranked.min { $0 < $1 }?.5
