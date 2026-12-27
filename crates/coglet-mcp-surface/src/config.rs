@@ -259,8 +259,8 @@ impl Config {
                             return Err(fail(format!("{}: {why}", path.display())));
                         }
                     }
-            }
                 }
+            }
         }
         Ok(())
     }

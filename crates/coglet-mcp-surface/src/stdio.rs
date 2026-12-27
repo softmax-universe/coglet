@@ -66,7 +66,9 @@ impl Server {
         };
         let program = executable(path).map_err(Error::Broken)?;
         let cwd = cwd.as_deref().unwrap_or(Path::new("/"));
-        let cwd = cwd.canonicalize().map_err(|e| Error::Broken(e.to_string()))?;
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|e| Error::Broken(e.to_string()))?;
         if cwd != Path::new("/") {
             guard.check(&cwd, false).map_err(Error::Broken)?;
         }
