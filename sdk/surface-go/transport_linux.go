@@ -225,9 +225,40 @@ func isset(set *syscall.FdSet, fd int) bool {
 	return set.Bits[fd/fdWordBits]&(1<<uint(fd%fdWordBits)) != 0
 }
 
+// Input that is parsed but still waits for output room. Reading pauses at either
+// bound; one more read may overshoot it.
+const (
+	maxReceivedFrames = 4096
+	maxReceivedBytes  = 4 * MaxFrame
+)
+
+// room reports whether the output of one more frame fits, with backlog frames
+// still to be written. A frame causes at most two (accept and outcome). The bound
+// keeps the surface queue within its 126 with all 64 pending actions reserved, and
+// leaves the transport queue (128) space for their terminal events, kill and
+// health.
+func (s *Surface) room(backlog int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return backlog+len(s.queue) < 56
+}
+
+// heard records that the peer is alive although its frames, health included, may
+// still wait for output room.
+func (s *Surface) heard() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := s.now()
+	if err == nil {
+		s.lastReceived = n
+	}
+	return err
+}
+
 // ServeFD runs an authenticated Linux descriptor pair; stdio is only for the
 // conformance adapter. Output is bounded, partial writes retain revocation
-// metadata, and revoked partial private frames force disconnect.
+// metadata, and revoked partial private frames force disconnect. Input is
+// received only while its output has room; reading and writing go on meanwhile.
 func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (err error) {
 	if in < 0 || out < 0 || in >= 1024 || out >= 1024 {
 		return errors.New("descriptor exceeds select capacity")
@@ -285,6 +316,8 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 		return err
 	}
 	var parser Frames
+	var received [][]byte // parsed, not yet received by the surface
+	waiting := 0          // bytes in received
 	buf := make([]byte, 65536)
 	ready := false
 	blocked := time.Time{}
@@ -381,8 +414,11 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 			blocked = time.Time{}
 		}
 		var r, w syscall.FdSet
-		fdset(&r, in)
-		if control {
+		if len(received) < maxReceivedFrames && waiting < maxReceivedBytes {
+			fdset(&r, in)
+		}
+		// An advance must not overtake frames that were read before it.
+		if control && len(received) == 0 {
 			fdset(&r, opts.Control)
 		}
 		if len(pending) > 0 {
@@ -459,39 +495,57 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 				return e
 			}
 			if n == 0 {
+				// Frames still waiting are dropped: nobody is left to answer.
 				return parser.EOF()
 			}
 			frames, e := parser.Feed(buf[:n])
 			if e != nil {
 				return e
 			}
-			for _, raw := range frames {
-				// A previous frame/callback can synchronously cancel the owner.
-				// Never admit another frame from the same coalesced read afterward.
-				if err = ctx.Err(); err != nil {
-					return err
-				}
-				if e = s.Receive(raw); e != nil {
+			// While frames wait, any bytes count: their sender cannot be heard
+			// through Receive yet.
+			if len(frames) > 0 || len(received) > 0 {
+				if e = s.heard(); e != nil {
 					return e
 				}
+			}
+			for _, raw := range frames {
+				received = append(received, raw)
+				waiting += len(raw)
+			}
+		}
+		// Each frame costs storage and effects: go back to reading and writing
+		// after a short turn, however much room is left.
+		for turn := time.Now(); len(received) > 0 && s.room(len(pending)) && time.Since(turn) < 50*time.Millisecond; {
+			// A previous frame/callback can synchronously cancel the owner.
+			// Never admit another queued frame afterward.
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			raw := received[0]
+			received[0] = nil
+			received = received[1:]
+			waiting -= len(raw)
+			if e := s.Receive(raw); e != nil {
+				return e
+			}
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			if control {
+				acks = append(acks, opts.Now())
 				if err = ctx.Err(); err != nil {
 					return err
 				}
-				if control {
-					acks = append(acks, opts.Now())
+			}
+			if !ready && s.Ready() {
+				ready = true
+				if opts.Configured != nil {
+					if e := opts.Configured(); e != nil {
+						return e
+					}
 					if err = ctx.Err(); err != nil {
 						return err
-					}
-				}
-				if !ready && s.Ready() {
-					ready = true
-					if opts.Configured != nil {
-						if e = opts.Configured(); e != nil {
-							return e
-						}
-						if err = ctx.Err(); err != nil {
-							return err
-						}
 					}
 				}
 			}
