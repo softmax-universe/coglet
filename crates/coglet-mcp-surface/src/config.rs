@@ -252,7 +252,6 @@ impl Config {
                             )));
                         }
                     }
-                }
                     let listed = allow_read.iter().chain(allow_write).chain([command]);
                     for path in listed.chain(guard.0.iter().map(|(path, _)| path)) {
                         if self.swappable(path).map_err(fail)? {
@@ -261,6 +260,7 @@ impl Config {
                         }
                     }
             }
+                }
         }
         Ok(())
     }
