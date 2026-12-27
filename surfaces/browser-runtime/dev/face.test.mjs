@@ -104,14 +104,14 @@ Object.assign(globalThis, {
 await import(pathToFileURL(`${js}/babybear.js`));
 
 /** A bear on a page. With `running`, its coglet runs. */
-async function bear({ running = true, cogora = {}, onDevice = false } = {}) {
+async function bear({ running = true, cogora = {}, onDevice = false, early = true } = {}) {
   timers = [];
   globalThis.cogora = { speaks: true, hears: true, ...cogora };
   browsers.length = 0;
   page = new EventTarget(); // Earlier bears are gone.
   const element = new Babybear();
   element.setAttribute("always", "");
-  element.setAttribute("early", ""); // It shows before its coglet runs.
+  if (early) element.setAttribute("early", ""); // It shows before its coglet runs.
   if (onDevice) element.setAttribute("on-device", "");
   element.connectedCallback();
   if (running) globalThis.runtime({ event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" });
@@ -176,6 +176,61 @@ test("the coglet faults before it answers", async () => {
   globalThis.runtime({ event: "fault", coglet: "c1" });
   it.says("I lost my train of thought. Please ask me again.");
   recovers(it);
+});
+
+test("after a failed step the coglet starts again, and the bear stays", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let launches = 0;
+  globalThis.fetch = (...request) => { launches += 1; return real(...request); };
+  const it = await bear({ early: false });
+  const fail = async () => {
+    globalThis.runtime({ event: "fault", coglet: "c1" });
+    await settle();
+  };
+  /** The next start comes after `wait` milliseconds, and not sooner. */
+  const startsAfter = async (wait) => {
+    const before = launches;
+    pass(wait - 1);
+    await settle();
+    assert.equal(launches, before, "not yet");
+    pass(1);
+    await settle();
+    assert.equal(launches, before + 1, "started again");
+  };
+  const stays = () => {
+    assert.equal(it.element.hidden, false, "the bear stays");
+    it.says("I lost my train of thought. Please ask me again.");
+  };
+
+  it.element.ask("hello");
+  await fail();
+  stays();
+  await startsAfter(2000);
+  stays();
+  // It fails again before it has answered anything, so the wait grows.
+  it.element.ask("hello?");
+  await fail();
+  await startsAfter(4000);
+  stays();
+  it.element.ask("are you there?");
+  it.told({ say: "Here I am." });
+  it.says("Here I am.");
+  await fail();
+  await startsAfter(2000);
+});
+
+test("what is asked before the coglet is back is answered then", async () => {
+  const it = await bear({ early: false });
+  globalThis.runtime({ event: "fault", coglet: "c1" });
+  await settle();
+  it.element.ask("hello");
+  assert.ok(it.element.waits);
+  pass(2000);
+  await settle();
+  assert.ok(!it.element.waits, "it was asked");
+  it.told({ say: "Here I am." });
+  it.says("Here I am.");
 });
 
 test("no coglet comes to answer", async () => {

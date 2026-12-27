@@ -45,8 +45,9 @@
 //   every pose that is drawn, for something it wears.
 // - `engaged` is whether the person talks to it, waits for an answer or hears one. Each
 //   question fires `cogent-asked`. `waits` is whether one waits for the coglet, and
-//   `giveUp()` forgets it. `cogent-lost` says that the coglet will not come before the page
-//   connects again, and `lost` is whether that is so.
+//   `giveUp()` forgets it. `cogent-lost` says that the coglet does not run, because it could
+//   not start or a step of it failed, and `lost` is whether that is so. It is started again
+//   if that may help, and else when the page connects again.
 // - `theirs` is whether another face is there instead of this one, undefined until that is
 //   known. `yours` is whether that one speaks for the Cogent of this page's session, and
 //   `cogent-turn` says that one of the two changed. Such a face gets what `page` returns, and
@@ -105,6 +106,7 @@ class Babybear extends HTMLElement {
   #reading; // {stop, speech} while an answer is read before it is whole
   #retry = RETRY;
   #down = false; // whether the runtime gave up
+  #faulted = false; // whether a step of it failed on this connection, with no answer since
   #yours = false; // see `yours`
   #turn; // what `theirs` was last
   #awaits = 0; // until when an answer may still come, in milliseconds
@@ -464,6 +466,8 @@ class Babybear extends HTMLElement {
     if (typeof text !== "string") return;
     const speech = this.#reading?.speech;
     this.#settled();
+    this.#faulted = false; // It works, so the next failed step is the first again.
+    this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
     this.#bubble.textContent = text;
@@ -487,6 +491,7 @@ class Babybear extends HTMLElement {
     if (event === "connected") this.#tab = { runtime, path };
     else if (event === "disconnected" || event === "terminated") {
       this.#tab = this.#coglet = undefined;
+      this.#faulted = false;
       const asked = this.#settled();
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
       this.#quiet();
@@ -498,8 +503,10 @@ class Babybear extends HTMLElement {
       }
     }
     else if (event === "fault" && coglet === this.#coglet?.id) {
-      this.#coglet = { failed: true };
+      this.#coglet = { failed: true, again: true };
+      this.#faulted = true;
       if (performance.now() < this.#awaits) this.#sorry("I lost my train of thought. Please ask me again.");
+      this.#later(this.#coglet);
       this.dispatchEvent(new CustomEvent("cogent-lost"));
     }
     else return;
@@ -528,7 +535,8 @@ class Babybear extends HTMLElement {
         }
         if (this.#coglet?.id && this.#mayShow()) {
           const wanted = () => Boolean(this.isConnected && this.#coglet?.id && this.#mayShow() && !this.hasAttribute("on-device"));
-          this.#retry = RETRY;
+          // Starting says little about a coglet whose step failed: the wait goes on growing.
+          if (!this.#faulted) this.#retry = RETRY;
           if (wanted()) offer(wanted);
           offerVoice();
           this.dispatchEvent(new CustomEvent("cogent-ready"));
@@ -571,7 +579,7 @@ class Babybear extends HTMLElement {
       again = response.status >= 500;
       const made = await response.json();
       if (!this.#waiting) this.#show("idle");
-      const stays = this.hasAttribute("early") || this.#waiting;
+      const stays = this.hasAttribute("early") || this.#waiting || this.#faulted; // What it says stays.
       const greeting = stays ? this.#bubble.textContent : this.getAttribute("greeting");
       this.#bubble.textContent = this.#lost ?? greeting ?? "";
       this.#lost = undefined;
@@ -595,7 +603,7 @@ class Babybear extends HTMLElement {
   }
 
   #reveal() {
-    this.hidden = !(this.#coglet?.id || this.#waiting || this.hasAttribute("early")) || !this.#mayShow();
+    this.hidden = !(this.#coglet?.id || this.#waiting || this.#faulted || this.hasAttribute("early")) || !this.#mayShow();
     if (this.hasAttribute("window") && this.hidden === Boolean(this.#leave)) {
       this.#leave = this.hidden ? this.#leave() : takeTurn();
     }
