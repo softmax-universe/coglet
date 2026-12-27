@@ -117,7 +117,7 @@ class LiveExport:
             logs = 'Not requested: use Read log tail (explicit authorized observation)'
             state = target.get('status')
             lifecycle = state.get('state') if isinstance(state,dict) else None
-            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=grid_position(len(host['children'])-1,COGLET_CELLS),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=grid_position(len(host['children'])-1,COGLET_CELLS),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics=coglet_metrics(target)))
             observed = target.get('events')
             if not isinstance(observed,list) or len(observed)>64:
                 raise ValueError('Invalid event bound')
