@@ -249,12 +249,9 @@ public final class SurfaceSession {
         guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
         ledger.workEpoch += 1
         // Recovery never resumes an uncertain physical effect.
-        ledger.running = true
-        for (key, record) in ledger.records where record.accept["accepted"] == .boolean(true) && record.outcome == nil {
-            ledger.records[key]?.outcome = Self.outcome(record: record, status: "failed", result: NativeSurfaceError("unavailable").value)
+        try ledger.recover(now: now) { record in
+            Self.outcome(record: record, status: "failed", result: NativeSurfaceError("unavailable").value)
         }
-        // Saved below, so records from before a clock restart age from here.
-        try ledger.prune(now: now)
         if !ledger.killed {
             try validateGrants(initialGrants, now: now)
             grants = initialGrants
