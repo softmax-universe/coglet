@@ -35,7 +35,8 @@ carry over, and `status` counts on. But:
 
 - the `trace` command covers only the current journal
 - the guest's step number starts from zero again, and its seed changes, so that
-  the ids that it derives from both stay new
+  the ids that it derives from both stay new. A guest that fails a step whose number is not
+  higher than the last one, as `coglets/face` does, ends at its first step in the new journal
 - a second answer to an action that already has one is refused
 - only with `forget_read_answers` in the manifest, inbox rows that were read and the ids of
   finished effects are dropped. Without it, both grow for as long as the coglet runs
