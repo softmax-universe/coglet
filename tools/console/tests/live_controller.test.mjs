@@ -415,6 +415,77 @@ test('focus elsewhere is left alone by polls and tail replies', async () => {
   }
 });
 
+const details = h => [...h.byId('details').children];
+function sameElements(h, before) {
+  const now = details(h);
+  assert.equal(now.length, before.length);
+  now.forEach((e, i) => assert.equal(e, before[i]));
+}
+
+test('an unchanged poll keeps the inspector elements, so selected text survives', async () => {
+  const h = await live();
+  // Writing a title's textContent, even unchanged, drops a selection in it.
+  const heading = h.byId('detail-title');
+  let text = heading.textContent, writes = 0;
+  Object.defineProperty(heading, 'textContent', {get: () => text, set: v => { writes++; text = v; }});
+  const before = details(h);
+  for (let i = 0; i < 2; i++) await nextPoll(h);
+  sameElements(h, before);
+  assert.equal(writes, 0);
+  // Clicking the node that is already shown changes nothing either.
+  h.nodeGroup(COGLET).listeners.click[0]({stopPropagation() {}});
+  sameElements(h, before);
+});
+
+test('a changed state, title or log tail updates the inspector', async () => {
+  const h = await live();
+  let before = details(h);
+  const redrawn = () => {
+    assert.notEqual(details(h).at(-1), before.at(-1));
+    before = details(h);
+  };
+  const topology = relabelled({state: {step: '2'}});
+  await nextPoll(h, {topology});
+  redrawn();
+  assert.ok(logs(h).some(t => t.includes('"step": "2"')));
+  await nextPoll(h, {topology: relabelled()});
+  redrawn();
+  assert.equal(h.text('detail-title'), 'Router, renamed');
+  for (const [chunk, offset] of [['one\n', '4'], ['two\n', '8']]) {
+    tailButton(h).onclick(); await h.tick();
+    redrawn(); // busy
+    h.respond('/tail', tailBody({hex: hex(chunk), next_offset: offset})); await h.tick();
+    redrawn();
+    assert.ok(logs(h).some(t => t.endsWith(chunk)));
+    await nextPoll(h, {topology: relabelled()});
+    sameElements(h, before);
+  }
+  await nextPoll(h, {topology: relabelled(), tail_enabled: false});
+  assert.equal(tailButton(h), undefined);
+});
+
+test('text stays selectable during a read after focus left the tail button', async () => {
+  const h = await live();
+  tailButton(h).focus();
+  tailButton(h).onclick(); await h.tick();
+  h.byId('fit').focus(); // as selecting text in the inspector would
+  const before = details(h);
+  await nextPoll(h);
+  sameElements(h, before);
+});
+
+test('another node or a new session draws the inspector again', async () => {
+  const h = await live();
+  const before = details(h);
+  await nextPoll(h, {session: 'session-2'});
+  assert.equal(details(h).length, 0);
+  await select(h);
+  assert.equal(details(h).length, before.length);
+  assert.notEqual(details(h).at(-1), before.at(-1));
+  h.nodeGroup('hub.memory').listeners.click[0]({stopPropagation() {}});
+  assert.ok(logs(h)[0].includes('hub.memory'));
+});
+
 // ---- (8) a changed node set within one session is applied in place -----------
 const SURFACE = 'surface:' + 'a'.repeat(64);
 // The demo topology plus one surface source, with an optional default view for it.
