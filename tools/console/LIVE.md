@@ -87,6 +87,7 @@ actor/ticket, arbitrary manage method, write, pause, step, start, or patch is ex
   no older than 30 seconds; missing/stale health is unknown. Paused/faulted details remain visible in State.
 - Message signals pulse only for newly seen retained event identities, then become idle; polling the same
   snapshot does not perpetually animate it. World, traffic and runtime regions coexist and remain draggable.
+- A poll redraws the inspector only when what it shows changes, so selected text stays until then.
 - Reload source or Import JSON switches to offline design. **Follow live** returns to the authorized source.
   Late live/tail replies cannot overwrite newer offline work or another producer session. Imported/synthetic
   observations are never relabeled live. Export retains the ordinary topology/layout format, not authority.
