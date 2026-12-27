@@ -1,7 +1,8 @@
 # coglet-mcp-surface
 
-Mounts MCP servers reached over https (Streamable HTTP) as a Surface 0.2 peer on
-any Unix host, under the ADR-0049 trust rules in
+Mounts MCP servers reached over https (Streamable HTTP), or [run sandboxed on
+Linux](#local-servers), as a Surface 0.2 peer on
+a Unix host, under the ADR-0049 trust rules in
 `spec/capabilities/browser-mcp-macos.md` section 2. It does not replace the macOS
 `SoftmaxMCPHost`, and `softmax-runtime` still reserves `mcp.*` for that host.
 
@@ -43,14 +44,79 @@ A pin manifest is
 `effect`/`approval` is `read`/`none` or `write`/`person`, and `schema_sha256` is
 the SHA-256 of the tool's `inputSchema` as compact JSON with sorted keys.
 
-## Local servers are left out
+## Local servers
 
-There is no local stdio transport, and plain `http` is refused to every address,
-`127.0.0.1`, `[::1]` and `localhost` included. A server on this host running as
-the adapter's user could read every account's secret and rewrite the pin
-manifests, and ADR-0049 says servers can never write pins. Local servers need a
-separate user or a sandbox first. The adapter cannot tell where an `https` URL
-leads, so do not point one at a server running as the adapter's user.
+Plain `http` is refused to every address, `127.0.0.1`, `[::1]` and `localhost`
+included: such a server could run as the adapter's user, read every account's
+secret and rewrite the pin manifests. The adapter cannot tell where an `https`
+URL leads either, so do not point one at a server running as that user.
+
+On Linux (x86_64 and aarch64) the adapter can instead launch the server itself,
+sandboxed, and talk to it over stdin and stdout:
+
+```json
+{"server": "notes",
+ "pins": "/etc/coglet/notes.pins.json",
+ "transport": {"kind": "local_stdio",
+               "command": "/opt/notes/bin/notes-mcp",
+               "args": ["--stdio"],
+               "cwd": "/srv/notes",
+               "allow_read": ["/opt/notes"],
+               "allow_write": ["/srv/notes"],
+               "env": {"LANG": "C.UTF-8"}}}
+```
+
+Only `command` is required. It is an absolute path to an executable that group
+and others cannot write. The server gets `PATH=/usr/bin:/bin` and `env`, no
+other variable and no inherited descriptor, and its stderr is discarded. `cwd`
+defaults to `/` and grants no access by itself. An account may not have a
+`bearer_file`; do not put secrets in `env` or `args`.
+
+### What the server may do
+
+Files, by Landlock: run `command`; read and run what is under `/lib`, `/lib64`,
+`/usr/lib`, `/usr/lib64` and `allow_read`; read `/etc/ld.so.cache` and
+`/dev/urandom`; use `/dev/null`; read and change what is under `allow_write`.
+Everything else is refused, `/proc` included. A script's interpreter, and
+libraries kept elsewhere, must be listed in `allow_read`. Listed paths must
+exist when the server starts.
+
+The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
+or lies in the configuration file, the `--state` directory, the kill file, the
+socket or any server's pin manifest or `bearer_file`. `allow_write` may also not
+hold the directory of any of these files (the state directory has no such rule),
+nor any local server's `command`. The adapter does not know the runtime's own
+files: keep them out of these lists.
+
+Processes, by seccomp: no `ptrace`, no access to other processes' memory, and no
+signals to other processes (`tgkill` within the server's own process is
+allowed). No new session or process group, so that stopping the server stops all
+it started. No Unix sockets, except stream `socketpair`: through a local service,
+such as a user's service manager, the server could leave the sandbox. No
+`io_uring`.
+
+The adapter makes itself undumpable on Linux, so other processes of its user
+cannot trace it or read its memory.
+
+### Kernel requirements and network limits
+
+The server is not started unless the kernel has Landlock ABI 3 (Linux 6.2) and
+seccomp filters. The network is **not** closed:
+
+| Landlock ABI | Refused in addition |
+|---|---|
+| 3 (6.2) | nothing: TCP, UDP and other sockets work, to this host too |
+| 4 (6.7) | TCP bind and connect |
+| 6 (6.12) | abstract Unix sockets and signals outside the sandbox |
+
+UDP is never restricted. Treat whatever this host serves over the network
+without authentication as reachable by the server.
+
+The server is launched when the adapter starts, unless the kill file exists, and
+is killed with everything it started on the kill file, on revocation of its
+connection and when the adapter closes. One that exits is started again after 5
+seconds. The executable is not fingerprinted: whoever can replace it decides what
+runs, within the sandbox.
 
 ## Limits
 
