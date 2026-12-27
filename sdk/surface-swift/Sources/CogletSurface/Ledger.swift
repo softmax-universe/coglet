@@ -98,9 +98,20 @@ public struct SurfaceActionRecord {
     public let envelope: [UInt8]
     public let accept: CBORValue
     public var outcome: CBORValue?
-    init(envelope: [UInt8], accept: CBORValue, outcome: CBORValue? = nil) {
-        self.envelope = envelope; self.accept = accept; self.outcome = outcome
+    var age: SurfaceRecordAge?
+    init(envelope: [UInt8], accept: CBORValue, outcome: CBORValue? = nil, age: SurfaceRecordAge? = nil) {
+        self.envelope = envelope; self.accept = accept; self.outcome = outcome; self.age = age
     }
+    /// Rejected or with an outcome. Only such a record can ever be dropped.
+    var isFinal: Bool { outcome != nil || accept["accepted"] != .boolean(true) }
+}
+
+/// When a final record's retention window starts, on the host's clock. `since`
+/// is the end time and moves back to `now` if the clock restarted. `hold` is how
+/// far the deadline lay beyond the end time: a duration, so a restart keeps it.
+struct SurfaceRecordAge: Equatable {
+    var since: UInt64
+    let hold: UInt64
 }
 
 /// Internal durable state; not a wire schema and not a second authority catalog.
