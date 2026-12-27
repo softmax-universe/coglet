@@ -113,6 +113,9 @@ mod local {
             let why = check(config("allow_write", &at(beside)), &protected).unwrap_err();
             assert!(why.contains("overlaps"), "{beside}: {why}");
         }
+        // Nor may a server rewrite a server's program.
+        let why = check(config("allow_write", &at("bin")), &protected).unwrap_err();
+        assert!(why.contains("command"), "{why}");
         let why = check(config("allow_write", &at("new/../x")), &protected).unwrap_err();
         assert!(why.contains("`..`"), "{why}");
     }
