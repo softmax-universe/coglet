@@ -25,12 +25,19 @@ struct SpeechVoiceCandidate {
 }
 
 enum SpeechVoiceChoice {
-    /// Eloquence, and the robotic and novelty voices.
-    private static let lastResortPrefixes = ["com.apple.eloquence.", "com.apple.speech.synthesis.voice."]
+    /// 0 for an ordinary voice, 1 for Eloquence, 2 for a robotic or novelty one.
+    /// Alex is a natural voice that has the old synthesizer's prefix.
+    private static func kind(_ identifier: String) -> Int {
+        if identifier.hasPrefix("com.apple.eloquence.") { return 1 }
+        if identifier.hasPrefix("com.apple.speech.synthesis.voice."),
+           identifier != "com.apple.speech.synthesis.voice.Alex" { return 2 }
+        return 0
+    }
 
     /// An ordinary voice in the person's first preferred language, else an ordinary
     /// English one, else an Eloquence or novelty voice in either language. Within
-    /// each group the person's region, then higher quality, then the identifier decide.
+    /// a language Eloquence comes before novelty, then the person's region, higher
+    /// quality and the identifier decide.
     static func identifier(among voices: [SpeechVoiceCandidate],
                            preferredLanguages: [String]) -> String? {
         let preferred = subtags(preferredLanguages.first ?? "")
