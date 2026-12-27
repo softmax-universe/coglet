@@ -401,6 +401,9 @@ Softmax extension does, and has it hand over tasks for Chrome.
 
 `node dev/homepage.test.mjs PATH/TO/cogorad` tests the bear on another site's page.
 
+`cargo test --locked --manifest-path guests/Cargo.toml --features babybear`, and the same with
+`chat` or `cogent`, tests a guest without a browser or Cogora.
+
 `build.sh` uses `target/browser-runtime`. Set `CARGO_TARGET_DIR` to that path for
 the two `cargo` commands, or change the last argument.
 

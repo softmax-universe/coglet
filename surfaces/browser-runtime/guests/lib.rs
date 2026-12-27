@@ -20,14 +20,14 @@ fn manifest<H: Host>(ctx: &mut Context<'_, H>) -> Result<Value, HostError> {
     serde_json::from_slice(&bytes.unwrap_or_default()).map_err(|_| HostError::InvalidArgument)
 }
 
-#[cfg(any(feature = "babybear", feature = "chat"))]
-/// The payload of the `action.outcome` at line `index` of the inbox.
-fn inbox<H: Host>(ctx: &mut Context<'_, H>, index: Option<u64>) -> Result<Value, HostError> {
-    let lines = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
-    let line = index.and_then(|i| lines.split(|b| *b == b'\n').nth(i as usize));
-    let entry: Value = serde_json::from_slice(line.unwrap_or_default()).unwrap_or_default();
-    Ok(entry["event"]["payload"].clone())
-}
+// What became of an action is in the inbox, which can grow for as long as the coglet runs. A
+// step may move only so many bytes, so `inbox` reads from the last row that was read, not the
+// whole file.
+//
+// This takes as many lines as what was here before: the line numbers of `act` below are in the
+// Wasm of other coglets, and an extension runs a face only if it is the one that it brought.
+#[cfg(any(feature = "babybear", feature = "chat", feature = "cogent"))]
+mod inbox;
 
 /// Ask for `capability` because of `cause`. Returns the action's id.
 fn act<H: Host>(
@@ -52,9 +52,8 @@ fn act<H: Host>(
     Ok(id)
 }
 
-// Here, so that the lines above keep their numbers: they are in the Wasm of the other coglets,
-// and an extension runs a face only if it is the one that it brought.
-#[cfg(feature = "cogent")]
-mod inbox;
+// Here, so that the lines above keep their numbers.
+#[cfg(all(test, any(feature = "babybear", feature = "chat")))]
+mod long_inbox_tests;
 #[cfg(feature = "cogent")]
 mod primer;

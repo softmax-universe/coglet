@@ -13,6 +13,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let manifest = manifest(ctx)?;
     let capabilities = manifest["required_capabilities"].as_array();
     let has_page = capabilities.is_some_and(|c| c.contains(&json!("page.render")));
+    let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         let text = |name: &str| payload[name].as_str().unwrap_or_default();
@@ -36,12 +37,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 format!("{from}: {line}")
             }
-            "runtime.inbox" if has_page => {
-                let outcome = inbox(ctx, payload["index"].as_u64())?;
-                let id = outcome["id"].as_str().unwrap_or_default();
-                if outcome["status"] != "failed"
-                    || ctx.read_file(SENT)?.as_deref() != Some(id.as_bytes())
-                {
+            // The first one finds all that is new.
+            "runtime.inbox" if has_page && !inbox_read => {
+                inbox_read = true;
+                let sent = ctx
+                    .read_file(SENT)?
+                    .and_then(|id| String::from_utf8(id).ok());
+                let wanted: Vec<_> = sent.into_iter().collect();
+                let outcome = inbox::news(ctx, &wanted)?.pop().unwrap_or_default();
+                if outcome["status"] != "failed" {
                     continue;
                 }
                 let why = outcome["error"]["code"].as_str().unwrap_or_default();
