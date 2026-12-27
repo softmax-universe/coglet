@@ -75,3 +75,32 @@ public extension AppLaunching {
         return .init(reply: "I couldn't open \(app.name).", succeeded: false)
     }
 }
+
+/// The `apps.launch` agent tool: installed apps only, never a path.
+extension AppLauncherCore {
+    public nonisolated static let launchTool = "apps.launch"
+    static let maxCandidates = 5
+
+    static func toolSet(launcher: @escaping () -> AppLaunching, resolver: AppNameResolver) -> PluginToolSet {
+        PluginToolSet(pluginID: pluginID, tools: [
+            PluginTool(
+                name: launchTool, description: "Open or switch to an installed Mac app by name.",
+                properties: ["name": PluginTool.string(AgentToolArguments.maxNameBytes)], required: ["name"],
+                perform: { await Self.launch(try AgentToolArguments.name($0, key: "name"), with: launcher(), resolver: resolver) })
+        ])
+    }
+
+    private static func launch(_ name: String, with launcher: AppLaunching, resolver: AppNameResolver) async -> [String: Any] {
+        let spoken = VoiceCommandPrefilter.words(name)
+        switch resolver.resolve(spoken, in: launcher.installedApps(), lookup: { launcher.lookUpApp(bundleID: $0) }) {
+        case .notFound: return ["error": "Unknown"]
+        case .ambiguous(let apps):
+            return ["error": "Ambiguous", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]
+        case .app(let app):
+            if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
+                return ["launched": app.name, "activated": true]
+            }
+            return await launcher.launch(app) ? ["launched": app.name] : ["error": "Unavailable"]
+        }
+    }
+}

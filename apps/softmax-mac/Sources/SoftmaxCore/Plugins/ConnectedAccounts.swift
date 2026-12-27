@@ -119,3 +119,32 @@ public enum AccountAnswer: Equatable, Sendable {
         }
     }
 }
+
+/// Each account's tool. The hub reads accounts itself and never passes such a call on, so the
+/// Mac only offers it, and answers `Unavailable` if one arrives anyway.
+extension AccountService {
+    @MainActor var toolSet: PluginToolSet {
+        let description: String
+        var properties: [String: Any] = [:]
+        var required: [String] = []
+        switch self {
+        case .slack:
+            description = "Search the person's Slack messages, in channels and direct messages they can see, at most 20. Use a few words or a question. It cannot tell which messages are unread, and cannot send or change anything."
+            properties = ["query": ["type": "string", "maxLength": 500, "description": "What to look for."] as [String: Any],
+                          "hours": ["type": "integer", "minimum": 1, "maximum": 8760,
+                                    "description": "Only messages from the last this many hours, newest first. Leave out to search all of them for the best match."] as [String: Any]]
+            required = ["query"]
+        case .github:
+            description = "The person's unread GitHub notifications, at most 20: repository, title, and why they got each one. It cannot open, answer or mark them."
+        case .gmail:
+            description = "Search the person's Gmail, newest first, at most 10: sender, subject, first words, time, and whether it is unread. It cannot open whole mails, send, or change anything."
+            properties = ["query": ["type": "string", "maxLength": 500,
+                                    "description": "As in Gmail's search box, for example \"from:ana newer_than:7d\" or \"is:unread in:inbox\"."] as [String: Any]]
+            required = ["query"]
+        }
+        return PluginToolSet(pluginID: pluginID, tools: [
+            PluginTool(name: tool, description: description, properties: properties, required: required,
+                       perform: { _ in ["error": "Unavailable"] })
+        ])
+    }
+}

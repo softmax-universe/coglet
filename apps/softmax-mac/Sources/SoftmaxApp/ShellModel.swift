@@ -323,7 +323,7 @@ final class ShellModel: ObservableObject {
         spotify: spotify,
         reminders: reminders,
         calendar: calendar,
-        isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
+        plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
     lazy var defaultAppLauncher: AppLaunching = WorkspaceAppLauncher()
@@ -346,7 +346,7 @@ final class ShellModel: ObservableObject {
                 self.agentToolSnapshot.store(catalog)
                 let now = catalog.compactMap { $0["name"] as? String }
                 guard now != last else { return }
-                if now.contains(AgentToolName.calendarEvents), !last.contains(AgentToolName.calendarEvents), !self.testing {
+                if now.contains(CalendarCore.eventsTool), !last.contains(CalendarCore.eventsTool), !self.testing {
                     self.calendar.switchedOn()
                 }
                 last = now

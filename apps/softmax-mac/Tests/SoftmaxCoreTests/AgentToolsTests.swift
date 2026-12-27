@@ -52,7 +52,7 @@ import XCTest
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         calendar: CalendarCore(reader: FakeCalendar()),
-                                        computers: store, isEnabled: { registry.isEnabled($0) })
+                                        computers: store, plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
@@ -60,6 +60,26 @@ import XCTest
     private func names(_ rig: Rig) -> [String] { rig.tools.catalog().compactMap { $0["name"] as? String } }
 
     // MARK: catalog gating
+
+    /// Name, argument names and required ones, in the offered order.
+    func testCatalogKeepsItsToolsOrderAndArguments() throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for id in [CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
+        let offered = rig.tools.catalog().map { entry -> String in
+            let parameters = entry["parameters"] as? [String: Any]
+            let properties = (parameters?["properties"] as? [String: Any])?.keys.sorted() ?? []
+            let required = parameters?["required"] as? [String] ?? []
+            return "\(entry["name"] as? String ?? "") \(properties.joined(separator: ","));\(required.joined(separator: ","))"
+        }
+        XCTAssertEqual(offered, [
+            "display.show kind,replace_id,title,url;kind,url", "display.close id;", "display.list ;",
+            "apps.launch name;name", "screen_share.connect computer;computer",
+            "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
+            "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
+            "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query"
+        ])
+        XCTAssertEqual(names(rig), AgentToolName.all)
+    }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
@@ -266,6 +286,70 @@ import XCTest
         rig.registry.setEnabled(false, id: RemindersCore.pluginID)
         let off = await rig.tools.perform("reminders.list", [:])
         XCTAssertEqual(off["error"] as? String, "Unavailable")
+    }
+
+    // MARK: ownership
+
+    func testEveryToolOfASwitchedOffPluginIsUnavailableAndNotOffered() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for descriptor in rig.registry.descriptors { rig.registry.setEnabled(false, id: descriptor.id) }
+        XCTAssertTrue(names(rig).isEmpty)
+        for name in AgentToolName.all {
+            let result = await rig.tools.perform(name, [:])
+            XCTAssertEqual(result["error"] as? String, "Unavailable", name)
+        }
+        XCTAssertTrue(rig.host.opened.isEmpty)
+        XCTAssertTrue(rig.music.ran.isEmpty)
+    }
+
+    /// A tool that waits until it is cancelled, owned by the reminders plugin.
+    private func slowTool(started: XCTestExpectation) -> PluginToolSet {
+        PluginToolSet(pluginID: RemindersCore.pluginID, tools: [
+            PluginTool(name: "test.wait", description: "Waits.", perform: { _ in
+                started.fulfill()
+                try await Task.sleep(for: .seconds(30))
+                return ["finished": true]
+            })
+        ])
+    }
+
+    func testSwitchingAPluginOffCancelsItsRunningCall() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let started = expectation(description: "started")
+        try rig.tools.register(slowTool(started: started))
+        let tools = rig.tools
+        let call = Task { @MainActor in await tools.perform("test.wait", [:])["error"] as? String }
+        await fulfillment(of: [started], timeout: 5)
+        rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
+        rig.registry.setEnabled(false, id: RemindersCore.pluginID)
+        let error = await call.value
+        XCTAssertEqual(error, "Unavailable")
+    }
+
+    func testCancellingTheCallerCancelsTheCall() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let started = expectation(description: "started")
+        try rig.tools.register(slowTool(started: started))
+        let tools = rig.tools
+        let call = Task { @MainActor in await tools.perform("test.wait", [:])["error"] as? String }
+        await fulfillment(of: [started], timeout: 5)
+        call.cancel()
+        let error = await call.value
+        XCTAssertEqual(error, "Denied")
+    }
+
+    func testDuplicateToolNamesAreRejectedWhole() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let before = names(rig)
+        func tool(_ name: String) -> PluginTool { PluginTool(name: name, description: "", perform: { _ in [:] }) }
+        for (set, taken) in [([tool("test.new"), tool("apps.launch")], "apps.launch"), ([tool("test.new"), tool("test.new")], "test.new")] {
+            XCTAssertThrowsError(try rig.tools.register(PluginToolSet(pluginID: RemindersCore.pluginID, tools: set))) {
+                XCTAssertEqual($0 as? PluginToolError, .duplicateName(taken))
+            }
+        }
+        XCTAssertEqual(names(rig), before)
+        let result = await rig.tools.perform("test.new", [:])
+        XCTAssertEqual(result["error"] as? String, "Unsupported")
     }
 
     func testUnknownToolIsUnsupported() async throws {

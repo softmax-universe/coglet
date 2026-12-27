@@ -56,10 +56,14 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     private var externalHost: ExternalHost?
     private var externalDescriptors: [PluginDescriptor] = []
     private var builtInDescriptors: [PluginDescriptor] = []
+    private var switchOffHandlers: [@MainActor (String) -> Void] = []
 
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     public static func preferenceKey(_ id: String) -> String { "plugins.enabled.\(id)" }
+
+    /// Calls `handler` with a built-in plugin's id as soon as that plugin is switched off.
+    public func onSwitchOff(_ handler: @escaping @MainActor (String) -> Void) { switchOffHandlers.append(handler) }
 
     /// Registers a built-in descriptor (no implementation yet). Re-registering replaces it.
     public func register(_ descriptor: PluginDescriptor) {
@@ -113,7 +117,10 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
             return
         }
         defaults.set(enabled, forKey: Self.preferenceKey(id))
-        if enabled { activate(id) } else { deactivate(id) }
+        if enabled { activate(id) } else {
+            switchOffHandlers.forEach { $0(id) }
+            deactivate(id)
+        }
         objectWillChange.send()
     }
 

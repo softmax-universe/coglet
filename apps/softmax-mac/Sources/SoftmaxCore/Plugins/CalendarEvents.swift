@@ -85,3 +85,19 @@ public enum CalendarAccess: Sendable { case notAsked, allowed, refused }
         return result
     }
 }
+
+/// The `calendar.events` tool as the planner is offered it.
+extension CalendarCore {
+    public nonisolated static let eventsTool = "calendar.events"
+
+    var toolSet: PluginToolSet {
+        let time: [String: Any] = ["type": "string", "description": "Local time, exactly YYYY-MM-DDTHH:MM:SS."]
+        return PluginToolSet(pluginID: Self.pluginID, tools: [
+            PluginTool(
+                name: Self.eventsTool,
+                description: "Titles and times of the events on the person's calendar, in this Mac's local time, earliest first. Leave both out for the next 7 days. For one day, give its midnight and the next. At most 31 days. An event that has already started is included. It cannot add or change events.",
+                properties: ["from": time, "to": time],
+                perform: { try await self.events($0) })
+        ])
+    }
+}

@@ -273,3 +273,39 @@ public enum MusicScript {
         }
     }
 }
+
+/// The `music.*` tools as the planner is offered them.
+extension MusicControlCore {
+    public nonisolated static let nowPlayingTool = "music.now_playing"
+    public nonisolated static let controlTool = "music.control"
+    public nonisolated static let playTool = "music.play"
+    nonisolated static let toolNames = [nowPlayingTool, controlTool, playTool]
+
+    var toolSet: PluginToolSet {
+        let player: [String: Any] = ["type": "string", "enum": MusicPlayer.allCases.map(\.rawValue)]
+        return PluginToolSet(pluginID: Self.pluginID, tools: [
+            PluginTool(
+                name: Self.nowPlayingTool,
+                description: "What Spotify or Apple Music is playing, and its volume. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                properties: ["player": player],
+                perform: { try await self.nowPlaying($0) }),
+            PluginTool(
+                name: Self.controlTool,
+                description: "Resume, pause, skip or set the volume (0-100) in Spotify or Apple Music, whichever is open. For a song, album, artist or playlist by name use music_play. Leave player out unless the person names one. Not for sound in a Chrome tab.",
+                properties: ["action": ["type": "string", "enum": ["play", "pause", "next", "previous", "set_volume"]] as [String: Any],
+                             "volume": ["type": "integer", "minimum": 0, "maximum": 100,
+                                        "description": "Only with set_volume, where it is required."] as [String: Any],
+                             "player": player],
+                required: ["action"],
+                perform: { try await self.control($0) }),
+            PluginTool(
+                name: Self.playTool,
+                description: "Find a song, album, artist or playlist by name in Spotify and play the best match, which it returns. Only when the person asks for that music. It looks through the person's own playlists first. Say what is playing. If found is not what they asked for, say so.",
+                properties: ["query": ["type": "string", "maxLength": AgentToolArguments.maxNameBytes,
+                                       "description": "Just the name, with the artist for a song or album when known, for example \"Karma Police Radiohead\"."] as [String: Any],
+                             "kind": ["type": "string", "enum": SpotifyKind.allCases.map(\.rawValue)] as [String: Any]],
+                required: ["query", "kind"],
+                perform: { try await self.play($0) })
+        ])
+    }
+}

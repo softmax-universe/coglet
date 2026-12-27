@@ -87,3 +87,27 @@ import Foundation
         return .init(reply: "I couldn't connect to \(computer.name).", succeeded: false)
     }
 }
+
+/// The `screen_share.connect` agent tool: saved computers only.
+extension ScreenSharingCore {
+    public nonisolated static let connectTool = "screen_share.connect"
+
+    static func toolSet(opener: @escaping () -> ScreenSharingOpening, computers: RemoteComputerStore) -> PluginToolSet {
+        PluginToolSet(pluginID: pluginID, tools: [
+            PluginTool(
+                name: connectTool, description: "Open Screen Sharing to a saved remote computer by name.",
+                properties: ["computer": PluginTool.string(AgentToolArguments.maxNameBytes)], required: ["computer"],
+                perform: { await Self.connect(try AgentToolArguments.name($0, key: "computer"), saved: computers.load(), with: opener()) })
+        ])
+    }
+
+    private static func connect(_ name: String, saved: [RemoteComputer], with opener: ScreenSharingOpening) async -> [String: Any] {
+        switch RemoteComputerMatcher().resolve(RemoteComputerMatcher.tokens(name), in: saved) {
+        case .notFound: return ["error": "Unknown", "known": saved.map(\.name)]
+        case .ambiguous(let found): return ["error": "Ambiguous", "candidates": found.map(\.name)]
+        case .computer(let computer):
+            guard let url = RemoteComputerHost.vncURL(computer.host) else { return ["error": "Denied"] }
+            return await opener.open(url) ? ["connected_to": computer.name] : ["error": "Unavailable"]
+        }
+    }
+}

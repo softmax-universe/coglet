@@ -133,3 +133,32 @@ public struct Reminder: Codable, Equatable, Sendable {
 
     private var local: LocalTime { LocalTime(timeZone: timeZone()) }
 }
+
+/// The `reminders.*` tools as the planner is offered them.
+extension RemindersCore {
+    public nonisolated static let setTool = "reminders.set"
+    public nonisolated static let listTool = "reminders.list"
+    public nonisolated static let cancelTool = "reminders.cancel"
+    nonisolated static let toolNames = [setTool, listTool, cancelTool]
+
+    var toolSet: PluginToolSet {
+        PluginToolSet(pluginID: Self.pluginID, tools: [
+            PluginTool(
+                name: Self.setTool,
+                description: "Set a timer or reminder on this Mac. Give in_seconds for \"in 20 minutes\", or at for a clock time in the person's local time, never both. Say the due time it returns. A reminder is one-time.",
+                properties: ["text": ["type": "string", "maxLength": AgentToolArguments.maxNameBytes,
+                                      "description": "What to show when it is due, for example \"Take the bread out\"."] as [String: Any],
+                             "in_seconds": ["type": "integer", "minimum": 1, "maximum": Int(RemindersCore.maxDelay)] as [String: Any],
+                             "at": ["type": "string", "description": "Local time, exactly YYYY-MM-DDTHH:MM:SS."] as [String: Any]],
+                required: ["text"],
+                perform: { try self.set($0) }),
+            PluginTool(
+                name: Self.listTool, description: "List the timers and reminders that are waiting, with their ids and local due times.",
+                perform: { try self.list($0) }),
+            PluginTool(
+                name: Self.cancelTool, description: "Cancel a timer or reminder. List them first to get its id.",
+                properties: ["id": ["type": "integer", "minimum": 1] as [String: Any]], required: ["id"],
+                perform: { try self.cancel($0) })
+        ])
+    }
+}
