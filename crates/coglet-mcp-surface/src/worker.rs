@@ -110,7 +110,9 @@ fn failure(error: Error) -> ApiError {
     match error {
         Error::Stopped => ApiError::new(Code::Cancelled, "cancelled"),
         Error::Expired => ApiError::new(Code::DeadlineExceeded, "deadline reached"),
-        Error::Server(_) | Error::Broken(_) => ApiError::unavailable("MCP server request failed"),
+        Error::Server(_) | Error::Broken(_) | Error::Gone => {
+            ApiError::unavailable("MCP server request failed")
+        }
     }
 }
 
@@ -308,8 +310,15 @@ impl Worker {
         // Verified after any approval wait, immediately before dispatch.
         let shared = self.shared.clone();
         let stop = || job.stopped() || shared.killed();
-        self.refresh(job.deadline, &stop)
-            .map_err(|e| self.broken(e))?;
+        let reused = self.wire.is_some();
+        let mut listed = self.refresh(job.deadline, &stop);
+        // The server restarted or expired the session, and MCP expects a new
+        // one. Only the listing was sent, so open one, once.
+        if reused && matches!(listed, Err(Error::Gone)) {
+            self.wire = None;
+            listed = self.refresh(job.deadline, &stop);
+        }
+        listed.map_err(|e| self.broken(e))?;
         {
             let view = lock(&self.shared.view);
             let tools = view.conns.get(&self.key()).and_then(|c| c.tools.as_ref());
@@ -352,7 +361,7 @@ impl Worker {
                 self.drop_wire();
                 Err(match error {
                     // Never invite a retry of a write whose effect is unknown.
-                    Error::Broken(_) if job.effect == Effect::Write => {
+                    Error::Broken(_) | Error::Gone if job.effect == Effect::Write => {
                         ApiError::internal("connection lost; the write outcome is unknown")
                     }
                     other => failure(other),
@@ -389,12 +398,17 @@ impl Worker {
     }
 
     fn broken(&mut self, error: Error) -> ApiError {
-        if let Error::Broken(why) = &error {
+        let why = match &error {
+            Error::Broken(why) => Some(why.as_str()),
+            Error::Gone => Some("HTTP 404"),
+            _ => None,
+        };
+        if let Some(why) = why {
             let why = self.shared.scrub.text(why);
             eprintln!("coglet-mcp-surface: {}: {why}", self.server.server);
         }
         self.drop_wire();
-        if matches!(error, Error::Server(_) | Error::Broken(_)) {
+        if matches!(error, Error::Server(_) | Error::Broken(_) | Error::Gone) {
             self.status(false);
         }
         failure(error)
