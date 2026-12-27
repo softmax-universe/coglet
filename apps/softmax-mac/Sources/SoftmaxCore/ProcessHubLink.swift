@@ -124,13 +124,17 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                     }
                     if count == 0 { break }
                     pending.append(contentsOf: buffer.prefix(count))
-                    guard pending.count <= 16384 else { throw HubError.unavailable }
+                    // The limit is per line, without its newline: one read may
+                    // hold the end of a long line and the start of the next.
                     while let newline = pending.firstIndex(of: 10) {
                         let line = pending[..<newline]
+                        guard line.count <= 16384 else { throw HubError.unavailable }
                         let data = Data(line)
                         pending.removeSubrange(...newline)
                         await self?.deliverLine(data, generation: current)
                     }
+                    // Only an unterminated line is left; it must not grow forever.
+                    guard pending.count <= 16384 else { throw HubError.unavailable }
                 }
             } catch { /* Input and parse errors must not disclose secrets. */ }
             await self?.deliver(.failed, generation: current)
