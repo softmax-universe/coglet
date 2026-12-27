@@ -103,9 +103,11 @@ fn the_end_of_the_grant_is_said_once_and_not_before() {
     });
 
     let mut seen = Vec::new();
+    // One deadline: the adapter also logs each retry of the unreachable server.
+    let until = launched + Duration::from_secs(12);
     let (at, line) = loop {
         let (at, line) = lines
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
             .unwrap_or_else(|_| panic!("no line about the grant: {seen:#?}"));
         if line.contains("grant has ended") {
             break (at, line);
