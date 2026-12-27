@@ -1,4 +1,5 @@
-//! MCP servers reached over https as a Coglet Surface 0.2 peer, on any Unix host.
+//! MCP servers reached over https, or run sandboxed on Linux, as a Coglet
+//! Surface 0.2 peer on a Unix host.
 //!
 //! Trust rules are ADR-0049 (`spec/capabilities/browser-mcp-macos.md` section 2):
 //! only the supervisor's pin manifest classifies a tool, unpinned or changed
@@ -10,14 +11,21 @@ mod approval;
 pub mod backend;
 pub mod config;
 mod http;
+pub mod paths;
 mod rpc;
 pub mod schema;
 pub mod scrub;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod stdio;
 #[cfg(test)]
 mod tests;
 mod worker;
 
 pub use backend::McpBackend;
+pub use paths::ProtectedPaths;
 
 /// The reviewed ADR-0022 artifact and its pin.
 pub const CATALOG: &[u8] = include_bytes!("../../../spec/catalogs/mcp.catalog.v1.json");

@@ -2,7 +2,7 @@
 //! runtime `SurfaceListener` whose `SurfaceBinding` names this surface.
 #[cfg(unix)]
 mod run {
-    use coglet_mcp_surface::{McpBackend, config::Config, surface_config};
+    use coglet_mcp_surface::{McpBackend, ProtectedPaths, config::Config, surface_config};
     use coglet_surface_rust::{Surface, transport::SocketConnection};
     use std::io::Write;
     use std::path::PathBuf;
@@ -19,6 +19,13 @@ mod run {
     }
 
     pub fn main() -> Result<(), String> {
+        // No process of this user may trace the adapter or read its memory,
+        // where the bearer tokens are.
+        #[cfg(target_os = "linux")]
+        // SAFETY: this prctl takes plain integers.
+        if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+            return Err("cannot make the process undumpable".into());
+        }
         let mut values = std::collections::BTreeMap::new();
         let (mut terminal, mut reset) = (false, false);
         let mut args = std::env::args().skip(1);
@@ -41,13 +48,16 @@ mod run {
             .map_err(|_| USAGE)?;
         let expires = seconds.checked_mul(1_000_000).ok_or(USAGE)?;
         let config = surface_config(value("--surface")?, value("--coglet")?, expires)?;
-        let servers = Config::load(&PathBuf::from(value("--config")?))?;
         let kill_file = values.get("--kill-file").map(PathBuf::from);
-        let backend = if terminal {
-            McpBackend::with_terminal_approval(servers, kill_file.clone())?
-        } else {
-            McpBackend::new(servers, kill_file.clone())?
+        let path = |name: &str| values.get(name).map(PathBuf::from);
+        let protected = ProtectedPaths {
+            config_file: path("--config"),
+            state_dir: path("--state"),
+            kill_file: kill_file.clone(),
+            socket_path: path("--socket"),
         };
+        let servers = Config::load_with(&PathBuf::from(value("--config")?), &protected)?;
+        let backend = McpBackend::with_protected(servers, protected, terminal)?;
         // Every exit path below closes the backend, which ends the workers.
         let serve = || -> Result<(), String> {
             let mut surface =

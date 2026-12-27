@@ -1,6 +1,7 @@
 //! Supervisor-owned configuration and tool pins. Both must be `0600` files of
 //! this user: whoever can write them decides what runs.
 use crate::http;
+use crate::paths::{Guard, ProtectedPaths, normalize};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -29,7 +30,24 @@ pub struct Server {
 #[derive(Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Transport {
-    RemoteHttp { url: String },
+    RemoteHttp {
+        url: String,
+    },
+    /// A sandboxed child process. Linux x86_64 and aarch64 only.
+    LocalStdio {
+        command: PathBuf,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        cwd: Option<PathBuf>,
+        #[serde(default)]
+        allow_read: Vec<PathBuf>,
+        #[serde(default)]
+        allow_write: Vec<PathBuf>,
+        /// The child's only variables besides `PATH`. Not for secrets.
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+    },
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -112,13 +130,42 @@ fn name(s: &str, max: usize) -> bool {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with(path, &ProtectedPaths::default())
+    }
+
+    /// `load`, also keeping local servers away from `protected`.
+    pub fn load_with(path: &Path, protected: &ProtectedPaths) -> Result<Self, String> {
         let config: Self =
             serde_json::from_slice(&read_private(path)?).map_err(|e| format!("config: {e}"))?;
-        config.validate()?;
+        config.validate_with(protected)?;
         Ok(config)
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_with(&ProtectedPaths::default())
+    }
+
+    /// What no local server may reach: `protected`, and every server's pins
+    /// and secrets.
+    pub(crate) fn guard(&self, protected: &ProtectedPaths) -> Guard {
+        let own = [
+            (&protected.config_file, true),
+            (&protected.state_dir, false),
+            (&protected.kill_file, true),
+            (&protected.socket_path, true),
+        ];
+        let mut paths: Vec<_> = own
+            .into_iter()
+            .filter_map(|(path, parent)| Some((path.clone()?, parent)))
+            .collect();
+        for s in &self.servers {
+            let secrets = s.accounts.iter().filter_map(|a| a.bearer_file.as_ref());
+            paths.extend(secrets.chain([&s.pins]).map(|p| (p.clone(), true)));
+        }
+        Guard(paths)
+    }
+
+    pub fn validate_with(&self, protected: &ProtectedPaths) -> Result<(), String> {
         if self.servers.is_empty() || self.servers.len() > 64 {
             return Err("config: 1 to 64 servers".into());
         }
@@ -135,13 +182,59 @@ impl Config {
             {
                 return Err("config: invalid accounts".into());
             }
-            let Transport::RemoteHttp { url } = &s.transport;
-            if !http::allowed(url) {
-                return Err(format!("config: server {:?}: url must be https", s.server));
+            match &s.transport {
+                Transport::RemoteHttp { url } => {
+                    if !http::allowed(url) {
+                        return Err(format!("config: server {:?}: url must be https", s.server));
+                    }
+                }
+                Transport::LocalStdio {
+                    command,
+                    cwd,
+                    allow_read,
+                    allow_write,
+                    ..
+                } => {
+                    let fail = |why: String| format!("config: server {:?}: {why}", s.server);
+                    if !cfg!(all(
+                        target_os = "linux",
+                        any(target_arch = "x86_64", target_arch = "aarch64")
+                    )) {
+                        return Err(fail("local_stdio needs Linux on x86_64 or aarch64".into()));
+                    }
+                    if s.accounts.iter().any(|a| a.bearer_file.is_some()) {
+                        return Err(fail("local_stdio takes no bearer_file".into()));
+                    }
+                    let guard = self.guard(protected);
+                    let program = executable(command).map_err(fail)?;
+                    guard.check(&program, false).map_err(fail)?;
+                    let read = allow_read.iter().chain(cwd).map(|p| (p, false));
+                    for (path, write) in read.chain(allow_write.iter().map(|p| (p, true))) {
+                        if !path.is_absolute() {
+                            return Err(fail(format!("{}: not absolute", path.display())));
+                        }
+                        let path = normalize(path).map_err(fail)?;
+                        guard.check(&path, write).map_err(fail)?;
+                    }
+                }
             }
         }
         Ok(())
     }
+}
+
+/// The canonical path of `command`, an executable only its owner can write.
+pub(crate) fn executable(command: &Path) -> Result<PathBuf, String> {
+    let fail = |why: &str| format!("command {}: {why}", command.display());
+    if !command.is_absolute() {
+        return Err(fail("not absolute"));
+    }
+    let path = command.canonicalize().map_err(|e| fail(&e.to_string()))?;
+    let meta = path.metadata().map_err(|e| fail(&e.to_string()))?;
+    if !meta.is_file() || meta.mode() & 0o111 == 0 || meta.mode() & 0o022 != 0 {
+        return Err(fail("must be an executable file not writable by group or other"));
+    }
+    Ok(path)
 }
 
 /// One server's pins by tool name. An effect and approval that disagree are an error.
