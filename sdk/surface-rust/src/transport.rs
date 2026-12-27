@@ -268,18 +268,23 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 #[cfg(unix)]
+mod link;
+#[cfg(unix)]
 mod peer;
+#[cfg(unix)]
+use link::Link;
 #[cfg(unix)]
 use peer::{peer_pid, runtime_uid};
 
 /// Authenticated surface-side client. Owns its peer so EOF, fatal errors and Drop
 /// always apply core disconnect. Call poll frequently (<=1s); tick serializes health.
 /// `now` values are monotonic microseconds, not wall-clock timestamps.
+/// A runtime that is not reading keeps the link: unsent bytes go out on later
+/// calls, and only 3 s without write progress ends it.
 #[cfg(unix)]
 pub struct SocketConnection<P: ControlPeer> {
-    stream: UnixStream,
+    link: Link,
     peer: P,
-    decoder: FrameDecoder,
     now: u64,
     last_valid: u64,
     closed: bool,
@@ -330,12 +335,7 @@ impl<P: ControlPeer> SocketConnection<P> {
             // Recheck filesystem permissions after connect as defense in depth.
             // Same-UID hostile processes are explicitly outside this boundary.
             private_socket(path)?;
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_millis(50)))
-                .map_err(|e| e.to_string())?;
-            stream
-                .set_write_timeout(Some(std::time::Duration::from_millis(100)))
-                .map_err(|e| e.to_string())?;
+            stream.set_nonblocking(true).map_err(|e| e.to_string())?;
             Ok(stream)
         })();
         let stream = match result {
@@ -346,9 +346,8 @@ impl<P: ControlPeer> SocketConnection<P> {
             }
         };
         let mut link = Self {
-            stream,
+            link: Link::new(stream),
             peer,
-            decoder: FrameDecoder::default(),
             now,
             last_valid: now,
             closed: false,
@@ -356,7 +355,8 @@ impl<P: ControlPeer> SocketConnection<P> {
         let result = link
             .peer
             .start()
-            .and_then(|frames| link.write_batch(frames));
+            .and_then(|frames| link.link.queue(frames))
+            .and_then(|()| link.link.flush());
         if let Err(e) = result {
             let _ = link.disconnect(now);
             return Err(e);
@@ -366,19 +366,6 @@ impl<P: ControlPeer> SocketConnection<P> {
     /// The owned core peer, for local inspection.
     pub fn peer(&self) -> &P {
         &self.peer
-    }
-    fn write_batch(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
-        if frames.len() > QUEUE_BOUND {
-            return Err("resource_exhausted: control queue".into());
-        }
-        // Check entire batch before writing any of it.
-        for frame in &frames {
-            valid_size(frame.len()).map_err(|e| e.to_string())?;
-        }
-        for frame in frames {
-            write_frame(&mut self.stream, &frame).map_err(|e| e.to_string())?;
-        }
-        Ok(())
     }
     pub fn poll(&mut self, now: u64) -> Result<(), String> {
         if self.closed {
@@ -392,43 +379,35 @@ impl<P: ControlPeer> SocketConnection<P> {
             if now - self.last_valid >= 3_000_000 {
                 return Err("health timeout".into());
             }
-            let mut buffer = [0; 8192];
-            match self.stream.read(&mut buffer) {
-                Ok(0) => {
-                    self.decoder.finish().map_err(|e| e.to_string())?;
-                    return Err("closed: EOF".into());
-                }
-                Ok(n) => {
-                    for body in self.decoder.push(&buffer[..n]).map_err(|e| e.to_string())? {
-                        let frames = self.peer.receive(&body, now)?;
-                        self.last_valid = now;
-                        self.write_batch(frames)?;
-                    }
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock
-                            | io::ErrorKind::TimedOut
-                            | io::ErrorKind::Interrupted
-                    ) => {}
-                Err(e) => return Err(e.to_string()),
+            self.link.receive()?;
+            // Only what is here now, so that a busy peer cannot hold off the tick.
+            for _ in 0..self.link.waiting() {
+                let Some(body) = self.link.next_frame() else {
+                    break;
+                };
+                let frames = self.peer.receive(&body, now)?;
+                self.last_valid = now;
+                self.link.queue(frames)?;
             }
+            // Nothing is written before the tick, which may revoke part of the backlog.
             let frames = self.peer.tick(now)?;
-            self.write_batch(frames)
+            self.link.queue(frames)?;
+            self.link.flush()
         })();
         if result.is_err() {
             let _ = self.disconnect(now);
         }
         result
     }
+    /// Closes the link at once. Frames that are still unsent, because the runtime
+    /// was not reading, are discarded; so they are when `serve` is stopped.
     pub fn disconnect(&mut self, now: u64) -> Result<(), String> {
         if self.closed {
             return Ok(());
         }
         self.closed = true;
         self.now = self.now.max(now);
-        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        self.link.close();
         self.peer.disconnect(self.now)
     }
     /// Blocking std-IO service loop, ending on stop, EOF or fatal peer error.
@@ -723,9 +702,8 @@ mod tests {
     fn unix_partial_eof_and_service_stop_disconnect() {
         let (stream, mut runtime) = UnixStream::pair().unwrap();
         let mut surface = SocketConnection {
-            stream,
+            link: Link::new(stream),
             peer: Probe::default(),
-            decoder: FrameDecoder::default(),
             now: 0,
             last_valid: 0,
             closed: false,
@@ -737,9 +715,8 @@ mod tests {
         assert!(surface.peer.stopped);
         let (stream, _runtime) = UnixStream::pair().unwrap();
         let mut surface = SocketConnection {
-            stream,
+            link: Link::new(stream),
             peer: Probe::default(),
-            decoder: FrameDecoder::default(),
             now: 0,
             last_valid: 0,
             closed: false,
