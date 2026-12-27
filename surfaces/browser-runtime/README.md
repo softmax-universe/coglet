@@ -374,7 +374,8 @@ hearing it, from a made-up microphone to a stand-in for the transcription.
 voice, and questions while the connection breaks. A word of a test's name runs only that one.
 
 `node --test dev/face.test.mjs` tests the bear's face after a failed answer and without Cogora's
-voice, without a browser or Cogora, and is the only one of these `dev` tests that CI runs.
+voice, without a browser or Cogora. `node --test dev/worker.test.mjs` tests, in the same way,
+that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` tests.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 

@@ -210,20 +210,51 @@ async function onlyPackaged() {
   core.command({ op: "packaged", wasm });
 }
 
+/** Between two tries to reach Cogora. */
+const pause = (wait) => new Promise((resolve) => setTimeout(resolve, wait * (0.5 + Math.random() / 2)));
+const longer = (wait) => Math.min(2 * wait, LONGEST_WAIT);
+
+/** Whether what a server answered for the core is the same however often it is asked. */
+const final = ({ ok, status: code, headers }) => ok
+  ? headers.get("content-type")?.toLowerCase() !== "application/wasm" // compileStreaming takes no other.
+  : code < 500 && code !== 408 && code !== 429;
+
+/** Fetches and compiles the core, again and again while that may go better later.
+ *  Resolves to nothing if nobody is signed in. */
+async function compileCore() {
+  const url = new URL("../core.wasm", import.meta.url);
+  for (let wait = 1000; ; wait = longer(wait)) {
+    let response;
+    try {
+      response = await fetch(url);
+      if (response.ok) return await WebAssembly.compileStreaming(response);
+      throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      // An extension's copy is in its package, so no server or network is to blame.
+      if (ELSEWHERE || error instanceof WebAssembly.CompileError || (response && final(response))) throw error;
+      console.warn(`The coglet runtime waits for core.wasm and tries again: ${error}`);
+    }
+    // A sign-in page of another host fails like a lost network.
+    if (!await signedIn().catch(() => true)) return;
+    await pause(wait);
+  }
+}
+
 async function start() {
   const early = [];
   self.onmessage = ({ data }) => early.push(data);
-  core = await loadCore(await WebAssembly.compileStreaming(fetch(new URL("../core.wasm", import.meta.url))),
-    (error) => post({ type: "broken", error: String(error) }));
+  const module = await compileCore();
+  if (!module) return status("signed-out");
+  core = await loadCore(module, (error) => post({ type: "broken", error: String(error) }));
   if (ELSEWHERE) await onlyPackaged();
   self.onmessage = ({ data }) => fromPage[data.type]?.(data)?.catch(() => {});
   early.forEach((data) => fromPage[data.type]?.(data));
-  for (let wait = 1000; ; wait = Math.min(2 * wait, LONGEST_WAIT)) {
+  for (let wait = 1000; ; wait = longer(wait)) {
     const { registered, reason } = await connection();
     if (reason === "signed-out") return status("signed-out");
     if (registered) wait = 1000;
     else if (!await signedIn().catch(() => true)) return status("signed-out");
-    await new Promise((resolve) => setTimeout(resolve, wait * (0.5 + Math.random() / 2)));
+    await pause(wait);
   }
 }
 start().catch((error) => status("failed", { error: String(error) }));
