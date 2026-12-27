@@ -363,7 +363,11 @@ test('a removed map node takes no focus', async () => {
 test('the focused tail button keeps focus across polls and through a read', async () => {
   const h = await live();
   tailButton(h).focus();
+  const held = tailButton(h);
   for (let i = 0; i < 2; i++) await nextPoll(h);
+  assert.equal(document.activeElement, held, 'an unchanged poll leaves the button in place');
+  await nextPoll(h, {topology: relabelled()});
+  assert.notEqual(tailButton(h), held, 'a changed node redraws the button');
   assert.equal(document.activeElement, tailButton(h));
   assert.deepEqual(tailButton(h).focusCalls, [{preventScroll: true}]);
   tailButton(h).onclick(); await h.tick();
