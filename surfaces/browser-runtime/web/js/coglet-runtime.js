@@ -25,23 +25,46 @@ const listeners = new Set();
 const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
+let retry, wait = 1000; // Until a Worker that did not load is started again.
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
   if (named) url.searchParams.set("cogora", named);
   const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
-  worker = new Worker(url, { type: "module", name: "coglet-runtime" });
-  worker.onmessage = ({ data }) => handlers[data.type]?.(data);
+  const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
+  mine.onmessage = ({ data }) => {
+    wait = 1000;
+    handlers[data.type]?.(data);
+  };
+  mine.onerror = (event) => {
+    // An ErrorEvent is an error that a running Worker did not catch. A Worker
+    // whose script, or one that it imports, cannot be fetched fires a plain Event.
+    if (event instanceof ErrorEvent || mine !== worker) return;
+    console.warn("The coglet runtime could not load its Worker and tries again");
+    mine.terminate();
+    retry = setTimeout(() => {
+      forget("the runtime did not load");
+      run();
+    }, wait * (0.5 + Math.random() / 2));
+    wait = Math.min(2 * wait, 30_000);
+  };
+}
+
+/** What was asked of a Worker that is gone gets no answer. */
+function forget(why) {
+  for (const { reject } of replies.values()) reject(new Error(why));
+  replies.clear();
 }
 
 /** The only way to stop Wasm from outside. It ends the connection and with it
  *  every coglet here. The new Worker registers as a new runtime. */
 function restart(detail) {
   clearTimeout(overrun);
+  clearTimeout(retry);
+  wait = 1000;
   worker.terminate();
-  for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
-  replies.clear();
+  forget("the runtime restarted");
   notify({ event: "terminated", ...detail });
   run();
 }
