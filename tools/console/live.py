@@ -101,6 +101,9 @@ class LiveExport:
         if not isinstance(session, str) or not ID.fullmatch(session):
             raise ValueError('Invalid producer session')
         nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
+        process = known(value.get('process'), 'cpu_pct', 'rss_bytes')
+        if process:
+            nodes[0]['metrics'] = process
         devices, seen, events = {}, set(), []
         for i, target in enumerate(targets):
             coglet, device = target.get('coglet'), target.get('device')
