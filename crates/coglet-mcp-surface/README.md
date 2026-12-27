@@ -74,7 +74,8 @@ The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
 or lies in the configuration file, the `--state` directory, the kill file, the
 socket or any pin manifest or `bearer_file`. `allow_write` may also not hold the
 directory of those files, any local server's `command` or the adapter's
-executable, and none of these paths or commands may lie inside an `allow_write`.
+executable; and none of those files, a `command` or an `allow_` path may lie
+inside an `allow_write`.
 The adapter does not know the runtime's files: keep them out yourself.
 
 **Processes** (seccomp). No `ptrace`, access to other processes' memory or
@@ -82,8 +83,10 @@ signals to them (`tgkill` within its first process only); no new session or
 process group; no Unix sockets but stream `socketpair`, so no local service can
 act for it; no `io_uring` or keyrings; no change of mode, owner or extended
 attributes by path, its own files included, as Landlock does not cover those.
-It can still see that a file exists and its size and times, and reach System V
-and POSIX message queues and shared memory of its user. The adapter itself is
+It can still see that a file exists and its size, read and set its times, and
+reach System V
+and POSIX message queues and shared memory of its user. Do not run the adapter as
+root: the server would keep its capabilities. The adapter itself is
 undumpable: its user's other processes cannot trace it or read its memory.
 
 **Kernel and network.** The server is not started without Landlock ABI 3 (Linux

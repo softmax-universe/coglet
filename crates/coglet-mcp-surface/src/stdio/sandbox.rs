@@ -229,6 +229,10 @@ const REFUSED: &[libc::c_long] = &[
     libc::SYS_fchownat,
     libc::SYS_fchmodat,
     452, // fchmodat2
+    466, // removexattrat
+    469, // file_setattr
+    libc::SYS_removexattr,
+    libc::SYS_lremovexattr,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_chmod,
     #[cfg(target_arch = "x86_64")]
