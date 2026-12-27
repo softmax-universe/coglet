@@ -199,7 +199,9 @@ mod linux {
         /// The launched server's `/proc` entry, which lasts until it is reaped.
         fn server(&self) -> Option<PathBuf> {
             let pid = std::fs::read_to_string(self.path("data/pid")).ok()?;
-            pid.parse::<u32>().ok().map(|pid| format!("/proc/{pid}").into())
+            pid.parse::<u32>()
+                .ok()
+                .map(|pid| format!("/proc/{pid}").into())
         }
 
         /// Run the adapter on a fresh runtime while `during` looks at it.
