@@ -104,6 +104,21 @@ mod linux {
         }
     }
 
+    /// Where this executable's loader and libraries are, for a host that keeps
+    /// them outside the system directories the sandbox already grants.
+    fn libraries() -> Vec<PathBuf> {
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let dirs: std::collections::BTreeSet<_> = maps
+            .lines()
+            .filter_map(|line| Path::new(&line[line.find('/')?..]).parent())
+            .filter(|dir| dir.to_str().is_some_and(|d| d.contains("/lib")))
+            .filter(|dir| !dir.starts_with("/lib") && !dir.starts_with("/usr/lib"))
+            .filter(|dir| !dir.starts_with(std::env::temp_dir()))
+            .map(Path::to_path_buf)
+            .collect();
+        dirs.into_iter().collect()
+    }
+
     struct Adapter(Child);
     impl Drop for Adapter {
         fn drop(&mut self) {
@@ -183,6 +198,7 @@ mod linux {
                 &env.path("cfg/mcp.json"),
                 &json!({"servers": [{"server": "s", "pins": env.path("pins/s.json"),
                     "transport": {"kind": "local_stdio", "command": server,
+                        "allow_read": libraries(),
                         "allow_write": [env.path("data")],
                         "env": {"COGLET_MCP_STDIO_FIXTURE": "1", "DATA": env.path("data"),
                             "CONFIG": env.path("cfg/mcp.json"),
