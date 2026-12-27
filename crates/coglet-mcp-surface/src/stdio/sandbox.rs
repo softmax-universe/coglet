@@ -211,6 +211,7 @@ const REFUSED: &[libc::c_long] = &[
     // setxattrat, removexattrat, file_setattr, fchmodat2
     463, 466, 469, 452,
     libc::SYS_fchownat, libc::SYS_fchmodat,
+    libc::SYS_fchmod, libc::SYS_fchown, libc::SYS_fsetxattr, libc::SYS_fremovexattr,
     #[cfg(target_arch = "x86_64")] libc::SYS_chmod,
     #[cfg(target_arch = "x86_64")] libc::SYS_chown,
     #[cfg(target_arch = "x86_64")] libc::SYS_lchown,

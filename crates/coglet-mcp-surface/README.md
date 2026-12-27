@@ -82,24 +82,17 @@ The adapter does not know the runtime's files: keep them out yourself.
 signals to them (`tgkill` within its first process only); no new session or
 process group; no Unix sockets but stream `socketpair`, so no local service can
 act for it; no `io_uring` or keyrings; no change of mode, owner or extended
-attributes by path, its own files included, as Landlock does not cover those.
-It can still see that a file exists and its size, read and set its times, and
-reach System V
-and POSIX message queues and shared memory of its user. Do not run the adapter as
-root: the server would keep its capabilities. The adapter itself is
-undumpable: its user's other processes cannot trace it or read its memory.
+attributes, as Landlock does not cover those. It can still see that a file
+exists and its size, read and set its times, and reach System V and POSIX IPC of
+its user. The adapter is undumpable: its user's other processes cannot trace it
+or read its memory. Do not run it as root: the server would keep its
+capabilities.
 
 **Kernel and network.** The server is not started without Landlock ABI 3 (Linux
-6.2) and seccomp filters. The network is **not** closed:
-
-| Landlock ABI | Refused in addition |
-|---|---|
-| 3 (6.2) | nothing: TCP, UDP and other sockets work, to this host too |
-| 4 (6.7) | TCP bind and connect |
-| 6 (6.12) | abstract Unix sockets and signals outside the sandbox |
-
-UDP is never restricted, so treat whatever this host serves without
-authentication as reachable.
+6.2) and seccomp filters. The network is **not** closed: TCP bind and connect
+are refused from ABI 4 (Linux 6.7), abstract Unix sockets and signals outside
+the sandbox from ABI 6 (6.12), UDP never. Treat whatever this host serves
+without authentication as reachable.
 
 The server starts with the adapter, unless the kill file exists. It is killed
 with all it started on the kill file or kill switch, a cancelled or timed-out
