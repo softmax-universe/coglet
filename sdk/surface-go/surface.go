@@ -79,17 +79,13 @@ func (c RequestContext) Effect(fn func() error) error {
 // Surface serializes control operations. Native effects use a separate lock so
 // Kill stops I/O without waiting for storage or a blocked control callback.
 type Surface struct {
-	mu         sync.Mutex
-	effect     sync.Mutex
-	killed     atomic.Bool
-	generation atomic.Uint64
-	clock      func() uint64
-	stop       func()
-	ledger     *ledger
-	// open and done index ledger.data.Actions so that no tick or frame decodes
-	// retained records: accepted unfinished actions by deadline, and prunable
-	// records by the time their retention counts from. Never persisted.
-	open, done                                               map[string]uint64
+	mu                                                       sync.Mutex
+	effect                                                   sync.Mutex
+	killed                                                   atomic.Bool
+	generation                                               atomic.Uint64
+	clock                                                    func() uint64
+	stop                                                     func()
+	ledger                                                   *ledger
 	identity                                                 string
 	coglets                                                  map[string]bool
 	operations                                               map[string]registered
@@ -104,6 +100,11 @@ type Surface struct {
 	local                                                    map[string]Binding
 	localRes                                                 map[string][]string
 	sel                                                      map[string]*artifactSel
+
+	// open and done index ledger.data.Actions so that no tick or frame decodes
+	// retained records: accepted unfinished actions by deadline, and prunable
+	// records by the time their retention counts from. Never persisted.
+	open, done map[string]uint64
 }
 
 func ID() string {
