@@ -46,68 +46,48 @@ the SHA-256 of the tool's `inputSchema` as compact JSON with sorted keys.
 
 ## Local servers
 
-Plain `http` is refused to every address, `127.0.0.1`, `[::1]` and `localhost`
-included: such a server could run as the adapter's user, read every account's
-secret and rewrite the pin manifests. The adapter cannot tell where an `https`
-URL leads either, so do not point one at a server running as that user.
-
-On Linux (x86_64 and aarch64) the adapter can instead launch the server itself,
-sandboxed, and talk to it over stdin and stdout:
+Plain `http` is refused to every address, loopback included, and do not point an
+`https` URL at a server running as the adapter's user: it could read the secrets
+and rewrite the pins. On Linux (x86_64 and aarch64) the adapter can instead
+launch the server itself, sandboxed, and talk to it over stdin and stdout:
 
 ```json
-{"server": "notes",
- "pins": "/etc/coglet/notes.pins.json",
- "transport": {"kind": "local_stdio",
-               "command": "/opt/notes/bin/notes-mcp",
-               "args": ["--stdio"],
-               "cwd": "/srv/notes",
-               "allow_read": ["/opt/notes"],
-               "allow_write": ["/srv/notes"],
-               "env": {"LANG": "C.UTF-8"}}}
+{"server": "notes", "pins": "/etc/coglet/notes.pins.json",
+ "transport": {"kind": "local_stdio", "command": "/opt/notes/bin/notes-mcp",
+               "args": ["--stdio"], "cwd": "/srv/notes", "env": {"LANG": "C.UTF-8"},
+               "allow_read": ["/opt/notes"], "allow_write": ["/srv/notes"]}}
 ```
 
-Only `command` is required. It is an absolute path to an executable that group
-and others cannot write. The server gets `PATH=/usr/bin:/bin` and `env`, no
-other variable and no inherited descriptor, and its stderr is discarded. `cwd`
-defaults to `/` and grants no access by itself. An account may not have a
-`bearer_file`; do not put secrets in `env` or `args`.
+Only `command` is required: an absolute path to an executable that group and
+others cannot write. The server gets `PATH=/usr/bin:/bin` and `env`, no other
+variable or descriptor, and its stderr is discarded. `cwd` defaults to `/` and
+grants no access. An account may not have a `bearer_file`; put no secret in
+`env` or `args`.
 
-### What the server may do
-
-Files, by Landlock: run `command`; read and run what is under `/lib`, `/lib64`,
-`/usr/lib`, `/usr/lib64` and `allow_read`; read `/etc/ld.so.cache` and
-`/dev/urandom`; use `/dev/null`; read and change what is under `allow_write`.
-Everything else is refused, `/proc` included. A script's interpreter, and
-libraries kept elsewhere, must be listed in `allow_read`. Listed paths must
-exist when the server starts. A server that looks up host names also needs the
-resolver files, such as `/etc/resolv.conf`, in `allow_read`.
+**Files** (Landlock). The server may run `command`; read and run what is under
+`/lib`, `/lib64`, `/usr/lib`, `/usr/lib64` and `allow_read`; read
+`/etc/ld.so.cache` and `/dev/urandom`; use `/dev/null`; and read and change what
+is under `allow_write`. A script's interpreter, libraries kept elsewhere and, to
+look up host names, files such as `/etc/resolv.conf` belong in `allow_read`.
 
 The configuration is refused if `cwd`, `allow_read` or `allow_write` is, holds
 or lies in the configuration file, the `--state` directory, the kill file, the
-socket or any server's pin manifest or `bearer_file`. `allow_write` may also not
-hold the directory of any of these files (the state directory has no such rule),
-nor any local server's `command` or the adapter's executable. No `command`,
-`allow_read` or `allow_write` path may lie inside any server's `allow_write`. It does
-not know the runtime's own
-files: keep them out of these lists.
+socket or any pin manifest or `bearer_file`. `allow_write` may also not hold the
+directory of those files, any local server's `command` or the adapter's
+executable, and none of these paths or commands may lie inside an `allow_write`.
+The adapter does not know the runtime's files: keep them out yourself.
 
-Processes, by seccomp: no `ptrace`, no access to other processes' memory, and no
-signals to other processes (`tgkill` within the server's own process is
-allowed, in its first process only). No new session or process group, so that stopping the server stops all
-it started. No Unix sockets, except stream `socketpair`: through a local service,
-such as a user's service manager, the server could leave the sandbox. No
-`io_uring` and no kernel keyrings. No change of mode, owner or extended
-attributes by path, its own files included, since Landlock does not cover those.
+**Processes** (seccomp). No `ptrace`, access to other processes' memory or
+signals to them (`tgkill` within its first process only); no new session or
+process group; no Unix sockets but stream `socketpair`, so no local service can
+act for it; no `io_uring` or keyrings; no change of mode, owner or extended
+attributes by path, its own files included, as Landlock does not cover those.
 It can still see that a file exists and its size and times, and reach System V
-and POSIX message queues and shared memory of its user.
+and POSIX message queues and shared memory of its user. The adapter itself is
+undumpable: its user's other processes cannot trace it or read its memory.
 
-The adapter makes itself undumpable on Linux, so other processes of its user
-cannot trace it or read its memory.
-
-### Kernel requirements and network limits
-
-The server is not started unless the kernel has Landlock ABI 3 (Linux 6.2) and
-seccomp filters. The network is **not** closed:
+**Kernel and network.** The server is not started without Landlock ABI 3 (Linux
+6.2) and seccomp filters. The network is **not** closed:
 
 | Landlock ABI | Refused in addition |
 |---|---|
@@ -115,16 +95,14 @@ seccomp filters. The network is **not** closed:
 | 4 (6.7) | TCP bind and connect |
 | 6 (6.12) | abstract Unix sockets and signals outside the sandbox |
 
-UDP is never restricted. Treat whatever this host serves over the network
-without authentication as reachable by the server.
+UDP is never restricted, so treat whatever this host serves without
+authentication as reachable.
 
-The server is launched when the adapter starts, unless the kill file exists. It
-is killed with everything it started on the kill file or the kill switch, when a
-call to it is cancelled or times out, and when the adapter closes; one that exits
-or is killed for a failed call is started again after 5 seconds. If the adapter
-itself is killed, the server gets `SIGTERM`, but processes it started may live
-on. The executable is not fingerprinted: whoever can replace it decides what
-runs, within the sandbox.
+The server starts with the adapter, unless the kill file exists. It is killed
+with all it started on the kill file or kill switch, a cancelled or timed-out
+call and on close; after it exits or fails it is started again in 5 seconds. If
+the adapter is killed, the server gets `SIGTERM`, but its children may live on.
+The executable is not fingerprinted.
 
 ## Limits
 
