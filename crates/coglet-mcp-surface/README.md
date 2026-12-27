@@ -17,14 +17,6 @@ coglet-mcp-surface --config mcp.json --socket /run/x/mcp.sock --runtime-uid 1000
 
 No server is contacted while the `--kill-file` path exists, at launch too.
 
-## The grant ends
-
-The adapter gives the coglet one grant, at launch. It ends `--grant-seconds`
-after the adapter connects to the runtime; the default is 86400 (one day). From
-then on every MCP call is refused, although the process stays up and connected.
-The adapter prints one line to stderr when that happens. Nothing renews the
-grant: restart the adapter to get a new one.
-
 The configuration, pin manifests and secret files must be `0600` files owned by
 the adapter's user.
 
