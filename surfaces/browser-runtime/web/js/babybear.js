@@ -503,6 +503,8 @@ class Babybear extends HTMLElement {
       }
     }
     else if (event === "fault" && coglet === this.#coglet?.id) {
+      // Cogora may still hold its name, which the next one needs.
+      fetch(this.#coglet.url, { method: "DELETE", credentials: "include" }).catch(() => {});
       this.#coglet = { failed: true, again: true };
       this.#faulted = true;
       if (performance.now() < this.#awaits) this.#sorry("I lost my train of thought. Please ask me again.");

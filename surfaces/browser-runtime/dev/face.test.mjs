@@ -182,7 +182,7 @@ test("after a failed step the coglet starts again, and the bear stays", async (t
   const real = globalThis.fetch;
   t.after(() => { globalThis.fetch = real; });
   let launches = 0;
-  globalThis.fetch = (...request) => { launches += 1; return real(...request); };
+  globalThis.fetch = (url, how) => { if (how.method === "POST") launches += 1; return real(url, how); };
   const it = await bear({ early: false });
   const fail = async () => {
     globalThis.runtime({ event: "fault", coglet: "c1" });
