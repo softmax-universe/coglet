@@ -249,7 +249,8 @@ closed rather than issuing an unrecorded rejection.
 
 The window is measured on the host's clock, which may start again at zero after a
 restart: a record stamped later than the current time ages from the current time.
-The clock must never advance faster than real time across restarts. A record
+That is safe for a clock that restarts at zero; one that jumps ahead of real
+time across a restart would drop records early. A record
 written by an earlier version has no stamp and ages from its first load. Each
 stamp is stored in two optional keys that earlier versions ignore. Callers must
 not retry an ID after its window; `retainedAdmittedActions()` no longer lists
