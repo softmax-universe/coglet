@@ -16,6 +16,15 @@ withheld, because `Sink::complete` carries no result.
 `Config::runtime_pid` makes `SocketConnection::connect` check the kernel-reported
 peer PID before `hello`. Other transports ignore it.
 
+## Socket backpressure
+
+A runtime does not read while it runs a step. `SocketConnection` keeps unsent
+bytes and gives up only after 3 s without write progress, as the Python and Go
+transports do. Meanwhile it keeps reading, holds received frames back while 64
+or more frames are unsent, and allows at most 128 queued frames. A later grant snapshot
+or kill drops the unsent observations (and, for a kill, grant statements) that it
+revokes; if one of them is half sent, the link closes.
+
 ## Caller-owned memory presentation
 
 The optional [witnessed/shared memory-view projection](MemoryViewProjection.md)
