@@ -61,9 +61,10 @@ function forget(why) {
  *  every coglet here. The new Worker registers as a new runtime. */
 function restart(detail) {
   clearTimeout(overrun);
+  clearTimeout(retry);
+  wait = 1000;
   worker.terminate();
-  for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
-  replies.clear();
+  forget("the runtime restarted");
   notify({ event: "terminated", ...detail });
   run();
 }
