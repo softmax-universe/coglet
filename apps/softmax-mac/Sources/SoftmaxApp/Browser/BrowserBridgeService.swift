@@ -179,8 +179,8 @@ public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
     @Published public private(set) var connectedBrowser: BrowserKind?
     @Published public private(set) var message: String?
-    /// The bridge server could not start, so no extension can connect. Cleared once it starts
-    /// or the last browser is switched off. Why is in `message`, which the Console never shows.
+    /// The bridge server could not start or stopped listening, so no extension can connect. Cleared
+    /// once it starts or the last browser is switched off. Why is in `message`, which the Console never shows.
     @Published public private(set) var serverFailed = false
     /// Bundle ID of each browser as its extension connects, nil as it disconnects.
     var connectedBundleIDChanges: AnyPublisher<String?, Never> {
@@ -206,6 +206,9 @@ public final class BrowserBridgeService: ObservableObject {
     private let verifier: any CodeSigningVerifier
     private let runDirectory: BrowserRunDirectory
     private var server: BrowserSocketServer?
+    private let acceptClient: BrowserSocketServer.Accept
+    private let restartDelay: Duration
+    private var restart: Task<Void, Never>?
     private var current: BrowserBridgeConnection?
     private var runtimeLease: BrowserAuthenticatedRuntimeLease?
     private var pendingRuntimeLease: BrowserAuthenticatedRuntimeLease?
@@ -243,8 +246,12 @@ public final class BrowserBridgeService: ObservableObject {
         manifestInstaller: BrowserManifestInstaller? = nil,
         isInstalled: @escaping @MainActor (BrowserTrustEntry) -> Bool = {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
-        }
+        },
+        acceptClient: @escaping BrowserSocketServer.Accept = BrowserSocketServer.systemAccept,
+        restartDelay: Duration = .seconds(1)
     ) {
+        self.acceptClient = acceptClient
+        self.restartDelay = restartDelay
         self.isInstalled = isInstalled
         self.store = store
         self.permitsConnections = permitsConnections
@@ -325,6 +332,7 @@ public final class BrowserBridgeService: ObservableObject {
         revokeRuntimeLeases()
         let adapter = self.adapter
         Task { await adapter.shutdown() }
+        restart?.cancel(); restart = nil
         server?.stop(); server = nil
         current?.close(); current = nil
     }
@@ -372,6 +380,10 @@ public final class BrowserBridgeService: ObservableObject {
             configuration: BrowserServerConfiguration(
                 runDirectory: runDirectory, token: token, trust: trust, verifier: verifier,
                 enabledBrowsers: { store.enabledBrowsers }),
+            acceptClient: acceptClient,
+            onFailure: { [weak self] ended in
+                Task { @MainActor [weak self] in self?.serverEnded(ended) }
+            },
             onHost: { [weak self] host in
                 let (stream, continuation) = AsyncStream<Data>.makeStream()
                 let connection = host.connection
@@ -419,6 +431,26 @@ public final class BrowserBridgeService: ObservableObject {
         self.server = server
     }
 
+    /// The server stopped listening by itself. A browser that is already connected keeps its
+    /// connection; a new server takes over for the next one.
+    private func serverEnded(_ ended: BrowserSocketServer) {
+        guard server === ended else { return } // already stopped or replaced
+        ended.stop(); server = nil
+        message = "Browser bridge is off: it stopped accepting connections."
+        setServerFailed(true)
+        restart?.cancel()
+        let firstDelay = restartDelay
+        restart = Task { [weak self] in
+            var delay = firstDelay
+            while true {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, !self.enabled.isEmpty, self.server == nil else { return }
+                self.pairOrResume()
+                delay = min(delay * 2, .seconds(60))
+            }
+        }
+    }
+
     private func setServerFailed(_ failed: Bool) {
         if serverFailed != failed { serverFailed = failed }
     }
@@ -427,6 +459,7 @@ public final class BrowserBridgeService: ObservableObject {
         guard enabled.isEmpty else { return }
         setServerFailed(false)
         revokeRuntimeLeases()
+        restart?.cancel(); restart = nil
         server?.stop(); server = nil
         current?.close(); current = nil
         connectedBrowser = nil
