@@ -80,25 +80,26 @@ The adapter does not know the runtime's files: keep them out yourself.
 
 **Processes** (seccomp). No `ptrace`, access to other processes' memory or
 signals to them (`tgkill` within its first process only); no new session or
-process group; no Unix sockets but stream `socketpair`, so no local service can
-act for it; no `io_uring` or keyrings; no change of mode, owner or extended
-attributes, as Landlock does not cover those. It can still see that a file
-exists and its size, read and set its times, and reach System V and POSIX IPC of
-its user. The adapter is undumpable: its user's other processes cannot trace it
-or read its memory. Do not run it as root: the server would keep its
+process group; no Unix sockets but stream `socketpair`; no `io_uring` or
+keyrings; no change of mode, owner or extended attributes, which Landlock does
+not cover. It can still see that a file exists and its size, read and set its
+times, reach its user's System V and POSIX IPC, and reprioritise or pin its
+user's processes. The adapter is undumpable: its user's other processes cannot
+trace it or read its memory. Do not run it as root: the server would keep its
 capabilities.
 
-**Kernel and network.** The server is not started without Landlock ABI 3 (Linux
-6.2) and seccomp filters. The network is **not** closed: TCP bind and connect
-are refused from ABI 4 (Linux 6.7), abstract Unix sockets and signals outside
-the sandbox from ABI 6 (6.12), UDP never. Treat whatever this host serves
-without authentication as reachable.
+**Kernel and network.** The server needs Landlock ABI 3 (Linux 6.2) and seccomp
+filters. The network is **not** closed: TCP bind and connect are refused from
+ABI 4 (Linux 6.7), abstract Unix sockets and signals outside the sandbox from
+ABI 6 (6.12), UDP never. Treat unauthenticated services of this host as
+reachable.
 
 The server starts with the adapter, unless the kill file exists. It is killed
 with all it started on the kill file or kill switch, a cancelled or timed-out
-call and on close; after it exits or fails it is started again in 5 seconds. If
-the adapter is killed, the server gets `SIGTERM`, but its children may live on.
-The executable is not fingerprinted.
+call and on close; 5 seconds after it fails or closes its output it is started
+again. A killed adapter only sends it `SIGTERM`. Accounts do not reach it.
+Unlike the macOS host, the adapter neither fingerprints the executable nor
+stops an idle server.
 
 ## Limits
 

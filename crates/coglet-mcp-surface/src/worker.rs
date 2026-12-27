@@ -161,18 +161,7 @@ impl Worker {
 
     fn open(&self) -> Result<Box<dyn Wire>, Error> {
         match &self.server.transport {
-            Transport::RemoteHttp { url } => {
-                let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
-                let bearer = file
-                    .map(|path| {
-                        let value = config::read_secret(path).map_err(Error::Broken)?;
-                        self.shared.scrub.lease(&value).map_err(Error::Broken)?;
-                        Ok::<_, Error>(value)
-                    })
-                    .transpose()?;
-                let server = http::Server::connect(url, bearer)?;
-                Ok(Box::new(server))
-            }
+            Transport::RemoteHttp { url } => Ok(Box::new(self.remote(url)?)),
             #[cfg(all(
                 target_os = "linux",
                 any(target_arch = "x86_64", target_arch = "aarch64")
@@ -182,8 +171,10 @@ impl Worker {
                 if self.shared.killed() {
                     return Err(Error::Stopped);
                 }
-                let server = crate::stdio::Server::spawn(local, &self.shared.guard)?;
-                Ok(Box::new(server))
+                Ok(Box::new(crate::stdio::Server::spawn(
+                    local,
+                    &self.shared.guard,
+                )?))
             }
             #[cfg(not(all(
                 target_os = "linux",
@@ -191,6 +182,18 @@ impl Worker {
             )))]
             _ => Err(Error::Broken("local_stdio needs Linux".into())),
         }
+    }
+
+    fn remote(&self, url: &str) -> Result<http::Server, Error> {
+        let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
+        let bearer = file
+            .map(|path| {
+                let value = config::read_secret(path).map_err(Error::Broken)?;
+                self.shared.scrub.lease(&value).map_err(Error::Broken)?;
+                Ok::<_, Error>(value)
+            })
+            .transpose()?;
+        http::Server::connect(url, bearer)
     }
 
     fn connect(&mut self, deadline: Instant, stop: &dyn Fn() -> bool) -> Result<(), Error> {

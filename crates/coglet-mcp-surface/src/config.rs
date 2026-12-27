@@ -1,7 +1,7 @@
 //! Supervisor-owned configuration and tool pins. Both must be `0600` files of
 //! this user: whoever can write them decides what runs.
 use crate::http;
-use crate::paths::{Guard, ProtectedPaths, normalize};
+use crate::paths::{Guard, ProtectedPaths, lookups, normalize};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -169,7 +169,7 @@ impl Config {
     /// What any local server may write, and whether `path`, listed by one of
     /// them, lies inside it: that server could then swap a symlink into `path`.
     fn swappable(&self, path: &Path) -> Result<bool, String> {
-        let listed = [std::path::absolute(path), Ok(normalize(path)?)];
+        let listed = lookups(path)?;
         for s in &self.servers {
             let Transport::LocalStdio { allow_write, .. } = &s.transport else {
                 continue;
@@ -177,7 +177,7 @@ impl Config {
             for writable in allow_write {
                 let writable = normalize(writable)?;
                 let inside = |p: &PathBuf| p != &writable && p.starts_with(&writable);
-                if listed.iter().flatten().any(inside) {
+                if listed.iter().any(inside) {
                     return Ok(true);
                 }
             }

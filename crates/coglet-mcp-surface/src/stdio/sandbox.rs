@@ -14,20 +14,12 @@ const EXECUTE: u64 = 1 << 0;
 const WRITE_FILE: u64 = 1 << 1;
 const READ_FILE: u64 = 1 << 2;
 const READ_DIR: u64 = 1 << 3;
-const REMOVE_DIR: u64 = 1 << 4;
-const REMOVE_FILE: u64 = 1 << 5;
-const MAKE_DIR: u64 = 1 << 7;
-const MAKE_REG: u64 = 1 << 8;
-const MAKE_FIFO: u64 = 1 << 10;
-const MAKE_SYM: u64 = 1 << 12;
-const REFER: u64 = 1 << 13;
 const TRUNCATE: u64 = 1 << 14;
 /// Every right of ABI 3: bits 0 to 14.
 const ABI3_FS: u64 = (1 << 15) - 1;
 const RW_FILE: u64 = READ_FILE | WRITE_FILE | TRUNCATE;
-#[rustfmt::skip]
-const RW_DIR: u64 =
-    RW_FILE | READ_DIR | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG | MAKE_FIFO | MAKE_SYM | REFER;
+/// All but running, and making devices and sockets (bits 6, 9 and 11).
+const RW_DIR: u64 = ABI3_FS & !(EXECUTE | 1 << 6 | 1 << 9 | 1 << 11);
 
 const SYSTEM_DIRS: [&str; 4] = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"];
 const SYSTEM_FILES: [(&str, u64); 3] = [
@@ -174,7 +166,7 @@ fn ruleset(
         }
     }
     for path in read {
-        allow(path, false, READ_FILE, run | READ_DIR)?;
+        allow(path, false, run, run | READ_DIR)?;
     }
     for path in write {
         allow(path, true, RW_FILE, RW_DIR)?;

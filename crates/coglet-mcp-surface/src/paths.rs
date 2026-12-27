@@ -1,7 +1,7 @@
 //! The files a local server must never reach, and the check that no sandbox
 //! rule covers them.
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The adapter's own files. Every server's pins and secrets are protected too.
 #[derive(Clone, Default, Debug)]
@@ -42,6 +42,31 @@ pub(crate) fn normalize(path: &Path) -> Result<PathBuf, String> {
             Err(e) => return Err(fail(&e.to_string())),
         }
     }
+}
+
+/// Every directory entry looked up to reach `path`, through each symlink.
+pub(crate) fn lookups(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut rest = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let (mut at, mut found) = (PathBuf::new(), Vec::new());
+    // As many links as the kernel follows.
+    'link: for _ in 0..=40 {
+        let mut parts = rest.components();
+        while let Some(part) = parts.next() {
+            if part == Component::ParentDir {
+                at.pop();
+                continue;
+            }
+            at.push(part);
+            found.push(at.clone());
+            if let Ok(target) = at.read_link() {
+                at.pop();
+                rest = target.join(parts.as_path());
+                continue 'link;
+            }
+        }
+        return Ok(found);
+    }
+    Err(format!("{}: too many symlinks", path.display()))
 }
 
 fn overlap(a: &Path, b: &Path) -> bool {

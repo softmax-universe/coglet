@@ -172,7 +172,14 @@ mod linux {
             }
             let server = env.path("server");
             std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
-            std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // The command is a script, its interpreter a single listed file.
+            let script = env.path("script");
+            std::fs::write(&script, format!("#!{}\n", server.display())).unwrap();
+            for program in [&server, &script] {
+                std::fs::set_permissions(program, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            let mut read = libraries();
+            read.insert(server);
             let digest = coglet_mcp_surface::schema::digest(&json!({"type": "object"}));
             let pin = |tool, digest: &str| {
                 json!({"server": "s", "tool": tool,
@@ -185,8 +192,8 @@ mod linux {
             private(
                 &env.path("cfg/mcp.json"),
                 &json!({"servers": [{"server": "s", "pins": env.path("pins/s.json"),
-                    "transport": {"kind": "local_stdio", "command": server,
-                        "allow_read": libraries(), "allow_write": [env.path("data")],
+                    "transport": {"kind": "local_stdio", "command": script,
+                        "allow_read": read, "allow_write": [env.path("data")],
                         "env": {FIXTURE: "1", "DIR": env.0.path()}}}]}),
             );
             env
