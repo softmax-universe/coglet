@@ -210,46 +210,7 @@ final class ClayMTKView: MTKView, MTKViewDelegate {
         cb.commit()
         drawn = u
     }
-
-    /// The current frame rendered offscreen at the drawable's size (window captures: a CAMetalLayer's contents
-    /// never reach `cacheDisplay`).
-    func snapshot() -> CGImage? {
-        guard let u = uniforms ?? drawn else { return nil }
-        let px = max(drawableSize.width, bounds.width * ClayRenderer.maxScale)
-        return renderer.image(u, pixels: Int(px.rounded()))
-    }
 }
-
-#if os(macOS)
-/// Window captures without Screen Recording (`NSView.cacheDisplay`) that include the Clay bear: `cacheDisplay` draws
-/// views and Core Animation layers but not a CAMetalLayer's drawable, so every Clay view gets a temporary image
-/// subview of its current frame for the capture. A subview sits above the Metal layer and below the view's later
-/// siblings (the fx overlay), so the composite keeps the on-screen z-order.
-public enum ClayCapture {
-    @MainActor public static func cacheDisplay(_ view: NSView, in rect: NSRect? = nil) -> NSBitmapImageRep? {
-        let rect = rect ?? view.bounds
-        var stand: [NSView] = []
-        for clay in clayViews(in: view) {
-            guard let img = clay.snapshot() else { continue }
-            let iv = NSImageView(frame: clay.bounds)
-            iv.image = NSImage(cgImage: img, size: clay.bounds.size)
-            iv.imageScaling = .scaleAxesIndependently
-            iv.autoresizingMask = [.width, .height]
-            clay.addSubview(iv); stand.append(iv)
-        }
-        defer { stand.forEach { $0.removeFromSuperview() } }
-        view.layoutSubtreeIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
-        view.cacheDisplay(in: rect, to: bitmap)
-        return bitmap
-    }
-
-    @MainActor static func clayViews(in view: NSView) -> [ClayMTKView] {
-        if let c = view as? ClayMTKView { return [c] }
-        return view.subviews.flatMap { clayViews(in: $0) }
-    }
-}
-#endif
 
 #if os(macOS)
 struct ClayMetalLayer: NSViewRepresentable {

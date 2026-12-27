@@ -249,11 +249,8 @@ extension BearScene {
 // MARK: - layers
 
 public enum BearOrbit {
-    /// Ring speed in rad/s: 0.16 + 0.04 · min(load, 8).
-    public static func speed(load: Int) -> Double { 0.16 + 0.04 * Double(min(max(load, 0), 8)) }
-
     /// 3D bubble satellites (Ring): up to `lod.maxTokens`, `back` = behind the bear (60% opacity) or in front.
-    /// `angle` is the orbit phase in radians (the clock integrates `speed(load:)`; 0 under Reduce Motion); `now`
+    /// `angle` is the orbit phase in radians (0 under Reduce Motion); `now`
     /// drives wobble/swell; `ages` carries spawn and pop timing per task id.
     public static func draw(_ c: BearCtx, scene s: BearScene, angle: Double, lod: BearSceneLOD, back: Bool, now: Double,
                             ages: [String: BearTaskAge] = [:]) {
@@ -337,7 +334,7 @@ public struct BearScenePlan {
     public let now: Double
     public let angle: Double
     public let reduceMotion: Bool
-    /// Spawn/pop timing per task id (from `BearOrbitClock.observe`); empty = every bubble settled, no pops.
+    /// Spawn/pop timing per task id; empty = every bubble settled, no pops.
     public let ages: [String: BearTaskAge]
     public let phase: BearPawPhase
     let info: BearAct.Info?
@@ -449,40 +446,5 @@ public struct BearScenePlan {
         let k = bearScale
         return CGAffineTransform(translationX: -180, y: -192).concatenating(CGAffineTransform(scaleX: k, y: k))
             .concatenating(CGAffineTransform(translationX: 180, y: orbitCenterY))
-    }
-}
-
-// MARK: - orbit clock
-
-/// Integrates the orbit's angular speed over real time so a change of load never jumps the tokens.
-public final class BearOrbitClock {
-    public private(set) var angle = 0.0
-    private var last: Double?
-    private var born: [String: Double] = [:], doneAt: [String: Double] = [:]
-    private var seeded = false
-    public init() {}
-
-    /// Spawn and pop timing for this scene's tasks. The first scene seen is "already here" (no spawn, no pop); later
-    /// new ids are blown from the mouth, and a task turning done pops once.
-    public func observe(_ scene: BearScene, now: Double) -> [String: BearTaskAge] {
-        let ids = Set(scene.tasks.map(\.id))
-        born = born.filter { ids.contains($0.key) }; doneAt = doneAt.filter { ids.contains($0.key) }
-        var out: [String: BearTaskAge] = [:]
-        for t in scene.tasks {
-            if born[t.id] == nil { born[t.id] = seeded ? now : now - 99 }
-            if t.state == .done, doneAt[t.id] == nil { doneAt[t.id] = seeded ? now : now - 99 }
-            out[t.id] = BearTaskAge(age: now - born[t.id]!, popAge: t.state == .done ? now - doneAt[t.id]! : nil)
-        }
-        seeded = true
-        return out
-    }
-
-    @discardableResult
-    public func advance(now: Double, load: Int, reduceMotion: Bool) -> Double {
-        defer { last = now }
-        guard let l = last, !reduceMotion else { return angle }
-        let dt = min(max(now - l, 0), 0.5)
-        angle = (angle + dt * BearOrbit.speed(load: load)).truncatingRemainder(dividingBy: BearPropKit.TAU)
-        return angle
     }
 }
