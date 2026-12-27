@@ -17,10 +17,44 @@ public enum LocalSpeechSynthesisError: Error, Equatable, Sendable {
     case cancelled
 }
 
+/// The parts of an installed system voice that the choice depends on.
+struct SpeechVoiceCandidate {
+    let identifier: String
+    let language: String
+    let quality: Int
+}
+
+enum SpeechVoiceChoice {
+    /// Eloquence, and the robotic and novelty voices.
+    private static let lastResortPrefixes = ["com.apple.eloquence.", "com.apple.speech.synthesis.voice."]
+
+    /// An ordinary voice in the person's first preferred language, else an ordinary
+    /// English one, else an Eloquence or novelty voice in either language. Within
+    /// each group the person's region, then higher quality, then the identifier decide.
+    static func identifier(among voices: [SpeechVoiceCandidate],
+                           preferredLanguages: [String]) -> String? {
+        let preferred = subtags(preferredLanguages.first ?? "")
+        let ranked = voices.compactMap { voice -> (Int, Int, Int, Int, String)? in
+            let spoken = subtags(voice.language)
+            guard let language = [preferred.code, "en"].firstIndex(of: spoken.code) else { return nil }
+            let lastResort = lastResortPrefixes.contains { voice.identifier.hasPrefix($0) }
+            return (lastResort ? 1 : 0, language, spoken.region == preferred.region ? 0 : 1,
+                    -voice.quality, voice.identifier)
+        }
+        return ranked.min { $0 < $1 }?.4
+    }
+
+    /// `zh-Hans-CN` and `zh_CN` are both language `zh` in region `cn`.
+    private static func subtags(_ tag: String) -> (code: String, region: String?) {
+        let parts = tag.lowercased().split { $0 == "-" || $0 == "_" }.map(String.init)
+        return (parts.first ?? "", parts.dropFirst().first { $0.count == 2 || $0.count == 3 })
+    }
+}
+
 #if os(macOS)
 @preconcurrency import AVFoundation
 
-/// Uses an explicitly selected, already-installed English system voice.
+/// Uses an explicitly selected, already-installed system voice.
 @MainActor
 public final class AppleSpeechSynthesis: LocalSpeechSynthesis {
     private final class Request {
