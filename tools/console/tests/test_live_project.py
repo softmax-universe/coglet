@@ -259,6 +259,34 @@ class ProjectTests(unittest.TestCase):
             p = self.node(r, coglet(k + 1))['position']
             self.assertEqual(p, {'x': 30 + 210 * (k % 3), 'y': 45 + 130 * (k // 3)}, k)
 
+    def assertCardsInViewAndVisible(self, positions):
+        """Cards are 170x88 in a 700x446 view; later ones are drawn on top."""
+        for i, p in enumerate(positions):
+            self.assertTrue(0 <= p['x'] <= 700 - 170 and 0 <= p['y'] <= 446 - 88, p)
+            later = positions[i + 1:]
+            self.assertTrue(any(
+                not any(q['x'] <= x < q['x'] + 170 and q['y'] <= y < q['y'] + 88 for q in later)
+                for x in range(p['x'], p['x'] + 170, 5)
+                for y in range(p['y'], p['y'] + 88, 2)), (i, p))
+
+    def test_up_to_16_coglet_and_device_cards_stay_in_view(self):
+        for count in range(1, 17):
+            for devices in sorted({1, min(count, 2), count}):
+                with self.subTest(targets=count, devices=devices):
+                    r = self.project(export([target(i, device(i % devices)) for i in range(count)]))
+                    for d in range(devices):
+                        held = self.node(r, 'runtime:' + device(d))['children']
+                        self.assertCardsInViewAndVisible([self.node(r, c)['position'] for c in held])
+                    traffic = self.node(r, 'traffic')
+                    cards = [self.node(r, device(d))['position'] for d in range(devices)]
+                    self.assertCardsInViewAndVisible(cards + [traffic['position']])
+                    for p in cards:
+                        self.assertFalse(self.overlaps(p, traffic['position']), p)
+                    # Coglets of different devices can share a place in the traffic view.
+                    for c in traffic['children']:
+                        p = self.node(r, c)['position']
+                        self.assertTrue(0 <= p['x'] <= 530 and 0 <= p['y'] <= 358, p)
+
     def test_labels_truncate_identities(self):
         r = self.project(export([target(1)]))
         self.assertEqual(self.node(r, device(0))['label'], device(0)[:12])
