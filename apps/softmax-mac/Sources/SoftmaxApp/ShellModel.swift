@@ -146,6 +146,7 @@ final class ShellModel: ObservableObject {
         }
     }
     @Published private(set) var hubConnection: HubConnection?
+    private(set) var hubReconnectTriggers: HubReconnectTriggers?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
         case .connected: return "Router connected"
@@ -200,6 +201,8 @@ final class ShellModel: ObservableObject {
                 }
             }
             hubConnection = connection
+            hubReconnectTriggers = HubReconnectTriggers(connection: connection)
+            hubReconnectTriggers?.watchNetwork()
         }
         hubConnection?.start()
         startLocalHubIfReady()

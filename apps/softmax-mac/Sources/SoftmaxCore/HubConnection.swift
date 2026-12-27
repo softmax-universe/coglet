@@ -96,7 +96,7 @@ public final class HubConnection {
     private var running = false
     private var ready = false
     private var retry: Task<Void, Never>?
-    private var attempts = 0
+    private(set) var attempts = 0
     private var pending: HubPairing?
     private struct ReconnectCommand {
         let id: UUID
@@ -172,6 +172,19 @@ public final class HubConnection {
         }
         guard let target = pending ?? pairing ?? localManagedPairing else { return }
         try? connect(target)
+    }
+    /// The Mac woke or the network came back. An offline link stops waiting for its
+    /// backoff timer: it retries now, and the backoff starts from the beginning.
+    public func retryAfterInterruption() {
+        guard state == .offline, reconnectCommand == nil else { return }
+        if running {
+            attempts = 0
+            retryNow()
+        } else if retry != nil {
+            // A restart is waiting. stop() and sign-out leave none, so they stay stopped.
+            retry?.cancel(); retry = nil; attempts = 0
+            start()
+        }
     }
     /// One explicit user/adapter reconnect, bound to a fresh helper generation.
     /// It does not swallow errors or complete merely because connect was queued.
