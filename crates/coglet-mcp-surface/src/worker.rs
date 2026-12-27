@@ -2,8 +2,10 @@
 //! waits on a server.
 use crate::approval::{Approver, Request};
 use crate::config::{self, Account, Effect, Pin, Server, Transport};
+use crate::paths::Guard;
 use crate::rpc::Error;
 use crate::scrub::Scrubber;
+use crate::wire::Wire;
 use crate::{http, schema};
 use coglet_surface_rust::backend::{KillFence, Native, Sink};
 use coglet_surface_rust::{ApiError, Code};
@@ -48,6 +50,8 @@ pub struct Shared {
     pub sink: Mutex<Option<Sink>>,
     pub scrub: Scrubber,
     pub approver: Box<dyn Approver>,
+    /// What no local server may reach.
+    pub guard: Guard,
     /// The operator's off-switch file.
     pub kill_file: Option<PathBuf>,
     /// Set by `close`, to end a discovery in progress.
@@ -120,7 +124,7 @@ pub struct Worker {
     pub shared: Arc<Shared>,
     pub server: Server,
     pub account: Option<Account>,
-    pub(crate) wire: Option<http::Server>,
+    pub(crate) wire: Option<Wire>,
     pub(crate) refreshed: Instant,
     /// When to reconnect while there is no connection.
     pub(crate) retry_at: Instant,
@@ -155,17 +159,52 @@ impl Worker {
         self.retry_at = Instant::now() + RETRY;
     }
 
-    fn open(&self) -> Result<http::Server, Error> {
-        let Transport::RemoteHttp { url } = &self.server.transport;
-        let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
-        let bearer = file
-            .map(|path| {
-                let value = config::read_secret(path).map_err(Error::Broken)?;
-                self.shared.scrub.lease(&value).map_err(Error::Broken)?;
-                Ok::<_, Error>(value)
-            })
-            .transpose()?;
-        http::Server::connect(url, bearer)
+    fn open(&self) -> Result<Wire, Error> {
+        match &self.server.transport {
+            Transport::RemoteHttp { url } => {
+                let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
+                let bearer = file
+                    .map(|path| {
+                        let value = config::read_secret(path).map_err(Error::Broken)?;
+                        self.shared.scrub.lease(&value).map_err(Error::Broken)?;
+                        Ok::<_, Error>(value)
+                    })
+                    .transpose()?;
+                let server = http::Server::connect(url, bearer)?;
+                Ok(Wire::Http(Box::new(server)))
+            }
+            #[cfg(all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            Transport::LocalStdio {
+                command,
+                args,
+                cwd,
+                allow_read,
+                allow_write,
+                env,
+            } => {
+                let launch = crate::stdio::Launch {
+                    command,
+                    args,
+                    cwd: cwd.as_deref(),
+                    allow_read,
+                    allow_write,
+                    env,
+                };
+                // Nothing is launched while the off-switch is on.
+                if self.shared.killed() {
+                    return Err(Error::Stopped);
+                }
+                crate::stdio::Server::spawn(&launch, &self.shared.guard).map(Wire::Stdio)
+            }
+            #[cfg(not(all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )))]
+            Transport::LocalStdio { .. } => Err(Error::Broken("local_stdio needs Linux".into())),
+        }
     }
 
     fn connect(&mut self, deadline: Instant, stop: &dyn Fn() -> bool) -> Result<(), Error> {
@@ -400,7 +439,7 @@ impl Worker {
     fn broken(&mut self, error: Error) -> ApiError {
         let why = match &error {
             Error::Broken(why) => Some(why.as_str()),
-            Error::Gone => Some("HTTP 404"),
+            Error::Gone => Some("the session or server is gone"),
             _ => None,
         };
         if let Some(why) = why {
@@ -420,9 +459,14 @@ impl Worker {
             self.wire = None;
             return;
         }
+        // A local server that has exited is reaped, and started again later.
+        if self.wire.as_mut().is_some_and(|wire| wire.closed()) {
+            self.drop_wire();
+            self.status(false);
+        }
         let now = Instant::now();
         // A session is kept while unused: re-listing on it keeps tools and
-        // status current, and there is no child process to reap.
+        // status current.
         let due = match self.wire.as_mut() {
             Some(wire) => wire.take_list_changed() || self.refreshed.elapsed() >= REFRESH,
             None => now >= self.retry_at,

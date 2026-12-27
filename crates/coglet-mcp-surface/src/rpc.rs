@@ -10,7 +10,7 @@ pub enum Error {
     Server(String),
     /// Protocol or transport failure; drop the connection.
     Broken(String),
-    /// HTTP 404 to a request in a session: the server has forgotten it. Drop
+    /// HTTP 404 to a request in a session, or a local server that is gone. Drop
     /// the connection; a new one may be opened.
     Gone,
     /// The action was cancelled, revoked or killed.
