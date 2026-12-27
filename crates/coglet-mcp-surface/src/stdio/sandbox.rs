@@ -276,8 +276,9 @@ fn filter(pid: u32) -> ([libc::sock_filter; 128], u16) {
         jeq(15, 0, 1), // F_SETOWN_EX
         deny,
         allow,
-        only(libc::SYS_ioctl, 5),
+        only(libc::SYS_ioctl, 6),
         load(arg1),
+        jeq(0x5412, 2, 0), // TIOCSTI: typing into a terminal
         jeq(0x8901, 1, 0), // FIOSETOWN
         jeq(0x8902, 0, 1), // SIOCSPGRP
         deny,
