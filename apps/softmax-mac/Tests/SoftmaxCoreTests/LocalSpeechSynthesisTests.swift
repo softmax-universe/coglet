@@ -168,6 +168,14 @@ final class LocalSpeechSynthesisTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    private func voice(_ identifier: String, _ language: String, quality: Int = 1) -> SpeechVoiceCandidate {
+        SpeechVoiceCandidate(identifier: identifier, language: language, quality: quality)
+    }
+
+    private func choose(_ voices: [SpeechVoiceCandidate], _ languages: [String]) -> String? {
+        SpeechVoiceChoice.identifier(among: voices, preferredLanguages: languages)
+    }
+
     private func assertFailure(_ result: Result<[PCMFrame], Error>?,
                                _ expected: LocalSpeechSynthesisError,
                                file: StaticString = #filePath, line: UInt = #line) {
