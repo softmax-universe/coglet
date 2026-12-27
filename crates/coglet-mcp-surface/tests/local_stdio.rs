@@ -9,20 +9,22 @@ mod linux {
     use coglet_runtime::socket::SurfaceListener;
     use coglet_runtime::{DurableStore, RuntimeService, SurfaceBinding};
     use serde_json::{Value, json};
-    use std::io::{BufRead, Write};
+    use std::io::{BufRead, Error, Write};
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Child, Command};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const ACCOUNTS: &str = "8888888888888888888888888888888a";
+    const FIXTURE: &str = "COGLET_MCP_STDIO_FIXTURE";
 
-    fn errno(result: i64) -> i32 {
-        if result < 0 {
-            std::io::Error::last_os_error().raw_os_error().unwrap()
+    /// The `errno` of a system call that just returned `result`.
+    fn sys(result: impl Into<i64>) -> i32 {
+        if result.into() < 0 {
+            Error::last_os_error().raw_os_error().unwrap()
         } else {
             0
         }
@@ -33,51 +35,45 @@ mod linux {
     }
 
     /// What the sandboxed server can do: the `errno` of each attempt.
+    #[rustfmt::skip]
     fn probe() -> Value {
-        let var = |name: &str| PathBuf::from(std::env::var(name).unwrap());
-        let (config, pins, data) = (var("CONFIG"), var("PINS"), var("DATA"));
+        let dir = PathBuf::from(std::env::var("DIR").unwrap());
+        let pins = dir.join("pins/s.json");
         let name = std::ffi::CString::new(pins.to_str().unwrap()).unwrap();
-        // SAFETY: system calls on plain integers and a NUL-terminated path.
+        // SAFETY: system calls on plain integers, live buffers and a C string.
         unsafe {
             let parent = libc::getppid();
-            let thread = libc::syscall(libc::SYS_gettid);
+            let me = libc::getpid();
             let mut limit: libc::rlimit = std::mem::zeroed();
             let mut pair = [0; 2];
+            let mut limit_of = |pid| {
+                sys(libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit))
+            };
+            let mut pair_of = |kind| {
+                sys(libc::socketpair(libc::AF_UNIX, kind, 0, pair.as_mut_ptr()))
+            };
             json!({
                 "refused": {
-                    "read_config": io(std::fs::File::open(&config)),
+                    "read_config": io(std::fs::File::open(dir.join("cfg/mcp.json"))),
                     "read_pins": io(std::fs::File::open(&pins)),
-                    "truncate_pins": errno(libc::truncate(name.as_ptr(), 0).into()),
-                    "chmod_pins": errno(libc::chmod(name.as_ptr(), 0o666).into()),
+                    "truncate_pins": sys(libc::truncate(name.as_ptr(), 0)),
+                    "chmod_pins": sys(libc::chmod(name.as_ptr(), 0o666)),
                     "create_beside_pins": io(std::fs::File::create(pins.with_extension("new"))),
                     "read_parent": io(std::fs::File::open(format!("/proc/{parent}/environ"))),
-                    "kill_parent": errno(libc::kill(parent, 0).into()),
-                    "ptrace_parent": errno(libc::ptrace(libc::PTRACE_ATTACH, parent, 0, 0)),
-                    "limit_parent": errno(
-                        libc::prlimit(parent, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit)
-                            .into(),
-                    ),
-                    "own_session": errno(libc::setsid().into()),
-                    "own_group": errno(libc::setpgid(0, 0).into()),
-                    "unix_socket": errno(libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0).into()),
-                    "datagram_pair": errno(
-                        libc::socketpair(libc::AF_UNIX, libc::SOCK_DGRAM, 0, pair.as_mut_ptr())
-                            .into(),
-                    ),
-                    "own_signals": errno(libc::fcntl(1, libc::F_SETOWN, parent).into()),
+                    "kill_parent": sys(libc::kill(parent, 0)),
+                    "ptrace_parent": sys(libc::ptrace(libc::PTRACE_ATTACH, parent, 0, 0)),
+                    "limit_parent": limit_of(parent),
+                    "own_session": sys(libc::setsid()),
+                    "own_group": sys(libc::setpgid(0, 0)),
+                    "unix_socket": sys(libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0)),
+                    "datagram_pair": pair_of(libc::SOCK_DGRAM),
+                    "own_signals": sys(libc::fcntl(1, libc::F_SETOWN, parent)),
                 },
                 "allowed": {
-                    "signal_self": errno(
-                        libc::syscall(libc::SYS_tgkill, libc::getpid(), thread, 0),
-                    ),
-                    "own_limit": errno(
-                        libc::prlimit(0, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit).into(),
-                    ),
-                    "stream_pair": errno(
-                        libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, pair.as_mut_ptr())
-                            .into(),
-                    ),
-                    "write_data": io(std::fs::write(data.join("out"), "x")),
+                    "signal_self": sys(libc::syscall(libc::SYS_tgkill, me, me, 0)),
+                    "own_limit": limit_of(0),
+                    "stream_pair": pair_of(libc::SOCK_STREAM),
+                    "write_data": io(std::fs::write(dir.join("data/out"), "x")),
                 },
                 "variables": std::env::vars().map(|(name, _)| name).collect::<Vec<_>>(),
             })
@@ -85,9 +81,9 @@ mod linux {
     }
 
     /// The MCP server the adapter launches. It records its pid at launch.
-    pub fn serve() {
-        let data = PathBuf::from(std::env::var("DATA").unwrap());
-        std::fs::write(data.join("pid"), std::process::id().to_string()).unwrap();
+    fn serve() {
+        let dir = PathBuf::from(std::env::var("DIR").unwrap());
+        std::fs::write(dir.join("data/pid"), std::process::id().to_string()).unwrap();
         for line in std::io::stdin().lock().lines() {
             let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
             let tool = |name| json!({"name": name, "inputSchema": {"type": "object"}});
@@ -99,25 +95,12 @@ mod linux {
                 }
                 _ => continue,
             };
-            let reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
-            println!("{reply}");
+            println!(
+                "{}",
+                json!({"jsonrpc": "2.0", "id": message["id"], "result": result})
+            );
             std::io::stdout().flush().unwrap();
         }
-    }
-
-    /// Where this executable's loader and libraries are, for a host that keeps
-    /// them outside the system directories the sandbox already grants.
-    fn libraries() -> Vec<PathBuf> {
-        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
-        let dirs: std::collections::BTreeSet<_> = maps
-            .lines()
-            .filter_map(|line| Path::new(&line[line.find('/')?..]).parent())
-            .filter(|dir| dir.to_str().is_some_and(|d| d.contains("/lib")))
-            .filter(|dir| !dir.starts_with("/lib") && !dir.starts_with("/usr/lib"))
-            .filter(|dir| !dir.starts_with(std::env::temp_dir()))
-            .map(Path::to_path_buf)
-            .collect();
-        dirs.into_iter().collect()
     }
 
     struct Adapter(Child);
@@ -153,33 +136,37 @@ mod linux {
     fn setup(actions: &[Value]) -> Value {
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
-        let mut s = cases
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["name"] == "no-effects")
-            .unwrap()["steps"][0]["send"]
-            .clone();
+        let cases = cases.as_array().unwrap();
+        let case = cases.iter().find(|c| c["name"] == "no-effects").unwrap();
+        let mut s = case["steps"][0]["send"].clone();
         s["manifest"]["id"] = json!(C);
         s["contract_profile"] = json!("surface-0.2");
         s["initial_actions"] = json!(actions);
-        s["initial_effect_ids"]["actions"] =
-            json!(actions.iter().map(|a| a["id"].clone()).collect::<Vec<_>>());
+        s["initial_effect_ids"]["actions"] = actions.iter().map(|a| a["id"].clone()).collect();
         s["supervisor_reads"] = json!([{"surface": S, "coglet": C, "operation": "mcp.accounts",
             "args": {}, "correlation_id": ACCOUNTS, "timeout_us": 5_000_000}]);
         s
     }
 
-    /// A directory with a config for this executable as a local server.
-    struct Env {
-        dir: tempfile::TempDir,
+    /// Where this executable's libraries are, for a host that keeps them outside
+    /// the system directories the sandbox already grants.
+    fn libraries() -> std::collections::BTreeSet<PathBuf> {
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        maps.lines()
+            .filter_map(|line| Path::new(&line[line.find('/')?..]).parent())
+            .filter(|dir| dir.to_str().is_some_and(|d| d.contains("/lib")))
+            .filter(|dir| !dir.starts_with("/lib") && !dir.starts_with("/usr/lib"))
+            .filter(|dir| !dir.starts_with(std::env::temp_dir()))
+            .map(Path::to_path_buf)
+            .collect()
     }
+
+    /// A directory with a config for this executable as a local server.
+    struct Env(tempfile::TempDir);
 
     impl Env {
         fn new() -> Self {
-            let env = Self {
-                dir: tempfile::tempdir().unwrap(),
-            };
+            let env = Self(tempfile::tempdir().unwrap());
             for name in ["cfg", "pins", "data", "stop"] {
                 std::fs::create_dir(env.path(name)).unwrap();
             }
@@ -199,29 +186,26 @@ mod linux {
                 &env.path("cfg/mcp.json"),
                 &json!({"servers": [{"server": "s", "pins": env.path("pins/s.json"),
                     "transport": {"kind": "local_stdio", "command": server,
-                        "allow_read": libraries(),
-                        "allow_write": [env.path("data")],
-                        "env": {"COGLET_MCP_STDIO_FIXTURE": "1", "DATA": env.path("data"),
-                            "CONFIG": env.path("cfg/mcp.json"),
-                            "PINS": env.path("pins/s.json")}}}]}),
+                        "allow_read": libraries(), "allow_write": [env.path("data")],
+                        "env": {FIXTURE: "1", "DIR": env.0.path()}}}]}),
             );
             env
         }
 
         fn path(&self, name: &str) -> PathBuf {
-            self.dir.path().join(name)
+            self.0.path().join(name)
         }
 
         /// The launched server's `/proc` entry, which lasts until it is reaped.
         fn server(&self) -> Option<PathBuf> {
             let pid = std::fs::read_to_string(self.path("data/pid")).ok()?;
-            pid.parse::<u32>()
-                .ok()
-                .map(|pid| format!("/proc/{pid}").into())
+            pid.parse::<u32>().ok().map(|pid| format!("/proc/{pid}").into())
         }
 
         /// Run the adapter on a fresh runtime while `during` looks at it.
         fn run(&self, actions: &[Value], during: impl FnOnce(&dyn Fn() -> Value, u32)) {
+            let _ = std::fs::remove_dir_all(self.path("surface"));
+            let _ = std::fs::remove_file(self.path("state.wal"));
             let service = RuntimeService::open_with_catalog(
                 &self.path("state.wal"),
                 &setup(actions),
@@ -239,22 +223,18 @@ mod linux {
                 .with_service(service.clone())
                 .unwrap();
             let server = std::thread::spawn(move || listener.serve_one());
-            let adapter = Adapter(
-                Command::new(env!("CARGO_BIN_EXE_coglet-mcp-surface"))
-                    .arg("--config")
-                    .arg(self.path("cfg/mcp.json"))
-                    .arg("--socket")
-                    .arg(&socket)
-                    .arg("--state")
-                    .arg(self.path("surface"))
-                    .arg("--kill-file")
-                    .arg(self.path("stop/kill"))
-                    .args(["--runtime-uid", &uid.to_string()])
-                    .args(["--surface", S, "--coglet", C])
-                    .stderr(Stdio::inherit())
-                    .spawn()
-                    .unwrap(),
-            );
+            let mut command = Command::new(env!("CARGO_BIN_EXE_coglet-mcp-surface"));
+            command.args(["--runtime-uid", &uid.to_string()]);
+            command.args(["--surface", S, "--coglet", C]);
+            for (flag, name) in [
+                ("--config", "cfg/mcp.json"),
+                ("--socket", "sock/control"),
+                ("--state", "surface"),
+                ("--kill-file", "stop/kill"),
+            ] {
+                command.arg(flag).arg(self.path(name));
+            }
+            let adapter = Adapter(command.spawn().unwrap());
             let state = || {
                 // Held so that the log is not copied in the middle of a write.
                 let _service = service.lock().unwrap();
@@ -268,58 +248,47 @@ mod linux {
         }
     }
 
-    pub fn a_pinned_call_runs_in_a_sandbox() {
-        let env = Env::new();
+    fn a_pinned_call_runs_in_a_sandbox() {
         let call = |n, tool| {
             json!({"coglet": C, "id": id(n), "capability": "mcp.call",
                 "args": {"server": "s", "tool": tool, "args_json": "{}"},
                 "deadline": 50_000_000, "correlation_id": id(n + 100)})
         };
         let actions = [call(1, "probe"), call(2, "peek"), call(3, "drift")];
-        env.run(&actions, |state, adapter| {
-            let finished = |s: &Value, n| {
-                let d = &s["dispatches"][id(n)];
-                d["outcome"].is_object() || d["accept"]["accepted"] == false
-            };
+        Env::new().run(&actions, |state, adapter| {
             wait("the calls", || {
                 let s = state();
-                (1..=3).all(|n| finished(&s, n))
+                (1..=3).all(|n| {
+                    let d = &s["dispatches"][id(n)];
+                    d["outcome"].is_object() || d["accept"]["accepted"] == false
+                })
             });
             let state = state();
             let outcome = &state["dispatches"][id(1)]["outcome"];
             assert_eq!(outcome["status"], "succeeded", "{outcome:#}");
             for n in [2, 3] {
                 let d = &state["dispatches"][id(n)];
-                let error = if d["outcome"].is_object() {
-                    &d["outcome"]["error"]
-                } else {
-                    &d["accept"]["error"]
-                };
+                let ran = d["outcome"].is_object();
+                let error = &d[if ran { "outcome" } else { "accept" }]["error"];
                 assert_eq!(error["code"], "permission_denied", "{n}: {d:#}");
             }
             let accounts = &state["supervisor_reads"][ACCOUNTS]["response"]["value"];
             assert_eq!(accounts["servers"][0]["kind"], "local_stdio", "{accounts}");
 
-            let result: Value =
-                serde_json::from_str(outcome["result"]["result_json"].as_str().unwrap()).unwrap();
-            let seen: Value =
-                serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+            let parse = |v: &Value| serde_json::from_str::<Value>(v.as_str().unwrap()).unwrap();
+            let result = parse(&outcome["result"]["result_json"]);
+            let seen = parse(&result["content"][0]["text"]);
             for (what, code) in seen["refused"].as_object().unwrap() {
-                let code = code.as_i64().unwrap() as i32;
-                assert!(
-                    [libc::EACCES, libc::EPERM].contains(&code),
-                    "{what}: {code}"
-                );
+                let denied = [libc::EACCES, libc::EPERM].map(i64::from);
+                assert!(denied.contains(&code.as_i64().unwrap()), "{what}: {code}");
             }
             for (what, code) in seen["allowed"].as_object().unwrap() {
                 assert_eq!(code, 0, "{what}");
             }
-            let mut names: Vec<_> = seen["variables"].as_array().unwrap().clone();
-            names.sort_by_key(|n| n.to_string());
-            assert_eq!(
-                names,
-                ["COGLET_MCP_STDIO_FIXTURE", "CONFIG", "DATA", "PATH", "PINS"]
-            );
+            let names = seen["variables"].as_array().unwrap();
+            let mut names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
+            names.sort_unstable();
+            assert_eq!(names, [FIXTURE, "DIR", "PATH"]);
             // No process of this user can look into the adapter either.
             // SAFETY: geteuid has no preconditions.
             if unsafe { libc::geteuid() } != 0 {
@@ -328,7 +297,7 @@ mod linux {
         });
     }
 
-    pub fn the_kill_file_stops_launches_and_reaps_the_server() {
+    fn the_kill_file_stops_launches_and_reaps_the_server() {
         let env = Env::new();
         std::fs::write(env.path("stop/kill"), "").unwrap();
         env.run(&[], |_, _| {
@@ -336,8 +305,6 @@ mod linux {
             assert!(env.server().is_none(), "launched despite the kill file");
         });
         std::fs::remove_file(env.path("stop/kill")).unwrap();
-        std::fs::remove_dir_all(env.path("surface")).unwrap();
-        std::fs::remove_file(env.path("state.wal")).unwrap();
         env.run(&[], |_, _| {
             wait("launch", || env.server().is_some());
             let server = env.server().unwrap();
@@ -346,55 +313,38 @@ mod linux {
             wait("the server to be reaped", || !server.exists());
         });
     }
-}
 
-fn main() {
-    #[cfg(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    ))]
-    {
-        if std::env::var_os("COGLET_MCP_STDIO_FIXTURE").is_some() {
-            return linux::serve();
+    /// The server if launched as one; else the tests, taking as much of the
+    /// libtest command line as cargo and nextest use.
+    #[rustfmt::skip]
+    pub fn main() {
+        if std::env::var_os(FIXTURE).is_some() {
+            return serve();
         }
         let tests: [(&str, fn()); 2] = [
-            (
-                "a_pinned_call_runs_in_a_sandbox",
-                linux::a_pinned_call_runs_in_a_sandbox,
-            ),
-            (
-                "the_kill_file_stops_launches_and_reaps_the_server",
-                linux::the_kill_file_stops_launches_and_reaps_the_server,
-            ),
+            ("a_pinned_call_runs_in_a_sandbox", a_pinned_call_runs_in_a_sandbox),
+            ("the_kill_file_stops_launches_and_reaps_the_server", the_kill_file_stops_launches_and_reaps_the_server),
         ];
-        // As much of the libtest command line as cargo and nextest use.
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        let has = |flag: &str| args.iter().any(|a| a == flag);
-        let (mut filters, mut skips) = (Vec::new(), Vec::new());
-        let mut rest = args.iter();
-        while let Some(arg) = rest.next() {
+        let (mut filters, mut skips, mut list, mut exact) = (Vec::new(), Vec::new(), false, false);
+        let mut args = std::env::args().skip(1);
+        while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--skip" => skips.extend(rest.next()),
-                "--format" | "--test-threads" => drop(rest.next()),
-                a if !a.starts_with('-') => filters.push(a),
+                "--list" => list = true,
+                "--exact" => exact = true,
+                // None is ignored.
+                "--ignored" => return,
+                "--skip" => skips.extend(args.next()),
+                "--format" | "--test-threads" => drop(args.next()),
+                _ if !arg.starts_with('-') => filters.push(arg),
                 _ => {}
             }
         }
         for (name, test) in tests {
-            let matches = |f: &str| {
-                if has("--exact") {
-                    name == f
-                } else {
-                    name.contains(f)
-                }
-            };
-            if has("--ignored")
-                || skips.iter().any(|s| matches(s))
-                || !(filters.is_empty() || filters.iter().any(|f| matches(f)))
-            {
+            let matches = |f: &String| if exact { name == f } else { name.contains(f.as_str()) };
+            if skips.iter().any(matches) || !(filters.is_empty() || filters.iter().any(matches)) {
                 continue;
             }
-            if has("--list") {
+            if list {
                 println!("{name}: test");
             } else {
                 test();
@@ -402,4 +352,12 @@ fn main() {
             }
         }
     }
+}
+
+fn main() {
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    linux::main();
 }
