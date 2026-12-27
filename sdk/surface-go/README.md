@@ -335,9 +335,13 @@ repeat counts over 1000) fail closed. Frozen generated validators are unchanged.
   3s inactivity or blocked output disconnects and cancels work.
 - Supply a thread-safe Clock in persistent logical microseconds when integrating
   a supervisor epoch. The default anchors monotonic process elapsed time to Unix
-  microseconds; any persisted-clock rollback fails closed (including a backward
-  system-clock change across restart). EpochFloor can raise, never lower, the
-  externally retained supervisor epoch high-water mark.
+  microseconds. If the saved surface clock is ahead of that at open, as after the
+  system clock was set back, the default carries on from the saved value plus
+  one, so the same identity and ledger stay usable; time that passed while the
+  surface was down is then not counted. An injected Clock is never adjusted: one
+  below the saved value fails closed, as does any rollback while the surface
+  runs. EpochFloor can raise, never lower, the externally retained supervisor
+  epoch high-water mark.
 
 ## Qualification boundary
 

@@ -148,10 +148,9 @@ func New(c Config) (*Surface, error) {
 	// Transport classification must be ready before the supervisor connects:
 	// compiling the shared IR after dial consumes the peer's whole-frame budget.
 	anyWireSchema()
-	if c.Clock == nil {
-		start := time.Now()
-		base := uint64(start.UnixMicro())
-		c.Clock = func() uint64 { return base + uint64(time.Since(start).Microseconds()) }
+	defaultClock := c.Clock == nil
+	if defaultClock {
+		c.Clock = elapsedClock(uint64(time.Now().UnixMicro()))
 	}
 	s := &Surface{identity: c.Identity, coglets: map[string]bool{}, operations: map[string]registered{}, state: "closed", clock: c.Clock, stop: c.Stop, revision: 1, reads: map[string]bool{}, open: map[string]uint64{}, done: map[string]uint64{},
 		profile: profile, strict: strict, wide: wide, local: map[string]Binding{}, localRes: map[string][]string{}, sel: map[string]*artifactSel{}}
@@ -186,6 +185,11 @@ func New(c Config) (*Surface, error) {
 		l.data.Epoch = c.EpochFloor
 	}
 	s.lastClock = l.data.Clock
+	// A system clock set back leaves the default clock behind the saved value, so
+	// it carries on from there. An injected clock is never adjusted.
+	if defaultClock && s.lastClock > s.clock() {
+		s.clock = elapsedClock(s.lastClock + 1)
+	}
 	if l.data.Running {
 		l.data.Killed = true
 	}
@@ -228,15 +232,6 @@ func New(c Config) (*Surface, error) {
 		return nil, err
 	}
 	return s, nil
-}
-func (s *Surface) now() (uint64, error) {
-	n := s.clock()
-	if n < s.lastClock {
-		return 0, errors.New("clock rollback")
-	}
-	s.lastClock = n
-	s.ledger.data.Clock = n
-	return n, nil
 }
 func (s *Surface) save() error { return s.ledger.save() }
 func (s *Surface) stopNative() {

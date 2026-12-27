@@ -107,6 +107,67 @@ func status(t *testing.T, s *Surface, want string) {
 		t.Fatalf("want terminal %s: %#v", want, ms)
 	}
 }
+
+// A saved clock far ahead of the wall clock is what a system clock set back
+// leaves behind.
+func TestDefaultClockCarriesOnFromSavedClock(t *testing.T) {
+	const saved = uint64(1) << 60
+	h := newHost(t, false)
+	h.n.Store(saved)
+	must(t, h.s.Disconnect())
+	negotiate(t, h.s)
+	grants := h.grants()
+	grants[0].Expires = saved + 60_000_000
+	must(t, h.s.Grant(grants))
+	h.s.Drain()
+	raw := action(t, testID, h.s.Epoch(), saved+1_000_000, args())
+	must(t, h.s.Receive(raw))
+	if ms := messages(t, h.s); len(ms) != 2 || body(ms[0])["accepted"] != true {
+		t.Fatalf("not accepted: %#v", ms)
+	}
+	must(t, h.s.Close())
+
+	cfg := h.cfg
+	cfg.Create, cfg.Clock = false, nil
+	last := saved
+	for range 2 { // The next restart carries on again.
+		s, err := New(cfg)
+		must(t, err)
+		t.Cleanup(func() { _ = s.Close() })
+		negotiate(t, s)
+		must(t, s.Receive(raw))
+		if ms := messages(t, s); len(ms) != 2 || body(ms[0])["accepted"] != true || h.effects != 1 {
+			t.Fatalf("receipt not replayed: %#v", ms)
+		}
+		must(t, s.Tick())
+		if s.lastClock <= last || s.lastClock-saved >= retention || len(s.ledger.data.Actions) != 1 {
+			t.Fatalf("clock %d after %d, receipts %d", s.lastClock, last, len(s.ledger.data.Actions))
+		}
+		last = s.lastClock
+		must(t, s.Close())
+	}
+
+	cfg.Clock = func() uint64 { return saved - 1 }
+	if s, err := New(cfg); err == nil || err.Error() != "clock rollback" {
+		if s != nil {
+			_ = s.Close()
+		}
+		t.Fatalf("injected rollback: %v", err)
+	}
+}
+func TestDefaultClockIsTheWallClockWhenNotBehind(t *testing.T) {
+	h := newHost(t, false) // Saves an injected clock far below the wall clock.
+	must(t, h.s.Close())
+	cfg := h.cfg
+	cfg.Create, cfg.Clock = false, nil
+	before := uint64(time.Now().UnixMicro())
+	s, err := New(cfg)
+	must(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	if n, after := s.clock(), uint64(time.Now().UnixMicro()); n < before || n > after+1_000_000 {
+		t.Fatalf("clock %d outside %d..%d", n, before, after)
+	}
+}
 func TestNegotiationCapabilitiesGeneratedTypes(t *testing.T) {
 	h := newHost(t, false)
 	if h.s.Epoch() != 1 || !h.s.Ready() {
