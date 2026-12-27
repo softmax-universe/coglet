@@ -94,6 +94,10 @@ actor/ticket, arbitrary manage method, write, pause, step, start, or patch is ex
 - A device's surface sources are laid out in eight cells that do not overlap. Up to 32 step over those
   cells with part of each card visible; beyond that positions repeat (drag or search to reach one).
   The traffic view shows coglets and all devices' surfaces together, so cards can still overlap there.
+- Coglet cards fill nine cells of their runtime view. Device cards fill eight cells of the world view
+  and leave the bottom left one to the traffic card. Later cards step over those cells with part of
+  each card visible. Each runtime starts at the first cell, so coglets of different devices can cover
+  each other completely in the traffic view (open the device's runtime, or search).
 - Within one producer session, a changed node set is applied in place. Open views, moved positions, zoom, pan,
   the search query, the inspector and captured log tails stay for the nodes that remain; those of vanished
   nodes are dropped. A surface or coglet that moves to another device is placed there as a new one. A new

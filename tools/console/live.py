@@ -26,6 +26,23 @@ def surface_position(order):
     return dict(x=450-210*column+20*step, y=300-120*row-10*step)
 
 
+# (row, column) cells for coglet and device cards, left to right and top to bottom.
+COGLET_CELLS = tuple((row, column) for row in range(3) for column in range(3))
+# The traffic card covers the bottom left cell of the world view.
+DEVICE_CELLS = tuple(cell for cell in COGLET_CELLS if cell != (2, 0))
+
+
+def grid_position(order, cells):
+    """Where a card goes, by its order in its runtime or in the world view.
+
+    Later cards reuse the cells, stepped right and up so that part of each card
+    stays visible.
+    """
+    layer, cell = divmod(order, len(cells))
+    row, column = cells[cell]
+    return dict(x=30+210*column+20*layer, y=45+130*row-10*layer)
+
+
 class LiveExport:
     def __init__(self, path):
         # Do not resolve symlinks: open must refuse them, including substitutions.
@@ -71,13 +88,13 @@ class LiveExport:
             if device not in devices:
                 devices[device] = len(devices)
                 nodes[0]['children'].append(device)
-                nodes.extend([dict(id=device,kind='device',label=device[:12],children=[runtime],position=dict(x=30+210*(devices[device]%3),y=45+130*(devices[device]//3))),dict(id=runtime,kind='runtime',label='Runtime '+device[:8],children=[],position=dict(x=35,y=60))])
+                nodes.extend([dict(id=device,kind='device',label=device[:12],children=[runtime],position=grid_position(devices[device],DEVICE_CELLS)),dict(id=runtime,kind='runtime',label='Runtime '+device[:8],children=[],position=dict(x=35,y=60))])
             host = next(n for n in nodes if n['id']==runtime)
             host['children'].append(coglet)
             logs = 'Not requested: use Read log tail (explicit authorized observation)'
             state = target.get('status')
             lifecycle = state.get('state') if isinstance(state,dict) else None
-            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*((len(host['children'])-1)%3),y=45+130*((len(host['children'])-1)//3)),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=grid_position(len(host['children'])-1,COGLET_CELLS),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
             observed = target.get('events')
             if not isinstance(observed,list) or len(observed)>64:
                 raise ValueError('Invalid event bound')
