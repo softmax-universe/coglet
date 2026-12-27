@@ -164,7 +164,7 @@ mod linux {
             let env = Self {
                 dir: tempfile::tempdir().unwrap(),
             };
-            for name in ["cfg", "pins", "data"] {
+            for name in ["cfg", "pins", "data", "stop"] {
                 std::fs::create_dir(env.path(name)).unwrap();
             }
             let server = env.path("server");
@@ -231,7 +231,7 @@ mod linux {
                     .arg("--state")
                     .arg(self.path("surface"))
                     .arg("--kill-file")
-                    .arg(self.path("kill"))
+                    .arg(self.path("stop/kill"))
                     .args(["--runtime-uid", &uid.to_string()])
                     .args(["--surface", S, "--coglet", C])
                     .stderr(Stdio::inherit())
@@ -313,19 +313,19 @@ mod linux {
 
     pub fn the_kill_file_stops_launches_and_reaps_the_server() {
         let env = Env::new();
-        std::fs::write(env.path("kill"), "").unwrap();
+        std::fs::write(env.path("stop/kill"), "").unwrap();
         env.run(&[], |_, _| {
             std::thread::sleep(Duration::from_millis(500));
             assert!(env.server().is_none(), "launched despite the kill file");
         });
-        std::fs::remove_file(env.path("kill")).unwrap();
+        std::fs::remove_file(env.path("stop/kill")).unwrap();
         std::fs::remove_dir_all(env.path("surface")).unwrap();
         std::fs::remove_file(env.path("state.wal")).unwrap();
         env.run(&[], |_, _| {
             wait("launch", || env.server().is_some());
             let server = env.server().unwrap();
             assert!(server.exists());
-            std::fs::write(env.path("kill"), "").unwrap();
+            std::fs::write(env.path("stop/kill"), "").unwrap();
             wait("the server to be reaped", || !server.exists());
         });
     }
