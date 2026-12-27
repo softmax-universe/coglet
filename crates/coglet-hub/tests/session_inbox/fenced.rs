@@ -4,10 +4,19 @@ use super::*;
 use coglet_hub::session_inbox::InboxFence;
 use rusqlite::{Connection, TransactionBehavior};
 use std::{
+    io::Write,
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::RecvTimeoutError,
+    },
     task::Poll,
 };
+
+// Explicit: `fenced` is itself a `#[path]` module.
+#[cfg(unix)]
+#[path = "sqlite_deadlock.rs"]
+mod sqlite_deadlock;
 
 struct SqlFence {
     path: PathBuf,
@@ -189,10 +198,122 @@ async fn fenced_actual_session_delivery_final_refusal_does_not_resend_append() {
     p.close().await;
 }
 
-async fn paused_reply_stop(mode: u8) {
+// Bounds for the pending-reply tests, which once held a CI job for 33 minutes.
+const WAIT: Duration = Duration::from_secs(3);
+// Endpoint setup and teardown do more than one round trip.
+const LIFECYCLE: Duration = Duration::from_secs(10);
+// Backstop for what a Tokio timer cannot interrupt: a blocked thread or a
+// runtime that does not shut down. Longer than any single step limit.
+const WATCHDOG: Duration = Duration::from_secs(20);
+
+/// The current step and shared state, printed when a test stalls. Reading it
+/// must never wait on anything the stalled test might hold.
+#[derive(Clone, Default)]
+struct Progress(Arc<Mutex<Stall>>);
+#[derive(Default)]
+struct Stall {
+    step: &'static str,
+    gate: Option<Arc<SqlFence>>,
+    // None while `deliver` is still pending.
+    delivery: Option<std::result::Result<(), InboxError>>,
+}
+impl Progress {
+    fn enter(&self, step: &'static str) {
+        self.0.lock().unwrap().step = step;
+    }
+    fn report(&self) -> String {
+        let state = self.0.lock().unwrap();
+        let gate = state.gate.as_ref().map(|g| {
+            format!(
+                "polls={} pending={} returns={}",
+                g.polls.load(Ordering::SeqCst),
+                g.pending_count.load(Ordering::SeqCst),
+                g.returns.load(Ordering::SeqCst),
+            )
+        });
+        format!(
+            "stalled at step `{}`; fence: {}; delivery: {:?}",
+            state.step,
+            gate.as_deref().unwrap_or("not created"),
+            state.delivery,
+        )
+    }
+    async fn bounded<T>(
+        &self,
+        step: &'static str,
+        limit: Duration,
+        wait: impl Future<Output = T>,
+    ) -> T {
+        self.enter(step);
+        tokio::time::timeout(limit, wait)
+            .await
+            .unwrap_or_else(|_| panic!("{} (limit {limit:?})", self.report()))
+    }
+}
+
+/// Each thread's name, state and kernel wait channel. Linux only.
+fn threads() -> String {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return String::new();
+    };
+    let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+    tasks
+        .flatten()
+        .map(|task| {
+            let stat = read(task.path().join("stat"));
+            let state = stat.rsplit_once(") ").and_then(|(_, rest)| rest.get(..1));
+            format!(
+                "  thread `{}` state={} wchan={}\n",
+                read(task.path().join("comm")).trim(),
+                state.unwrap_or("?"),
+                read(task.path().join("wchan")),
+            )
+        })
+        .collect()
+}
+
+/// Run `test` on a two-worker runtime. If it and the runtime's shutdown do not
+/// finish within `limit`, print the stall and abort the test process.
+fn run_watched(limit: Duration, progress: &Progress, test: impl Future<Output = ()>) {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    let watched = progress.clone();
+    let watchdog = std::thread::spawn(move || {
+        if finished.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+            // Not `eprintln!`: captured output is lost when the process aborts.
+            let _ = writeln!(
+                std::io::stderr(),
+                "watchdog: {} (limit {limit:?})\n{}",
+                watched.report(),
+                threads()
+            );
+            std::process::abort();
+        }
+    });
+    // Declared after `done`, so unwinding also shuts it down while watched.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(test);
+    progress.enter("shut down the runtime");
+    drop(runtime);
+    drop(done);
+    watchdog.join().unwrap();
+}
+
+async fn paused_reply_stop(mode: u8, progress: Progress) {
     use coglet_proto::wire::read_frame;
-    let p = Pair::build(false, false, false).await;
+    let p = progress
+        .bounded(
+            "connect and enroll the pair",
+            LIFECYCLE,
+            Pair::build(false, false, false),
+        )
+        .await;
+    progress.enter("create the fence and adapter");
     let gate = SqlFence::new(&p, None);
+    progress.0.lock().unwrap().gate = Some(gate.clone());
     let timeout = if mode != 1 {
         Duration::from_secs(5)
     } else {
@@ -203,34 +324,47 @@ async fn paused_reply_stop(mode: u8) {
         .with_fence(gate.clone())
         .unwrap();
     let message = p.message();
-    let task = tokio::spawn(async move { a.deliver(&message).await });
-    let (send, mut recv) = tokio::time::timeout(Duration::from_secs(3), p.raw.accept_bi())
+    let delivering = progress.clone();
+    let task = tokio::spawn(async move {
+        let result = a.deliver(&message).await;
+        delivering.0.lock().unwrap().delivery = Some(result);
+        result
+    });
+    let (send, mut recv) = progress
+        .bounded("accept the reply stream", WAIT, p.raw.accept_bi())
         .await
-        .unwrap()
         .unwrap();
-    let request = read_frame(&mut recv).await.unwrap();
+    let request = progress
+        .bounded("read the original request", WAIT, read_frame(&mut recv))
+        .await
+        .unwrap();
     assert_eq!(request["method"], "hub.inbox");
     assert_eq!(request["correlation_id"], gate.original);
     // Require a later actual Pending after the peer read the original request;
     // an earlier open_bi Pending is not evidence of reply-wait cancellation.
     let before = gate.pending_count.load(Ordering::SeqCst);
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while gate.pending_count.load(Ordering::SeqCst) <= before {
-            gate.pending.notified().await;
-        }
-    })
-    .await
-    .unwrap();
+    progress
+        .bounded("poll Pending after the request", WAIT, async {
+            while gate.pending_count.load(Ordering::SeqCst) <= before {
+                gate.pending.notified().await;
+            }
+        })
+        .await;
     if mode == 0 {
+        // SQLite's busy timeout bounds this write.
+        progress.enter("revoke the fence");
         gate.revoke();
     }
     if mode == 2 {
         task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
+        let joined = progress
+            .bounded("join the aborted delivery", WAIT, task)
+            .await;
+        assert!(joined.unwrap_err().is_cancelled());
     } else {
-        let result = tokio::time::timeout(Duration::from_secs(3), task)
+        let result = progress
+            .bounded("join the delivery", WAIT, task)
             .await
-            .unwrap()
             .unwrap();
         assert_eq!(
             result,
@@ -243,23 +377,73 @@ async fn paused_reply_stop(mode: u8) {
     }
     // The shared transport guard must actually STOP the held reply stream (1),
     // not merely complete the caller while leaving a transport-owned buffer.
-    let stopped = tokio::time::timeout(Duration::from_secs(3), send.stopped())
+    let stopped = progress
+        .bounded("observe STOP on the reply stream", WAIT, send.stopped())
         .await
-        .unwrap()
         .unwrap();
     assert_eq!(stopped.map(|code| code.into_inner()), Some(1));
     assert_eq!(gate.returns.load(Ordering::SeqCst), 0);
-    p.close().await;
+    progress
+        .bounded("close the pair", LIFECYCLE, p.close())
+        .await;
 }
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fenced_actual_pending_reply_revoke_observes_code_one_stop() {
-    paused_reply_stop(0).await;
+fn watched_reply_stop(mode: u8) {
+    let progress = Progress::default();
+    run_watched(
+        WATCHDOG,
+        &progress,
+        paused_reply_stop(mode, progress.clone()),
+    );
 }
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fenced_actual_pending_reply_deadline_observes_code_one_stop() {
-    paused_reply_stop(1).await;
+#[test]
+fn fenced_actual_pending_reply_revoke_observes_code_one_stop() {
+    watched_reply_stop(0);
 }
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fenced_actual_pending_reply_caller_drop_observes_code_one_stop() {
-    paused_reply_stop(2).await;
+#[test]
+fn fenced_actual_pending_reply_deadline_observes_code_one_stop() {
+    watched_reply_stop(1);
+}
+#[test]
+fn fenced_actual_pending_reply_caller_drop_observes_code_one_stop() {
+    watched_reply_stop(2);
+}
+#[test]
+#[should_panic(expected = "stalled at step `forced stall`")]
+fn pending_reply_step_limit_names_the_stalled_step() {
+    let progress = Progress::default();
+    run_watched(WATCHDOG, &progress, async {
+        let never = std::future::pending::<()>();
+        progress
+            .bounded("forced stall", Duration::from_millis(20), never)
+            .await;
+    });
+}
+#[test]
+fn pending_reply_watchdog_names_a_blocked_step() {
+    const CHILD: &str = "COGLET_TEST_FORCED_BLOCK";
+    if std::env::var_os(CHILD).is_some() {
+        let progress = Progress::default();
+        run_watched(Duration::from_millis(100), &progress, async {
+            progress.enter("forced block");
+            // Blocks the thread, so no Tokio timer can end this step. Finite,
+            // so that a broken watchdog fails the parent instead of hanging it.
+            std::thread::sleep(Duration::from_secs(10));
+        });
+        return;
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg(format!(
+            "{module}::pending_reply_watchdog_names_a_blocked_step"
+        ))
+        .args(["--exact", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("watchdog: stalled at step `forced block`"),
+        "{stderr}"
+    );
 }
