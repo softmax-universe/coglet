@@ -166,6 +166,14 @@ impl Config {
         Guard(paths)
     }
 
+    /// Every local server's command that resolves.
+    fn programs(&self) -> impl Iterator<Item = PathBuf> {
+        self.servers.iter().filter_map(|s| match &s.transport {
+            Transport::LocalStdio { command, .. } => command.canonicalize().ok(),
+            Transport::RemoteHttp { .. } => None,
+        })
+    }
+
     pub fn validate_with(&self, protected: &ProtectedPaths) -> Result<(), String> {
         if self.servers.is_empty() || self.servers.len() > 64 {
             return Err("config: 1 to 64 servers".into());
