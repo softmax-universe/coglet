@@ -66,7 +66,7 @@ impl Link {
     }
 
     /// Queues one batch from the peer, first dropping what it revokes from the
-    /// backlog. Writes nothing: the caller decides when, with `flush`.
+    /// backlog. Writes nothing: the caller decides when.
     pub(super) fn queue(&mut self, frames: Vec<Vec<u8>>) -> Result<(), String> {
         // Check the entire batch before queueing any of it.
         for frame in &frames {
@@ -116,19 +116,31 @@ impl Link {
         Ok(())
     }
 
+    /// How long the next replies may wait for room: not at all if something is
+    /// queued already, so that a stalled peer does not cost each of them a wait.
+    pub(super) fn reply_slice(&self) -> Duration {
+        if self.output.is_empty() {
+            FLUSH_SLICE
+        } else {
+            Duration::ZERO
+        }
+    }
+
     pub(super) fn flush(&mut self) -> Result<(), String> {
         self.flush_within(FLUSH_SLICE)
     }
 
-    /// Writes pending output for about `slice`, reading meanwhile. What is left
+    /// Writes pending output until the socket is full for `slice`, reading
+    /// meanwhile. What is left
     /// stays queued; no progress for `STALL_LIMIT` is an error.
-    fn flush_within(&mut self, slice: Duration) -> Result<(), String> {
+    pub(super) fn flush_within(&mut self, slice: Duration) -> Result<(), String> {
         let started = Instant::now();
         let mut open = true;
         while !self.output.is_empty() {
             let left = slice.saturating_sub(started.elapsed());
             let reading = open && self.received.len() < QUEUE_BOUND;
             let (readable, writable) = self.ready(reading, true, left)?;
+            let mut progressed = false;
             if writable && let Some(front) = self.output.front() {
                 match self.stream.write(&front.wire[self.sent..]) {
                     Ok(0) => return Err("closed: write".into()),
@@ -139,6 +151,7 @@ impl Link {
                             self.sent = 0;
                         }
                         self.stalled = Some(Instant::now());
+                        progressed = true;
                     }
                     Err(e) if retry(&e) => {}
                     Err(e) => return Err(e.to_string()),
@@ -148,7 +161,7 @@ impl Link {
                 // EOF is reported by `receive`, after the frames read before it.
                 open = self.read()?;
             }
-            if left.is_zero() {
+            if left.is_zero() && !progressed {
                 break;
             }
         }
@@ -326,8 +339,8 @@ mod tests {
         }
     }
 
-    /// Answers each frame with health; the next tick reports a kill.
-    struct Killing;
+    /// Answers each frame with health; the first tick reports a kill.
+    struct Killing(bool);
     impl ControlPeer for Killing {
         fn start(&mut self) -> Result<Vec<Vec<u8>>, String> {
             Ok(vec![])
@@ -336,7 +349,8 @@ mod tests {
             Ok(vec![message("health", "")])
         }
         fn tick(&mut self, _: u64) -> Result<Vec<Vec<u8>>, String> {
-            Ok(vec![message("kill", "")])
+            let first = !std::mem::replace(&mut self.0, true);
+            Ok(first.then(|| message("kill", "")).into_iter().collect())
         }
         fn disconnect(&mut self, _: u64) -> Result<(), String> {
             Ok(())
@@ -352,7 +366,7 @@ mod tests {
         link.queue(private).unwrap();
         let mut surface = SocketConnection {
             link,
-            peer: Killing,
+            peer: Killing(false),
             now: 0,
             last_valid: 0,
             closed: false,
