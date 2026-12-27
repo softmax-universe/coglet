@@ -246,6 +246,9 @@ It puts a frame with `web/connect.html` in the corner.
 - **With an account** that has a Cogent, they get that one.
 - **A page of the public host itself** goes there in the same tab, with `web/js/adopt.js`,
   and comes back to the plain address with `#adopted`, `#welcome-back` or `#not-yet`.
+- **If it cannot ask who the visitor is**, the frame tries again after a growing wait, and at
+  once when it gets the focus or is online again. A stranger whom it could not take in can
+  click again.
 - **The site around it** learns how high the frame is, which depends on what it shows,
   and nothing else about the visitor.
 - **One bear on a computer**: while the Softmax app or its extension shows one, the frame
@@ -360,7 +363,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 ```
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
-on two sites, with cookies of framed sites shared and kept apart.
+on two sites, with cookies of framed sites shared and kept apart. `node dev/retry.test.mjs`
+tests that its frame gets over failed requests, with Playwright's Chromium and without Cogora.
 
 `node dev/store.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` stores its templates again,
 without a browser.
