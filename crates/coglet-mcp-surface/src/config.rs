@@ -155,9 +155,12 @@ impl Config {
             (&protected.kill_file, true),
             (&protected.socket_path, true),
         ];
+        // Replacing the adapter would end the sandbox at its next start.
+        let program = std::env::current_exe().ok().map(|p| (p, false));
         let mut paths: Vec<_> = own
             .into_iter()
             .filter_map(|(path, parent)| Some((path.clone()?, parent)))
+            .chain(program)
             .collect();
         for s in &self.servers {
             let secrets = s.accounts.iter().filter_map(|a| a.bearer_file.as_ref());

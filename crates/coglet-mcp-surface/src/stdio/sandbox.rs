@@ -205,63 +205,66 @@ const fn load(offset: u32) -> libc::sock_filter {
 const fn jeq(k: u32, jt: u8, jf: u8) -> libc::sock_filter {
     step(0x15, k, jt, jf)
 }
+/// Refused whatever the arguments. Changes of mode, owner and extended
+/// attributes by path are here because Landlock does not cover them.
+const REFUSED: &[libc::c_long] = &[
+    libc::SYS_ptrace,
+    libc::SYS_process_vm_readv,
+    libc::SYS_process_vm_writev,
+    libc::SYS_kill,
+    libc::SYS_tkill,
+    libc::SYS_pidfd_open,
+    libc::SYS_pidfd_getfd,
+    libc::SYS_pidfd_send_signal,
+    libc::SYS_rt_sigqueueinfo,
+    libc::SYS_rt_tgsigqueueinfo,
+    libc::SYS_setsid,
+    libc::SYS_setpgid,
+    libc::SYS_io_uring_setup,
+    libc::SYS_add_key,
+    libc::SYS_request_key,
+    libc::SYS_keyctl,
+    libc::SYS_setxattr,
+    libc::SYS_lsetxattr,
+    463, // setxattrat
+    libc::SYS_fchownat,
+    libc::SYS_fchmodat,
+    452, // fchmodat2
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_chmod,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_chown,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_lchown,
+];
+
 /// Run the next `body` instructions only for this system call.
 const fn only(call: libc::c_long, body: u8) -> libc::sock_filter {
     jeq(call as u32, 0, body)
 }
 
-/// The filter of the process `pid`. Built on the stack: it runs after `fork`.
+/// The filter of the process `pid`, and its length. Built on the stack: it runs
+/// after `fork`.
 ///
-/// Refused: tracing and signalling others (`tgkill` of itself excepted), also
-/// through a file's signal owner; leaving the process group the adapter kills;
-/// Unix sockets, through which a local service could act outside the sandbox;
-/// `io_uring`, which would pass this filter by; keyrings; and x32 system calls.
-fn filter(pid: u32) -> [libc::sock_filter; 76] {
+/// Besides `REFUSED` and the x32 calls: signals and limits of other processes
+/// (also through a file's signal owner), and Unix sockets, through which a local
+/// service could act outside the sandbox.
+fn filter(pid: u32) -> ([libc::sock_filter; 128], u16) {
     let allow = step(0x06, 0x7fff_0000, 0, 0);
     let deny = step(0x06, 0x0005_0000 | libc::EPERM as u32, 0, 0);
     // Offsets of `nr`, `arch` and the low and high words of the arguments.
     let (nr, arch, arg0, arg0_high, arg1) = (0, 4, 16, 20, 24);
-    [
-        load(arch),
-        jeq(AUDIT_ARCH, 1, 0),
-        deny,
-        load(nr),
-        step(0x35, 0x4000_0000, 0, 1), // nr >= the x32 bit
-        deny,
-        only(libc::SYS_ptrace, 1),
-        deny,
-        only(libc::SYS_process_vm_readv, 1),
-        deny,
-        only(libc::SYS_process_vm_writev, 1),
-        deny,
-        only(libc::SYS_kill, 1),
-        deny,
-        only(libc::SYS_tkill, 1),
-        deny,
-        only(libc::SYS_pidfd_open, 1),
-        deny,
-        only(libc::SYS_pidfd_getfd, 1),
-        deny,
-        only(libc::SYS_pidfd_send_signal, 1),
-        deny,
-        only(libc::SYS_rt_sigqueueinfo, 1),
-        deny,
-        only(libc::SYS_rt_tgsigqueueinfo, 1),
-        deny,
-        only(libc::SYS_setsid, 1),
-        deny,
-        only(libc::SYS_setpgid, 1),
-        deny,
-        only(libc::SYS_io_uring_setup, 1),
-        deny,
-        // The user's keyrings can hold secrets.
-        only(libc::SYS_add_key, 1),
-        deny,
-        only(libc::SYS_request_key, 1),
-        deny,
-        only(libc::SYS_keyctl, 1),
-        deny,
-        // Limits of the adapter's process are not the server's to set.
+    let (mut steps, mut len) = ([deny; 128], 0);
+    let mut push = |next: &[libc::sock_filter]| {
+        steps[len..len + next.len()].copy_from_slice(next);
+        len += next.len();
+    };
+    push(&[load(arch), jeq(AUDIT_ARCH, 1, 0), deny, load(nr)]);
+    push(&[step(0x35, 0x4000_0000, 0, 1), deny]); // nr >= the x32 bit
+    for &call in REFUSED {
+        push(&[only(call, 1), deny]);
+    }
+    push(&[
         only(libc::SYS_prlimit64, 5),
         load(arg0),
         jeq(0, 1, 0),
@@ -301,7 +304,8 @@ fn filter(pid: u32) -> [libc::sock_filter; 76] {
         deny,
         allow,
         allow,
-    ]
+    ]);
+    (steps, len as u16)
 }
 
 fn check(result: libc::c_long) -> io::Result<()> {
@@ -330,9 +334,9 @@ fn enter(ruleset: i32) -> io::Result<()> {
         // Nothing the adapter was started with reaches the server
         // (CLOSE_RANGE_CLOEXEC).
         check(libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 4u32))?;
-        let mut steps = filter(libc::getpid() as u32);
+        let (mut steps, len) = filter(libc::getpid() as u32);
         let program = libc::sock_fprog {
-            len: steps.len() as u16,
+            len,
             filter: steps.as_mut_ptr(),
         };
         let mode = libc::SECCOMP_MODE_FILTER as libc::c_ulong;

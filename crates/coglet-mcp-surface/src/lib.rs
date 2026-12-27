@@ -13,11 +13,6 @@ pub mod config;
 mod http;
 pub mod paths;
 mod rpc;
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-mod sandbox;
 pub mod schema;
 pub mod scrub;
 #[cfg(all(
@@ -27,7 +22,6 @@ pub mod scrub;
 mod stdio;
 #[cfg(test)]
 mod tests;
-mod wire;
 mod worker;
 
 pub use backend::McpBackend;

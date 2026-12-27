@@ -3,9 +3,8 @@
 use crate::approval::{Approver, Request};
 use crate::config::{self, Account, Effect, Pin, Server, Transport};
 use crate::paths::Guard;
-use crate::rpc::Error;
+use crate::rpc::{Error, Wire};
 use crate::scrub::Scrubber;
-use crate::wire::Wire;
 use crate::{http, schema};
 use coglet_surface_rust::backend::{KillFence, Native, Sink};
 use coglet_surface_rust::{ApiError, Code};
@@ -125,7 +124,7 @@ pub struct Worker {
     pub shared: Arc<Shared>,
     pub server: Server,
     pub account: Option<Account>,
-    pub(crate) wire: Option<Wire>,
+    pub(crate) wire: Option<Box<dyn Wire>>,
     pub(crate) refreshed: Instant,
     /// When to reconnect while there is no connection.
     pub(crate) retry_at: Instant,
@@ -160,7 +159,7 @@ impl Worker {
         self.retry_at = Instant::now() + RETRY;
     }
 
-    fn open(&self) -> Result<Wire, Error> {
+    fn open(&self) -> Result<Box<dyn Wire>, Error> {
         match &self.server.transport {
             Transport::RemoteHttp { url } => {
                 let file = self.account.as_ref().and_then(|a| a.bearer_file.as_deref());
@@ -172,7 +171,7 @@ impl Worker {
                     })
                     .transpose()?;
                 let server = http::Server::connect(url, bearer)?;
-                Ok(Wire::Http(Box::new(server)))
+                Ok(Box::new(server))
             }
             #[cfg(all(
                 target_os = "linux",
@@ -198,7 +197,8 @@ impl Worker {
                 if self.shared.killed() {
                     return Err(Error::Stopped);
                 }
-                crate::stdio::Server::spawn(&launch, &self.shared.guard).map(Wire::Stdio)
+                let server = crate::stdio::Server::spawn(&launch, &self.shared.guard)?;
+                Ok(Box::new(server))
             }
             #[cfg(not(all(
                 target_os = "linux",

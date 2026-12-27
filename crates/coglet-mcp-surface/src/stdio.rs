@@ -2,8 +2,9 @@
 //! Two threads move the bytes, so a wedged server never blocks a caller.
 use crate::config::executable;
 use crate::paths::Guard;
-use crate::rpc::{self, Error, Incoming, MAX_MESSAGE};
-use crate::sandbox::{self, Rules};
+use crate::rpc::{self, Error, Incoming, MAX_MESSAGE, Wire};
+mod sandbox;
+use sandbox::Rules;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -115,17 +116,6 @@ impl Server {
         self.send.try_send(bytes).map_err(|_| Error::Gone)
     }
 
-    /// Queue a request without blocking; this is where an effect starts.
-    pub fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
-        self.next += 1;
-        self.queue(&rpc::request(self.next, method, params))?;
-        Ok(self.next)
-    }
-
-    pub fn notify(&mut self, method: &str) -> Result<(), Error> {
-        self.queue(&json!({"jsonrpc": "2.0", "method": method}))
-    }
-
     fn accept(&mut self, line: Line) -> Result<Incoming, Error> {
         let line = line.map_err(|why| Error::Broken(why.into()))?;
         let message = serde_json::from_slice(&line).map_err(|e| Error::Broken(e.to_string()))?;
@@ -134,7 +124,34 @@ impl Server {
         Ok(incoming)
     }
 
-    pub fn wait(
+    /// Read what arrived while nothing was asked.
+    fn drain(&mut self) {
+        // Bounded, so a server that never stops talking cannot hold the worker.
+        for _ in 0..64 {
+            match self.lines.try_recv() {
+                Ok(line) => self.closed |= self.accept(line).is_err(),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.closed = true;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Wire for Server {
+    fn start(&mut self, method: &str, params: Value) -> Result<u64, Error> {
+        self.next += 1;
+        self.queue(&rpc::request(self.next, method, params))?;
+        Ok(self.next)
+    }
+
+    fn notify(&mut self, method: &str, _: Instant, _: &dyn Fn() -> bool) -> Result<(), Error> {
+        self.queue(&json!({"jsonrpc": "2.0", "method": method}))
+    }
+
+    fn wait(
         &mut self,
         id: u64,
         deadline: Instant,
@@ -158,29 +175,12 @@ impl Server {
         }
     }
 
-    /// Read what arrived while nothing was asked.
-    fn drain(&mut self) {
-        // Bounded, so a server that never stops talking cannot hold the worker.
-        for _ in 0..64 {
-            match self.lines.try_recv() {
-                Ok(line) => self.closed |= self.accept(line).is_err(),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.closed = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    /// True once per batch of `notifications/tools/list_changed`.
-    pub fn take_list_changed(&mut self) -> bool {
+    fn take_list_changed(&mut self) -> bool {
         self.drain();
         std::mem::take(&mut self.changed)
     }
 
-    /// The server has closed its output or broken the protocol.
-    pub fn closed(&self) -> bool {
+    fn closed(&self) -> bool {
         self.closed
     }
 }
