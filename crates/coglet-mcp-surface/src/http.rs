@@ -42,9 +42,16 @@ pub fn allowed(url: &str) -> bool {
     })
 }
 
-fn exchange(request: reqwest::blocking::RequestBuilder, want: Option<u64>) -> Result<Reply, Error> {
+fn exchange(
+    request: reqwest::blocking::RequestBuilder,
+    want: Option<u64>,
+    in_session: bool,
+) -> Result<Reply, Error> {
     let broken = |e: &dyn std::fmt::Display| Error::Broken(e.to_string());
     let response = request.send().map_err(|e| broken(&e.without_url()))?;
+    if in_session && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(Error::Gone);
+    }
     if !response.status().is_success() {
         return Err(Error::Broken(format!(
             "HTTP {}",
@@ -156,8 +163,9 @@ impl Server {
             request = request.header("mcp-session-id", session);
         }
         let (send, receive) = channel();
+        let in_session = self.session.is_some();
         std::thread::spawn(move || {
-            let _ = send.send(exchange(request, want));
+            let _ = send.send(exchange(request, want, in_session));
         });
         receive
     }

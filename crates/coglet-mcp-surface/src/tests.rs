@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,8 @@ struct Fake {
     mute: AtomicBool,
     /// Listing takes a second, and the link does not wait for it.
     slow: AtomicBool,
+    /// Times the server has forgotten its sessions.
+    forgotten: AtomicUsize,
 }
 
 impl Fake {
@@ -62,7 +64,7 @@ fn serve(fake: Arc<Fake>) -> String {
 
 fn answer(fake: &Fake, stream: std::net::TcpStream) {
     let mut reader = BufReader::new(stream);
-    let (mut length, mut token) = (0, String::new());
+    let (mut length, mut token, mut held) = (0, String::new(), None);
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -76,6 +78,9 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
         if let Some(bearer) = line.strip_prefix("authorization: bearer ") {
             token = bearer.to_owned();
         }
+        if let Some(session) = line.strip_prefix("mcp-session-id: ") {
+            held = Some(session.to_owned());
+        }
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
@@ -85,8 +90,11 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
     let (json_type, sse) = ("application/json", "text/event-stream");
     // Longer than any test waits, so the request stays unanswered.
     let hang = || std::thread::sleep(Duration::from_secs(60));
+    let session = format!("s{}", fake.forgotten.load(Ordering::SeqCst));
+    let gone = || ("404 Not Found", "text/plain", String::new());
     let (status, kind, reply) = match message["method"].as_str().unwrap() {
         _ if !token.starts_with("tok-") => ("401 Unauthorized", "text/plain", String::new()),
+        _ if held.is_some_and(|held| held != session) => gone(),
         "initialize" => {
             fake.record("start");
             ("200 OK", json_type, result(json!({})))
@@ -113,6 +121,9 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
         "tools/call" => {
             fake.record(&format!("call {message}"));
             let text = message["params"]["arguments"]["text"].to_string();
+            if text.contains("expire") {
+                return send(reader.get_mut(), &session, gone());
+            }
             if text.contains("hang") {
                 return hang();
             }
@@ -127,9 +138,14 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
         }
         _ => ("202 Accepted", "text/plain", String::new()),
     };
+    send(reader.get_mut(), &session, (status, kind, reply));
+}
+
+fn send(stream: &mut std::net::TcpStream, session: &str, response: (&str, &str, String)) {
+    let (status, kind, reply) = response;
     let _ = write!(
-        reader.get_mut(),
-        "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+        stream,
+        "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\nmcp-session-id: {session}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
         reply.len()
     );
 }
@@ -537,7 +553,10 @@ fn open(env: &Env, backend: &Arc<McpBackend>) -> Surface {
 
 /// A hand-driven connection for account `a`, with the backend's own threads stopped.
 fn worker(env: &Env) -> (Surface, Worker) {
-    let backend = env.backend();
+    worker_of(env, env.backend())
+}
+
+fn worker_of(env: &Env, backend: Arc<McpBackend>) -> (Surface, Worker) {
     let surface = open(env, &backend);
     backend.close();
     backend.shared.closing.store(false, Ordering::SeqCst);
@@ -651,4 +670,56 @@ fn an_oversized_write_result_is_not_retryable() {
     let retryable = |effect| worker.outcome(effect, false, &big).unwrap_err().retryable;
     assert!(retryable(Effect::Read));
     assert!(!retryable(Effect::Write));
+}
+
+/// A call as the backend would queue it, with time left.
+fn job(worker: &Worker, effect: Effect, tool: &str, text: &str) -> Job {
+    let sink = lock(&worker.shared.sink);
+    Job {
+        token: "t".into(),
+        effect,
+        tool: tool.into(),
+        arguments: json!({ "text": text }),
+        summary: String::new(),
+        deadline: Instant::now() + Duration::from_secs(10),
+        fence: sink.as_ref().unwrap().kill_fence().clone(),
+        cancelled: Arc::new(AtomicBool::new(false)),
+    }
+}
+
+/// The methods the server saw, without their messages.
+fn methods(env: &Env) -> Vec<String> {
+    let log = env.log();
+    let method = |line: &str| line.split(' ').next().unwrap().to_owned();
+    log.lines().map(method).collect()
+}
+
+#[test]
+fn a_call_opens_a_new_session_once_the_server_has_forgotten_it() {
+    let env = Env::new();
+    let recorder = Recorder::default();
+    let seen = recorder.0.clone();
+    let backend = McpBackend::with_approver(env.config(), None, Box::new(recorder)).unwrap();
+    let (_surface, mut worker) = worker_of(&env, backend);
+    let read = job(&worker, Effect::Read, "echo", "x");
+    worker.call(&read).unwrap();
+    env.fake.forgotten.fetch_add(1, Ordering::SeqCst);
+    let write = job(&worker, Effect::Write, "post", "x");
+    worker.call(&write).unwrap();
+    // The forgotten session's listing is refused before the server logs it.
+    assert_eq!(
+        methods(&env),
+        ["start", "list", "call", "start", "list", "call"]
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1, "asked once for one write");
+}
+
+#[test]
+fn a_call_that_was_started_is_never_sent_again() {
+    let env = Env::new();
+    let (_surface, mut worker) = worker(&env);
+    let lost = job(&worker, Effect::Read, "echo", "expire");
+    assert!(worker.call(&lost).is_err());
+    assert_eq!(methods(&env), ["start", "list", "call"]);
+    assert!(worker.wire.is_none());
 }
