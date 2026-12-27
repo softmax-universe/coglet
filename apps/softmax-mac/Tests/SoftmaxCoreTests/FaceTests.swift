@@ -77,6 +77,45 @@ final class FaceTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func testOutputDeviceChangeCancelsPlaybackAndAllowsTheNextReply() async throws {
+        let device = FakeFacePlayback()
+        // Through the app's wrapper, which must forward the report.
+        let sink = FaceSpeechSink(device: ObservedFacePlayback(device: device))
+        var outcomes: [Bool] = []
+        var changes = 0
+        sink.onFinish = { outcomes.append($0) }
+        sink.onChange = { changes += 1 }
+        let report = try XCTUnwrap(device.onOutputChange)
+        report()
+        XCTAssertEqual(changes, 0, "an idle change does nothing visible")
+        XCTAssertEqual(outcomes, [])
+
+        let pcm = PCMFrame(samples: [0.5, -0.5], sampleRate: 16000, timestamp: 0)
+        let token = sink.begin()
+        try sink.enqueue(pcm, token: token)
+        try sink.enqueue(pcm, token: token)
+        try sink.finish(token: token)
+        XCTAssertTrue(sink.active)
+        report()
+        XCTAssertFalse(sink.active)
+        XCTAssertFalse(device.playing)
+        XCTAssertEqual(outcomes, [true])
+        XCTAssertEqual(sink.lostToken, token)
+        report()
+        device.completions.forEach { $0() }
+        XCTAssertEqual(outcomes, [true])
+        XCTAssertThrowsError(try sink.enqueue(pcm, token: token))
+
+        let next = sink.begin()
+        try sink.enqueue(pcm, token: next)
+        try sink.finish(token: next)
+        XCTAssertTrue(sink.active)
+        device.completions.last?()
+        XCTAssertFalse(sink.active)
+        XCTAssertEqual(outcomes, [true, false])
+    }
+
+    @MainActor
     func testExpressionsExpireResetAndRejectInvalidArguments() async throws {
         var time = 10.0
         let driver = LocalFaceDriver(now: { time })
