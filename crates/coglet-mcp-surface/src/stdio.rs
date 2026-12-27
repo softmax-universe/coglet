@@ -76,7 +76,9 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if let Some(cwd) = launch.cwd {
-            let cwd = cwd.canonicalize().map_err(|e| Error::Broken(e.to_string()))?;
+            let cwd = cwd
+                .canonicalize()
+                .map_err(|e| Error::Broken(e.to_string()))?;
             guard.check(&cwd, false).map_err(Error::Broken)?;
             command.current_dir(cwd);
         }

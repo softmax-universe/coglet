@@ -108,9 +108,7 @@ mod local {
             }
         }
         // Beside a protected file: readable, never writable.
-        for beside in [
-            "cfg/x", "pins/x", "other/x", "secret/x", "stop/x", "run/x",
-        ] {
+        for beside in ["cfg/x", "pins/x", "other/x", "secret/x", "stop/x", "run/x"] {
             check(config("allow_read", &at(beside)), &protected).unwrap();
             let why = check(config("allow_write", &at(beside)), &protected).unwrap_err();
             assert!(why.contains("overlaps"), "{beside}: {why}");

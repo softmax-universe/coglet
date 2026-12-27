@@ -233,7 +233,9 @@ pub(crate) fn executable(command: &Path) -> Result<PathBuf, String> {
     let path = command.canonicalize().map_err(|e| fail(&e.to_string()))?;
     let meta = path.metadata().map_err(|e| fail(&e.to_string()))?;
     if !meta.is_file() || meta.mode() & 0o111 == 0 || meta.mode() & 0o022 != 0 {
-        return Err(fail("must be an executable file not writable by group or other"));
+        return Err(fail(
+            "must be an executable file not writable by group or other",
+        ));
     }
     Ok(path)
 }

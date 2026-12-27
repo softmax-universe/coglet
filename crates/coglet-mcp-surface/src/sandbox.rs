@@ -314,7 +314,11 @@ fn enter(ruleset: i32) -> io::Result<()> {
         check(libc::prctl(libc::PR_SET_PDEATHSIG, signal).into())?;
         let one: libc::c_ulong = 1;
         check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero).into())?;
-        check(libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0u32))?;
+        check(libc::syscall(
+            libc::SYS_landlock_restrict_self,
+            ruleset,
+            0u32,
+        ))?;
         libc::close(ruleset);
         // Nothing the adapter was started with reaches the server
         // (CLOSE_RANGE_CLOEXEC).

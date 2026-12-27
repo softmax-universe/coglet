@@ -33,7 +33,9 @@ pub(crate) fn normalize(path: &Path) -> Result<PathBuf, String> {
                     return Err(fail("dangling symlink or unresolvable path"));
                 }
                 // `file_name` is `None` for a path ending in `..`.
-                let name = base.file_name().ok_or_else(|| fail("`..` after a missing part"))?;
+                let name = base
+                    .file_name()
+                    .ok_or_else(|| fail("`..` after a missing part"))?;
                 rest.push(name);
                 base = base.parent().ok_or_else(|| fail("no existing ancestor"))?;
             }
@@ -53,7 +55,11 @@ impl Guard {
         for (protected, with_parent) in &self.0 {
             let resolved = normalize(protected)?;
             // The directories that hold the file, and its link if it is one.
-            let mut parents: Vec<_> = resolved.parent().map(Path::to_path_buf).into_iter().collect();
+            let mut parents: Vec<_> = resolved
+                .parent()
+                .map(Path::to_path_buf)
+                .into_iter()
+                .collect();
             let mut forbidden = vec![resolved];
             if let (Some(parent), Some(name)) = (protected.parent(), protected.file_name()) {
                 // A bare file name has an empty parent: the current directory.

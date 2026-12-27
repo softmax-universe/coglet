@@ -171,8 +171,10 @@ mod linux {
             std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
             std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
             let digest = coglet_mcp_surface::schema::digest(&json!({"type": "object"}));
-            let pin = |tool, digest: &str| json!({"server": "s", "tool": tool,
-                "schema_sha256": digest, "effect": "read", "approval": "none"});
+            let pin = |tool, digest: &str| {
+                json!({"server": "s", "tool": tool,
+                "schema_sha256": digest, "effect": "read", "approval": "none"})
+            };
             private(
                 &env.path("pins/s.json"),
                 &json!({"pins": [pin("probe", &digest), pin("drift", &"0".repeat(64))]}),
@@ -196,7 +198,9 @@ mod linux {
         /// The launched server's `/proc` entry, which lasts until it is reaped.
         fn server(&self) -> Option<PathBuf> {
             let pid = std::fs::read_to_string(self.path("data/pid")).ok()?;
-            pid.parse::<u32>().ok().map(|pid| format!("/proc/{pid}").into())
+            pid.parse::<u32>()
+                .ok()
+                .map(|pid| format!("/proc/{pid}").into())
         }
 
         /// Run the adapter on a fresh runtime while `during` looks at it.
@@ -285,7 +289,10 @@ mod linux {
                 serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
             for (what, code) in seen["refused"].as_object().unwrap() {
                 let code = code.as_i64().unwrap() as i32;
-                assert!([libc::EACCES, libc::EPERM].contains(&code), "{what}: {code}");
+                assert!(
+                    [libc::EACCES, libc::EPERM].contains(&code),
+                    "{what}: {code}"
+                );
             }
             for (what, code) in seen["allowed"].as_object().unwrap() {
                 assert_eq!(code, 0, "{what}");
@@ -294,13 +301,7 @@ mod linux {
             names.sort_by_key(|n| n.to_string());
             assert_eq!(
                 names,
-                [
-                    "COGLET_MCP_STDIO_FIXTURE",
-                    "CONFIG",
-                    "DATA",
-                    "PATH",
-                    "PINS"
-                ]
+                ["COGLET_MCP_STDIO_FIXTURE", "CONFIG", "DATA", "PATH", "PINS"]
             );
             // No process of this user can look into the adapter either.
             // SAFETY: geteuid has no preconditions.
