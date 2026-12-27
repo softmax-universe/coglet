@@ -450,6 +450,59 @@ class ProjectTests(unittest.TestCase):
                 r = self.project(export(presence=p))
                 self.assertFalse(r['topology']['presence']['known'])
 
+    # --- router telemetry ---------------------------------------------------
+    def telemetry(self, fields, **extra):
+        """Metrics of the coglet and world nodes; None where the world has none."""
+        r = self.project(export([dict(target(1), **fields)], **extra))
+        parse(json.dumps(r['topology']).encode())
+        return self.node(r, coglet(1))['metrics'], self.node(r, 'world').get('metrics')
+
+    @staticmethod
+    def reply(summary):
+        return {'turn_latency': {'capacity': 128, 'turns': [], 'rolling': {'submit_to_first_reply_ms': summary}}}
+
+    def test_present_telemetry_reaches_coglet_and_world_metrics(self):
+        fields = dict(self.reply({'count': 3, 'p50': 420, 'p95': 900}), usage={'tokens_per_min': 1200})
+        self.assertEqual(self.telemetry(fields, process={'cpu_pct': 12.5, 'rss_bytes': 157286400}),
+                         ({'tokens_per_min': 1200, 'submit_to_first_reply_ms': {'count': 3, 'p50': 420, 'p95': 900}},
+                          {'cpu_pct': 12.5, 'rss_bytes': 157286400}))
+
+    def test_measured_zero_is_a_value(self):
+        fields = dict(self.reply({'count': 1, 'p50': 0, 'p95': 0}), usage={'tokens_per_min': 0})
+        self.assertEqual(self.telemetry(fields, process={'cpu_pct': 0.0, 'rss_bytes': 0}),
+                         ({'tokens_per_min': 0, 'submit_to_first_reply_ms': {'count': 1, 'p50': 0, 'p95': 0}},
+                          {'cpu_pct': 0.0, 'rss_bytes': 0}))
+
+    def test_older_router_without_telemetry_fields(self):
+        self.assertEqual(self.telemetry({}), ({}, None))
+
+    def test_null_telemetry_is_left_out(self):
+        for fields, process in (
+            ({'usage': None, 'turn_latency': None}, None),
+            ({'usage': {'tokens_per_min': None}, 'turn_latency': {'rolling': None}}, {'cpu_pct': None, 'rss_bytes': None}),
+            (self.reply(None), {}),
+            (self.reply({'count': 0, 'p50': None, 'p95': None}), {}),
+            (self.reply({'count': 2, 'p50': None, 'p95': None}), {}),
+        ):
+            with self.subTest(fields=fields, process=process):
+                self.assertEqual(self.telemetry(fields, process=process), ({}, None))
+        # A first export has a memory figure but no CPU share yet.
+        self.assertEqual(self.telemetry({}, process={'cpu_pct': None, 'rss_bytes': 5})[1], {'rss_bytes': 5})
+        self.assertEqual(self.telemetry(self.reply({'count': 2, 'p50': 7, 'p95': None}))[0],
+                         {'submit_to_first_reply_ms': {'count': 2, 'p50': 7}})
+
+    def test_invalid_telemetry_is_dropped(self):
+        for bad in (True, '5', [5], {}, -1, float('nan'), float('inf'), 1e16, 10 ** 400):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.telemetry({'usage': {'tokens_per_min': bad}},
+                                                process={'cpu_pct': bad, 'rss_bytes': bad}), ({}, None))
+                self.assertEqual(self.telemetry(self.reply({'count': bad, 'p50': 1, 'p95': 2}))[0], {})
+                self.assertEqual(self.telemetry(self.reply({'count': 1, 'p50': bad, 'p95': bad}))[0], {})
+        for bad in ('x', 5, []):
+            with self.subTest(container=bad):
+                for fields in ({'usage': bad}, {'turn_latency': bad}, {'turn_latency': {'rolling': bad}}, self.reply(bad)):
+                    self.assertEqual(self.telemetry(fields, process=bad), ({}, None))
+
     # --- result shape / purity ---------------------------------------------
     def test_result_envelope_and_input_not_mutated(self):
         v = export([target(1, events=[event(coglet(1))])], presence={'cogent': 'hub:' + H, 'attention': coglet(1), 'present': [], 'limit': 1, 'revision': 1})
