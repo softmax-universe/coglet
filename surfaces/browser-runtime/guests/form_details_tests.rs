@@ -688,7 +688,10 @@ fn babybear_never_shows_a_form_result_again() {
     submit(&mut face, "Another question", Some("/cogent"));
     let number = asked(&face);
     assert!(answered(&mut face, 1, result("a")).is_empty());
-    assert_eq!(answered(&mut face, number, json!({"say":"Still answered"})).len(), 1);
+    assert_eq!(
+        answered(&mut face, number, json!({"say":"Still answered"})).len(),
+        1
+    );
 }
 #[test]
 fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
