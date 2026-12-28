@@ -150,15 +150,43 @@ private struct AboutControlRegistration: ViewModifier {
     }
 }
 
+private struct AboutInformationText: View {
+    let text: String
+    var body: some View {
+        Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Follows the router and the runtime while the reused About window stays open.
+private struct AboutLiveInformation: View {
+    @ObservedObject var model: ShellModel
+    @ObservedObject var runtime: RuntimeHost
+    var body: some View { AboutInformationText(text: AboutView(model: model).information) }
+}
+
 struct AboutView: View {
     @State var licenses = false
     var model: ShellModel? = nil
     private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development" }
     private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unversioned" }
-    private var information: String { "Softmax \(version) (\(build)) · \(Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String ?? "development")\nRuntime: not connected" }
-    private func copyInformation() throws {
-        NSPasteboard.general.clearContents()
-        guard NSPasteboard.general.setString(information, forType: .string) else {
+    /// Support reports copy this text: fixed words only, never error text, paths, names or IDs.
+    static func status(runtime: RuntimeState, router: String) -> String { "Runtime: \(runtime.rawValue)\n\(router)" }
+    @MainActor var information: String {
+        let release = "Softmax \(version) (\(build)) · \(Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String ?? "development")"
+        // Design snapshots have no model. Their reviewed references show this line.
+        guard let model else { return release + "\nRuntime: not connected" }
+        return release + "\n" + Self.status(runtime: model.runtime.state, router: model.hubStatus)
+    }
+    @MainActor @ViewBuilder var informationView: some View {
+        if let model {
+            AboutLiveInformation(model: model, runtime: model.runtime)
+        } else {
+            AboutInformationText(text: information)
+        }
+    }
+    @MainActor func copyInformation(to pasteboard: NSPasteboard = .general) throws {
+        pasteboard.clearContents()
+        guard pasteboard.setString(information, forType: .string) else {
             throw ControlRegistryFailure.unavailable
         }
     }
