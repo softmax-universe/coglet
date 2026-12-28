@@ -137,8 +137,7 @@ func DialUnix(path string, runtimeUID uint32, runtimePID int32) (*net.UnixConn, 
 
 // authenticate checks c's kernel credentials (pid 0: any PID) and closes c on failure.
 func authenticate(c *net.UnixConn, uid uint32, pid int32) (*net.UnixConn, error) {
-	var u *syscall.Ucred
-	var auth error
+	u, auth := (*syscall.Ucred)(nil), error(nil)
 	raw, err := c.SyscallConn()
 	if err == nil {
 		err = raw.Control(func(fd uintptr) { u, auth = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED) })
