@@ -237,12 +237,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
                     let delivery = &said["form_details_delivery"];
+                    let ids = talk.form_delivery.as_array();
                     if delivery.is_string()
-                        && (*delivery == talk.form_delivery
-                            || talk
-                                .form_delivery
-                                .as_array()
-                                .is_some_and(|ids| ids.contains(delivery)))
+                        && (*delivery == talk.form_delivery || ids.is_some_and(|ids| ids.contains(delivery)))
                     {
                         continue;
                     }
