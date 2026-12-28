@@ -659,8 +659,9 @@ impl Planner {
                 let args = match serde_json::from_str::<Value>(raw) {
                     Ok(args) => args,
                     // Cut off in the middle of a long text. Nothing was sent, so it can be split.
-                    Err(_) if long => {
-                        writing = true;
+                    Err(_) if long || display => {
+                        // 8192 UTF-8 bytes can require as many tokens, plus JSON framing.
+                        writing = writing.max(if display { 12_288 } else { LONG_REPLY });
                         let last = messages.iter_mut().rfind(|m| m["role"] == "assistant");
                         let calls = last.and_then(|m| m["tool_calls"].as_array_mut());
                         for cut in calls
