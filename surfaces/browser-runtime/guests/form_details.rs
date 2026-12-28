@@ -333,19 +333,21 @@ pub fn heard<H: Host>(
     if !matches!(kind, "cogent.ask" | "babybear.ask") {
         return Ok(false);
     }
-    if b["ask"]["seen"] != true && b["ask"]["text"] == "cancel"
-        && let Some(at) = state.pending.iter().position(|p| p.to == from) {
-            let mut p = state.pending.remove(at);
-            p.number = b["number"].clone();
-            reply(
-                ctx,
-                m,
-                &p,
-                json!({"say":"The form was cancelled. No more details will be shared."}),
-                e,
-            )?;
-            save(ctx, &state)?;
-            return Ok(true);
+    if b["ask"]["seen"] != true
+        && b["ask"]["text"] == "cancel"
+        && let Some(at) = state.pending.iter().position(|p| p.to == from)
+    {
+        let mut p = state.pending.remove(at);
+        p.number = b["number"].clone();
+        reply(
+            ctx,
+            m,
+            &p,
+            json!({"say":"The form was cancelled. No more details will be shared."}),
+            e,
+        )?;
+        save(ctx, &state)?;
+        return Ok(true);
     }
     let done = &b["chrome_task_result"];
     if let Some(at) = state
