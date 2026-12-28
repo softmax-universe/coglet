@@ -219,10 +219,13 @@ struct WebSurfaceFailureNotice: NSViewRepresentable {
             stack.spacing = 12
             stack.translatesAutoresizingMaskIntoConstraints = false
             addSubview(stack)
+            // Below required: SwiftUI may probe an empty frame, where the margins cannot hold.
+            let width = message.widthAnchor.constraint(equalTo: widthAnchor, constant: -40)
+            width.priority = .defaultHigh
             NSLayoutConstraint.activate([
                 stack.centerXAnchor.constraint(equalTo: centerXAnchor),
                 stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-                message.widthAnchor.constraint(equalTo: widthAnchor, constant: -40)
+                width
             ])
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

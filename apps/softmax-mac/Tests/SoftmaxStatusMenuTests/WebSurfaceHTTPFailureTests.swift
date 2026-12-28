@@ -150,6 +150,8 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
             XCTAssertGreaterThan(message.height, 24)
             XCTAssertEqual(controls.message.stringValue, text)
             XCTAssertEqual(controls.button.title, "Try again")
+            XCTAssertEqual(controls.message.accessibilityIdentifier(), "webFailureMessage")
+            XCTAssertEqual(controls.button.accessibilityIdentifier(), "webFailureRetry")
 
             let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(controls.bounds.width),
                 pixelsHigh: Int(controls.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
