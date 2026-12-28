@@ -958,6 +958,34 @@ fn closed_guard_expires_for_cancel_expiry_and_completion_and_reads_old_state() {
     }
 }
 #[test]
+fn continuations_preserve_person_values_over_conflicting_store_values() {
+    for legacy in [false, true] {
+        for keep in [false, true] {
+            let mut f = Fake::waiting(&["birthday"]);
+            f.owner(json!({"number":2,"ask":{"text":owner_values(keep)}}));
+            if keep {
+                let save = f.messages().remove(0);
+                assert_eq!(save.0, "store.details_save");
+                f.saved(&save.1["id"]);
+            }
+            has_values(&f.task(), json!({"birthday":"1990-02-03"}));
+            let done = if legacy {
+                json!({"id":"task-1","origin":"https://forms.example","missing_fields":["birthday"]})
+            } else {
+                json!({"id":"task-1","missing":{"origin":"https://forms.example","fields":[{"field":"bday","required":true}]}})
+            };
+            for round in 0..2 {
+                assert!(f.owner(json!({"number":3 + round,"chrome_task_result":done})));
+                let lookup = f.messages().remove(0);
+                assert_eq!(lookup.0, "store.details");
+                f.store(json!({"id":lookup.1["id"],"values":{"birthday":"1985-04-06"},"missing":[]}));
+                has_values(&f.task(), json!({"birthday":"1990-02-03"}));
+                f.no_model();
+            }
+        }
+    }
+}
+#[test]
 fn legacy_continuations_stop_after_two() {
     let (mut f, lookup) = Fake::lookup(&["birthday"]);
     f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
