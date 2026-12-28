@@ -171,8 +171,8 @@ final class GuidedPermissionsTests: XCTestCase {
     private final class InformalAccessibilityNode: NSObject {
         let attributes: [String: Any]
         init(attributes: [String: Any]) { self.attributes = attributes }
-        @objc func accessibilityAttributeValue(_ attribute: String) -> Any? {
-            attributes[attribute]
+        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+            attributes[attribute.rawValue]
         }
     }
 
