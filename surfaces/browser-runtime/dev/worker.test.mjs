@@ -52,6 +52,7 @@ async function worker(core, { signedIn = () => new Response("{}"), cogora = "htt
   timers = [];
   warnings = [];
   const posted = [];
+  const commands = globalThis.commands = [];
   let fetched = 0;
   globalThis.fetch = async (url) => (String(url).endsWith("/core.wasm") ? core[fetched++]() : signedIn());
   globalThis.self = {
