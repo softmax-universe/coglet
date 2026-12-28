@@ -1,13 +1,22 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+// SwiftPM evaluates manifests on the host, even when targeting Darwin.
+let includeMacTargets = ProcessInfo.processInfo.environment["SWIFT_CROSS_DARWIN"] == "macos"
+#if os(macOS)
+let isMacOSHost = true
+#else
+let isMacOSHost = false
+#endif
 
 var faceDependencies: [Target.Dependency] = [
     .product(name: "CogletSurface", package: "surface-swift"),
     .product(name: "CogletTypes", package: "surface-swift")
 ]
-#if os(macOS)
-faceDependencies.append("FaceAudioKit")
-#endif
+if isMacOSHost || includeMacTargets {
+    faceDependencies.append("FaceAudioKit")
+}
 
 let package = Package(
     name: "FaceMac",
@@ -30,9 +39,9 @@ let package = Package(
         .testTarget(name: "FaceAudioKitTests", dependencies: ["FaceAudioKit", "CAudioRing"])
     ]
 )
-#if !os(macOS)
+if !isMacOSHost && !includeMacTargets {
 // Portable semantic tests do not compile AVFoundation. Native CI still builds
 // both audio targets and exercises the real production callbacks.
 package.targets.removeAll { ["FaceAudioKit", "FaceAudioKitTests", "CAudioRing", "FaceMacEmbeddingExample", "FaceAcoustic"].contains($0.name) }
 package.products.removeAll { ["FaceAudioKit", "face-acoustic"].contains($0.name) }
-#endif
+}

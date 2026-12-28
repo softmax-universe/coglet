@@ -1,11 +1,19 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
 
-// Exercise the actual app source against a test-only Objective-C Speech boundary.
-// Keep these native framework tests out of portable Linux discovery.
+// SwiftPM evaluates manifests on the host, even when targeting Darwin.
+let includeMacTargets = ProcessInfo.processInfo.environment["SWIFT_CROSS_DARWIN"] == "macos"
+#if os(macOS)
+let isMacOSHost = true
+#else
+let isMacOSHost = false
+#endif
+
+// Keep native targets out of portable Linux discovery unless cross-compiling.
 var nativeMacTargets: [Target] = []
 var browserProducts: [Product] = []
-#if os(macOS)
+if isMacOSHost || includeMacTargets {
 browserProducts = [
     .library(name: "BabybearFace", targets: ["BabybearFace"]),
     .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
@@ -28,8 +36,6 @@ nativeMacTargets = [
     .testTarget(name: "RuntimeHostTests", dependencies: [
         "SoftmaxRuntime", "SoftmaxCore", "SoftmaxBrowserRuntime", "SoftmaxBrowser", "SoftmaxBrowserKit"
     ], path: "Runtime/Tests/RuntimeHostTests"),
-    .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
-    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"]),
     .target(
         name: "SoftmaxScreen",
         dependencies: [
@@ -74,6 +80,14 @@ nativeMacTargets = [
     .executableTarget(name: "SoftmaxOverlayWorker", dependencies: ["OverlayWorkerSupport"], path: "OverlayWorker",
         linkerSettings: [.linkedFramework("JavaScriptCore"), .linkedFramework("CoreText"), .linkedFramework("Security")]),
     .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay", "SoftmaxOverlayWorker"], path: "Tests/OverlayCoreTests")
+]
+}
+#if os(macOS)
+// Exercise the actual app source against a test-only Objective-C Speech boundary.
+// Linux cross-compilation does not build this host-only Objective-C fixture.
+nativeMacTargets += [
+    .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
+    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"])
 ]
 #endif
 
