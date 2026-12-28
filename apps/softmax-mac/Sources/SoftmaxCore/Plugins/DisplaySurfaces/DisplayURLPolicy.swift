@@ -5,10 +5,13 @@ public enum DisplayContent: Equatable, Sendable {
     case image(URL)
     case movie(URL)
     case web(URL)
+    case text(String)
+    case table(String)
 
-    public var url: URL {
+    public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
+        case .text, .table: return nil
         }
     }
 
@@ -17,6 +20,8 @@ public enum DisplayContent: Equatable, Sendable {
         case .image: return "image"
         case .movie: return "movie"
         case .web: return "web"
+        case .text: return "text"
+        case .table: return "table"
         }
     }
 }

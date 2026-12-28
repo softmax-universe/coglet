@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidText
     case pluginDisabled
     case rejected(DisplayURLRejection)
 }
@@ -57,7 +58,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     @discardableResult
     public func open(_ content: DisplayContent, title: String? = nil) throws -> SurfaceID {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
-        if case .failure(let rejection) = policy.validate(content.url) { throw DisplaySurfaceError.rejected(rejection) }
+        try validate(content)
         while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         let id = SurfaceID()
         let resolved = Self.title(title, for: content)
@@ -66,6 +67,19 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
         }
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
         return id
+    }
+
+    /// Shared admission check, also used before an agent replaces an existing window.
+    func validate(_ content: DisplayContent) throws {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        if let url = content.url {
+            if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
+        }
+        switch content {
+        case .text(let text): try DisplayTextPolicy.validate(text)
+        case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
+        default: break
+        }
     }
 
     /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
@@ -101,7 +115,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
-        let url = content.url
+        guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
 
@@ -126,7 +140,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
     public static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
-        summary: "Show images, movies and web pages in native Softmax windows.", kinds: [.surface])
+        summary: "Show images, movies, web pages, text and tables in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

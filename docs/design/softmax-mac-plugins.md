@@ -171,7 +171,7 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
 - `DisplaySurfaceManager` (`Sources/SoftmaxCore/Plugins/DisplaySurfaces/`,
   `@MainActor`): `open(_ content: DisplayContent, title:) -> SurfaceID`,
   `close(_:)`, `list()`. `DisplayContent` is `image(URL)`, `movie(URL)` or
-  `web(URL)`. At most 8 surfaces are open; opening a ninth closes the oldest.
+  `web(URL)`, `text(String)` or `table(String)`. At most 8 surfaces are open; opening a ninth closes the oldest.
   Windows come from an injected `DisplaySurfaceHost`, so lifecycle is
   unit-tested without AppKit.
 - Typed entry point for other plugins and voice commands:
@@ -236,6 +236,14 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
 
   Both switches were turned back on afterwards and the app was left running.
 
+Text and table content is rendered literally in native selectable views with a Copy button,
+never HTML or a web view; links are not followed. Tables are TSV with a nonempty header
+and at least one data row, at most 200 rows including the header and 20 columns; all
+rows must have the same width. CRLF and a final newline are accepted, with no quoting
+or escaping. Invalid content is refused before replacement or cap eviction. Inline
+surfaces omit `url` from show/list results, and list does not echo their content.
+No new plugin or permission is added; the existing Display surfaces switch owns them.
+
 ### Follow-ups
 
 1. Voice commands “show <url>” / “play <movie>” through the voice command
@@ -259,9 +267,9 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 
 | tool | arguments | result |
 |---|---|---|
-| `display.show` | `kind` (`image`\|`movie`\|`web`), `url` (<= 8192 B), optional `title` (<= 200 B), optional `replace_id` | `{id, kind, url}` |
+| `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
-| `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
+| `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
