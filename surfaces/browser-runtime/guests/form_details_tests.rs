@@ -993,3 +993,16 @@ fn babybear_unsolicited_form_answers_need_form_scope_and_delivery() {
         assert!(answered(&mut face, 1, body).is_empty());
     }
 }
+
+#[test]
+fn browser_timeout_does_not_claim_the_task_stopped_or_invite_resubmission() {
+    let (mut f, lookup) = Fake::lookup(&["birthday"]);
+    f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+    f.task();
+    f.expire_at(300_000_001);
+    let replies = f.messages();
+    assert_eq!(replies.len(), 1);
+    Fake::says(&replies[0].1, "may still be running or have finished");
+    Fake::says(&replies[0].1, "Check Chrome before starting it again");
+    f.closed();
+}
