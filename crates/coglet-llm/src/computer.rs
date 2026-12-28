@@ -652,6 +652,7 @@ impl Planner {
                     .as_str()
                     .ok_or("invalid tool arguments")?;
                 let long = matches!(cap, "browser.edit" | "browser.save_text");
+                let display = cap == "display.show";
                 if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err("tool arguments too large".into());
                 }
