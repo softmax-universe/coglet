@@ -57,3 +57,5 @@ fn act<H: Host>(
 mod long_inbox_tests;
 #[cfg(feature = "cogent")]
 mod primer;
+#[cfg(feature = "cogent")]
+mod form_details;
