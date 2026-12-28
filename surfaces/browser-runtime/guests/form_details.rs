@@ -141,7 +141,11 @@ fn wanted(p: &Pending, rows: &[Value]) -> Vec<String> {
             .filter(|f| p.form.allowed_fields.contains(f))
             .collect();
         let known = approved.iter().find(|f| p.values.contains_key(*f));
-        let unasked = || approved.first().filter(|_| !approved.iter().any(|f| p.asked.contains(f)));
+        let unasked = || {
+            approved
+                .first()
+                .filter(|_| !approved.iter().any(|f| p.asked.contains(f)))
+        };
         if let Some(f) = known.or_else(unasked)
             && !found.contains(f)
         {

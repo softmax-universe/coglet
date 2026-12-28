@@ -131,18 +131,12 @@ fn form(fs: &[&str]) -> Form {
 #[test]
 fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     let mut f = Fake::configured();
-    assert!(
-        f.start(form(&["address.home", "birthday"]))
-            .is_null()
-    );
+    assert!(f.start(form(&["address.home", "birthday"])).is_null());
     let messages = f.messages();
     assert_eq!(messages.len(), 1);
     let (kind, request) = &messages[0];
     assert_eq!(kind, "store.details");
-    assert_eq!(
-        request["fields"],
-        json!(["address.home", "birthday"])
-    );
+    assert_eq!(request["fields"], json!(["address.home", "birthday"]));
     assert_eq!(
         request["purpose"],
         json!({"kind":"fill_form", "origin":"https://forms.example"})
