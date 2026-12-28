@@ -388,6 +388,34 @@ impl Kernel {
                 {
                     return Err(Error::Denied);
                 }
+                // An enrolled peer is accepted only for an exact recovery retry.
+                // pre_enroll_in is additive: accepting a narrower list would leave
+                // unlisted authority (possibly outside this operator's ceilings).
+                // Do not delete/recreate grants here: that would lose generation
+                // and tombstone protections and retire attachments on a retry.
+                if !revoked {
+                    let mut stmt = tx.prepare(
+                        "SELECT method,target,expires,generation FROM proto_grants WHERE peer=?1",
+                    )?;
+                    let existing = stmt
+                        .query_map([&id], |r| {
+                            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    if existing.len() != grants.len()
+                        || !existing.iter().all(|(method, target, expires, generation)| {
+                            grants.iter().any(|g| {
+                                g.method == *method
+                                    && g.target.as_deref().unwrap_or_default() == target
+                                    && g.expires.to_string() == *expires
+                                    && g.generation.to_string() == *generation
+                            })
+                        })
+                    {
+                        return Err(Error::Denied);
+                    }
+                }
                 // A replaced grant retires private attachments, as `grant.provision` does.
                 for g in &grants {
                     let old: Option<(String, String)> = tx
