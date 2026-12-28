@@ -346,7 +346,6 @@ pub fn heard<H: Host>(
             )?;
             save(ctx, &state)?;
             return Ok(true);
-        }
     }
     let done = &b["chrome_task_result"];
     if let Some(at) = state
