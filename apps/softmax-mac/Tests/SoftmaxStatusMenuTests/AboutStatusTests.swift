@@ -115,6 +115,30 @@ final class AboutStatusTests: XCTestCase {
         XCTAssertNotEqual(try pixels(host), shownStopped, "the open view must follow the runtime")
     }
 
+    func testFullAboutWindowFitsAtTheLargestTextSize() throws {
+        let model = ShellModel(testing: true)
+        defer { model.shutdownOverlayIfInitialized() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: AboutView(model: model)
+            .environment(\.softmaxTextScale, 1.6))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.contentView = nil; window.close() }
+        _ = try pixels(host)
+        XCTAssertEqual(host.bounds.width, 420, accuracy: 1)
+        XCTAssertEqual(host.bounds.height, 420, accuracy: 1)
+        // Vertical overflow is deliberately scrollable; horizontal overflow is not.
+        func checkScrollContent(_ view: NSView) {
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                XCTAssertLessThanOrEqual(document.bounds.width, scroll.contentView.bounds.width + 1)
+            }
+            view.subviews.forEach(checkScrollContent)
+        }
+        checkScrollContent(host)
+    }
+
     /// The window scrolls vertically, so only a line wider than its content area could be clipped.
     /// The release line above the status may wrap, as before.
     func testStatusLinesFitTheAboutWindowAtTheLargestTextSize() {
