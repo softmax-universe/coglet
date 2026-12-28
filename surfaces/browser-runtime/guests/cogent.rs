@@ -121,7 +121,7 @@ struct Ask {
 #[derive(Default, Deserialize)]
 struct Chrome {
     #[serde(default)]
-    form: Option<form_details::Form>,
+    form: Option<Value>,
     #[serde(default)]
     tasks: bool,
     #[serde(default)]
@@ -262,7 +262,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // Then the page wrote the words, and only the person may ask for a task.
                     let tasks = chrome.tasks && !turn.seen;
                     if tasks {
-                        form = chrome.form;
+                        if let Some(raw) = chrome.form {
+                            match serde_json::from_value::<form_details::Form>(raw) {
+                                Ok(scope) if form_details::valid(&scope) => form = Some(scope),
+                                _ => {
+                                    reply(ctx, &manifest, from, number, json!({"say":"Those form fields or that destination are not allowed."}), event)?;
+                                    continue;
+                                }
+                            }
+                        }
                         rules += "\n\n";
                         rules += CHROME.trim();
                         rules += &in_front(&chrome.facts);

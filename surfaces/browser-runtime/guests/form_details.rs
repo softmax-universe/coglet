@@ -64,7 +64,7 @@ fn fields(fs: &[String]) -> bool {
             .enumerate()
             .all(|(i, f)| field(f) && !fs[..i].contains(f))
 }
-fn valid(f: &Form) -> bool {
+pub fn valid(f: &Form) -> bool {
     let host = f.origin.strip_prefix("https://").unwrap_or_default();
     !host.is_empty()
         && host
@@ -211,6 +211,8 @@ fn ready<H: Host>(
     e: &Event,
 ) -> Result<Ready, HostError> {
     p.request.clear();
+    p.at = ctx.logical_time;
+    ctx.timer(&p.id, p.at.saturating_add(300_000_000))?;
     p.missing = p
         .form
         .fields
@@ -234,7 +236,7 @@ fn ready<H: Host>(
             ctx,
             m,
             p,
-            json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false). Journal copies cannot reliably be removed.",p.missing.join(", "))}),
+            json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
             e,
         )?;
         return Ok(Ready::Pending);
@@ -256,13 +258,13 @@ fn ready<H: Host>(
         )?;
         return Ok(Ready::Terminal);
     }
-    reply(
-        ctx,
-        m,
-        p,
-        json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}}),
-        e,
-    )?;
+    let body = json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}});
+    // Babybear forwards exactly this object to page.render (16,000 bytes).
+    if body.to_string().len() > 16_000 {
+        reply(ctx, m, p, json!({"say":"The form task is too large to pass to Chrome. Nothing was sent."}), e)?;
+        return Ok(Ready::Terminal);
+    }
+    reply(ctx, m, p, body, e)?;
     Ok(Ready::Pending)
 }
 pub fn heard<H: Host>(
@@ -336,7 +338,8 @@ pub fn heard<H: Host>(
         return Ok(false);
     }
     if b["ask"]["seen"] != true
-        && b["ask"]["text"] == "cancel"
+        && b["ask"]["text"].as_str().is_some_and(|s|
+            s.trim().trim_matches(|c: char| c.is_ascii_punctuation()).trim().eq_ignore_ascii_case("cancel"))
         && let Some(at) = state.pending.iter().position(|p| p.to == from)
     {
         let mut p = state.pending.remove(at);
@@ -378,6 +381,7 @@ pub fn heard<H: Host>(
                     json!({"say":"The page requested details outside this form's approved scope. Nothing more was shared."}),
                     e,
                 )?;
+                state.pending.remove(at);
             }
             save(ctx, &state)?;
             return Ok(true);
@@ -393,19 +397,21 @@ pub fn heard<H: Host>(
     else {
         return Ok(false);
     };
-    if b["ask"]["seen"] == true {
-        return Ok(true);
+    if b.get("ask").is_none() || b["ask"]["seen"] == true {
+        return Ok(false);
     }
-    let p = &mut state.pending[at];
-    p.number = b["number"].clone();
     let answer = b["ask"]["text"]
         .as_str()
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .unwrap_or_default();
+    if answer.get("values").is_none() || answer.get("keep").is_none() {
+        return Ok(false);
+    }
+    let p = &mut state.pending[at];
+    p.number = b["number"].clone();
     let Some(values) = answer["values"].as_object().filter(|v| {
         answer.to_string().len() <= LIMIT
             && answer["keep"].is_boolean()
-            && v.len() == p.missing.len()
             && v.iter()
                 .all(|(f, v)| p.missing.contains(f) && canonical(f, v))
     }) else {
@@ -413,14 +419,16 @@ pub fn heard<H: Host>(
             ctx,
             m,
             p,
-            json!({"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent."}),
+            json!({"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent. Say Cancel to stop."}),
             e,
         )?;
         return Ok(true);
     };
+    // Omitted fields are explicitly skipped, not guessed or asked again.
+    p.form.fields.retain(|f| !p.missing.contains(f) || values.contains_key(f));
     p.values.extend(values.clone());
     p.missing.clear();
-    if answer["keep"] == true {
+    if answer["keep"] == true && !values.is_empty() {
         p.saving = true;
         let body = json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
         request(ctx, m, p, "store.details_save", body, e)?;
@@ -434,14 +442,13 @@ pub fn heard<H: Host>(
 }
 pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
-    for p in &state.pending {
-        if !p.request.is_empty() && ctx.logical_time >= p.at.saturating_add(30_000_000) {
-            reply(ctx, m, p, json!({"say":AWAY}), e)?;
-        }
+    let expired = |p: &Pending| ctx.logical_time >= p.at.saturating_add(
+        if p.request.is_empty() { 300_000_000 } else { 30_000_000 });
+    for p in state.pending.iter().filter(|p| expired(p)) {
+        let say = if p.request.is_empty() { "The pending form expired. Please start it again if needed." } else { AWAY };
+        reply(ctx, m, p, json!({"say":say}), e)?;
     }
-    state
-        .pending
-        .retain(|p| p.request.is_empty() || ctx.logical_time < p.at.saturating_add(30_000_000));
+    state.pending.retain(|p| !expired(p));
     if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
         save(ctx, &state)?;
     }
