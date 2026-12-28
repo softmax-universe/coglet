@@ -24,9 +24,36 @@ import SwiftUI
     private let defaults: UserDefaults
     private static let skippedKey = "permissions.skipped"
 
-    init(defaults: UserDefaults = .standard, requestOverride: ((GuidedPermission) -> Void)? = nil) {
+    init(defaults: UserDefaults = .standard, requestOverride: ((GuidedPermission) -> Void)? = nil,
+         openPrivacy: ((String) -> Void)? = nil, requestMicrophone: (() async -> Void)? = nil) {
         self.defaults = defaults
         self.requestOverride = requestOverride
+        self.openPrivacyOverride = openPrivacy
+        self.microphoneOverride = requestMicrophone
+    }
+
+    /// Explicit retry is independent of advance's same-step guard. Never advances
+    /// the plan or changes what Skip / Not Now remember.
+    func openCurrentSettings() async {
+        guard active, let step, let model, !requesting else { return }
+        let session = generation
+        requesting = true
+        defer { if generation == session { requesting = false } }
+        model.refreshPermissions()
+        microphoneStatus = model.permissions.microphone
+        if step == .microphone, microphoneStatus == .notDetermined {
+            if let microphoneOverride { await microphoneOverride() }
+            else { await model.requestMicrophone() }
+            guard active, generation == session, self.step == step else { return }
+            microphoneStatus = model.permissions.microphone
+        } else {
+            openPrivacy(step, model: model)
+        }
+    }
+
+    private func openPrivacy(_ permission: GuidedPermission, model: ShellModel) {
+        if let openPrivacyOverride { openPrivacyOverride(permission.privacyPane) }
+        else { model.openPrivacy(permission.privacyPane) }
     }
 
     /// Permissions the person passed over. Launch does not ask for them again; Settings still can.
