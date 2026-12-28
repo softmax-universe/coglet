@@ -861,6 +861,86 @@ fn every_call_in_the_skills_fits_the_chrome_tools() {
     assert!(checked > 10, "only {checked} calls found");
 }
 
+/// Execute the recipe's examples, not a separately scripted model response.
+/// This checks the written guidance; it does not claim a live model follows it.
+#[test]
+fn selection_recipe_reconciles_existing_rows_unless_explicitly_additive() {
+    let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
+    assert_selection_recipe_examples(&mut library);
+}
+
+#[test]
+fn gmail_selection_delegates_to_exact_and_additive_reconciliation() {
+    let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
+    let reply = library.answer(skills::TOOL, &json!({"path":"browser/site-gmail"}));
+    let select = reply["skill"]
+        .as_str()
+        .unwrap()
+        .split_once("**Select.**")
+        .unwrap()
+        .1
+        .split_once("**Mark as read.**")
+        .unwrap()
+        .0;
+    assert!(select.contains("Read and follow `browser/select-items` with `read_skill`"));
+    assert!(
+        select.contains("For a complete-selection request, clear selected nonmatching messages")
+    );
+    assert!(
+        select.contains("Only for an explicitly additive request, preserve existing selections")
+    );
+    assert!(select.contains("Leave already-selected matching messages alone"));
+    assert!(select.contains("Verify the resulting selection before reporting completion"));
+    let gmail = records()
+        .into_iter()
+        .find(|record| record["path"] == "browser/site-gmail")
+        .unwrap();
+    assert!(
+        gmail["deps"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("browser/select-items"))
+    );
+    // Follow the delegation from the served Gmail guidance and exercise both
+    // examples with a selected Paid message and two unchecked Unpaid messages.
+    assert_selection_recipe_examples(&mut library);
+}
+
+fn assert_selection_recipe_examples(library: &mut skills::Skills) {
+    let reply = library.answer(skills::TOOL, &json!({"path":"browser/select-items"}));
+    let text = reply["skill"].as_str().unwrap();
+    assert!(text.contains("first `check` selected nonmatching rows to uncheck them"));
+    assert!(text.contains("preserve selected nonmatching rows"));
+    assert!(text.contains("Check the resulting selection before reporting completion"));
+    let examples: Vec<Value> = text
+        .split("```call\n")
+        .skip(1)
+        .map(|block| {
+            let line = block.split("```").next().unwrap().trim();
+            serde_json::from_str(line.strip_prefix("act ").unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(examples.len(), 2, "exact and additive examples");
+    for (example, expected) in examples
+        .iter()
+        .zip([[false, true, true], [true, true, true]])
+    {
+        // e9: Paid, selected; e12/e18: Unpaid, unchecked.
+        let mut selected = [true, false, false];
+        for step in example["steps"].as_array().unwrap() {
+            assert_eq!(step["kind"], "check");
+            let row = match step["ref"].as_str().unwrap() {
+                "e9" => 0,
+                "e12" => 1,
+                "e18" => 2,
+                other => panic!("unexpected row: {other}"),
+            };
+            selected[row] = !selected[row];
+        }
+        assert_eq!(selected, expected);
+    }
+}
+
 #[test]
 fn a_query_finds_what_a_snapshot_left_out_and_its_refs_work() {
     let (planner, requests, server) = provider(5, |turn, _| match turn {

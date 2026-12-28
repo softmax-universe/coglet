@@ -7,7 +7,7 @@ softmax-universe/chromelet, at the commit below.
 To update them, run `coglets/chrome/build.sh` there, copy the two files here, and
 change the commit:
 
-    chromelet 5ae7a8039925deabebe98f505cea7a6d0096409d
+    chromelet a36e29bf31faa9285b3812cdb22a3214b7d333a7
 
 Only builds with the feature `chrome-coglets` include them. They work when the app offers
 `browser.task`; without it the planner uses its own Chrome tools.
