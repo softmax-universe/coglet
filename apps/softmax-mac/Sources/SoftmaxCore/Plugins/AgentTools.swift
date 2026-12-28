@@ -29,7 +29,7 @@ public enum AgentToolName {
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
         // The order here is the order of the offered catalog.
-        let builtIn: [PluginToolSet] = [
+        var builtIn: [PluginToolSet] = [
             DisplayTools(surfaces: surfaces).toolSet,
             AppLauncherCore.toolSet(launcher: launcher, resolver: resolver),
             ScreenSharingCore.toolSet(opener: opener, computers: computers),
