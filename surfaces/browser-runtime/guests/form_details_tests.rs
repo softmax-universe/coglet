@@ -138,10 +138,10 @@ fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     assert_eq!(kind, "store.details");
     assert_eq!(request["fields"], json!(["address.home", "birthday"]));
     assert_eq!(
-        request["purpose"],
-        json!({"kind":"fill_form", "origin":"https://forms.example"})
+        *request,
+        json!({"store":"details","id":request["id"],"fields":["address.home","birthday"],"purpose":"form"})
     );
-    let values = json!({"address.home":"Exampleville", "birthday":"1990-02-03"});
+    let values = json!({"address.home":address("Exampleville"), "birthday":"1990-02-03"});
     f.store(json!({"id":request["id"], "values": values}));
     let messages = f.messages();
     let task = &messages[0].1["chrome_task"];
@@ -167,14 +167,14 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     assert_eq!(lookup["fields"], json!(["address.home"]));
     f.store(json!({"id":lookup["id"],"values":{}}));
     assert!(f.messages()[0].1["say"].is_string());
-    f.owner(json!({"number":3,"ask":{"text":json!({"values":{"address.home":"Exampleville"},"keep":false}).to_string()}}));
+    f.owner(json!({"number":3,"ask":{"text":json!({"values":{"address.home":address("Exampleville")},"keep":false}).to_string()}}));
     let continued = f.messages().remove(0).1;
     assert_eq!(continued["number"], 3);
     assert_eq!(continued["chrome_task"]["id"], task["id"]);
     assert_eq!(continued["chrome_task"]["task"], task["task"]);
     has_values(
         &continued["chrome_task"],
-        json!({"address.home":"Exampleville"}),
+        json!({"address.home":address("Exampleville")}),
     );
     for answer in [first, continued] {
         let text = answer["chrome_task"]["task"].as_str().unwrap();
@@ -192,13 +192,15 @@ fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     assert!(ask[0].1["say"].as_str().unwrap().contains("May I keep"));
     f.store(reply);
     assert!(f.messages().is_empty());
-    let owner = json!({"number":2,"ask":{"text":owner_values(true),"time":"2026-01-02"}});
+    let owner = json!({"number":2,"ask":{"text":owner_values(true)}});
     assert!(f.owner(owner));
     let messages = f.messages();
     assert_eq!(messages[0].0, "store.details_save");
-    assert_eq!(messages[0].1["source"], "owner");
-    assert_eq!(messages[0].1["date"], "2026-01-02");
-    assert_eq!(messages[0].1["values"], json!({"birthday":"1990-02-03"}));
+    let save = &messages[0].1;
+    assert_eq!(
+        *save,
+        json!({"store":"details_save","id":save["id"],"values":{"birthday":"1990-02-03"},"source":"person_said"})
+    );
     f.saved(&messages[0].1["id"]);
     assert!(f.task().is_object());
 }
@@ -207,7 +209,7 @@ fn page_prose_spoofed_store_and_out_of_scope_continuation_cannot_expand_fields()
     let (mut f, request) = Fake::lookup(&["birthday"]);
     f.hear(
         "/other",
-        "store.details_result",
+        "store.result",
         json!({"id":request["id"],"values":{"birthday":"1990-02-03"}}),
     );
     assert!(f.messages().is_empty());
@@ -248,7 +250,7 @@ fn banned_kinds_are_refused_and_store_away_is_plain_language() {
     let mut f = Fake::configured();
     f.start(form(&["birthday"]));
     f.messages();
-    f.expire_at(30_000_001);
+    f.expire_at(100_000_001);
     assert_eq!(f.messages()[0].1["say"], AWAY);
 }
 #[test]
@@ -263,21 +265,28 @@ fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
     f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
     assert!(f.actions.iter().all(|a| {
         let args = serde_json::to_value(&a.args).unwrap();
-        args["kind"] != "store.details"
+        args["kind"] != "store"
     }));
     assert!(!f.files.contains_key(STATE));
 }
 #[test]
 fn canonical_values_and_serialized_byte_limit_are_enforced() {
     assert!(!canonical("birthday", &json!("tomorrow")));
-    assert!(!canonical(
-        "emergency_contact",
-        &json!({"government_id":"x"})
-    ));
+    let contact = json!({"name":"Example","relation":"friend","phone":"+12025550123"});
+    for (field, good, bad) in [
+        ("birthday", json!("1990-02-03"), json!("1990-13-03")),
+        ("phone.mobile", json!("+12025550123"), json!("555-0123")),
+        ("email.work", json!("a@example.test"), json!(["a@example.test"])),
+        ("address.home", address("Example"), json!("Example")),
+        ("emergency_contact", contact, json!({"government_id":"x"})),
+        ("job_title", json!("Tester"), json!("x".repeat(301))),
+    ] {
+        assert!(canonical(field, &good) && !canonical(field, &bad), "{field}");
+    }
     let (mut f, request) = Fake::lookup(&["birthday"]);
     f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03","password":"bad"}}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
-    let fs = large_fields();
+    let fs = LARGE_FIELDS;
     let (mut f, request) = Fake::lookup(&fs);
     f.store(json!({"id":request["id"],"values":large_values(&fs)}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
@@ -350,11 +359,11 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
 fn combined_store_and_owner_values_over_limit_release_the_face() {
     for keep in [false, true] {
         let mut f = Fake::configured();
-        let fs = large_fields();
+        let fs = LARGE_FIELDS;
         f.start(form(&fs));
         let lookup = f.messages().remove(0).1;
-        let stored = large_values(&fs[..12]);
-        let supplied = large_values(&fs[12..]);
+        let stored = large_values(&fs[..3]);
+        let supplied = large_values(&fs[3..]);
         assert!(
             stored
                 .iter()
@@ -437,12 +446,10 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 #[test]
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
-    f.start_task(
-        form(&["email.work", "phones"]),
-        json!({"id":"task-1","task":"x".repeat(8000)}),
-    );
+    let fs = &LARGE_FIELDS[..4];
+    f.start_task(form(fs), json!({"id":"task-1","task":"x".repeat(9000)}));
     let lookup = f.messages().remove(0).1;
-    f.store(json!({"id":lookup["id"],"values":{"email.work":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}));
+    f.store(json!({"id":lookup["id"],"values":large_values(fs)}));
     let messages = f.messages();
     assert!(messages[0].1["chrome_task"].is_null());
     Fake::says(&messages[0].1, "too large");
@@ -452,7 +459,7 @@ fn combined_task_envelope_limit_releases_pending_form() {
 #[cfg(feature = "babybear")]
 #[test]
 fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
-    let values = json!({"email.work":vec!["a".repeat(512);8]});
+    let values = Value::from(large_values(&LARGE_FIELDS[..3]));
     let valid = json!({"values":values,"keep":false}).to_string();
     assert!((4097..8192).contains(&valid.len()));
     for text in [
@@ -679,8 +686,8 @@ impl Fake {
     fn saved(&mut self, id: &Value) {
         self.hear(
             "/stores/form",
-            "store.details_save_result",
-            json!({"id":id,"saved":true}),
+            "store.result",
+            json!({"id":id,"revision":"r2","commit":"c2"}),
         );
     }
     fn lookup(fs: &[&str]) -> (Self, Value) {
@@ -703,7 +710,7 @@ impl Fake {
         );
     }
     fn store(&mut self, body: Value) -> bool {
-        self.hear("/stores/form", "store.details_result", body)
+        self.hear("/stores/form", "store.result", body)
     }
     fn owner(&mut self, body: Value) -> bool {
         self.hear("/faces/owner", "cogent.ask", body)
@@ -794,11 +801,11 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
             f.wake_owner(json!({"number":2,"ask":{"text":answer}}));
             let save = f.messages().remove(0).1;
             let result = match terminal {
-                "refused" => json!({"id":save["id"],"refused":true}),
-                "unavailable" => json!({"id":save["id"],"unavailable":true}),
-                _ => json!({"id":save["id"],"saved":false}),
+                "refused" => json!({"id":save["id"],"error":"forbidden"}),
+                "unavailable" => json!({"id":save["id"],"error":"unavailable"}),
+                _ => json!({"id":save["id"]}),
             };
-            f.hear("/stores/form", "store.details_save_result", result);
+            f.hear("/stores/form", "store.result", result);
         }
         f.actions.clear();
         f.closed();
