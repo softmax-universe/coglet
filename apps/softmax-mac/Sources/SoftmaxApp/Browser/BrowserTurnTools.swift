@@ -192,7 +192,7 @@ public final class BrowserTurnTools {
             return Self.failure("site_not_allowed")
         }
         await closing?.value
-        guard turn == currentTurn() else { return Self.failure("cancelled") }
+        guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
         let task: ActiveTask
         if let active { task = active } else { task = ActiveTask(turn: turn); active = task; stoppedRequest = nil }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
