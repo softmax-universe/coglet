@@ -195,7 +195,7 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
                 Image(nsImage: NSImage(named: NSImage.applicationIconName) ?? NSImage()).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
                 Text("Softmax for Mac").softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
-                Text(information).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                informationView
                 Button("Copy version information") {
                     do { try copyInformation() } catch { model?.message = "Version information could not be copied." }
                 }.modifier(AboutControlRegistration(model: model, id: "about.copy_version", role: "button",
