@@ -256,7 +256,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         None => continue,
                     };
-                    talk.form_delivery = delivery.clone();
+                    if delivery.is_string() {
+                        let mut ids = match talk.form_delivery.take() {
+                            Value::Array(ids) => ids,
+                            Value::String(id) => vec![json!(id)],
+                            _ => Vec::new(),
+                        };
+                        ids.push(delivery.clone());
+                        ids.drain(..ids.len().saturating_sub(64));
+                        talk.form_delivery = json!(ids);
+                    }
                     // Other answers leave it: the form waits through unrelated questions.
                     match waits {
                         Some(true) => {
