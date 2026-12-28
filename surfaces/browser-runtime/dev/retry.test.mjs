@@ -3,7 +3,7 @@
 //   node dev/retry.test.mjs
 //
 // The frame (web/connect.html) and the bear that waits to be clicked are the real ones.
-// /v1/connect, and what a met Cogent runs on, are stand-ins.
+// /v1/connect, its sign-out, and what a met Cogent runs on, are stand-ins.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -27,6 +27,14 @@ const server = createServer(async ({ method, url }, response) => {
   // A connection of its own for each request: Chromium sends one again by itself if a used one drops.
   const end = (status, type, text) => response.writeHead(status, { "content-type": type, connection: "close" }).end(text);
   if (url === "/") return end(200, "text/html", '<iframe src="/connect.html" width="304" height="500"></iframe>');
+  if (url === "/v1/connect/sign-out") {
+    asked.push("sign-out");
+    const how = plan["sign-out"]?.shift();
+    if (how === "drop") return response.socket.destroy();
+    if (how === "error") return end(500, "text/plain", "");
+    state = "nobody";
+    return response.writeHead(204, { connection: "close" }).end(); // As Cogora answers.
+  }
   if (url === "/v1/connect") {
     asked.push(method);
     const how = plan[method]?.shift();
@@ -96,6 +104,19 @@ await check("who is known gets the Cogent after failed GETs, without a click", "
 for (const how of ["drop", "refuse"]) {
   await check(`who is known is told if the Cogent cannot be had after "${how}"`, "account", { POST: [how] }, async (frame, says) => {
     await says("Your Cogent is not available");
+  });
+}
+for (const how of ["drop", "error"]) {
+  await check(`a sign-out that fails with "${how}" is said, and a click tries again`, "account", { "sign-out": [how] }, async (frame, says) => {
+    const inside = frame.locator("html");
+    await frame.locator("#leave").waitFor({ timeout: 10_000 });
+    await inside.evaluate(() => { window.stayed = true; }); // Gone after a reload.
+    await frame.locator("#leave").click();
+    await says("Signing out did not work");
+    assert.ok(await inside.evaluate(() => window.stayed), "no reload");
+    await frame.locator("#leave").click();
+    await says("nobody has adopted me");
+    assert.equal(asked.filter((each) => each === "sign-out").length, 2);
   });
 }
 await check("being online again does not wait for the timer", "nobody", { GET: ["drop", "drop", "drop", "drop"] }, async (frame) => {

@@ -195,7 +195,12 @@
   // With a name, though an empty one, that page is about adopting.
   $("adopt").addEventListener("click", () => signIn({ name: "" }));
   $("have").addEventListener("click", () => signIn({}));
-  $("leave").addEventListener("click", async () => { await call("POST", "/sign-out"); again(); });
+  $("leave").addEventListener("click", async () => {
+    says("");
+    const left = await call("POST", "/sign-out").catch(() => undefined);
+    if (left?.ok) again();
+    else says("Signing out did not work, so you may still be signed in. Please try again.");
+  });
   // If somebody signed in elsewhere, or that window could not say so.
   addEventListener("focus", async () => {
     if (!now) return; // It is still being asked.

@@ -259,7 +259,10 @@ $("tag").addEventListener("click", () => {
   $("name").focus({ preventScroll: true });
 });
 for (const each of document.querySelectorAll("[data-over]")) each.addEventListener("click", async () => {
-  await connect("POST", "/sign-out");
+  // Said beside the button: with another bear here, `tell` writes on papers that a den hides.
+  $("stayed").textContent = "";
+  const left = await connect("POST", "/sign-out").catch(() => undefined);
+  if (!left?.ok) return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again.");
   localStorage.removeItem("playground nobody");
   location.replace(location.pathname);
 });
