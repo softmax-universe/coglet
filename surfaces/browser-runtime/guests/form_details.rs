@@ -145,7 +145,13 @@ fn reply<H: Host>(
     )?;
     Ok(())
 }
-fn say<H: Host>(ctx: &mut Context<'_, H>, m: &Value, p: &Pending, text: &str, e: &Event) -> Result<(), HostError> {
+fn say<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    p: &Pending,
+    text: &str,
+    e: &Event,
+) -> Result<(), HostError> {
     reply(ctx, m, p, json!({"say":text}), e)
 }
 fn request<H: Host>(
@@ -245,7 +251,13 @@ fn ready<H: Host>(
         .collect();
     if !p.missing.is_empty() {
         if p.missing.iter().any(|f| p.asked.contains(f)) {
-            say(ctx, m, p, "Those details are still missing. I will not guess or ask again.", e)?;
+            say(
+                ctx,
+                m,
+                p,
+                "Those details are still missing. I will not guess or ask again.",
+                e,
+            )?;
             return Ok(Ready::Terminal);
         }
         p.asked.extend(p.missing.clone());
@@ -266,13 +278,25 @@ fn ready<H: Host>(
         .collect();
     let facts = json!({"form_details":{"origin":p.form.origin,"values":values}});
     if facts.to_string().len() > LIMIT {
-        say(ctx, m, p, "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.", e)?;
+        say(
+            ctx,
+            m,
+            p,
+            "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.",
+            e,
+        )?;
         return Ok(Ready::Terminal);
     }
     let body = json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}});
     // Babybear forwards exactly this object to page.render (16,000 bytes).
     if body.to_string().len() > 16_000 {
-        say(ctx, m, p, "The form task is too large to pass to Chrome. Nothing was sent.", e)?;
+        say(
+            ctx,
+            m,
+            p,
+            "The form task is too large to pass to Chrome. Nothing was sent.",
+            e,
+        )?;
         return Ok(Ready::Terminal);
     }
     reply(ctx, m, p, body, e)?;
@@ -297,11 +321,23 @@ pub fn heard<H: Host>(
         };
         let p = &mut state.pending[at];
         if b["refused"] == true || b["unavailable"] == true {
-            say(ctx, m, p, "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.", e)?;
+            say(
+                ctx,
+                m,
+                p,
+                "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.",
+                e,
+            )?;
             state.close(at);
         } else if p.saving && kind == "store.details_save_result" {
             if b["saved"] != true {
-                say(ctx, m, p, "Your store did not confirm saving the details.", e)?;
+                say(
+                    ctx,
+                    m,
+                    p,
+                    "Your store did not confirm saving the details.",
+                    e,
+                )?;
                 state.close(at);
             } else {
                 p.saving = false;
@@ -320,7 +356,13 @@ pub fn heard<H: Host>(
                     state.close(at);
                 }
             } else {
-                say(ctx, m, p, "Your store returned invalid form details. Nothing was shared.", e)?;
+                say(
+                    ctx,
+                    m,
+                    p,
+                    "Your store returned invalid form details. Nothing was shared.",
+                    e,
+                )?;
                 state.close(at);
             }
         }
@@ -371,7 +413,13 @@ pub fn heard<H: Host>(
                 let body = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
                 request(ctx, m, p, "store.details", body, e)?;
             } else {
-                say(ctx, m, p, "The page requested details outside this form's approved scope. Nothing more was shared.", e)?;
+                say(
+                    ctx,
+                    m,
+                    p,
+                    "The page requested details outside this form's approved scope. Nothing more was shared.",
+                    e,
+                )?;
                 state.close(at);
             }
             save(ctx, &state)?;
@@ -425,7 +473,13 @@ pub fn heard<H: Host>(
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     if p.missing.is_empty() || !p.request.is_empty() {
-        say(ctx, m, p, "This form is not waiting for details. Nothing more was saved or sent.", e)?;
+        say(
+            ctx,
+            m,
+            p,
+            "This form is not waiting for details. Nothing more was saved or sent.",
+            e,
+        )?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {

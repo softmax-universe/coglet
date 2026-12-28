@@ -84,7 +84,9 @@ impl Fake {
             .collect()
     }
 }
-fn facts(task: &Value) -> &Value { &task["facts"]["form_details"]["values"] }
+fn facts(task: &Value) -> &Value {
+    &task["facts"]["form_details"]["values"]
+}
 fn form(fs: &[&str]) -> Form {
     Form {
         origin: "https://forms.example".into(),
@@ -553,10 +555,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
             );
             let reply = f.messages().remove(0).1;
             if text == valid {
-                assert_eq!(
-                    facts(&reply["chrome_task"]),
-                    values
-                );
+                assert_eq!(facts(&reply["chrome_task"]), values);
                 assert!(reply["chrome_task"]["facts"].to_string().len() <= LIMIT);
                 assert!(
                     !reply["chrome_task"]["task"]
@@ -711,10 +710,17 @@ impl Fake {
         f
     }
     fn expire_at(&mut self, now: u64) {
-        self.run(|ctx| { ctx.logical_time = now; expire(ctx, &manifest(), &event()).unwrap() });
+        self.run(|ctx| {
+            ctx.logical_time = now;
+            expire(ctx, &manifest(), &event()).unwrap()
+        });
     }
     fn saved(&mut self, id: &Value) {
-        self.hear("/stores/form", "store.details_save_result", json!({"id":id,"saved":true}));
+        self.hear(
+            "/stores/form",
+            "store.details_save_result",
+            json!({"id":id,"saved":true}),
+        );
     }
     fn lookup(fs: &[&str]) -> (Self, Value) {
         let mut f = Self::configured();
