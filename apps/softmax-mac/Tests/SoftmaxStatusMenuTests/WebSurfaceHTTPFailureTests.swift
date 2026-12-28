@@ -166,6 +166,26 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         }
     }
 
+    func testAccessibilityTraversalIncludesVirtualNodesWithoutProtocolConformance() throws {
+        let leaf = VirtualAccessibilityNode(identifier: "webFailureMessage")
+        let root = VirtualAccessibilityNode(identifier: "root")
+        root.children = [leaf, root] // A repeated node must not recurse forever.
+        XCTAssertFalse((leaf as AnyObject) is any NSAccessibilityProtocol)
+        let elements = accessibilityElements(root)
+        XCTAssertEqual(elements.count, 2)
+        let label = try XCTUnwrap(elements.first { $0.accessibilityIdentifier() == "webFailureMessage" })
+        XCTAssertEqual(label.accessibilityFrame(), NSRect(x: 10, y: 20, width: 100, height: 40))
+    }
+
+    private final class VirtualAccessibilityNode: NSObject {
+        let identifier: String
+        var children: [Any] = []
+        init(identifier: String) { self.identifier = identifier }
+        @objc func accessibilityIdentifier() -> String? { identifier }
+        @objc func accessibilityChildren() -> [Any]? { children }
+        @objc func accessibilityFrame() -> NSRect { NSRect(x: 10, y: 20, width: 100, height: 40) }
+    }
+
     /// SwiftUI's virtual accessibility nodes implement the Objective-C accessibility selectors
     /// without necessarily declaring NSAccessibilityProtocol conformance. Do not prune those
     /// nodes (and all their descendants) with a protocol cast.
