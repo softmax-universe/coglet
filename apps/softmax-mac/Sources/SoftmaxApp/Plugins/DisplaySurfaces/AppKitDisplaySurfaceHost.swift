@@ -5,14 +5,14 @@ import SwiftUI
 /// One regular, resizable window per surface. Registered with `SoftmaxWindowExclusionRegistry`
 /// so screen capture excludes it like every other Softmax window. Not part of `appWindows`.
 @MainActor final class AppKitDisplaySurfaceWindow: NSObject, DisplaySurfaceWindow, NSWindowDelegate {
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private let player: (any MoviePlayerHandle)?
     private var closing = false
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         after previous: NSWindow?, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
@@ -23,9 +23,9 @@ import SwiftUI
             let session = MoviePlayerSession(url: url)
             root = AnyView(MovieSurfaceView(session: session)); player = session
         case .text(let text):
-            root = AnyView(TextSurfaceView(text: text, isTable: false)); player = nil
+            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
         case .table(let text):
-            root = AnyView(TextSurfaceView(text: text, isTable: true)); player = nil
+            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
         case .web(let url):
             root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
         }
@@ -40,6 +40,11 @@ import SwiftUI
         host.setAccessibilityLabel(title)
         win.contentView = host
         win.center()
+        if let previous {
+            // Step down and right from the newest open surface so it stays visible.
+            // A zero point asks for the next position without moving `previous`.
+            _ = win.cascadeTopLeft(from: previous.cascadeTopLeft(from: .zero))
+        }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
         NSApp.activate(ignoringOtherApps: true)
@@ -77,8 +82,15 @@ import SwiftUI
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
 
+    /// Oldest first. A closed surface has no window and is dropped on the next open.
+    private var opened: [AppKitDisplaySurfaceWindow] = []
+
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
-        AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(), onClosed: onClosed)
+        opened.removeAll { $0.window == nil }
+        let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
+                                                 after: opened.last?.window, onClosed: onClosed)
+        opened.append(surface)
+        return surface
     }
 }
