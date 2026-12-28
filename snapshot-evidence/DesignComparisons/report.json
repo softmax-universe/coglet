@@ -1,8 +1,0 @@
-{
-  "expected": 135,
-  "actual": 135,
-  "errors": [
-    "dark-settings-plugins: 13.338% pixels changed (limit 0.2%)",
-    "light-settings-plugins: 15.562% pixels changed (limit 0.2%)"
-  ]
-}
