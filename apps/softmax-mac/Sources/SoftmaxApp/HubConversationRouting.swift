@@ -123,7 +123,9 @@ extension ShellModel {
         replies.presenter.clear()
         // Local voice commands ("run Minecraft") are handled on this Mac and never reach the hub.
         // No match, or no enabled plugin: fall through unchanged.
-        if let handled = await voiceCommands.handle(text) {
+        let launchObserver = source == .voice ? realtimeVoice?.localLaunchObserver() : nil
+        let local = await AppLaunchDispatch.$observer.withValue(launchObserver) { await voiceCommands.handle(text) }
+        if let handled = local {
             recordLocalTurn(text, source: source, reply: handled.result.reply, succeeded: handled.result.succeeded)
             return
         }
