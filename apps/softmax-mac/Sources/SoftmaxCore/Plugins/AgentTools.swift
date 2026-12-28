@@ -38,6 +38,7 @@ public enum AgentToolName {
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet }
+        if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
         }
