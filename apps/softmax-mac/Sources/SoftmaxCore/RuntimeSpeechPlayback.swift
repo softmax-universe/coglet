@@ -21,7 +21,32 @@ import FaceMac
     private let session: FacePlaybackSession
     private let synthesis: any LocalSpeechSynthesis
     private let now: () -> UInt64
+    /// Only live streams count toward admission. Closed input is still live until
+    /// its final queued/native item terminates.
     private var streams: [String: Stream] = [:]
+    /// speech.md requires tombstones for the adapter action-retention window.
+    /// Match SurfaceActionLedger's 24 hours plus its maximum admitted deadline
+    /// lead (60 seconds), conservatively measured from playback retirement.
+    /// This is time-bounded, NOT count-bounded: volume must not weaken replay checks.
+    private static let retiredRetention: UInt64 = (24 * 60 * 60 + 60) * 1_000_000
+    private var retired: [String: UInt64] = [:]
+    private var lastRetiredPrune: UInt64?
+
+    private func retire(_ stream: String) {
+        guard streams.removeValue(forKey: stream) != nil else { return }
+        retired[stream] = now()
+    }
+    private func pruneRetired() {
+        let time = now()
+        // Avoid scanning a day's history on every chunk. Late pruning is safe.
+        if let lastRetiredPrune, time >= lastRetiredPrune,
+           time - lastRetiredPrune < 60_000_000 { return }
+        lastRetiredPrune = time
+        for (stream, since) in retired {
+            if since > time { retired[stream] = time } // a restarted test/host clock
+            else if time - since >= Self.retiredRetention { retired[stream] = nil }
+        }
+    }
     private var activeStream: String?
     private var queue: [Item] = []
     private var current: Item?
