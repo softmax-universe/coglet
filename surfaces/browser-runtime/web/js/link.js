@@ -13,7 +13,8 @@ export function openSocket(cogora, register, { frame, closed }) {
   const socket = new WebSocket(url);
   const send = (message) => socket.send(JSON.stringify(message));
   const gone = new AbortController();
-  let id, silence;
+  let id, silence, probe;
+  const cancelProbe = () => { probe?.abort(); probe = undefined; };
   // One that is dead already takes its time to close.
   const end = () => {
     if (gone.signal.aborted) return;
