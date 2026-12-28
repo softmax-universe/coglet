@@ -329,10 +329,8 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
 #[test]
 fn combined_store_and_owner_values_over_limit_release_the_face() {
     for keep in [false, true] {
-        let mut f = Fake::configured();
         let fs = large_fields();
-        f.start(form(&fs));
-        let lookup = f.messages().remove(0).1;
+        let (mut f, lookup) = Fake::lookup(&fs);
         let stored = large_values(&fs[..12]);
         let supplied = large_values(&fs[12..]);
         assert!(
