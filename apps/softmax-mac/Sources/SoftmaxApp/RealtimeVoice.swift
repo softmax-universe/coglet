@@ -243,11 +243,12 @@ import SoftmaxCore
             session.mark(.nativeLaunchDispatch)
         }
     }
-    /// Times a tool call's app launch, only for the router turn that answers the current voice turn.
-    func routerLaunchObserver(turn: String?) -> (@MainActor @Sendable () -> Void)? {
-        guard let turn, turn == timedTurn else { return nil }
+    /// Times a tool call's app launch, only while the router turn that answers the current voice turn
+    /// is live. The router names no turn on these calls, so the app's own live turn decides.
+    func routerLaunchObserver() -> (@MainActor @Sendable () -> Void)? {
+        guard let turn = timedTurn, shell?.faceHost.hubConversation.turn == turn else { return nil }
         return { [weak self] in
-            guard let self, timedTurn == turn else { return }
+            guard let self, timedTurn == turn, shell?.faceHost.hubConversation.turn == turn else { return }
             session.mark(.nativeLaunchDispatch)
         }
     }
