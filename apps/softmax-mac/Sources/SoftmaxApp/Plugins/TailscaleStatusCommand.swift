@@ -26,7 +26,7 @@ enum TailscaleStatusCommand {
     /// from a descendant. A private process group lets escalation reach descendants too.
     static func run(path: String, timeout: TimeInterval = 5,
                     cleanupGrace: TimeInterval = 0.15,
-                    maximumBytes: Int = maximumOutputBytes) throws -> Data {
+                    maximumBytes: Int = TailscaleStatusCommand.maximumOutputBytes) throws -> Data {
         let start = ProcessInfo.processInfo.systemUptime
         var descriptors: [Int32] = [-1, -1]
         guard pipe(&descriptors) == 0 else { throw Failure.io }
