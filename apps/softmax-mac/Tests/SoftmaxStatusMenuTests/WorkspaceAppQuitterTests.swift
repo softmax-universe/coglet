@@ -60,8 +60,7 @@ import XCTest
         let macOS = bundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
         let asked = directory.appendingPathComponent("asked")
-        let main = directory.appendingPathComponent("main.swift")
-        try Self.source.write(to: main, atomically: true, encoding: .utf8)
+        try FileManager.default.copyItem(at: try Self.binary(), to: macOS.appendingPathComponent(name))
         let info: [String: Any] = ["CFBundleIdentifier": bundleID, "CFBundleName": name,
             "CFBundleExecutable": name, "CFBundlePackageType": "APPL",
             "QuitProbeMarker": asked.path, "QuitProbeHolds": holds]
