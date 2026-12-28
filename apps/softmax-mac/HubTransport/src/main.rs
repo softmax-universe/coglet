@@ -292,8 +292,7 @@ async fn run() -> Result<()> {
                                 receipt
                             },
                             _ => json!({"id":id,"error":"unavailable"}),
-                        };
-                        reply
+                        }
                         });
                         continue;
                     }
