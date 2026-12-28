@@ -267,9 +267,9 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 
 | tool | arguments | result |
 |---|---|---|
-| `display.show` | `kind` (`image`\|`movie`\|`web`), `url` (<= 8192 B), optional `title` (<= 200 B), optional `replace_id` | `{id, kind, url}` |
+| `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
-| `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
+| `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |

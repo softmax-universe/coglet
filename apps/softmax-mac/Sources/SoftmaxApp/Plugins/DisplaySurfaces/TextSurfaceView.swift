@@ -60,6 +60,8 @@ private struct LiteralSurfaceText: NSViewRepresentable {
         view.isAutomaticDataDetectionEnabled = false
         view.isHorizontallyResizable = false
         view.isVerticallyResizable = true
+        view.minSize = NSSize(width: 0, height: 0)
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.textContainerInset = NSSize(width: 12, height: 12)
