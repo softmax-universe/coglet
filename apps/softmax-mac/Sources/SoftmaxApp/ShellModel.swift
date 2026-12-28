@@ -496,8 +496,16 @@ final class ShellModel: ObservableObject {
         talkState == .idle ? machine.state : talkState
     }
 
+    /// Install the capture fence even in isolated shells, without starting audio or hotkeys.
+    private func configurePlaybackInterruption() {
+        ptt.stopPlayback = { [weak self] in
+            self?.cancelHubConversation()
+            self?.realtimeVoice?.interrupt()
+            self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
+        }
+    }
+
     func configureTalk() {
-        configurePlaybackInterruption()
         guard !testing, !headlessRoomHost, !runtime.isTerminating else { return }
         if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
             keySource.keyCode = UserDefaults.standard.integer(forKey: "talkKeyCode")
