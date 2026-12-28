@@ -73,6 +73,10 @@ Unknown fields are asked once per form. The next owner turn answers with text
 containing JSON `{"values":{"birthday":"1990-02-03"},"keep":true}`; `keep:false`
 uses them without retention in the store. Omitted missing fields are skipped,
 not guessed or asked again; an empty `values` skips all remaining missing fields.
+Babybear preserves structured owner answers up to 8 KiB without conversation
+truncation; oversized answers are refused locally. While values are missing,
+object/fenced text or text naming `"values"`/`"keep"` is treated as an answer
+attempt: malformed input gets a local error, never a model prompt.
 Unrelated owner questions and results of other tasks pass through normally.
 Say `Cancel` (case/punctuation insensitive) to stop in any phase. Waiting for
 owner input or browser completion expires after five minutes. This intentionally deterministic input
