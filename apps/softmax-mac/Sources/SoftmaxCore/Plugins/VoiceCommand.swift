@@ -57,13 +57,11 @@ public enum VoiceCommandPrefilter {
         guard !words.isEmpty, words.count <= VoiceCommandPrefilter.maxWords else { return nil }
         // Count the polite wrapper toward the limit, before removing it.
         if words.first == "please" { words.removeFirst() }
-        for verb in verbs where words.count > verb.count && Array(words.prefix(verb.count)) == verb {
-            var target = Array(words.dropFirst(verb.count))
-            while let last = target.last, filler.contains(last) { target.removeLast() }
-            while let first = target.first, filler.contains(first) { target.removeFirst() }
-            return target.isEmpty ? nil : target
-        }
-        return nil
+        guard let verb = verbs.first(where: { words.count > $0.count && Array(words.prefix($0.count)) == $0 }) else { return nil }
+        var target = Array(words.dropFirst(verb.count))
+        while let last = target.last, filler.contains(last) { target.removeLast() }
+        while let first = target.first, filler.contains(first) { target.removeFirst() }
+        return target.isEmpty ? nil : target
     }
 }
 
