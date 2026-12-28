@@ -131,7 +131,19 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     let task = json!({"id":"application-7","task":"Open https://forms.example/applications/7/edit and fill only the applicant form, not the household form. Leave marketing unchecked; do not submit."});
     let mut scope = form(&["birthday"]);
     scope.allowed_fields.push("addresses.home.city".into());
-    assert!(f.run(|ctx| start(ctx, &manifest(), "/faces/owner", json!(1), &task, scope, &event()).unwrap()).is_null());
+    assert!(
+        f.run(|ctx| start(
+            ctx,
+            &manifest(),
+            "/faces/owner",
+            json!(1),
+            &task,
+            scope,
+            &event()
+        )
+        .unwrap())
+            .is_null()
+    );
     let lookup = f.messages().remove(0).1;
     f.hear(
         "/stores/form",
@@ -141,7 +153,10 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     let first = f.messages().remove(0).1;
     assert_eq!(first["chrome_task"]["id"], task["id"]);
     assert_eq!(first["chrome_task"]["task"], task["task"]);
-    assert_eq!(first["chrome_task"]["facts"]["form_details"]["values"], json!({"birthday":"1990-02-03"}));
+    assert_eq!(
+        first["chrome_task"]["facts"]["form_details"]["values"],
+        json!({"birthday":"1990-02-03"})
+    );
     assert!(f.hear(
         "/faces/owner",
         "cogent.ask",
@@ -149,7 +164,11 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     ));
     let lookup = f.messages().remove(0).1;
     assert_eq!(lookup["fields"], json!(["addresses.home.city"]));
-    f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+    f.hear(
+        "/stores/form",
+        "store.details_result",
+        json!({"id":lookup["id"],"values":{}}),
+    );
     assert!(f.messages()[0].1["say"].is_string());
     f.hear(
         "/faces/owner",
@@ -160,7 +179,10 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     assert_eq!(continued["number"], 3);
     assert_eq!(continued["chrome_task"]["id"], task["id"]);
     assert_eq!(continued["chrome_task"]["task"], task["task"]);
-    assert_eq!(continued["chrome_task"]["facts"]["form_details"]["values"], json!({"addresses.home.city":"Exampleville"}));
+    assert_eq!(
+        continued["chrome_task"]["facts"]["form_details"]["values"],
+        json!({"addresses.home.city":"Exampleville"})
+    );
     for answer in [first, continued] {
         let text = answer["chrome_task"]["task"].as_str().unwrap();
         assert!(!text.contains("1990-02-03"));
