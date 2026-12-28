@@ -44,8 +44,9 @@ struct Talk {
     /// Cogent last asked with `chrome.tasks`, which a form needs.
     #[serde(default)]
     form_from: Option<String>,
+    /// Form answers already shown, the latest last.
     #[serde(default)]
-    form_delivery: Value,
+    form_deliveries: Vec<String>,
 }
 
 /// The question that waits for an answer.
@@ -236,8 +237,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
-                    let delivery = &said["form_details_delivery"];
-                    if delivery.is_string() && *delivery == talk.form_delivery {
+                    let delivery = said["form_details_delivery"].as_str().map(str::to_owned);
+                    if delivery
+                        .as_ref()
+                        .is_some_and(|id| talk.form_deliveries.contains(id))
+                    {
                         continue;
                     }
                     let open = talk.open.take_if(answers);
@@ -253,7 +257,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         None => continue,
                     };
-                    talk.form_delivery = delivery.clone();
+                    talk.form_deliveries.extend(delivery);
+                    let old = talk.form_deliveries.len().saturating_sub(16);
+                    talk.form_deliveries.drain(..old);
                     // Other answers leave it: the form waits through unrelated questions.
                     match waits {
                         Some(true) => {

@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 const STATE: &str = "/data/form-details.json";
 const SETTINGS: &str = "/code/settings.json";
 const LIMIT: usize = 8192;
+/// The store gives each of its repository calls 45 seconds, and a save makes two.
+const STORE_WAIT: u64 = 100_000_000;
 const STILL_MISSING: &str = "Those details are still missing. I will not guess or ask again.";
 const FACTS_TOO_LARGE: &str =
     "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
@@ -61,32 +63,17 @@ struct Pending {
     missing: Vec<String>,
     saving: bool,
 }
-fn field(f: &str) -> bool {
-    matches!(
-        f,
-        "legal_name"
-            | "preferred_name"
-            | "birthday"
-            | "emails"
-            | "phones"
-            | "employer"
-            | "emergency_contact"
-    ) || f.strip_prefix("addresses.").is_some_and(|rest| {
-        rest.split_once('.').is_some_and(|(kind, part)| {
-            matches!(kind, "home" | "work" | "shipping" | "billing")
-                && matches!(
-                    part,
-                    "line1" | "line2" | "city" | "region" | "postal_code" | "country"
-                )
-        })
-    })
-}
+/// The fields of the store that `store: details` reads and writes.
+#[rustfmt::skip]
+const FIELDS: [&str; 14] = [
+    "name.legal", "name.preferred", "birthday", "email.personal", "email.work", "phone.mobile",
+    "phone.work", "address.home", "address.work", "address.shipping", "address.billing",
+    "employer", "job_title", "emergency_contact",
+];
 fn fields(fs: &[String]) -> bool {
-    fs.len() <= 32
-        && fs
-            .iter()
-            .enumerate()
-            .all(|(i, f)| field(f) && !fs[..i].contains(f))
+    fs.iter()
+        .enumerate()
+        .all(|(i, f)| FIELDS.contains(&f.as_str()) && !fs[..i].contains(f))
 }
 pub fn valid(f: &Form) -> bool {
     let host = f.origin.strip_prefix("https://").unwrap_or_default();
@@ -98,35 +85,120 @@ pub fn valid(f: &Form) -> bool {
         && fields(&f.allowed_fields)
         && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
+fn date(s: &str) -> bool {
+    let shaped = s.len() == 10
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if !shaped {
+        return false;
+    }
+    let number = |at: std::ops::Range<usize>| s[at].parse::<u32>().unwrap_or_default();
+    let (year, month) = (number(0..4), number(5..7));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match month {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    };
+    (1..=last).contains(&number(8..10))
+}
+/// The shapes that the store accepts, so that it does not refuse what the person typed.
 fn canonical(f: &str, v: &Value) -> bool {
     let text = |v: &Value| {
         v.as_str().is_some_and(|s| {
-            !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
+            !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control)
         })
     };
+    let phone = |v: &Value| {
+        let digits = v.as_str().and_then(|s| s.strip_prefix('+'));
+        digits.is_some_and(|d| {
+            (7..=15).contains(&d.len())
+                && !d.starts_with('0')
+                && d.bytes().all(|b| b.is_ascii_digit())
+        })
+    };
+    // Exactly these keys.
+    let object = |keys: &[&str]| {
+        v.as_object()
+            .filter(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+    };
     match f {
-        "birthday" => v.as_str().is_some_and(|s| {
-            let b = s.as_bytes();
-            b.len() == 10
-                && b[4] == b'-'
-                && b[7] == b'-'
-                && b.iter()
-                    .enumerate()
-                    .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
-                && s[5..7].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n))
-                && s[8..].parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
-        }),
-        "emails" | "phones" => v
-            .as_array()
-            .is_some_and(|a| !a.is_empty() && a.len() <= 8 && a.iter().all(text)),
-        "emergency_contact" => v.as_object().is_some_and(|o| {
-            !o.is_empty()
-                && o.keys()
-                    .all(|k| matches!(k.as_str(), "name" | "relationship" | "email" | "phone"))
-                && o.values().all(text)
+        "birthday" => v.as_str().is_some_and(date),
+        "phone.mobile" | "phone.work" => phone(v),
+        "email.personal" | "email.work" => {
+            text(v)
+                && v.as_str().is_some_and(|s| {
+                    !s.contains(char::is_whitespace)
+                        && s.split('@').count() == 2
+                        && s.split('@').all(|part| !part.is_empty())
+                })
+        }
+        "emergency_contact" => object(&["name", "relation", "phone"])
+            .is_some_and(|o| text(&o["name"]) && text(&o["relation"]) && phone(&o["phone"])),
+        f if f.starts_with("address.") => object(&[
+            "line1",
+            "line2",
+            "city",
+            "region",
+            "postal_code",
+            "country",
+        ])
+        .is_some_and(|o| {
+            o.iter()
+                .all(|(k, v)| (k == "line2" && v.is_null()) || text(v))
+                && o["country"]
+                    .as_str()
+                    .is_some_and(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
         }),
         _ => text(v),
     }
+}
+/// Store fields that can answer a browser's autocomplete name, the preferred one first.
+fn stored(field: &str, part: Option<&str>) -> &'static [&'static str] {
+    match field {
+        "name" | "given-name" | "additional-name" | "family-name" => {
+            &["name.legal", "name.preferred"]
+        }
+        "email" => &["email.personal", "email.work"],
+        "tel" | "tel-national" => &["phone.mobile", "phone.work"],
+        "street-address" | "address-line1" | "address-line2" | "address-level1"
+        | "address-level2" | "postal-code" | "country" | "country-name" => match part {
+            Some("shipping") => &["address.shipping"],
+            Some("billing") => &["address.billing"],
+            None => &[
+                "address.home",
+                "address.work",
+                "address.shipping",
+                "address.billing",
+            ],
+            _ => &[],
+        },
+        "bday" | "bday-day" | "bday-month" | "bday-year" => &["birthday"],
+        "organization" => &["employer"],
+        "organization-title" => &["job_title"],
+        _ => &[],
+    }
+}
+/// The approved fields for what the browser left empty, without those the person skipped.
+fn wanted(p: &Pending, rows: &[Value]) -> Vec<String> {
+    let mut found: Vec<String> = vec![];
+    for row in rows {
+        let names = stored(row["field"].as_str().unwrap_or_default(), row["part"].as_str());
+        let approved = || {
+            let all = names.iter().map(|f| f.to_string());
+            all.filter(|f| p.form.allowed_fields.contains(f))
+        };
+        let known = approved().find(|f| p.values.contains_key(f));
+        if let Some(f) = known.or_else(|| approved().find(|f| !p.asked.contains(f)))
+            && !found.contains(&f)
+        {
+            found.push(f);
+        }
+    }
+    found
 }
 fn save<H: Host>(ctx: &mut Context<'_, H>, s: &State) -> Result<(), HostError> {
     ctx.write_file(
@@ -169,7 +241,6 @@ fn request<H: Host>(
     ctx: &mut Context<'_, H>,
     m: &Value,
     p: &mut Pending,
-    kind: &str,
     mut b: Value,
     e: &Event,
 ) -> Result<(), HostError> {
@@ -181,10 +252,19 @@ fn request<H: Host>(
         ctx,
         m,
         "router.send",
-        json!({"target_path":p.store,"kind":kind,"correlation_id":id,"payload_json":b.to_string()}),
+        json!({"target_path":p.store,"kind":"store","correlation_id":id,"payload_json":b.to_string()}),
         e,
     )?;
-    ctx.timer(&id, ctx.logical_time.saturating_add(30_000_000))
+    ctx.timer(&id, ctx.logical_time.saturating_add(STORE_WAIT))
+}
+fn lookup<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    p: &mut Pending,
+    e: &Event,
+) -> Result<(), HostError> {
+    let body = json!({"store":"details","fields":p.form.fields,"purpose":"form"});
+    request(ctx, m, p, body, e)
 }
 #[allow(clippy::too_many_arguments)]
 pub fn start<H: Host>(
@@ -232,8 +312,7 @@ pub fn start<H: Host>(
         missing: vec![],
         saving: false,
     };
-    let b = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
-    request(ctx, m, &mut p, "store.details", b, e)?;
+    lookup(ctx, m, &mut p, e)?;
     state.pending.push(p);
     save(ctx, &state)?;
     Ok(Value::Null)
@@ -270,7 +349,7 @@ fn ready<H: Host>(
             ctx,
             m,
             p,
-            json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
+            json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Dates are YYYY-MM-DD and phones like +12025550123; an address has line1, line2 (or null), city, region, postal_code and a two-letter country; an emergency contact has name, relation and phone. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
             e,
         )?;
         return Ok(Ready::Pending);
@@ -304,7 +383,7 @@ pub fn heard<H: Host>(
     e: &Event,
 ) -> Result<bool, HostError> {
     let mut state: State = json_file(ctx, STATE)?;
-    if matches!(kind, "store.details_result" | "store.details_save_result") {
+    if kind == "store.result" {
         let Some(at) = state
             .pending
             .iter()
@@ -313,33 +392,30 @@ pub fn heard<H: Host>(
             return Ok(true);
         };
         let p = &mut state.pending[at];
-        if b["refused"] == true || b["unavailable"] == true {
+        let failed = !b["error"].is_null();
+        let values = b["values"].as_object().filter(|v| {
+            b.to_string().len() <= LIMIT
+                && v.iter()
+                    .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
+        });
+        // A save that worked answers with the new revision and commit.
+        if p.saving && (failed || !b["revision"].is_string() || !b["commit"].is_string()) {
+            say(ctx, m, p, SAVE_FAILED, e)?;
+            state.close(at);
+        } else if failed {
             say(ctx, m, p, STORE_REFUSED, e)?;
             state.close(at);
-        } else if p.saving && kind == "store.details_save_result" {
-            if b["saved"] != true {
-                say(ctx, m, p, SAVE_FAILED, e)?;
-                state.close(at);
-            } else {
-                p.saving = false;
-                if ready(ctx, m, p, e)? == Ready::Terminal {
-                    state.close(at);
-                }
+        } else if p.saving || values.is_some() {
+            if !p.saving {
+                p.values.extend(values.cloned().unwrap_or_default());
             }
-        } else if !p.saving && kind == "store.details_result" {
-            if let Some(values) = b["values"].as_object().filter(|v| {
-                b.to_string().len() <= LIMIT
-                    && v.iter()
-                        .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
-            }) {
-                p.values.extend(values.clone());
-                if ready(ctx, m, p, e)? == Ready::Terminal {
-                    state.close(at);
-                }
-            } else {
-                say(ctx, m, p, INVALID_DETAILS, e)?;
+            p.saving = false;
+            if ready(ctx, m, p, e)? == Ready::Terminal {
                 state.close(at);
             }
+        } else {
+            say(ctx, m, p, INVALID_DETAILS, e)?;
+            state.close(at);
         }
         save(ctx, &state)?;
         return Ok(true);
@@ -371,23 +447,37 @@ pub fn heard<H: Host>(
     {
         let p = &mut state.pending[at];
         p.number = b["number"].clone();
-        if let Some(missing) = done.get("missing_fields") {
-            let fs = serde_json::from_value::<Vec<String>>(missing.clone()).ok();
-            if let Some(fs) = fs.filter(|fs| {
-                fields(fs)
-                    && done["origin"] == p.form.origin
-                    && fs.iter().all(|f| p.form.allowed_fields.contains(f))
-                    && p.request.is_empty()
-            }) {
-                p.form.fields = fs;
-                let body = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
-                request(ctx, m, p, "store.details", body, e)?;
-            } else {
-                say(ctx, m, p, OUT_OF_SCOPE, e)?;
-                state.close(at);
+        let (browser, legacy) = (done.get("missing"), done.get("missing_fields"));
+        if browser.is_some() || legacy.is_some() {
+            let next = match browser {
+                Some(left) => left["fields"]
+                    .as_array()
+                    .filter(|_| left["origin"] == p.form.origin)
+                    .map(|rows| wanted(p, rows)),
+                None => serde_json::from_value::<Vec<String>>(done["missing_fields"].clone())
+                    .ok()
+                    .filter(|fs| {
+                        fields(fs)
+                            && done["origin"] == p.form.origin
+                            && fs.iter().all(|f| p.form.allowed_fields.contains(f))
+                    }),
+            };
+            match next.filter(|_| p.request.is_empty()) {
+                // Nothing approved is left to add: the browser's outcome goes to the person.
+                Some(fs) if fs.is_empty() && browser.is_some() => {}
+                Some(fs) => {
+                    p.form.fields = fs;
+                    lookup(ctx, m, p, e)?;
+                    save(ctx, &state)?;
+                    return Ok(true);
+                }
+                None => {
+                    say(ctx, m, p, OUT_OF_SCOPE, e)?;
+                    state.close(at);
+                    save(ctx, &state)?;
+                    return Ok(true);
+                }
             }
-            save(ctx, &state)?;
-            return Ok(true);
         }
         state.close(at);
         save(ctx, &state)?;
@@ -461,8 +551,8 @@ pub fn heard<H: Host>(
     p.missing.clear();
     if answer["keep"] == true && !values.is_empty() {
         p.saving = true;
-        let body = json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
-        request(ctx, m, p, "store.details_save", body, e)?;
+        let body = json!({"store":"details_save","values":values,"source":"person_said"});
+        request(ctx, m, p, body, e)?;
     } else if ready(ctx, m, p, e)? == Ready::Terminal {
         state.close(at);
     }
@@ -476,7 +566,7 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         now >= p.at.saturating_add(if p.request.is_empty() {
             300_000_000
         } else {
-            30_000_000
+            STORE_WAIT
         })
     };
     for p in state.pending.iter().filter(|p| expired(p)) {
