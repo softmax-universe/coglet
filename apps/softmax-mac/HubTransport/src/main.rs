@@ -293,7 +293,8 @@ async fn run() -> Result<()> {
                             },
                             _ => json!({"id":id,"error":"unavailable"}),
                         };
-                        emit(json!({"realtime_token":reply})).await?;
+                        reply
+                        });
                         continue;
                     }
                     break;
