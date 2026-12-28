@@ -387,8 +387,8 @@ jobs:
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
-          cargo build --locked -p softmax-hub-link
-          cargo build --locked -p coglet-mock --example hub --example app_surface_peer
+          # Resolve the helper and mock examples together to share dependency builds.
+          cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer
           cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Common app wire scenario against behavioral mock
         env:
