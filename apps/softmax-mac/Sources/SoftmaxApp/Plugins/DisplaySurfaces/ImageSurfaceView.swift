@@ -201,18 +201,10 @@ struct ImageSurfaceView: View {
                 .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(12)
             }
         }
-        .task(id: url) { await load() }
+        .task(id: url) { recovery.open(url, policy: policy) }
+        .onDisappear { recovery.close() }
     }
 
     private var effectiveZoom: CGFloat { Self.clamp(zoom * pinch) }
     static func clamp(_ value: CGFloat) -> CGFloat { min(max(value, 0.25), 8) }
-
-    private func load() async {
-        image = nil; failed = false
-        do {
-            let data = try await ImageSurfaceLoader.load(url, policy: policy)
-            guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
-            image = decoded
-        } catch { failed = true }
-    }
 }
