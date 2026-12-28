@@ -15,6 +15,9 @@ function payloadBytes(value, remaining, ancestors = new Set()) {
     if (ancestors.has(value) || (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)) {
       throw new Error("unsupported startup payload");
     }
+    // Sparse arrays still retain their length and element slots.
+    if (Array.isArray(value)) size += value.length * 8;
+    if (size > remaining) return size;
     ancestors.add(value);
     for (const key of Object.keys(value)) {
       size += key.length * 3 + payloadBytes(value[key], remaining - size, ancestors);
