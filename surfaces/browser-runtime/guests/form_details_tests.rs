@@ -782,7 +782,13 @@ fn answered(face: &mut Fake, number: u64, mut body: Value) {
 }
 fn asked_for_details(face: &mut Fake) {
     submit(face, "Fill the form", Some("/cogent"));
-    answered(face, 1, json!({"say":"Please provide","form_details_waiting":true}));
+    let number = asked(face);
+    answered(face, number, json!({"say":"Please provide","form_details_waiting":true}));
+}
+/// Questions Babybear has counted so far.
+fn asked(face: &Fake) -> u64 {
+    let talk: Value = serde_json::from_slice(&face.files["/data/talk.json"]).unwrap();
+    talk["asked"].as_u64().unwrap()
 }
 fn sent_text(actions: &[Action]) -> String {
     let args = serde_json::to_value(&actions[0].args).unwrap();
@@ -811,15 +817,14 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
     // The wait survives an unrelated answer and ends when the Cogent says so.
     asked_for_details(&mut face);
     submit(&mut face, "What's the weather?", Some("/cogent"));
-    let asked = serde_json::from_slice::<Value>(&face.files["/data/talk.json"]).unwrap()["asked"]
-        .as_u64()
-        .unwrap();
-    answered(&mut face, asked, json!({"say":"Sunny"}));
+    let number = asked(&face);
+    answered(&mut face, number, json!({"say":"Sunny"}));
     assert!(submit(&mut face, &large, Some("/cogent")).iter().all(|a| a.capability != "router.send"));
     submit(&mut face, "Cancel", Some("/cogent"));
+    let number = asked(&face);
     answered(
         &mut face,
-        asked + 3,
+        number,
         json!({"say":"Cancelled","form_details_waiting":false}),
     );
     assert_eq!(
