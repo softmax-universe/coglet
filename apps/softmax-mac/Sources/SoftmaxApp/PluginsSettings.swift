@@ -48,12 +48,12 @@ struct PluginsSettings: View {
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
             Text("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
-                .font(.callout).foregroundStyle(.secondary)
+                .modifier(SettingsRowText())
             if model.adapterHostSupervisor?.discoveryFailed == true {
                 Text("Some installations could not be verified. Check ownership, private permissions, and Developer ID signing.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .modifier(SettingsRowText())
             }
-            if external.isEmpty { Text("No verified adapters installed.").foregroundStyle(.secondary) }
+            if external.isEmpty { Text("No verified adapters installed.").modifier(SettingsRowText()) }
             ForEach(external) { descriptor in row(descriptor, subtitle: status(descriptor)) }
             Button("Refresh adapters") {
                 guard !model.testing else { return }

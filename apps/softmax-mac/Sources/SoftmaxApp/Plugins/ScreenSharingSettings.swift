@@ -29,11 +29,11 @@ struct ScreenSharingSettings: View {
     var body: some View {
         Section("Screen Sharing computers") {
             Text("Say “connect to <name>” to open macOS Screen Sharing. Use a Tailscale name, a .local name or an IP address. Passwords stay in Screen Sharing and your Keychain.")
-                .font(.callout).foregroundStyle(.secondary)
-            if computers.isEmpty { Text("No computers saved.").foregroundStyle(.secondary) }
+                .modifier(SettingsRowText())
+            if computers.isEmpty { Text("No computers saved.").modifier(SettingsRowText()) }
             ForEach($computers) { $computer in editor($computer) }
             addRow
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
+            if let failure { Text(failure).modifier(SettingsRowText(isError: true)) }
         }
         .onAppear {
             computers = store.load()
@@ -43,7 +43,7 @@ struct ScreenSharingSettings: View {
         .onDisappear { discoverer.stopBrowsing() }
         Section("Discovered") {
             let suggestions = screenSharingSuggestions(discoverer.discovered, saved: computers)
-            if suggestions.isEmpty { Text("Nothing new found on this network.").foregroundStyle(.secondary) }
+            if suggestions.isEmpty { Text("Nothing new found on this network.").modifier(SettingsRowText()) }
             ForEach(suggestions) { found in
                 SettingsRow(title: found.name, subtitle: found.host) {
                     Button("Add") { add(name: found.name, aliases: [], host: found.host) }
@@ -52,7 +52,7 @@ struct ScreenSharingSettings: View {
                 }
             }
             if let failure = discoverer.tailscaleImportFailure {
-                Text(failure).font(.callout).foregroundStyle(.red)
+                Text(failure).modifier(SettingsRowText(isError: true))
             }
             if discoverer.tailscaleAvailable {
                 Button("Import Tailscale peers") { Task { await discoverer.importTailscalePeers() } }
@@ -67,7 +67,7 @@ struct ScreenSharingSettings: View {
         let id = computer.wrappedValue.id, name = computer.wrappedValue.name
         return VStack(alignment: .leading, spacing: 6) {
             SettingsRow(title: name, subtitle: computer.wrappedValue.host) { EmptyView() }
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 field("Name", label: "Name of \(name)", text: computer.name)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer name", failure: model.appControlFailure)
@@ -92,7 +92,7 @@ struct ScreenSharingSettings: View {
     private var addRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsRow(title: "Add a computer", subtitle: "Host: name, name.local, or an IP address. Put commas between aliases.") { EmptyView() }
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 field("Name", label: "New computer name", text: $newName)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer name", failure: model.appControlFailure)

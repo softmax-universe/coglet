@@ -83,6 +83,9 @@ struct SettingsView: View {
     }
     #endif
     var body: some View {
+        // A Form's ideal document width must not become the window's width.
+        // Propose the actual viewport to both panes before measuring any rows.
+        GeometryReader { viewport in
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
                 TextField("Filter settings  /", text: $query).focused($searchFocused)
@@ -176,12 +179,13 @@ struct SettingsView: View {
                         model.keyboardShortcutsOpen = true
                     }
                     .keyboardShortcut("?", modifiers: [])
-            }.padding(16).frame(width: 180)
+            }.padding(16).frame(width: 196)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
             Divider()
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
                     .accessibilityIdentifier("settings.detail.title")
-                    .padding(SoftmaxDesignTokens.spacing[4])
+                    .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
                 Form {
                     Group {
                         switch model.selectedTab {
@@ -211,7 +215,13 @@ struct SettingsView: View {
             // Reusing the owner across differently sized pages can leave rendered
             // controls inside the viewport but outside its native hit region.
             .id(model.selectedTab)
-        }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
+            .frame(width: max(0, viewport.size.width - 197), height: viewport.size.height,
+                   alignment: .topLeading)
+        }
+        .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(SoftmaxTheme())
             .environment(\.groupedSettingsText, true)
             #if SOFTMAX_TEST_HOST
             .onAppear { capture(.viewAppear) }

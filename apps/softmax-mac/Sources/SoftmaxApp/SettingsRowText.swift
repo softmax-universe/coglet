@@ -62,29 +62,41 @@ struct SettingsRow<Control: View>: View {
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: SettingsTypography.labelSize * scale, weight: .medium))
-                    .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
-                    .modifier(SettingsTextPixelAlignment())
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
-                        .foregroundStyle(SettingsTypography.secondaryInk(scheme))
-                        .modifier(SettingsTextPixelAlignment())
-                        .fixedSize(horizontal: false, vertical: true)
-
-                }
+        // Preserve native control sizes, but never force copy and controls to
+        // share a line when their ideal widths exceed the Form's row proposal.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                label.frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                control()
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                label
+                control()
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(1)
-            Spacer(minLength: 12)
-            control()
-                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 6)
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: SettingsTypography.labelSize * scale, weight: .medium))
+                .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
+                .modifier(SettingsTextPixelAlignment())
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
+                    .foregroundStyle(SettingsTypography.secondaryInk(scheme))
+                    .modifier(SettingsTextPixelAlignment())
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
