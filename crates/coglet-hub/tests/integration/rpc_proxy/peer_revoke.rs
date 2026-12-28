@@ -163,6 +163,38 @@ async fn operator_peer_revoke_evicts_authenticated_rpc_session() -> Result<(), E
     assert_eq!(session.request(rpc("a7")).await?["type"], "reply");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 
+    // An enrolled peer is not a fresh recovery. Extra authority outside this
+    // operator's ceiling makes both empty and narrower retries fail closed.
+    kernel
+        .pre_enroll(
+            device.id(),
+            vec![Grant {
+                method: "device.register".into(),
+                target: None,
+                generation: 7,
+                expires: now + 3600,
+            }],
+        )
+        .await?;
+    for (operation, params) in [
+        ("a8", json!({"peer":id,"grants":[]})),
+        ("a9", allow(now + 3600)),
+    ] {
+        let denied = operate(&operator_sock, operation, "peer.allow", params).await?;
+        assert_eq!(denied["receipt"]["state"], "failed", "{denied}");
+        assert!(!kernel.is_peer_revoked(device.id()));
+        assert!(kernel.is_peer_enrolled(device.id()).await?);
+        let retained: (i64, String) = db.query_row(
+            "SELECT COUNT(*), MAX(CASE WHEN method='device.register' THEN generation END)
+             FROM proto_grants WHERE peer=?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        assert_eq!(retained, (2, "7".into()), "refusal changed authority");
+    }
+    assert_eq!(session.request(rpc("aa")).await?["type"], "reply");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+
     stop.send(()).unwrap();
     operator.await??;
     accept.abort();
