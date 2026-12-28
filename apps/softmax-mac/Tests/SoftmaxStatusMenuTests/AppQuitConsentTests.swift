@@ -34,7 +34,10 @@ import XCTest
             XCTAssertLessThan(hosted.fittingSize.height, 200)
             XCTAssertEqual(controls.registrationInventory().map(\.id), ["settings.plugins.system.app-quitting"])
             let args: CBORValue = .map([.init("control", .text("settings.plugins.system.app-quitting")),
-                .init("verb", .text("toggle")), .init("window", .text("settings"))])
+                .init("verb", .text("toggle")), .init("value", .boolean(true)),
+                .init("window", .text("settings"))])
+            // Exercise consent refusal with a valid request, not a schema rejection.
+            try AppCBORCodec.validate("app-invoke-args", args)
             XCTAssertThrowsError(try controls.prepare(args, sensitive: false)) {
                 XCTAssertEqual($0 as? ControlRegistryFailure, .permissionDenied)
             }
