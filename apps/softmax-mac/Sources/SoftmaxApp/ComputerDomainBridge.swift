@@ -23,7 +23,12 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private final class Ended: @unchecked Sendable {
         private let lock = NSLock()
         private var ended = false
-        func set() { lock.lock(); ended = true; lock.unlock() }
+        func end(_ fd: Int32) {
+            lock.lock(); defer { lock.unlock() }
+            guard !ended else { return }
+            ended = true
+            shutdown(fd, SHUT_RDWR)
+        }
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return ended }
     }
     /// Only reads, and the router waits just 2 s for it before it plans.
