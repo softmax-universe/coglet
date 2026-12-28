@@ -10,7 +10,8 @@ final class AgentToolSnapshot: @unchecked Sendable {
     func load() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return tools }
 }
 
-/// A single bounded request lane. Shutdown wakes blocked reads; each reconnect registers anew.
+/// Calls run one at a time in the order they came, except `context.now`, which is answered beside them.
+/// Shutdown wakes blocked reads and writes; each reconnect registers anew.
 final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
     struct Payload: @unchecked Sendable { let value: [String: Any] }
