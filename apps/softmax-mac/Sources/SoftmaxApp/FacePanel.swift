@@ -55,10 +55,7 @@ final class FaceHost: ObservableObject {
             self.driver.setState(.speaking(level: self.speech.level))
         }
         playback.onBegin = { [weak self] in self?.startSpeechClock() }
-        playback.onFinish = { [weak self] in
-            guard let self else { return }
-            self.driver.setState(.idle)
-        }
+        playback.onFinish = { [weak self] in self?.showRestingState() }
         // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
         let runtimeResult = playback.onResult
         playback.onResult = { [weak shell] cancelled in
@@ -80,6 +77,7 @@ final class FaceHost: ObservableObject {
             shell?.browserTurnTools.turnChanged()
             if self?.hubConversation.turn == nil { shell?.replies.presenter.finish() }
         }
+        hubConversation.onAwaitingReplyChanged = { [weak self] in self?.updateFromShell() }
         hubConversation.speaks = { [weak shell] in shell?.replies.modes.speaks ?? true }
         hubConversation.onText = { [weak shell] turn, text, chunk in
             shell?.replies.presenter.set(text, chunk: chunk, turn: turn)
@@ -131,7 +129,9 @@ final class FaceHost: ObservableObject {
         if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
         if realtimeToken != nil { stopRealtime() }
     }
-    func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
+    func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset(); showRestingState() }
+    /// Neither listening nor speaking: thinking while the person waits for the router, else idle.
+    private func showRestingState() { driver.setState(hubConversation.awaitingReply ? .thinking : .idle) }
     func beginSpeech() -> UUID {
         driver.reset()
         let token = playback.begin()
@@ -174,7 +174,7 @@ final class FaceHost: ObservableObject {
         switch shell.state {
         case .listening: driver.setState(.listening(level: Double(shell.level)))
         case .thinking: driver.setState(.thinking)
-        default: driver.setState(.idle)
+        default: showRestingState()
         }
     }
     func setVisible(_ visible: Bool) {
