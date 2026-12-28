@@ -235,6 +235,22 @@ import SoftmaxCore
         }
     }
     func routerTurnSent(_ turn: String) { timedTurn = turn; session.mark(.sent) }
+    /// Times a local voice command's app launch, only while its PTT operation is still current.
+    func localLaunchObserver() -> (@MainActor @Sendable () -> Void)? {
+        guard let operation = shell?.ptt.operationID else { return nil }
+        return { [weak self] in
+            guard let self, shell?.ptt.operationID == operation else { return }
+            session.mark(.nativeLaunchDispatch)
+        }
+    }
+    /// Times a tool call's app launch, only for the router turn that answers the current voice turn.
+    func routerLaunchObserver(turn: String?) -> (@MainActor @Sendable () -> Void)? {
+        guard let turn, turn == timedTurn else { return nil }
+        return { [weak self] in
+            guard let self, timedTurn == turn else { return }
+            session.mark(.nativeLaunchDispatch)
+        }
+    }
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
         localTask?.cancel(); shell?.recognizer.cancel()
