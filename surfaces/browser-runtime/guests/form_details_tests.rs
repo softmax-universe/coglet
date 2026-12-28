@@ -305,25 +305,14 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
                 f.messages();
             }
             if phase == "save" {
-                f.hear(
-                    "/faces/owner",
-                    kind,
-                    json!({"number":2,"ask":{"text":
-                    owner_values(true)}}),
-                );
+                let answer = json!({"number":2,"ask":{"text":owner_values(true)}});
+                f.hear("/faces/owner", kind, answer);
                 save_id = f.messages().remove(0).1["id"].clone();
             }
             // A different face cannot cancel the owner's form.
-            assert!(!f.hear(
-                "/faces/other",
-                kind,
-                json!({"number":8,"ask":{"text":"cancel"}})
-            ));
-            assert!(f.hear(
-                "/faces/owner",
-                kind,
-                json!({"number":9,"ask":{"text":" Cancel. "}})
-            ));
+            let cancel = json!({"number":9,"ask":{"text":" Cancel. "}});
+            assert!(!f.hear("/faces/other", kind, cancel.clone()));
+            assert!(f.hear("/faces/owner", kind, cancel));
             let messages = f.messages();
             assert_eq!(messages.len(), 1, "{phase}");
             assert_eq!(messages[0].1["number"], 9);
