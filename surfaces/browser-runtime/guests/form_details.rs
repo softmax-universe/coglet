@@ -33,14 +33,14 @@ struct Settings {
 struct State {
     pending: Vec<Pending>,
     #[serde(default)]
-    /// Faces whose last form closed, newest last, and when it was last active.
-    expired_faces: Vec<(String, u64)>,
+    /// Faces whose last form closed, newest last.
+    expired_faces: Vec<String>,
 }
 impl State {
     fn close(&mut self, at: usize) -> Pending {
         let p = self.pending.remove(at);
-        self.expired_faces.retain(|(face, _)| *face != p.to);
-        self.expired_faces.push((p.to.clone(), p.at));
+        self.expired_faces.retain(|face| *face != p.to);
+        self.expired_faces.push(p.to.clone());
         let old = self.expired_faces.len().saturating_sub(16);
         self.expired_faces.drain(..old);
         p
@@ -214,7 +214,7 @@ pub fn start<H: Host>(
     if state.pending.len() >= 16 {
         return Ok(json!({"say":"Too many forms are waiting. Please finish one first."}));
     }
-    state.expired_faces.retain(|(face, _)| face != to);
+    state.expired_faces.retain(|face| face != to);
     let mut p = Pending {
         id: task["id"].as_str().unwrap_or_default().into(),
         // Keep the destination, form selection and owner constraints across continuations.
@@ -388,24 +388,18 @@ pub fn heard<H: Host>(
         save(ctx, &state)?;
         return Ok(false);
     }
-    // An answer to a closed form must not reach the model either. For an hour that is all
-    // that an open form would hold back; later, so that code can be pasted, only `values`.
-    let closed = state.expired_faces.iter().find(|(face, _)| face == from);
-    let closed = closed.map(|(_, at)| *at);
+    // Apply the same fail-closed recognition after every terminal outcome.
+    let closed = state.expired_faces.iter().any(|face| face == from);
     let late_answer = !state.pending.iter().any(|p| p.to == from)
-        && b["ask"]["seen"] != true
         && closed
-            .zip(b["ask"]["text"].as_str())
-            .is_some_and(|(at, s)| {
-                let s = s.trim();
-                ctx.logical_time < at.saturating_add(3_600_000_000) && crate::talk::detail_answer(s)
-                    || s.contains("\"values\"")
-                        && (s.contains("\"keep\"") || s.starts_with('{') || s.starts_with("```"))
-            });
+        && b["ask"]["seen"] != true
+        && b["ask"]["text"]
+            .as_str()
+            .is_some_and(crate::talk::detail_answer);
     // A continuation for a form this face had must not reach the model, which
     // would claim that nothing was sent.
     let late_fields = done.get("missing_fields").is_some()
-        && (closed.is_some() || state.pending.iter().any(|p| p.to == from));
+        && (closed || state.pending.iter().any(|p| p.to == from));
     if late_fields || late_answer {
         act(
             ctx,

@@ -796,20 +796,6 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         );
         f.no_model();
         Fake::says(&f.messages()[0].1, "expired");
-        // Much later, pasted code is an ordinary question again.
-        let code = json!({"number":12,"ask":{"text":"{1}"}});
-        assert!(!f.run(|ctx| {
-            ctx.logical_time = 4_000_000_000;
-            heard(
-                ctx,
-                &manifest(),
-                "/faces/owner",
-                "cogent.ask",
-                &code,
-                &event(),
-            )
-            .unwrap()
-        }));
         f.wake_owner(json!({"number":11,"ask":{"text":"What's the weather?"}}));
         assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
     }
