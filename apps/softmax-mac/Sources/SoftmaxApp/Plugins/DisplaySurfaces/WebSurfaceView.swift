@@ -18,11 +18,13 @@ import WebKit
     func load(_ url: URL) {
         requestedURL = url
         failure = nil
+        rejectedHTTPResponse = false
+        activeNavigation = nil
         guard let webView else { return }
         if url.isFileURL {
-            webView.loadFileURL(url, allowingReadAccessTo: WebSurfaceView.readAccessScope(for: url))
+            activeNavigation = webView.loadFileURL(url, allowingReadAccessTo: WebSurfaceView.readAccessScope(for: url))
         } else {
-            webView.load(URLRequest(url: url))
+            activeNavigation = webView.load(URLRequest(url: url))
         }
     }
 
