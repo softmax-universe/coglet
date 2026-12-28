@@ -91,6 +91,7 @@ import XCTest
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts and AppleScript are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
+        rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
