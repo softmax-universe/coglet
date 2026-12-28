@@ -279,6 +279,8 @@ final class ShellModel: ObservableObject {
     @Published var localReply: String?
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
+    var localBrowserScroll: LocalBrowserScroll?
+    var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
     let displaySurfaces: DisplaySurfaceManager = {
@@ -479,7 +481,7 @@ final class ShellModel: ObservableObject {
         localTurnRecorded = false
         defer { sendingText = false }
         do {
-            try await deliverConversation(text, source: .text, generation: runtime.generation)
+            try await deliverConversation(text, source: .text, generation: runtime.generation, localScrollRequest: draft)
         } catch {
             textSendError = hubConnection?.conversationDestination == .remote
                 ? "Message not sent — check router connection and conversation support."
@@ -663,6 +665,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+            if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         // Switching a browser on or off changes the status without a connection change.
         browserEnabledSubscription = service.$enabled.dropFirst().sink { [weak self] _ in

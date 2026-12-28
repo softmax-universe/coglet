@@ -45,6 +45,17 @@ extension ShellModel {
     }
 
     func receiveHubTurnEvent(_ event: HubConversationEvent) {
+        // No router owns this ID. Even forged/late terminal events must not retire it.
+        if let local = localBrowserScroll {
+            let id: String?
+            switch event {
+            case .presenceUpdate: id = nil
+            case .speech(let turn, _, _, _), .caption(let turn, _, _),
+                 .audio(let turn, _, _, _, _, _), .mood(let turn, _, _, _),
+                 .turnDone(let turn), .failed(let turn): id = turn
+            }
+            if id == local.turn { return }
+        }
         faceHost.hubConversation.receive(event)
         let completedTurn: String?
         switch event {
@@ -76,6 +87,7 @@ extension ShellModel {
     }
 
     func cancelHubConversation() {
+        retireLocalScroll()
         browserTurnTools.turnCancelled()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
@@ -118,9 +130,16 @@ extension ShellModel {
 
     /// Pairing is an explicit destination choice. Offline/old paired routers fail
     /// visibly; they must never cause a turn to run locally or be replayed later.
-    func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
+    func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64,
+                             localScrollRequest: String? = nil) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
+        switch routeLocalScroll(localScrollRequest ?? text, source: source) {
+        case .handled: return
+        case .notApplicable: break
+        }
+        // Supersede a local operation even when the replacement is another local intent.
+        if localBrowserScroll != nil { cancelHubConversation() }
         // Local voice commands ("run Minecraft") are handled on this Mac and never reach the hub.
         // No match, or no enabled plugin: fall through unchanged.
         let launchObserver = source == .voice ? realtimeVoice?.localLaunchObserver() : nil
@@ -154,6 +173,7 @@ extension ShellModel {
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
         case .stop:
+            if localBrowserScroll != nil { cancelHubConversation(); return }
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:
             guard let request = browserTurnTools.stoppedRequest else { return }

@@ -122,6 +122,82 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalScrollTypedAndVoiceConsumeErrorsWithoutModelOrDuplicateUser() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, seq in seq == 42 }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        model.pttFocusSeq = 42
+        // The adapter is deliberately disconnected. Admission is still terminal.
+        guard case .handled = model.routeLocalScroll("scroll down", source: .text) else { return XCTFail("not admitted") }
+        let typed = try XCTUnwrap(model.localBrowserScroll)
+        XCTAssertEqual(model.faceHost.hubConversation.turn, typed.turn)
+        // A rejected proactive update must retire helper ownership, not only hide playback.
+        model.receiveHubTurnEvent(.caption(turn: "proactive", text: "Hello", chunk: 0))
+        XCTAssertTrue(link.cancelledTurns.contains("proactive"))
+        model.receiveHubTurnEvent(.turnDone(turn: typed.turn))
+        XCTAssertEqual(model.faceHost.hubConversation.turn, typed.turn)
+        await typed.task?.value
+        XCTAssertEqual(link.turns, 0)
+        XCTAssertEqual(model.conversationTurns, ["scroll down"])
+        guard case .handled = model.routeLocalScroll("scroll up", source: .voice) else { return XCTFail("not admitted") }
+        let voice = try XCTUnwrap(model.localBrowserScroll)
+        await voice.task?.value
+        XCTAssertEqual(link.turns, 0)
+        XCTAssertEqual(model.conversationTurns, ["scroll down", "scroll up"])
+        let submitted = await model.submitText("scroll down")
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(model.conversationTurns.filter { $0 == "scroll down" }.count, 2)
+        XCTAssertEqual(link.turns, 0)
+        try await model.deliverConversation("scroll up", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(link.turns, 0)
+        // Fresh later router turns still work, and stale terminal/audio/caption events don't own them.
+        try await model.deliverConversation("explain scrolling", source: .text, generation: model.runtime.generation)
+        let router = model.faceHost.hubConversation.turn
+        for event in [HubConversationEvent.caption(turn: typed.turn, text: "stale", chunk: 0),
+                      .audio(turn: voice.turn, chunk: 0, seq: 0, frames: [], finalAudio: true, final: true),
+                      .failed(turn: typed.turn), .turnDone(turn: voice.turn)] {
+            model.receiveHubTurnEvent(event)
+        }
+        XCTAssertEqual(model.faceHost.hubConversation.turn, router)
+        XCTAssertEqual(link.turns, 1)
+    }
+
+    @MainActor
+    func testLocalScrollReplacementRetiresBeforeOldCallback() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.pttFocusSeq = 1
+        guard case .handled = model.routeLocalScroll("scroll up", source: .voice) else { return XCTFail("not admitted") }
+        let old = try XCTUnwrap(model.localBrowserScroll)
+        guard case .handled = model.routeLocalScroll("scroll down", source: .voice) else { return XCTFail("not admitted") }
+        let next = try XCTUnwrap(model.localBrowserScroll)
+        XCTAssertFalse(old === next)
+        XCTAssertEqual(model.faceHost.hubConversation.turn, next.turn)
+        model.cancelHubConversation()
+        await old.task?.value
+        XCTAssertNil(model.localBrowserScroll)
+        await next.task?.value
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        model.localScrollContext = { _, _ in false }
+        try await model.deliverConversation("scroll up", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(link.turns, 1, "unknown, nonbrowser or stale context falls through before begin")
+    }
+
+    @MainActor
     func testBundledHubBootstrapAcceptsFirstLaunchAndEnrolledRestart() throws {
         let device = String(repeating: "b", count: 64)
         let hub = String(repeating: "a", count: 64)

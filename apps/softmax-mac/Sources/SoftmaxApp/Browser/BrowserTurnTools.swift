@@ -174,7 +174,9 @@ public final class BrowserTurnTools {
         }
     }
 
-    public func perform(_ operation: String, _ arguments: [String: Any], turn: String?) async -> [String: Any] {
+    public func perform(_ operation: String, _ arguments: [String: Any], turn: String?,
+                        taskBegan: @MainActor () -> Void = {},
+                        eligible: @MainActor () -> Bool = { true }) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
         // The router may not have heard yet that the person turned this off.
         guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
@@ -190,7 +192,7 @@ public final class BrowserTurnTools {
             return Self.failure("site_not_allowed")
         }
         await closing?.value
-        guard turn == currentTurn() else { return Self.failure("cancelled") }
+        guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
         let task: ActiveTask
         if let active { task = active } else { task = ActiveTask(turn: turn); active = task; stoppedRequest = nil }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
@@ -222,6 +224,10 @@ public final class BrowserTurnTools {
                 generation = try await adapter.beginStoppableTask(cogletID: Self.owner, label: "Softmax", taskID: task.id,
                                                                    canRestart: request?.turn == task.turn)
                 task.generation = generation
+                taskBegan()
+            }
+            guard eligible(), turn == currentTurn(), task.fence.isOpen, !Task.isCancelled else {
+                return Self.failure("cancelled")
             }
             let fence = task.fence
             let result: BrowserJSON
@@ -268,6 +274,29 @@ public final class BrowserTurnTools {
             task.fence.close()
             return Self.failure(code)
         }
+    }
+
+    /// One app-owned page scroll. Admission belongs to ShellModel; every answer here is
+    /// terminal, including uncertainty after dispatch. Never retry or route it to a model.
+    public func scroll(dy: Int, turn: String, eligible: @MainActor () -> Bool,
+                       milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
+        guard [-600, 600].contains(dy), eligible(), turn == currentTurn() else { return "cancelled" }
+        let page = await perform("browser.use_open_tab", [:], turn: turn,
+                                 taskBegan: { milestone("task_begin_ack", "returned") }, eligible: eligible)
+        if let error = page["error"] as? String { return error }
+        milestone("join_ack", "returned")
+        guard eligible(), turn == currentTurn(),
+              let tab = page["tab_id"] as? Int, tab >= 0,
+              let nav = page["nav_seq"] as? Int, nav >= 0 else { return "uncertain" }
+        milestone("batch_invoked", "pending")
+        let result = await perform("browser.batch", ["tab_id": tab, "nav_seq": nav,
+            "steps": [["kind": "scroll", "dy_px": dy]]], turn: turn, eligible: eligible)
+        milestone("batch_returned", result["error"] == nil ? "returned" : "failed")
+        if let error = result["error"] as? String { return error }
+        // A response is not evidence that any pixels moved (boundaries can be a no-op).
+        guard result["tab_id"] as? Int == tab, let returnedNav = result["nav_seq"] as? Int,
+              returnedNav == nav else { return "uncertain" }
+        return "returned"
     }
 
     /// The adapter still checks every argument. The step's kind never comes from the router.
