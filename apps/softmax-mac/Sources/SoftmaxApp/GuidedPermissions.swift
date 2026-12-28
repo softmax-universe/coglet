@@ -170,8 +170,7 @@ import SwiftUI
 
     private func showPanel() {
         guard panel == nil else { return }
-        let hosting = NSHostingView(rootView: GuidedPermissionBanner(flow: self))
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 235),
+        let panel = NSPanel(contentRect: .zero,
                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Softmax permissions"
         panel.level = .floating
