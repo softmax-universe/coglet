@@ -2,11 +2,9 @@
 .repopt/pop-quiz.jsonl merge=union
 docs/ideas/README.md merge=union
 
-# Generated single-line schema/fixture bundles are not useful as textual diffs.
-# Review their sources in spec/ and codegen/; codegen/run --check and the
-# companion fixture freshness tests verify the committed output. Keep the
-# artifacts tracked and available as text in file views and to all validators.
-crates/coglet-types/src/generated/schema.rs -diff linguist-generated=true
-sdk/surface-go/types/generated_schema.go -diff linguist-generated=true
-sdk/surface-python/coglet_surface/generated.py -diff linguist-generated=true
-spec/fixtures/browser/cases.json -diff linguist-generated=true
+# Collapse generated single-line bundles in GitHub reviews. Their sources in
+# spec/ and codegen/ remain reviewable; freshness checks verify these artifacts.
+crates/coglet-types/src/generated/schema.rs linguist-generated=true
+sdk/surface-go/types/generated_schema.go linguist-generated=true
+sdk/surface-python/coglet_surface/generated.py linguist-generated=true
+spec/fixtures/browser/cases.json linguist-generated=true
