@@ -146,25 +146,24 @@ final class GuidedPermissionsTests: XCTestCase {
         let group = InformalAccessibilityNode(attributes: [
             NSAccessibility.Attribute.children.rawValue: [heading]
         ])
-        let host = NSView()
-        host.addSubview(group)
-        let elements = accessibilityElements(host)
-        XCTAssertTrue(elements.contains { $0 === heading })
+        XCTAssertFalse(group is NSAccessibilityProtocol)
+        XCTAssertTrue(accessibilityElements(group).contains { $0 === heading })
         XCTAssertEqual(accessibilityAttribute(.identifier, of: heading) as? String, "permissions.heading")
-        XCTAssertEqual(elements.filter { $0 === group }.count, 1)
+
+        let host = NSView()
+        let child = NSView()
+        host.addSubview(child)
+        let elements = accessibilityElements(host)
+        XCTAssertEqual(elements.filter { $0 === child }.count, 1)
     }
 
     // Deliberately does not conform to NSAccessibilityProtocol: this is the
     // informal Objective-C interface used by the SwiftUI AX bridge.
-    private final class InformalAccessibilityNode: NSView {
+    private final class InformalAccessibilityNode: NSObject {
         let attributes: [String: Any]
-        init(attributes: [String: Any]) {
-            self.attributes = attributes
-            super.init(frame: .zero)
-        }
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
-            attributes[attribute.rawValue] ?? super.accessibilityAttributeValue(attribute)
+        init(attributes: [String: Any]) { self.attributes = attributes }
+        @objc func accessibilityAttributeValue(_ attribute: String) -> Any? {
+            attributes[attribute]
         }
     }
 
