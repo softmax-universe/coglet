@@ -148,6 +148,7 @@ final class FaceHost: ObservableObject {
         catch { shell?.realtimeVoice?.session.playbackFailed() }
     }
     func stopRealtime() { realtimeAudio.cancel() }
+    func retireRealtime() { if realtimeAudio.active { stopRealtime() } }
     /// Option key-down: show `.listening` on the first rendered frame, before
     /// audio start completes. A failed start fires onTalkChange ->
     /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.

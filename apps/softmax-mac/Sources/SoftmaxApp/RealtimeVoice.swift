@@ -113,7 +113,7 @@ import SoftmaxCore
             else { shell?.deliverRealtimeEvent(event) }
         }
         session.onFence = { [weak shell] incarnation in
-            shell?.faceHost.stopRealtime()
+            shell?.faceHost.retireRealtime()
             shell?.fenceRealtimeGeneration(incarnation)
         }
         // Token expiry and the warm socket's idle limit; FaceHost follows playback.
