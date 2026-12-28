@@ -34,7 +34,7 @@ test("graph members share compiled code, not instances or admission", async () =
     // A new graph cannot reuse stale code merely because a graph was open.
     assert.throws(() => core.command({ ...open, wasm: "00000000" }), /can't start/);
     // Code identity gives no member another member's capability.
-    assert.equal(calls[0].from, "/planner");
+    assert.equal(calls[0].from, "/operator");
   } finally {
     WebAssembly.Module = Original;
   }
