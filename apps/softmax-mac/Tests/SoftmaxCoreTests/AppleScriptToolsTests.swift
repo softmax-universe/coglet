@@ -12,8 +12,9 @@ import XCTest
 final class AppleScriptToolsTests: XCTestCase {
     func testArgumentLimitsAndNoScriptInterpolation() throws {
         XCTAssertEqual(try AppleScriptTools.arguments(.searchNotes, ["query": String(repeating: "x", count: 256)]).first?.count, 256)
-        for args: [String: Any] in [["query": String(repeating: "x", count: 257)], ["query": String(repeating: "é", count: 129)],
-                                    ["query": ""], ["query": "a\0b"], ["query": 1], ["query": "x", "script": "x"]] {
+        let invalid: [[String: Any]] = [["query": String(repeating: "x", count: 257)], ["query": String(repeating: "é", count: 129)],
+                                        ["query": ""], ["query": "a\0b"], ["query": 1], ["query": "x", "script": "x"]]
+        for args in invalid {
             XCTAssertThrowsError(try AppleScriptTools.arguments(.searchNotes, args))
         }
         XCTAssertThrowsError(try AppleScriptTools.arguments(.createNote, ["title": "x", "body": String(repeating: "x", count: 8193)]))
