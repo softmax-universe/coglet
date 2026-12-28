@@ -120,7 +120,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     && waiting.details_from.as_ref().is_some_and(|(from, until)| {
                         Some(from) == cogent.as_ref() && ctx.logical_time < *until
                     })
-                    && !turn.seen && crate::talk::detail_answer(&turn.text);
+                    && !turn.seen
+                    && crate::talk::detail_answer(&turn.text);
                 if details && turn.text.len() > crate::talk::MAX_DETAILS {
                     let mut talk: Talk = read(ctx)?;
                     talk.asked += 1;

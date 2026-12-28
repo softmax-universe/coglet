@@ -338,7 +338,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                     }
                 }
-                if consumed { keep(ctx, &talk)?; }
+                if consumed {
+                    keep(ctx, &talk)?;
+                }
                 for (to, number, body) in answers {
                     reply(ctx, &manifest, &to, number, body, event)?;
                 }

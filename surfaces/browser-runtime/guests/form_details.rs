@@ -428,9 +428,15 @@ pub fn heard<H: Host>(
                 && (s.contains("\"keep\"") || s.starts_with('{') || s.starts_with("```"))
         });
     if done.get("missing_fields").is_some() || late_answer {
-        act(ctx, m, "router.send", json!({"target_path":from,"kind":"cogent.answer",
+        act(
+            ctx,
+            m,
+            "router.send",
+            json!({"target_path":from,"kind":"cogent.answer",
             "correlation_id":"", "payload_json":json!({"number":b["number"],
-                "say":"That form expired or is no longer pending. Please start it again if needed."}).to_string()}), e)?;
+                "say":"That form expired or is no longer pending. Please start it again if needed."}).to_string()}),
+            e,
+        )?;
         return Ok(true);
     }
     let Some(at) = state

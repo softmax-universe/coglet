@@ -783,7 +783,11 @@ fn answered(face: &mut Fake, number: u64, mut body: Value) {
 fn asked_for_details(face: &mut Fake) {
     submit(face, "Fill the form", Some("/cogent"));
     let number = asked(face);
-    answered(face, number, json!({"say":"Please provide","form_details_waiting":true}));
+    answered(
+        face,
+        number,
+        json!({"say":"Please provide","form_details_waiting":true}),
+    );
 }
 /// Questions Babybear has counted so far.
 fn asked(face: &Fake) -> u64 {
@@ -804,11 +808,7 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
         "/code/manifest.json".into(),
         manifest().to_string().into_bytes(),
     );
-    for text in [
-        "{\"a\":1}",
-        "What does \"keep\" mean here?",
-        large.as_str(),
-    ] {
+    for text in ["{\"a\":1}", "What does \"keep\" mean here?", large.as_str()] {
         let plain = submit(&mut face, text, None);
         assert!(plain.iter().any(|a| a.capability == "chat.complete"));
         let relayed = submit(&mut face, text, Some("/cogent"));
@@ -819,7 +819,11 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
     submit(&mut face, "What's the weather?", Some("/cogent"));
     let number = asked(&face);
     answered(&mut face, number, json!({"say":"Sunny"}));
-    assert!(submit(&mut face, &large, Some("/cogent")).iter().all(|a| a.capability != "router.send"));
+    assert!(
+        submit(&mut face, &large, Some("/cogent"))
+            .iter()
+            .all(|a| a.capability != "router.send")
+    );
     submit(&mut face, "Cancel", Some("/cogent"));
     let number = asked(&face);
     answered(
