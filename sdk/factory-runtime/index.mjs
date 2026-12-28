@@ -134,10 +134,13 @@ export async function runSkill(artifact, options = {}) {
         if (finished || controller.signal.aborted) return;
         const reply = JSON.stringify({kind:'reply', id:message.id, value:value ?? null, state:snapshot()});
         if (reply.length > maxBytes) throw new Error('Receipt limit exceeded');
-        worker.postMessage(JSON.parse(reply));
+        if (!guestDone) worker.postMessage(JSON.parse(reply));
       } catch (error) {
         // Capability violations are fatal even when the guest catches errors.
         finish(error);
+      } finally {
+        pending--;
+        complete();
       }
     });
   });
