@@ -114,10 +114,58 @@ final class GuidedPermissionsTests: XCTestCase {
     }
 
     @MainActor
-    private func accessibilityElements(_ object: Any) -> [NSAccessibilityProtocol] {
-        guard let element = object as? NSAccessibilityProtocol else { return [] }
-        let children = element.accessibilityChildren() ?? []
-        return [element] + children.flatMap { accessibilityElements($0) }
+    private func accessibilityAttribute(_ attribute: NSAccessibility.Attribute, of object: NSObject) -> Any? {
+        // SwiftUI's internal AX nodes can implement the informal AppKit API
+        // without declaring NSAccessibilityProtocol conformance. Do not prune
+        // those nodes (or the ignored hosting views leading to them).
+        let selector = NSSelectorFromString("accessibilityAttributeValue:")
+        guard object.responds(to: selector) else { return nil }
+        return object.perform(selector, with: attribute.rawValue)?.takeUnretainedValue()
+    }
+
+    @MainActor
+    private func accessibilityElements(_ object: Any) -> [NSObject] {
+        var visited: Set<ObjectIdentifier> = []
+        func visit(_ object: Any) -> [NSObject] {
+            guard let node = object as? NSObject,
+                  visited.insert(ObjectIdentifier(node)).inserted else { return [] }
+            let children = accessibilityAttribute(.children, of: node) as? [Any] ?? []
+            // NSHostingView may itself be ignored by AX. Its native descendants
+            // still lead to SwiftUI's exposed elements.
+            let subviews = (node as? NSView)?.subviews ?? []
+            return [node] + (children + subviews).flatMap { visit($0) }
+        }
+        return visit(object)
+    }
+
+    @MainActor
+    func testAccessibilityTraversalIncludesInformalNodesAndIgnoredViewDescendants() {
+        let heading = InformalAccessibilityNode(attributes: [
+            NSAccessibility.Attribute.identifier.rawValue: "permissions.heading"
+        ])
+        let group = InformalAccessibilityNode(attributes: [
+            NSAccessibility.Attribute.children.rawValue: [heading]
+        ])
+        let host = NSView()
+        host.addSubview(group)
+        let elements = accessibilityElements(host)
+        XCTAssertTrue(elements.contains { $0 === heading })
+        XCTAssertEqual(accessibilityAttribute(.identifier, of: heading) as? String, "permissions.heading")
+        XCTAssertEqual(elements.filter { $0 === group }.count, 1)
+    }
+
+    // Deliberately does not conform to NSAccessibilityProtocol: this is the
+    // informal Objective-C interface used by the SwiftUI AX bridge.
+    private final class InformalAccessibilityNode: NSView {
+        let attributes: [String: Any]
+        init(attributes: [String: Any]) {
+            self.attributes = attributes
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+            attributes[attribute.rawValue] ?? super.accessibilityAttributeValue(attribute)
+        }
     }
 
     @MainActor
