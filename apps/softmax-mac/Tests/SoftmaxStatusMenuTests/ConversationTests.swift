@@ -146,7 +146,7 @@ final class ConversationTests: XCTestCase {
         await typed.task?.value
         XCTAssertEqual(link.turns, 0)
         XCTAssertEqual(model.conversationTurns, ["scroll down"])
-        try await model.deliverConversation("scroll up", source: .voice, generation: model.runtime.generation)
+        guard case .handled = model.routeLocalScroll("scroll up", source: .voice) else { return XCTFail("not admitted") }
         let voice = try XCTUnwrap(model.localBrowserScroll)
         await voice.task?.value
         XCTAssertEqual(link.turns, 0)
