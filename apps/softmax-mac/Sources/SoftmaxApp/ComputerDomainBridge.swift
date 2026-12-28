@@ -127,9 +127,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard epoch == ticket else { return false }
         descriptor = fd; return true
     }
-    private func onSocket<T: Sendable>(ticket: UInt64, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+    private func run<T: Sendable>(on queue: DispatchQueue, ticket: UInt64,
+                                  _ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            socketQueue.async {
+            queue.async {
                 guard self.current(ticket) else {
                     continuation.resume(throwing: CancellationError())
                     return
