@@ -866,6 +866,38 @@ fn every_call_in_the_skills_fits_the_chrome_tools() {
 #[test]
 fn selection_recipe_reconciles_existing_rows_unless_explicitly_additive() {
     let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
+    assert_selection_recipe_examples(&mut library);
+}
+
+#[test]
+fn gmail_selection_delegates_to_exact_and_additive_reconciliation() {
+    let mut library = skills::Skills::offered(browser_operations().iter().map(String::as_str));
+    let reply = library.answer(skills::TOOL, &json!({"path":"browser/site-gmail"}));
+    let select = reply["skill"]
+        .as_str()
+        .unwrap()
+        .split_once("**Select.**")
+        .unwrap()
+        .1
+        .split_once("**Mark as read.**")
+        .unwrap()
+        .0;
+    assert!(select.contains("Read and follow `browser/select-items` with `read_skill`"));
+    assert!(select.contains("For a complete-selection request, clear selected nonmatching messages"));
+    assert!(select.contains("Only for an explicitly additive request, preserve existing selections"));
+    assert!(select.contains("Leave already-selected matching messages alone"));
+    assert!(select.contains("Verify the resulting selection before reporting completion"));
+    let gmail = records()
+        .into_iter()
+        .find(|record| record["path"] == "browser/site-gmail")
+        .unwrap();
+    assert!(gmail["deps"].as_array().unwrap().contains(&json!("browser/select-items")));
+    // Follow the delegation from the served Gmail guidance and exercise both
+    // examples with a selected Paid message and two unchecked Unpaid messages.
+    assert_selection_recipe_examples(&mut library);
+}
+
+fn assert_selection_recipe_examples(library: &mut skills::Skills) {
     let reply = library.answer(skills::TOOL, &json!({"path":"browser/select-items"}));
     let text = reply["skill"].as_str().unwrap();
     assert!(text.contains("first `check` selected nonmatching rows to uncheck them"));
