@@ -158,6 +158,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.close",
         "display.list",
         "apps.launch",
+        "apps.quit",
         "screen_share.connect",
         "music.now_playing",
         "music.control",
