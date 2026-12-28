@@ -978,7 +978,9 @@ fn continuations_preserve_person_values_over_conflicting_store_values() {
                 assert!(f.owner(json!({"number":3 + round,"chrome_task_result":done})));
                 let lookup = f.messages().remove(0);
                 assert_eq!(lookup.0, "store.details");
-                f.store(json!({"id":lookup.1["id"],"values":{"birthday":"1985-04-06"},"missing":[]}));
+                f.store(
+                    json!({"id":lookup.1["id"],"values":{"birthday":"1985-04-06"},"missing":[]}),
+                );
                 has_values(&f.task(), json!({"birthday":"1990-02-03"}));
                 f.no_model();
             }
