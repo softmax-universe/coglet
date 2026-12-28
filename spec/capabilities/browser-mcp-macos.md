@@ -149,9 +149,16 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      part of it may be ticked, name a step such as delete, or hold a secret, and the
      form is checked again after the page's own handlers. It does no more than opening
      the address it leads to.
-     A `role="dialog"` is redacted and refused if it asks for or shows a password,
-     key, code or payment, if its text looks like one, or if the page names another
-     language than English or names none and shows no sign of English. In a dialog
+     A `role="dialog"` is redacted and refused if it asks for or shows a secret, such as a
+     password or passphrase, key, token, recovery phrase, code, PIN or TAN, or card, account
+     or payment details, or if its text looks like one. This is judged on English pages and
+     on pages whose `<html lang>` names German, French, Spanish, Portuguese, Italian or Dutch;
+     in those six languages, social security, tax, ID, passport and driving licence numbers,
+     authenticator apps and codes to scan count too. On a page that names another language, or
+     none and shows no sign of English, every dialog is redacted and refused. In a dialog on a
+     page that names one of those six languages, only reading, scrolling, writing in a field
+     and choosing from a dropdown need no commit; a click, check, hover, drag or key press on
+     anything in it does. In an English dialog
      that asks a question in its heading or text (other than one that starts with where,
      which, what, when, who or how, or that offers help), or whose text has a word from the extension's list
      about money, signing in or steps that are hard to undo, only the names on a fixed
