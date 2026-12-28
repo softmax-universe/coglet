@@ -119,11 +119,45 @@ import WebKit
     }
 }
 
-struct WebSurfaceView: NSViewRepresentable {
-    let url: URL
-    let policy: DisplayURLPolicy
+/// Only a host or file name belongs in load errors, never credentials, a path or a query.
+func displaySourceName(_ url: URL?) -> String {
+    guard let url else { return "this source" }
+    return url.isFileURL ? url.lastPathComponent : (url.host ?? "this source")
+}
 
-    func makeCoordinator() -> WebSurfaceCoordinator { WebSurfaceCoordinator(policy: policy) }
+struct WebSurfaceView: View {
+    let url: URL
+    @StateObject private var coordinator: WebSurfaceCoordinator
+
+    init(url: URL, policy: DisplayURLPolicy) {
+        self.url = url
+        _coordinator = StateObject(wrappedValue: WebSurfaceCoordinator(policy: policy))
+    }
+
+    var body: some View {
+        ZStack {
+            WebSurfaceContent(url: url, coordinator: coordinator)
+            if let failure = coordinator.failure {
+                VStack(spacing: 12) {
+                    Text(verbatim: failure)
+                    Button("Try again") { coordinator.retry() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.background)
+            }
+        }
+    }
+
+    static func readAccessScope(for url: URL, surfacesFolder: URL = DisplayURLPolicy.defaultSurfacesFolder()) -> URL {
+        WebSurfaceContent.readAccessScope(for: url, surfacesFolder: surfacesFolder)
+    }
+}
+
+private struct WebSurfaceContent: NSViewRepresentable {
+    let url: URL
+    let coordinator: WebSurfaceCoordinator
+
+    func makeCoordinator() -> WebSurfaceCoordinator { coordinator }
 
     func makeNSView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: WebSurfaceCoordinator.makeConfiguration())
