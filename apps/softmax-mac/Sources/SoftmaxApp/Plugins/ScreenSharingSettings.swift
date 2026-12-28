@@ -53,6 +53,7 @@ struct ScreenSharingSettings: View {
             }
             if discoverer.tailscaleAvailable {
                 Button("Import Tailscale peers") { Task { await discoverer.importTailscalePeers() } }
+                    .disabled(discoverer.importingTailscale)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.tailscale_import", registry: model.appControls,
                         route: "plugins", label: "Import Tailscale peers", failure: model.appControlFailure)
             }
