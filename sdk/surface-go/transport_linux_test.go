@@ -158,6 +158,26 @@ func TestUnixRejectsWrongUIDAndUnsafePaths(t *testing.T) {
 	}
 	must(t, os.Chmod(dir, 0700))
 }
+func TestUnixWrongPIDClosesConnection(t *testing.T) {
+	l, e := ListenUnix(filepath.Join(socketDir(t), "s"), uint32(os.Getuid()), int32(os.Getpid()+1))
+	must(t, e)
+	defer l.Close()
+	for _, dial := range []bool{false, true} {
+		peer, got := (*net.UnixConn)(nil), error(nil)
+		if dial {
+			_, got = DialUnix(l.path, l.uid, l.pid)
+			peer, e = l.listener.AcceptUnix()
+		} else {
+			peer, e = net.DialUnix("unix", nil, &net.UnixAddr{Name: l.path, Net: "unix"})
+			_, got = l.Accept()
+		}
+		must(t, errors.Join(e, peer.SetReadDeadline(time.Now().Add(time.Second))))
+		defer peer.Close()
+		if _, e = peer.Read(make([]byte, 1)); e != io.EOF || got == nil || got.Error() != "unauthenticated runtime peer" {
+			t.Fatal(dial, got, e)
+		}
+	}
+}
 func TestSurfaceConformance(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "surface")
