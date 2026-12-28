@@ -8,6 +8,7 @@ const SETTINGS: &str = "/code/settings.json";
 const LIMIT: usize = 8192;
 /// The store gives each of its repository calls 45 seconds, and a save makes two.
 const STORE_WAIT: u64 = 100_000_000;
+const CLOSED_WAIT: u64 = 300_000_000;
 const STILL_MISSING: &str = "Those details are still missing. I will not guess or ask again.";
 const FACTS_TOO_LARGE: &str =
     "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
@@ -37,14 +38,19 @@ struct State {
     #[serde(default)]
     /// Faces whose last form closed, newest last.
     expired_faces: Vec<String>,
+    /// Close times only; older saved closures without times are not guarded.
+    #[serde(default)]
+    closed_at: std::collections::BTreeMap<String, u64>,
 }
 impl State {
-    fn close(&mut self, at: usize) -> Pending {
+    fn close(&mut self, at: usize, now: u64) -> Pending {
         let p = self.pending.remove(at);
         self.expired_faces.retain(|face| *face != p.to);
         self.expired_faces.push(p.to.clone());
         let old = self.expired_faces.len().saturating_sub(16);
         self.expired_faces.drain(..old);
+        self.closed_at.retain(|face, _| self.expired_faces.contains(face));
+        self.closed_at.insert(p.to.clone(), now);
         p
     }
 }
@@ -284,6 +290,7 @@ pub fn start<H: Host>(
         return Ok(json!({"say":"Too many forms are waiting. Please finish one first."}));
     }
     state.expired_faces.retain(|face| face != to);
+    state.closed_at.remove(to);
     let mut p = Pending {
         id: task["id"].as_str().unwrap_or_default().into(),
         // Keep the destination, form selection and owner constraints across continuations.
@@ -390,21 +397,21 @@ pub fn heard<H: Host>(
         // A save that worked answers with the new revision and commit.
         if p.saving && (failed || !b["revision"].is_string() || !b["commit"].is_string()) {
             say(ctx, m, p, SAVE_FAILED, e)?;
-            state.close(at);
+            state.close(at, ctx.logical_time);
         } else if failed {
             say(ctx, m, p, STORE_REFUSED, e)?;
-            state.close(at);
+            state.close(at, ctx.logical_time);
         } else if p.saving || values.is_some() {
             if !p.saving {
                 p.values.extend(values.cloned().unwrap_or_default());
             }
             p.saving = false;
             if ready(ctx, m, p, e)? == Ready::Terminal {
-                state.close(at);
+                state.close(at, ctx.logical_time);
             }
         } else {
             say(ctx, m, p, INVALID_DETAILS, e)?;
-            state.close(at);
+            state.close(at, ctx.logical_time);
         }
         save(ctx, &state)?;
         return Ok(true);
@@ -421,7 +428,7 @@ pub fn heard<H: Host>(
         })
         && let Some(at) = state.pending.iter().position(|p| p.to == from)
     {
-        let mut p = state.close(at);
+        let mut p = state.close(at, ctx.logical_time);
         p.number = b["number"].clone();
         let text = "The form was cancelled. No more details will be shared.";
         say(ctx, m, &p, text, e)?;
@@ -450,7 +457,8 @@ pub fn heard<H: Host>(
             Some(missing) => serde_json::from_value::<Vec<String>>(missing.clone())
                 .ok()
                 .filter(|fs| {
-                    fields(fs)
+                    p.rounds < 2
+                        && fields(fs)
                         && done["origin"] == p.form.origin
                         && fs.iter().all(|f| p.form.allowed_fields.contains(f))
                         && p.request.is_empty()
@@ -466,16 +474,18 @@ pub fn heard<H: Host>(
         }
         if legacy.is_some() {
             say(ctx, m, p, OUT_OF_SCOPE, e)?;
-            state.close(at);
+            state.close(at, ctx.logical_time);
             save(ctx, &state)?;
             return Ok(true);
         }
-        state.close(at);
+        state.close(at, ctx.logical_time);
         save(ctx, &state)?;
         return Ok(false);
     }
     // Apply the same fail-closed recognition after every terminal outcome.
-    let closed = state.expired_faces.iter().any(|face| face == from);
+    let closed = state.closed_at.get(from).is_some_and(|at| {
+        ctx.logical_time < at.saturating_add(CLOSED_WAIT)
+    });
     let late_answer = !state.pending.iter().any(|p| p.to == from)
         && closed
         && b["ask"]["seen"] != true
@@ -545,7 +555,7 @@ pub fn heard<H: Host>(
         let body = json!({"store":"details_save","values":values,"source":"person_said"});
         request(ctx, m, p, body, e)?;
     } else if ready(ctx, m, p, e)? == Ready::Terminal {
-        state.close(at);
+        state.close(at, ctx.logical_time);
     }
     save(ctx, &state)?;
     Ok(true)
@@ -570,7 +580,7 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
     }
     for at in (0..state.pending.len()).rev() {
         if expired(&state.pending[at]) {
-            state.close(at);
+            state.close(at, ctx.logical_time);
         }
     }
     if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
