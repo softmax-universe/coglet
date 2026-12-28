@@ -154,6 +154,7 @@ import FaceMac
             current?.final = true
             if current?.audio == true, current?.audioComplete == false { current?.audioComplete = true; feed() }
         } else if activeStream == stream {
+            retire(stream)
             activeStream = nil; idleSince = nil
             onStreamDrained?(stream)
         }
