@@ -466,14 +466,14 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         valid.clone(),
         valid[..4096].into(),
         format!("```json\n{valid}\n```"),
-        "{\"values\":{\"emails\":[\"invented@example.test\"]}".into(),
+        "{\"values\":{\"employer\":\"Invented Ltd\"}".into(),
         format!("{{\"values\":\"{}\"}}", "x".repeat(8192)),
         "What's the weather?".into(),
     ] {
         let ordinary = text == "What's the weather?";
         let oversized = text.len() > LIMIT;
         let mut f = Fake::setup();
-        f.start(form(&["email.work"]));
+        f.start(form(&LARGE_FIELDS[..3]));
         let lookup = f.messages().remove(0).1;
         f.store(json!({"id":lookup["id"],"values":{}}));
         f.messages();
@@ -496,6 +496,8 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         let body: Value =
             serde_json::from_str(routed[0]["payload_json"].as_str().unwrap()).unwrap();
         assert_eq!(body["ask"]["text"], text);
+        let kept = String::from_utf8_lossy(&face.files["/data/talk.json"]).into_owned();
+        assert!(ordinary || !kept.contains("xxxx") && !kept.contains("Invented Ltd"));
         f.wake_owner(body);
         if ordinary {
             assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
@@ -503,7 +505,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
             f.no_model();
             assert!(
                 !String::from_utf8_lossy(f.files.get("/data/talk.json").unwrap_or(&Vec::new()))
-                    .contains("email.work")
+                    .contains("address.home")
             );
             let reply = f.messages().remove(0).1;
             if text == valid {
@@ -513,7 +515,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
                     !reply["chrome_task"]["task"]
                         .as_str()
                         .unwrap()
-                        .contains(&"a".repeat(512))
+                        .contains(&"x".repeat(300))
                 );
             } else {
                 Fake::says(&reply, "invalid");
@@ -660,6 +662,61 @@ fn babybear_delivers_form_results_once_past_unrelated_questions() {
         }
         assert!(answered(&mut face, 1, json!({"say":"old"})).is_empty());
     }
+}
+#[cfg(feature = "babybear")]
+#[test]
+fn babybear_never_shows_a_form_result_again() {
+    let mut face = Fake::default();
+    face.with_manifest();
+    submit(&mut face, "Fill the form", Some("/cogent"));
+    let result = |id: &str| json!({"chrome_task":{"id":id},"form_details_delivery":id,"form_details_waiting":false});
+    assert_eq!(answered(&mut face, 1, result("a")).len(), 1);
+    submit(&mut face, "What's the weather?", Some("/cogent"));
+    assert_eq!(answered(&mut face, 2, json!({"say":"Sunny"})).len(), 1);
+    assert!(answered(&mut face, 1, result("a")).is_empty());
+    assert_eq!(answered(&mut face, 1, result("b")).len(), 1);
+    assert!(answered(&mut face, 1, result("a")).is_empty());
+}
+#[test]
+fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
+    let mut f = Fake::configured();
+    let mut approved = form(&[]);
+    approved.allowed_fields = ["email.work", "address.billing", "birthday"].map(Into::into).into();
+    f.start(approved);
+    let lookup = f.messages().remove(0).1;
+    f.store(json!({"id":lookup["id"],"values":{},"missing":[]}));
+    f.messages();
+    let left = |origin: &str, rows: &Value| json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Left open","missing":{"origin":origin,"fields":rows}}});
+    let rows = json!([{"field":"email","required":true},{"field":"address-line1","part":"billing"},{"field":"postal-code","part":"billing"},{"field":"tel"},{"field":"url"}]);
+    let values = json!({"email.work":"a@example.test","address.billing":address("Example")});
+    for _ in 0..2 {
+        assert!(f.owner(left("https://forms.example", &rows)));
+        let lookup = f.messages().remove(0).1;
+        assert_eq!(lookup["fields"], json!(["email.work","address.billing"]));
+        f.store(json!({"id":lookup["id"],"values":values,"missing":[]}));
+        has_values(&f.task(), values.clone());
+    }
+    // A third time, the outcome goes to the person.
+    assert!(!f.owner(left("https://forms.example", &rows)));
+    f.closed();
+    let unapproved = json!([{"field":"tel","required":true}]);
+    for (origin, rows) in [("https://evil.example", &rows), ("https://forms.example", &unapproved)] {
+        let (mut f, lookup) = Fake::lookup(&["birthday"]);
+        f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+        f.messages();
+        assert!(!f.owner(left(origin, rows)));
+        assert!(f.messages().is_empty());
+        f.closed();
+    }
+}
+#[test]
+fn the_outcome_of_a_form_task_is_told_but_not_remembered() {
+    let mut f = Fake::setup();
+    f.files.insert("/data/talk.json".into(), json!({"past":[],"waiting":[],"tasks":[{"id":"task-1","said":"Fill a form","form":true}]}).to_string().into_bytes());
+    f.wake_owner(json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Entered 1990-02-03."}}));
+    assert_eq!(f.messages()[0].1["say"], "Entered 1990-02-03.");
+    let kept = String::from_utf8_lossy(&f.files["/data/talk.json"]).into_owned();
+    assert!(kept.contains("Fill a form") && !kept.contains("1990"));
 }
 #[test]
 fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
