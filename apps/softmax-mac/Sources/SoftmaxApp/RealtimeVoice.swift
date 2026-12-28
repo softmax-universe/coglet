@@ -112,7 +112,10 @@ import SoftmaxCore
             if let owner = self?.browserWork, owner.selected { owner.observe(event) }
             else { shell?.deliverRealtimeEvent(event) }
         }
-        session.onFence = { [weak shell] incarnation in shell?.fenceRealtimeGeneration(incarnation) }
+        session.onFence = { [weak shell] incarnation in
+            shell?.faceHost.stopRealtime()
+            shell?.fenceRealtimeGeneration(incarnation)
+        }
         // Token expiry and the warm socket's idle limit; FaceHost follows playback.
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {

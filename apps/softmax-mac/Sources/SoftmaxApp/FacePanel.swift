@@ -129,7 +129,7 @@ final class FaceHost: ObservableObject {
     func silenceReply() {
         hubConversation.silenceCurrentTurn()
         if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
-        stopRealtime()
+        if realtimeAudio.active { stopRealtime() }
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset(); showRestingState() }
     /// Neither listening nor speaking: thinking while the person waits for the router, else idle.

@@ -47,6 +47,7 @@ import FaceMac
         } catch { cancel(); throw error }
     }
     public func finish() throws {
+        guard token != nil else { return }
         ended = true
         try drain()
     }
