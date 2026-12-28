@@ -314,7 +314,7 @@ mod exports {
                 let wal = text(request, "wal")?;
                 let hosted = Hosted::open(Path::new(wal), &request["launch"], |code, budgets| {
                     packaged::check(&code)?;
-                    PortableEngine::new(Browser, code, budgets)
+                    PortableEngine::new(Browser::default(), code, budgets)
                 })
                 // A later launch must not find it.
                 .inspect_err(|_| drop(std::fs::remove_file(wal)))?;
