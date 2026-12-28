@@ -48,21 +48,24 @@ public enum VoiceCommandPrefilter {
     /// For `<verb> <target...>` utterances returns the target words (filler removed),
     /// or nil when the utterance is too long, has no leading verb, or has no target.
     public static func target(of utterance: String) -> [String]? {
-        var words = words(utterance)
-        guard !words.isEmpty, words.count <= maxWords else { return nil }
-        // Tolerate a leading polite wrapper: "please open Safari".
+        ShortCommandTarget.target(of: utterance, verbs: verbWords, filler: filler)
+    }
+}
+
+/// Shared short-command syntax; each plugin keeps its own ordered verbs and fillers.
+internal enum ShortCommandTarget {
+    static func target(of utterance: String, verbs: [[String]], filler: Set<String>) -> [String]? {
+        var words = VoiceCommandPrefilter.words(utterance)
+        guard !words.isEmpty, words.count <= VoiceCommandPrefilter.maxWords else { return nil }
+        // Count the polite wrapper toward the limit, before removing it.
         if words.first == "please" { words.removeFirst() }
-        var rest: [String]?
-        for verb in verbs {
-            let verbWords = verb.split(separator: " ").map(String.init)
-            if words.count > verbWords.count, Array(words.prefix(verbWords.count)) == verbWords {
-                rest = Array(words.dropFirst(verbWords.count)); break
-            }
+        for verb in verbs where words.count > verb.count && Array(words.prefix(verb.count)) == verb {
+            var target = Array(words.dropFirst(verb.count))
+            while let last = target.last, filler.contains(last) { target.removeLast() }
+            while let first = target.first, filler.contains(first) { target.removeFirst() }
+            return target.isEmpty ? nil : target
         }
-        guard var target = rest else { return nil }
-        while let last = target.last, filler.contains(last) { target.removeLast() }
-        while let first = target.first, filler.contains(first) { target.removeFirst() }
-        return target.isEmpty ? nil : target
+        return nil
     }
 }
 
