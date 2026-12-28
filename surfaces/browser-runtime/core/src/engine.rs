@@ -276,7 +276,7 @@ impl Engine for Browser {
     fn load(&self, wasm: &[u8], limits: &Limits) -> Result<Module> {
         check(limits)?;
         admit(wasm, limits)?;
-        if let Some(module) = self.0.borrow().as_ref().filter(|m| m.original == wasm) {
+        if let Some(module) = self.0.borrow().as_ref().filter(|m| m.original.as_ref() == wasm) {
             let mut module = module.clone();
             module.admitted = (limits.memory_pages, limits.runtime_bytes);
             return Ok(module);
