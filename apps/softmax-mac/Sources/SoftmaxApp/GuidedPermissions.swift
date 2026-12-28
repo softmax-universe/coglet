@@ -158,7 +158,13 @@ import SwiftUI
         polling?.cancel()
         polling = nil
         step = nil
-        panel?.orderOut(nil)
+        requesting = false
+        if let panel {
+            SoftmaxWindowExclusionRegistry.shared.unregister(panel)
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
         panel = nil
     }
 
