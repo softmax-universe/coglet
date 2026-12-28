@@ -55,18 +55,10 @@ impl Fake {
         run(&mut Context::new(self, step, 1, 7))
     }
     fn start(&mut self, form: Form) -> Value {
-        self.run(|ctx| {
-            start(
-                ctx,
-                &manifest(),
-                "/faces/owner",
-                json!(1),
-                &json!({"id":"task-1", "task":"Fill the form; do not submit."}),
-                form,
-                &event(),
-            )
-            .unwrap()
-        })
+        self.start_task(form, json!({"id":"task-1","task":"Fill the form; do not submit."}))
+    }
+    fn start_task(&mut self, form: Form, task: Value) -> Value {
+        self.run(|ctx| start(ctx, &manifest(), "/faces/owner", json!(1), &task, form, &event()).unwrap())
     }
     fn hear(&mut self, from: &str, kind: &str, body: Value) -> bool {
         self.run(|ctx| heard(ctx, &manifest(), from, kind, &body, &event()).unwrap())
@@ -83,6 +75,9 @@ impl Fake {
             })
             .collect()
     }
+}
+fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
+    fs.iter().map(|s| ((*s).into(), json!("x".repeat(512)))).collect()
 }
 fn large_fields() -> Vec<&'static str> {
     vec![
@@ -104,6 +99,9 @@ fn large_fields() -> Vec<&'static str> {
         "addresses.shipping.line1",
         "addresses.shipping.line2",
     ]
+}
+fn owner_values(keep: bool) -> String {
+    json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string()
 }
 fn facts(task: &Value) -> Value {
     task["facts"]["form_details"]["values"].clone()
@@ -148,19 +146,7 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     let task = json!({"id":"application-7","task":"Open https://forms.example/applications/7/edit and fill only the applicant form, not the household form. Leave marketing unchecked; do not submit."});
     let mut scope = form(&["birthday"]);
     scope.allowed_fields.push("addresses.home.city".into());
-    assert!(
-        f.run(|ctx| start(
-            ctx,
-            &manifest(),
-            "/faces/owner",
-            json!(1),
-            &task,
-            scope,
-            &event()
-        )
-        .unwrap())
-            .is_null()
-    );
+    assert!(f.start_task(scope, task.clone()).is_null());
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
     let first = f.messages().remove(0).1;
@@ -200,7 +186,7 @@ fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     assert!(ask[0].1["say"].as_str().unwrap().contains("May I keep"));
     f.store(reply);
     assert!(f.messages().is_empty());
-    let owner = json!({"number":2,"ask":{"text":json!({"values":{"birthday":"1990-02-03"},"keep":true}).to_string(),"time":"2026-01-02"}});
+    let owner = json!({"number":2,"ask":{"text":owner_values(true),"time":"2026-01-02"}});
     assert!(f.owner(owner));
     let messages = f.messages();
     assert_eq!(messages[0].0, "store.details_save");
@@ -316,10 +302,7 @@ fn over_limit_facts_never_leave_the_cogent() {
     let fs = large_fields();
     f.start(form(&fs));
     let request = f.messages().remove(0).1;
-    let values: serde_json::Map<String, Value> = fs
-        .iter()
-        .map(|s| ((*s).into(), json!("x".repeat(512))))
-        .collect();
+    let values = large_values(&fs);
     f.store(json!({"id":request["id"],"values":values}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
@@ -343,7 +326,7 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
                     "/faces/owner",
                     kind,
                     json!({"number":2,"ask":{"text":
-                    json!({"values":{"birthday":"1990-02-03"},"keep":true}).to_string()}}),
+                    owner_values(true)}}),
                 );
                 save_id = f.messages().remove(0).1["id"].clone();
             }
@@ -378,14 +361,8 @@ fn combined_store_and_owner_values_over_limit_release_the_face() {
         let fs = large_fields();
         f.start(form(&fs));
         let lookup = f.messages().remove(0).1;
-        let values = |fields: &[&str]| -> serde_json::Map<String, Value> {
-            fields
-                .iter()
-                .map(|s| ((*s).into(), json!("x".repeat(512))))
-                .collect()
-        };
-        let stored = values(&fs[..12]);
-        let supplied = values(&fs[12..]);
+        let stored = large_values(&fs[..12]);
+        let supplied = large_values(&fs[12..]);
         assert!(
             stored
                 .iter()
@@ -425,7 +402,7 @@ fn waiting_allows_other_turns_partial_answers_and_expires() {
         assert!(!f.hear("/faces/owner", "cogent.ask", body));
         assert!(f.messages().is_empty());
     }
-    f.owner(json!({"number":5,"ask":{"text":json!({"values":{"birthday":"1990-02-03"},"keep":false}).to_string()}}));
+    f.owner(json!({"number":5,"ask":{"text":owner_values(false)}}));
     let task = f.messages().remove(0).1;
     assert_eq!(
         task["chrome_task"]["facts"]["form_details"]["values"],
@@ -470,18 +447,7 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 #[test]
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
-    f.run(|ctx| {
-        start(
-            ctx,
-            &manifest(),
-            "/faces/owner",
-            json!(1),
-            &json!({"id":"task-1","task":"x".repeat(8000)}),
-            form(&["emails", "phones"]),
-            &event(),
-        )
-        .unwrap()
-    });
+    f.start_task(form(&["emails", "phones"]), json!({"id":"task-1","task":"x".repeat(8000)}));
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":{"emails":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}));
     let messages = f.messages();
@@ -656,7 +622,7 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
 }
 #[test]
 fn late_continuations_and_answers_to_closed_forms_stay_local() {
-    let late = json!({"values":{"birthday":"1990-02-03"},"keep":false}).to_string();
+    let late = owner_values(false);
     for cancel in [false, true] {
         let (mut f, lookup) = Fake::lookup(&["birthday"]);
         f.store(json!({"id":lookup["id"],"values":{}}));
@@ -772,7 +738,7 @@ impl Fake {
 fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
     for keep in [false, true] {
         let (mut f, lookup) = Fake::lookup(&["birthday"]);
-        let answer = json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string();
+        let answer = owner_values(keep);
         f.local_answer(&answer);
         f.store(json!({"id":lookup["id"],"values":{}}));
         f.messages();
@@ -802,7 +768,7 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
 fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
     for terminal in ["scope", "refused", "invalid", "save_failed", "complete"] {
         let mut f = Fake::waiting(&["birthday"]);
-        let answer = json!({"values":{"birthday":"1990-02-03"},"keep":true}).to_string();
+        let answer = owner_values(true);
         if terminal == "scope" || terminal == "complete" {
             let done = if terminal == "scope" {
                 json!({"id":"task-1","origin":"https://evil.example","missing_fields":["birthday"]})

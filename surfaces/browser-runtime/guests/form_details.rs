@@ -6,16 +6,16 @@ use serde_json::{Value, json};
 const STATE: &str = "/data/form-details.json";
 const SETTINGS: &str = "/code/settings.json";
 const LIMIT: usize = 8192;
-const NOTICE_0: &str = "Those details are still missing. I will not guess or ask again.";
-const NOTICE_1: &str = "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
-const NOTICE_2: &str = "The form task is too large to pass to Chrome. Nothing was sent.";
-const NOTICE_3: &str =
+const STILL_MISSING: &str = "Those details are still missing. I will not guess or ask again.";
+const FACTS_TOO_LARGE: &str = "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
+const TASK_TOO_LARGE: &str = "The form task is too large to pass to Chrome. Nothing was sent.";
+const STORE_REFUSED: &str =
     "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.";
-const NOTICE_4: &str = "Your store did not confirm saving the details.";
-const NOTICE_5: &str = "Your store returned invalid form details. Nothing was shared.";
-const NOTICE_6: &str =
+const SAVE_FAILED: &str = "Your store did not confirm saving the details.";
+const INVALID_DETAILS: &str = "Your store returned invalid form details. Nothing was shared.";
+const OUT_OF_SCOPE: &str =
     "The page requested details outside this form's approved scope. Nothing more was shared.";
-const NOTICE_7: &str = "This form is not waiting for details. Nothing more was saved or sent.";
+const NOT_WAITING: &str = "This form is not waiting for details. Nothing more was saved or sent.";
 const AWAY: &str = "Your form-details store is unavailable. No details were sent to Chrome.";
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -261,7 +261,7 @@ fn ready<H: Host>(
         .collect();
     if !p.missing.is_empty() {
         if p.missing.iter().any(|f| p.asked.contains(f)) {
-            say(ctx, m, p, NOTICE_0, e)?;
+            say(ctx, m, p, STILL_MISSING, e)?;
             return Ok(Ready::Terminal);
         }
         p.asked.extend(p.missing.clone());
@@ -282,13 +282,13 @@ fn ready<H: Host>(
         .collect();
     let facts = json!({"form_details":{"origin":p.form.origin,"values":values}});
     if facts.to_string().len() > LIMIT {
-        say(ctx, m, p, NOTICE_1, e)?;
+        say(ctx, m, p, FACTS_TOO_LARGE, e)?;
         return Ok(Ready::Terminal);
     }
     let body = json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}});
     // Babybear forwards exactly this object to page.render (16,000 bytes).
     if body.to_string().len() > 16_000 {
-        say(ctx, m, p, NOTICE_2, e)?;
+        say(ctx, m, p, TASK_TOO_LARGE, e)?;
         return Ok(Ready::Terminal);
     }
     reply(ctx, m, p, body, e)?;
@@ -313,11 +313,11 @@ pub fn heard<H: Host>(
         };
         let p = &mut state.pending[at];
         if b["refused"] == true || b["unavailable"] == true {
-            say(ctx, m, p, NOTICE_3, e)?;
+            say(ctx, m, p, STORE_REFUSED, e)?;
             state.close(at);
         } else if p.saving && kind == "store.details_save_result" {
             if b["saved"] != true {
-                say(ctx, m, p, NOTICE_4, e)?;
+                say(ctx, m, p, SAVE_FAILED, e)?;
                 state.close(at);
             } else {
                 p.saving = false;
@@ -336,7 +336,7 @@ pub fn heard<H: Host>(
                     state.close(at);
                 }
             } else {
-                say(ctx, m, p, NOTICE_5, e)?;
+                say(ctx, m, p, INVALID_DETAILS, e)?;
                 state.close(at);
             }
         }
@@ -387,7 +387,7 @@ pub fn heard<H: Host>(
                 let body = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
                 request(ctx, m, p, "store.details", body, e)?;
             } else {
-                say(ctx, m, p, NOTICE_6, e)?;
+                say(ctx, m, p, OUT_OF_SCOPE, e)?;
                 state.close(at);
             }
             save(ctx, &state)?;
@@ -441,7 +441,7 @@ pub fn heard<H: Host>(
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     if p.missing.is_empty() || !p.request.is_empty() {
-        say(ctx, m, p, NOTICE_7, e)?;
+        say(ctx, m, p, NOT_WAITING, e)?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {
