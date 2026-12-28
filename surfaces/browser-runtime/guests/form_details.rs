@@ -411,13 +411,15 @@ pub fn heard<H: Host>(
     if b.get("ask").is_none() || b["ask"]["seen"] == true {
         return Ok(false);
     }
-    let answer = b["ask"]["text"]
-        .as_str()
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        .unwrap_or_default();
-    if answer.get("values").is_none() || answer.get("keep").is_none() {
+    let text = b["ask"]["text"].as_str().unwrap_or_default();
+    if !crate::talk::detail_answer(text) {
         return Ok(false);
     }
+    // Recognizable answers fail closed even when truncated, fenced or malformed.
+    let answer = (text.len() <= LIMIT)
+        .then(|| serde_json::from_str::<Value>(text).ok())
+        .flatten()
+        .unwrap_or_default();
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     let Some(values) = answer["values"].as_object().filter(|v| {
