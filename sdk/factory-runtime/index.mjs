@@ -83,7 +83,10 @@ export async function runSkill(artifact, options = {}) {
     if (signal?.aborted) cancel();
     deadline = setTimeout(() => finish(new Error('Skill deadline exceeded')), timeoutMs);
     worker.on('error', e => finish(e));
-    worker.on('exit', code => { if (!finished) finish(new Error(`Skill worker exited (${code})`)); });
+    worker.on('exit', code => {
+      // A guest may close its port while the host still owns admitted work.
+      if (!finished && (!guestDone || code !== 0)) finish(new Error(`Skill worker exited (${code})`));
+    });
     worker.on('message', async message => {
       if (finished) return;
       if (message.kind === 'ready') { options.onReady?.(); return; }
