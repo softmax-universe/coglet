@@ -31,7 +31,7 @@ enum TailscaleStatusCommand {
         var descriptors: [Int32] = [-1, -1]
         guard pipe(&descriptors) == 0 else { throw Failure.io }
         let reader = descriptors[0], writer = descriptors[1]
-        defer { close(descriptors[0]); if descriptors[1] >= 0 { close(descriptors[1]) } }
+        defer { for fd in descriptors where fd >= 0 { close(fd) } }
         guard fcntl(reader, F_SETFD, FD_CLOEXEC) == 0,
               fcntl(writer, F_SETFD, FD_CLOEXEC) == 0,
               fcntl(reader, F_SETFL, O_NONBLOCK) == 0 else { throw Failure.io }
