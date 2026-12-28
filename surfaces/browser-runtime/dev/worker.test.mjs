@@ -138,6 +138,27 @@ test("startup bounds payload bytes without truncating or reordering admitted com
   assert.deepEqual(replies(it).map(({ reply }) => reply).sort(), [0, 1, 2, 3, 4]);
 });
 
+test("large events share the byte budget and unsupported payloads are refused whole", async () => {
+  const it = await worker([gone, answer()]);
+  await until("wait", () => timers.length);
+  for (let i = 0; i < 100; i++) it.send({ type: "event", kind: "page.click", payload: "x".repeat(100_000) });
+  assert.equal(it.posted.filter(({ event }) => event === "refused").length, 97);
+  it.send(command(0, "x".repeat(100_000)));
+  assert.match(replies(it).at(-1).error, /payload limit/);
+  for (const payload of [new Uint8Array(10), new Map([["key", "value"]]), new Array(1024 * 1024)]) {
+    it.send(command(replies(it).length, payload));
+    assert.match(replies(it).at(-1).error, /unsupported|payload limit/);
+  }
+  const cycle = {}; cycle.self = cycle;
+  it.send(command(4, cycle));
+  assert.match(replies(it).at(-1).error, /unsupported/);
+  it.send(command(5));
+  await it.waits();
+  await until("connection", () => it.said("connected"));
+  assert.deepEqual(it.commands.map(({ op }) => op), ["look-5"]);
+  assert.equal(replies(it).length, 6);
+});
+
 test("startup admits at most 128 commands, even when each is small", async () => {
   const it = await worker([gone, answer()]);
   await until("wait", () => timers.length);
