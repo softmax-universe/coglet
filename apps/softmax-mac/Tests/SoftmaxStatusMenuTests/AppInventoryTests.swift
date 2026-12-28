@@ -140,5 +140,8 @@ final class AppInventoryTests: XCTestCase {
         XCTAssertEqual(result["launched"] as? String, "Quokka")
         XCTAssertNotNil(voice.session.timing.marks[.nativeLaunchDispatch])
         XCTAssertFalse(voice.session.timing.diagnostics.contains("Quokka"))
+
+        model.faceHost.hubConversation.stop()
+        XCTAssertNil(voice.routerLaunchObserver(), "a stopped turn times nothing")
     }
 }
