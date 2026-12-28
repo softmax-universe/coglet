@@ -92,6 +92,7 @@ impl Provisioning {
                         | "device.dispatch"
                         | "device.list"
                         | "peer.policy.set"
+                        | "peer.revoke"
                         | "private_row.get"
                         | "private_row.put"
                         | "coglet.register"
