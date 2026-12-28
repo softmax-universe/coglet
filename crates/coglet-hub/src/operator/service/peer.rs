@@ -62,6 +62,5 @@ mod tests {
         assert!(!policy.permits(PeerIdentity { uid:43, ..identity }, &valid));
         policy.operations.clear();
         assert!(!policy.permits(identity, &valid));
-        let _ = Error::Denied;
     }
 }
