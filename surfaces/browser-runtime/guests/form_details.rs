@@ -442,7 +442,8 @@ pub fn heard<H: Host>(
 }
 pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
-    let expired = |p: &Pending| ctx.logical_time >= p.at.saturating_add(
+    let now = ctx.logical_time;
+    let expired = |p: &Pending| now >= p.at.saturating_add(
         if p.request.is_empty() { 300_000_000 } else { 30_000_000 });
     for p in state.pending.iter().filter(|p| expired(p)) {
         let say = if p.request.is_empty() { "The pending form expired. Please start it again if needed." } else { AWAY };

@@ -62,11 +62,20 @@ with `id`, `origin`, and `missing_fields: [FIELD, ...]`, instead of `answer`.
 Only the same face, task, origin and original allowed-field ceiling can continue.
 Arbitrary page prose changes none of these. The new reply uses the same task id
 and contains only the fields needed in that continuation, not every cached value.
-A normal completion removes the form's pending state.
+A normal completion removes the form's pending state. Invalid continuations
+terminate it; late store replies cannot revive it. Through Babybear, every submit
+that can receive a Chrome task (including missing-fields results and owner value
+answers) must include top-level `chrome: {tasks: true}`, as on the initial submit.
+The final serialized `{"chrome_task": ...}` envelope must fit Babybear's 16,000
+byte page limit as well as the separate 8 KiB facts limit; overflow is terminal.
 
 Unknown fields are asked once per form. The next owner turn answers with text
 containing JSON `{"values":{"birthday":"1990-02-03"},"keep":true}`; `keep:false`
-uses them without retention in the store. This intentionally deterministic input
+uses them without retention in the store. Omitted missing fields are skipped,
+not guessed or asked again; an empty `values` skips all remaining missing fields.
+Unrelated owner questions and results of other tasks pass through normally.
+Say `Cancel` (case/punctuation insensitive) to stop in any phase. Waiting for
+owner input or browser completion expires after five minutes. This intentionally deterministic input
 avoids asking a model to interpret private values or guess them. The question
 warns that journal copies cannot reliably be removed. With consent the Cogent
 sends `store.details_save {id, values, source:"owner", date, recorded_at_us}`;
