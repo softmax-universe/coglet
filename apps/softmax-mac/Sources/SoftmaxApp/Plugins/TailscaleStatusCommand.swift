@@ -1,0 +1,113 @@
+import Darwin
+import Foundation
+
+/// Only the one-shot Settings import uses this runner. No shell, daemon or inherited stdin.
+enum TailscaleStatusCommand {
+    // A status inventory is capped at 1 MiB; never parse a truncated inventory as success.
+    static let maximumOutputBytes = 1_048_576
+
+    enum Failure: Error, Equatable, LocalizedError {
+        case launch, io, timedOut, oversized, exited, cleanup
+
+        var errorDescription: String? {
+            switch self {
+            case .launch: return "Could not start Tailscale. Try importing again."
+            case .io: return "Could not read Tailscale status. Try importing again."
+            case .timedOut: return "Tailscale import timed out. Try importing again."
+            case .oversized: return "Tailscale status exceeded the 1 MiB import limit."
+            case .exited: return "Tailscale status failed. Check Tailscale and try again."
+            case .cleanup: return "Tailscale import could not finish cleanup. Try again."
+            }
+        }
+    }
+
+    /// Monotonic 5 s deadline includes reading AND child exit, followed by at most
+    /// 150 ms TERM grace + 150 ms KILL/reap grace. Nonblocking reads never wait for EOF
+    /// from a descendant. A private process group lets escalation reach descendants too.
+    static func run(path: String, timeout: TimeInterval = 5,
+                    cleanupGrace: TimeInterval = 0.15,
+                    maximumBytes: Int = maximumOutputBytes) throws -> Data {
+        let start = ProcessInfo.processInfo.systemUptime
+        var descriptors: [Int32] = [-1, -1]
+        guard pipe(&descriptors) == 0 else { throw Failure.io }
+        let reader = descriptors[0], writer = descriptors[1]
+        defer { close(reader); close(writer) }
+        guard fcntl(reader, F_SETFD, FD_CLOEXEC) == 0,
+              fcntl(writer, F_SETFD, FD_CLOEXEC) == 0,
+              fcntl(reader, F_SETFL, O_NONBLOCK) == 0 else { throw Failure.io }
+
+        var actions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else { throw Failure.launch }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        guard posix_spawnattr_init(&attributes) == 0 else { throw Failure.launch }
+        defer { posix_spawnattr_destroy(&attributes) }
+        guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
+              posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+              posix_spawn_file_actions_adddup2(&actions, writer, STDOUT_FILENO) == 0,
+              posix_spawn_file_actions_addclose(&actions, reader) == 0,
+              posix_spawn_file_actions_addclose(&actions, writer) == 0,
+              posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
+              posix_spawnattr_setpgroup(&attributes, 0) == 0 else { throw Failure.launch }
+        let arguments = [path, "status", "--json"].map { strdup($0) }
+        defer { arguments.forEach { free($0) } }
+        var argv = arguments + [nil]
+        var pid: pid_t = 0
+        let launched = argv.withUnsafeMutableBufferPointer {
+            posix_spawn(&pid, path, &actions, &attributes, $0.baseAddress!, _NSGetEnviron().pointee)
+        }
+        guard launched == 0 else { throw Failure.launch }
+        // Release the parent's writer now, not at EOF. Keep its descriptor out of defer's
+        // ownership to avoid closing a subsequently reused descriptor.
+        close(writer)
+        descriptors[1] = -1
+
+        var reaped = false
+        var status: Int32 = 0
+        func reap() {
+            if !reaped { reaped = waitpid(pid, &status, WNOHANG) == pid }
+        }
+        func groupExists() -> Bool { kill(-pid, 0) == 0 || errno == EPERM }
+        func settle(until end: TimeInterval) {
+            repeat {
+                reap()
+                if reaped && !groupExists() { return }
+                usleep(5_000)
+            } while ProcessInfo.processInfo.systemUptime < end
+        }
+        func cleanup() -> Bool {
+            // Signal the group even when the direct child has already exited.
+            kill(-pid, SIGTERM)
+            settle(until: ProcessInfo.processInfo.systemUptime + cleanupGrace)
+            if groupExists() { kill(-pid, SIGKILL) }
+            settle(until: ProcessInfo.processInfo.systemUptime + cleanupGrace)
+            reap()
+            return reaped
+        }
+
+        var data = Data()
+        var bytes = [UInt8](repeating: 0, count: 16_384)
+        var eof = false
+        var failure: Failure?
+        while true {
+            reap()
+            if reaped && status != 0 { failure = .exited; break }
+            if eof && reaped { break }
+            if ProcessInfo.processInfo.systemUptime - start >= timeout { failure = .timedOut; break }
+            let count = read(reader, &bytes, bytes.count)
+            if count > 0 {
+                if count > maximumBytes - data.count { failure = .oversized; break }
+                data.append(contentsOf: bytes.prefix(count))
+            } else if count == 0 {
+                eof = true
+                usleep(5_000)
+            } else if errno == EAGAIN || errno == EINTR {
+                usleep(5_000)
+            } else { failure = .io; break }
+        }
+        let cleaned = cleanup()
+        if let failure { throw failure }
+        guard cleaned else { throw Failure.cleanup }
+        return data
+    }
+}
