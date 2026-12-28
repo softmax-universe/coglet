@@ -1,8 +1,223 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+{
+// A WebSocket that has gone silent, without a browser or a Cogora:
+//
+//   node --test dev/link.test.mjs
+//
+// web/js/link.js is the real one. The WebSocket, the timers and fetch are stand-ins.
+
+const js = mkdtempSync(`${tmpdir()}/coglet-link-`);
+after(() => rmSync(js, { recursive: true, force: true }));
+cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
+writeFileSync(`${js}/package.json`, '{"type":"module"}');
+
+const realTimer = globalThis.setTimeout;
+/** The timers that are pending, and the time. */
+let timers, now;
+const fakeSetTimeout = (run, wait) => {
+  const timer = { run, at: now + wait };
+  timers.push(timer);
+  return timer;
+};
+const fakeClearTimeout = (timer) => { timers = timers.filter((other) => other !== timer); };
+const settle = () => new Promise((resolve) => realTimer(resolve, 0));
+
+/** Lets `ms` pass, with what becomes due on the way. */
+async function pass(ms) {
+  const then = now + ms;
+  for (;;) {
+    await settle();
+    const [next] = timers.filter(({ at }) => at <= then).sort((a, b) => a.at - b.at);
+    if (!next) break;
+    now = next.at;
+    clearTimeout(next);
+    next.run();
+  }
+  now = then;
+}
+
+let socket;
+const FakeWebSocket = class {
+  sent = [];
+  closes = 0;
+  constructor() { socket = this; }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  close() { this.closes++; }
+  says(message) { this.onmessage({ data: JSON.stringify(message) }); }
+};
+
+/** What `GET /v1/runtimes` was asked with, and what it answers. */
+let asked, answer;
+const fakeFetch = (url, options) => {
+  asked.push({ url: String(url), signal: options.signal });
+  return answer();
+};
+const lists = (...ids) => async () => Response.json({ runtimes: ids.map((runtime_id) => ({ runtime_id })) });
+const never = () => new Promise(() => {});
+const fails = async () => { throw new TypeError("Failed to fetch"); };
+
+const { openSocket } = await import(pathToFileURL(`${js}/link.js`));
+const registered = { type: "registered", runtime_id: "r1" };
+
+/** A new socket that is open. */
+function open() {
+  timers = [];
+  now = 0;
+  asked = [];
+  answer = lists();
+  const frames = [], closed = [];
+  const send = openSocket("https://cogora.invalid", { type: "register" }, {
+    frame: (message) => frames.push(message),
+    closed: (reason) => closed.push(reason),
+  });
+  socket.onopen();
+  return { send, frames, closed };
+}
+
+/** Closed once, with nothing left behind, whatever happens later. */
+async function over({ send, frames, closed }) {
+  const [heard, questions] = [frames.length, asked.length];
+  send.end();
+  socket.onclose({ code: 1006 });
+  socket.says(registered);
+  await pass(600_000);
+  assert.deepEqual(closed, ["lost"]);
+  assert.equal(socket.closes, 1);
+  assert.equal(frames.length, heard);
+  assert.equal(asked.length, questions);
+  assert.equal(timers.length, 0);
+}
+
+socketTest("a socket that opens and hears nothing closes once after the silence bound", async () => {
+  const it = open();
+  assert.deepEqual(socket.sent, [{ type: "register" }]);
+  await pass(44_999);
+  assert.deepEqual(it.closed, []);
+  await pass(1);
+  assert.deepEqual(it.closed, ["lost"]);
+  await over(it);
+});
+
+socketTest("a runtime that Cogora no longer knows closes once after the silence bound", async () => {
+  const it = open();
+  socket.says(registered);
+  answer = lists("another");
+  await pass(45_000);
+  assert.equal(asked[0].url, "https://cogora.invalid/v1/runtimes");
+  assert.deepEqual(it.closed, ["lost"]);
+  assert.deepEqual(socket.sent, [{ type: "register" }], "nothing is sent again");
+  await over(it);
+});
+
+socketTest("frames postpone expiry", async () => {
+  const it = open();
+  socket.says(registered);
+  for (let i = 0; i < 3; i++) {
+    await pass(44_999);
+    socket.says({ type: "call", call: i });
+  }
+  await pass(44_999);
+  assert.equal(asked.length, 0);
+  assert.deepEqual(it.closed, []);
+  assert.equal(it.frames.length, 4);
+});
+
+socketTest("a quiet socket stays while Cogora knows the runtime, or answers with an error", async () => {
+  const it = open();
+  socket.says(registered);
+  answer = lists("r1");
+  await pass(90_000);
+  answer = async () => new Response("busy", { status: 503 });
+  await pass(90_000);
+  assert.equal(asked.length, 4);
+  assert.deepEqual(it.closed, []);
+  assert.equal(timers.length, 1);
+});
+
+for (const [what, unanswered] of [["hangs", never], ["fails", fails]]) {
+  socketTest(`a question that ${what} closes the socket in time, and is given up`, async () => {
+    const it = open();
+    socket.says(registered);
+    answer = unanswered;
+    await pass(59_999);
+    assert.deepEqual(it.closed, []);
+    await pass(1);
+    assert.deepEqual(it.closed, ["lost"]);
+    assert.ok(asked[0].signal.aborted);
+    await over(it);
+  });
+}
+
+socketTest("a frame while the question is open keeps the socket", async () => {
+  const it = open();
+  socket.says(registered);
+  answer = never;
+  await pass(45_000);
+  socket.says({ type: "call", call: 1 });
+  await pass(44_999);
+  assert.deepEqual(it.closed, []);
+});
+
+socketTest("a redirect to sign in instead of an answer keeps it", async () => {
+  const it = open();
+  socket.says(registered);
+  answer = async () => ({ ok: false, status: 0, type: "opaqueredirect" });
+  await pass(90_000);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(it.closed, []);
+});
+
+socketTest("nobody signed in closes it", async () => {
+  const it = open();
+  socket.says(registered);
+  answer = async () => new Response(null, { status: 401 });
+  await pass(45_000);
+  await over(it);
+});
+
+socketTest("explicit close leaves no timer and no second callback", async () => {
+  const it = open();
+  socket.says(registered);
+  it.send.end();
+  assert.equal(timers.length, 0);
+  await over(it);
+});
+
+socketTest("an answer that comes after the close starts no timer", async () => {
+  const it = open();
+  socket.says(registered);
+  let reply;
+  answer = () => new Promise((resolve) => { reply = resolve; });
+  await pass(45_000);
+  it.send.end();
+  reply(await lists("r1")());
+  await settle();
+  assert.equal(timers.length, 0);
+  await over(it);
+});
+
+function socketTest(name, run) {
+  test(name, async (t) => {
+    const originals = { setTimeout, clearTimeout, fetch, WebSocket: globalThis.WebSocket };
+    Object.assign(globalThis, {
+      setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+      fetch: fakeFetch, WebSocket: FakeWebSocket,
+    });
+    t.after(() => Object.assign(globalThis, originals));
+    await run();
+  });
+}
+
+}
+
+{
 // Transport only: no browser, runtime core or Cogora required.
 // node --test surfaces/browser-runtime/dev/link.test.mjs
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 const source = readFileSync(new URL("../web/js/link.js", import.meta.url), "utf8");
 const { openStream } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
@@ -181,3 +396,4 @@ test("end aborts a held POST and never retries its ambiguous outcome", async (t)
   it.send.end();
   await ended(it);
 });
+}
