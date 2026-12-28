@@ -44,22 +44,42 @@ mod tests {
     #[test]
     fn peer_revoke_is_closed_and_requires_explicit_uid_operation() {
         let peer = iroh::SecretKey::generate().public().to_string();
-        let request = |params| Request::parse(&serde_json::to_vec(&json!({
-            "version":"local-1", "operation_id":"01".repeat(16),
-            "op":"peer.revoke", "timeout_ms":1000, "params":params
-        })).unwrap());
+        let request = |params| {
+            Request::parse(
+                &serde_json::to_vec(&json!({
+                    "version":"local-1", "operation_id":"01".repeat(16),
+                    "op":"peer.revoke", "timeout_ms":1000, "params":params
+                }))
+                .unwrap(),
+            )
+        };
         let valid = request(json!({"peer":peer})).unwrap();
-        for params in [json!({}), json!({"peer":"bad"}), json!({"peer":peer,"extra":true})] {
+        for params in [
+            json!({}),
+            json!({"peer":"bad"}),
+            json!({"peer":peer,"extra":true}),
+        ] {
             assert!(request(params).is_err());
         }
         let mut policy: Provisioning = serde_json::from_value(json!({
             "uid":42,"actor":format!("coglet:{}", "11".repeat(32)),
             "operations":["peer.revoke"],"max_window_ms":0,"grants":[]
-        })).unwrap();
+        }))
+        .unwrap();
         policy.validate(42).unwrap();
-        let identity = PeerIdentity { uid:42, gid:None, pid:None };
+        let identity = PeerIdentity {
+            uid: 42,
+            gid: None,
+            pid: None,
+        };
         assert!(policy.permits(identity, &valid));
-        assert!(!policy.permits(PeerIdentity { uid:43, ..identity }, &valid));
+        assert!(!policy.permits(
+            PeerIdentity {
+                uid: 43,
+                ..identity
+            },
+            &valid
+        ));
         policy.operations.clear();
         assert!(!policy.permits(identity, &valid));
     }
