@@ -20,43 +20,46 @@ final class SettingsAccountLayoutTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let account = SpotifyAccount(keychain: SignedInKeychain(), defaults: defaults,
                                      send: { _ in throw URLError(.notConnectedToInternet) })
+        XCTAssertTrue(account.signedIn)
         let flow = SpotifySignInFlow(account: account, openPage: { _ in XCTFail("No browser") })
         let model = ShellModel(testing: true)
         for width: CGFloat in [760, 1000] {
+            var controlFrame: CGRect?
+            var contentFrame: CGRect?
             let row = SpotifyAccountRow(account: account, flow: flow, registry: model.appControls,
-                                       failure: model.appControlFailure)
-            let host = NSHostingView(rootView: row.padding(20).modifier(SoftmaxTheme()))
+                                       failure: model.appControlFailure,
+                                       signOutFrameChanged: { controlFrame = $0 })
+            let host = NSHostingView(rootView: row.padding(20).modifier(SoftmaxTheme())
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .global)
+                } action: { contentFrame = $0 })
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width - 197, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = host
             defer { window.contentView = nil; window.close() }
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
-            host.layoutSubtreeIfNeeded()
-            XCTAssertLessThanOrEqual(host.fittingSize.width, width - 197)
-            // SwiftUI can draw a Button without an NSButton subview. Inspect
-            // its public accessibility element instead of its implementation.
-            var buttons: [any NSAccessibilityProtocol] = []
-            func visit(_ element: any NSAccessibilityProtocol) {
-                if element.accessibilityRole() == .button { buttons.append(element) }
-                for child in element.accessibilityChildren() ?? [] {
-                    if let accessible = child as? any NSAccessibilityProtocol { visit(accessible) }
-                }
+            // Geometry callbacks are delivered after SwiftUI's layout pass.
+            // No AX tree, visibility, or private NSButton backing is required.
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while (controlFrame == nil || contentFrame == nil), Date() < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+                host.layoutSubtreeIfNeeded()
             }
-            visit(host)
-            let signOut = try XCTUnwrap(buttons.first {
-                $0.accessibilityLabel() == "Sign out" || $0.accessibilityTitle() == "Sign out"
-                    || $0.accessibilityLabel() == "Sign out of Spotify"
-            })
-            // Accessibility frames use screen coordinates, including for
-            // SwiftUI's virtual elements. Keep both rectangles in that space.
-            let frame = signOut.accessibilityFrame()
-            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            XCTAssertLessThanOrEqual(host.fittingSize.width, width - 197)
+            let frame = try XCTUnwrap(controlFrame, "Sign out geometry at window width \(width)")
+            let bounds = try XCTUnwrap(contentFrame, "Settings detail geometry")
+            // Both are measured in the same SwiftUI global coordinate space.
+            // Verify the measured root really is the window content viewport,
+            // not an overflowing ideal-size row that would mask the regression.
+            XCTAssertEqual(bounds.width, host.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(bounds.width, width - 197, accuracy: 0.5)
             XCTAssertGreaterThan(frame.width, 0)
             XCTAssertGreaterThan(frame.height, 0)
             XCTAssertGreaterThan(frame.minX, bounds.minX)
             XCTAssertLessThan(frame.maxX, bounds.maxX)
+            XCTAssertGreaterThanOrEqual(frame.minY, bounds.minY)
+            XCTAssertLessThanOrEqual(frame.maxY, bounds.maxY)
         }
     }
 }
