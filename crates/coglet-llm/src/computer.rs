@@ -550,7 +550,7 @@ impl Planner {
                 .client
                 .post(&self.endpoint)
                 .bearer_auth(key)
-                .timeout(if long && edits && !wrap_up {
+                .timeout(if (long && edits || writing > 0) && !wrap_up {
                     LONG_WAIT
                 } else {
                     REPLY
