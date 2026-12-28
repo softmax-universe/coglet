@@ -239,7 +239,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let delivery = &said["form_details_delivery"];
                     if delivery.is_string()
                         && (*delivery == talk.form_delivery
-                            || talk.form_delivery.as_array().is_some_and(|ids| ids.contains(delivery)))
+                            || talk
+                                .form_delivery
+                                .as_array()
+                                .is_some_and(|ids| ids.contains(delivery)))
                     {
                         continue;
                     }
