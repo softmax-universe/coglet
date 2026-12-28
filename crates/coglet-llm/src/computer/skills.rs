@@ -7,8 +7,9 @@
 //! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
 //! here. Base copy: chromelet a36e29bf31faa9285b3812cdb22a3214b7d333a7.
 //! Local correction: `browser/select-items` reconciles existing selections for
-//! exact requests and preserves them for explicitly additive requests. Keep this
-//! correction when refreshing the pack until the source includes it.
+//! exact requests and preserves them for explicitly additive requests; Gmail
+//! delegates to it with the same rules. Keep these corrections when refreshing
+//! the pack until the source includes them.
 use coglet_skills::{MemStore, SearchRequest, SkillRecord, SkillsEngine};
 use serde_json::{Value, json};
 
