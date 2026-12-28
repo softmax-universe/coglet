@@ -30,7 +30,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
             server.status = status
             let (owner, web) = makeWeb()
             defer { web.stopLoading(); web.navigationDelegate = nil }
-            let url = server.url("/private-path?token=not-for-the-notice")
+            let url = server.url("/private-path?token=not-for-the-notice\(fragment)")
             owner.load(url)
             try await waitUntil { owner.failure != nil }
             XCTAssertEqual(owner.failure, "Unable to load page from 127.0.0.1 (HTTP \(status))")
