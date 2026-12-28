@@ -52,11 +52,17 @@ import SoftmaxCore
     }
     private static func normalizedBundleID(_ app: NSRunningApplication) -> String? {
         let executable = app.executableURL?.lastPathComponent ?? "unknown"
-        let scan = ["java", "javaw", "minecraft"].contains(executable.lowercased())
-            && minecraftArguments(pid: app.processIdentifier)
+        let arguments = ["java", "javaw", "minecraft"].contains(executable.lowercased())
+            ? processArguments(pid: app.processIdentifier) : nil
+        if let arguments, MindustryProcessArguments.matches(arguments),
+           ["java", "javaw"].contains(executable.lowercased()) {
+            return MindustryProcessArguments.normalizedBundleID(app.bundleIdentifier,
+                executable: executable, mindustryArguments: true)
+        }
         return MinecraftProcessArguments.normalizedBundleID(app.bundleIdentifier,
-            executable: executable, minecraftArguments: scan)
+            executable: executable, minecraftArguments: arguments.map(MinecraftProcessArguments.matches) ?? false)
     }
+
     private func observe(_ app: NSRunningApplication) {
         let executable = app.executableURL?.lastPathComponent ?? "unknown"
         guard let bundle = Self.normalizedBundleID(app) else { return }
@@ -65,18 +71,18 @@ import SoftmaxCore
         observedAt = .now
         snapshot = next; changed?(next)
     }
-    private static func minecraftArguments(pid: pid_t) -> Bool {
+    private static func processArguments(pid: pid_t) -> Data? {
         var info = kinfo_proc(), infoSize = MemoryLayout<kinfo_proc>.size
         var identity: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         guard sysctl(&identity, UInt32(identity.count), &info, &infoSize, nil, 0) == 0,
-              infoSize == MemoryLayout<kinfo_proc>.size, info.kp_eproc.e_ucred.cr_uid == geteuid() else { return false }
+              infoSize == MemoryLayout<kinfo_proc>.size, info.kp_eproc.e_ucred.cr_uid == geteuid() else { return nil }
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0, size <= 1_048_576 else { return false }
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0, size <= 1_048_576 else { return nil }
         var data = Data(count: size)
         let status = data.withUnsafeMutableBytes { sysctl(&mib, UInt32(mib.count), $0.baseAddress, &size, nil, 0) }
-        guard status == 0, size <= data.count else { return false }
+        guard status == 0, size <= data.count else { return nil }
         data.count = size
-        return MinecraftProcessArguments.matches(data)
+        return data
     }
 }

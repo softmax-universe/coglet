@@ -104,6 +104,7 @@ pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>)
         } else {
             match target {
                 "minecraft" => "Minecraft",
+                "mindustry" => "Mindustry",
                 _ => target,
             }
         }

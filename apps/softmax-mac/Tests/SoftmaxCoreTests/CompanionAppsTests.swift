@@ -20,6 +20,36 @@ final class CompanionAppsTests: XCTestCase {
                             pending: pending)
     }
 
+    func testMindustryConnectionFocusAndUnreadClosed() {
+        for bundle in ["mindustry.mac", "java:mindustry-client"] {
+            let mindustry = RunningCompanionApp(bundleID: bundle, name: "java", pid: 20)
+            var context = CompanionAppContext(foreground: mindustry, running: [mindustry, notes])
+            XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), ["computer"])
+            context.routerReported(activeApp: "mindustry")
+            let front = CompanionApps.icons(context: context, pending: [])
+            XCTAssertEqual(front.map(\.id), ["mindustry"])
+            XCTAssertEqual(front.first?.label, "Mindustry")
+            XCTAssertEqual(front.first?.isForeground, true)
+            context.updateApps(from: .init(foreground: notes, running: [mindustry, notes]))
+            context.routerReported(activeApp: "computer")
+            let behind = CompanionApps.icons(context: context, pending: [])
+            XCTAssertEqual(behind.map(\.id), ["computer", "mindustry"])
+            XCTAssertEqual(behind.last?.isForeground, false)
+            context.updateApps(from: .init(foreground: mindustry, running: [mindustry]))
+            context.routerReported(activeApp: "computer")
+            XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), ["computer"])
+            let unread = CompanionApps.icons(context: context, pending: [update("mindustry", 2)])
+            XCTAssertEqual(unread.map(\.id), ["mindustry"])
+            XCTAssertEqual(unread.first?.unread, 2)
+        }
+        let closed = CompanionApps.icons(context: .init(), pending: [update("mindustry", 3)])
+        XCTAssertEqual(closed.map(\.id), ["mindustry"])
+        XCTAssertEqual(closed.first?.label, "Mindustry")
+        XCTAssertEqual(closed.first?.unread, 3)
+        XCTAssertNil(closed.first?.app)
+        XCTAssertEqual(closed.first?.isForeground, false)
+    }
+
     func testTwoOpenAppsShowBothAndSwitchingFocusSwapsTheForegroundIcon() {
         let chromeInFront = icons(.init(foreground: chrome, running: [game, chrome, notes]))
         XCTAssertEqual(chromeInFront.map(\.id), ["com.google.Chrome", "minecraft"])

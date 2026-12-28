@@ -65,6 +65,7 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
 }
 
 public enum CompanionApps {
+    public static let mindustryDomain = "mindustry"
     public static let minecraftDomain = "minecraft"
     /// The router's name for computer use, and the icon for an app reachable only that way.
     public static let computerID = "computer"
@@ -75,7 +76,9 @@ public enum CompanionApps {
     ]
 
     public static func domain(bundleID: String) -> String? {
-        minecraftBundleIDs.contains(bundleID) ? minecraftDomain : nil
+        if minecraftBundleIDs.contains(bundleID) { return minecraftDomain }
+        if ["mindustry.mac", "java:mindustry-client"].contains(bundleID) { return mindustryDomain }
+        return nil
     }
 
     /// Only apps the cogent has its own connection to get their icon. The foreground app comes
@@ -94,7 +97,7 @@ public enum CompanionApps {
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
             let update = unread.first { $0.domain == domain }
-            let label = domain == minecraftDomain ? "Minecraft" : app.name
+            let label = domain == minecraftDomain ? "Minecraft" : domain == mindustryDomain ? "Mindustry" : app.name
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
                                app: app, pending: update, isForeground: isForeground))
         }

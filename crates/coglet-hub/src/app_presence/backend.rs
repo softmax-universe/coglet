@@ -698,10 +698,10 @@ impl AppPresenceBackend {
 // Domain adapters have no Wasm tree/generation. Use the bounded hub-status
 // wire shape, not Kernel::status() (an aggregate operator report).
 pub fn domain_badge(domain: &str) -> PresenceBadge {
-    if domain == "minecraft" {
+    if matches!(domain, "minecraft" | "mindustry") {
         return PresenceBadge {
             symbol: "M".into(),
-            label: "Minecraft".into(),
+            label: display(domain),
         };
     }
     let segments: Vec<String> = domain
@@ -806,10 +806,10 @@ fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
 }
 fn display(name: &str) -> String {
-    if name == "minecraft" {
-        "Minecraft".into()
-    } else {
-        name.into()
+    match name {
+        "minecraft" => "Minecraft".into(),
+        "mindustry" => "Mindustry".into(),
+        _ => name.into(),
     }
 }
 fn focus(l: &Local) -> Focus {
@@ -823,11 +823,8 @@ fn focus(l: &Local) -> Focus {
         .unwrap_or("computer");
     Focus {
         active_app: name.into(),
-        badge: if name == "minecraft" {
-            Some(PresenceBadge {
-                symbol: "M".into(),
-                label: "Minecraft".into(),
-            })
+        badge: if matches!(name, "minecraft" | "mindustry") {
+            Some(domain_badge(name))
         } else {
             None
         },
