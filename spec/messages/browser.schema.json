@@ -138,6 +138,18 @@
           "minItems": 1,
           "type": "array"
         },
+        "reason": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
         "snapshot": {
           "$ref": "#/$defs/browser-snapshot-result"
         },

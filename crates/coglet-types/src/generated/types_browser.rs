@@ -26,6 +26,8 @@ pub struct BrowserBatchResult {
     pub stop: String,
     pub snapshot: BrowserBrowserSnapshotResult,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
 }
 impl BrowserBatchResult {
@@ -1102,6 +1104,8 @@ pub struct BrowserBrowserBatchResult {
     pub completed: u64,
     pub stop: String,
     pub snapshot: BrowserBrowserSnapshotResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
 }

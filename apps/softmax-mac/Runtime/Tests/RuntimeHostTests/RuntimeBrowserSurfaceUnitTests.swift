@@ -104,6 +104,28 @@ final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
         let ok = try CBORCodec.encodeProfile(.map([]))
         if case .succeeded(let value) = BrowserSurfaceBackend.result(.succeeded(ok), operation: "browser.keep") { XCTAssertEqual(value, .map([])) } else { XCTFail() }
     }
+    func testBatchReceiptPreservesOptionalReasonThroughNativeMapping() throws {
+        let snapshot: CBORValue = .map([
+            .init("tab_id", .unsigned(1)), .init("nav_seq", .unsigned(2)),
+            .init("url", .text("https://example.com/")), .init("title", .text("Page")),
+            .init("truncated", .boolean(false)), .init("nodes", .array([]))])
+        let reasons: [String?] = [nil, "conflict", "permission_denied", "invalid_argument",
+            "not_found", "deadline_exceeded", "unsupported", "unavailable", "internal", "future_code"]
+        for reason in reasons {
+            var entries: [CBORMapEntry] = [
+                .init("tab_id", .unsigned(1)), .init("nav_seq", .unsigned(2)),
+                .init("completed", .unsigned(1)), .init("stop", .text("error")),
+                .init("snapshot", snapshot)]
+            if let reason { entries.append(.init("reason", .text(reason))) }
+            let bytes = try CBORCodec.encodeProfile(.map(entries))
+            guard case .succeeded(let value) = BrowserSurfaceBackend.result(.succeeded(bytes), operation: "browser.batch") else {
+                XCTFail("valid batch receipt rejected: \(reason ?? "absent")"); continue
+            }
+            XCTAssertEqual(value["reason"], reason.map { CBORValue.text($0) })
+            XCTAssertEqual(value["completed"], .unsigned(1))
+        }
+    }
+
     private func code(_ result: NativeSurfaceResult) -> String? { if case .failed(let error) = result { return error.code } else { return nil } }
 
     func testExtensionEventsMustMatchClosedRecordsBeforePublication() {

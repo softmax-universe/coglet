@@ -238,6 +238,24 @@
           }
         },
         {
+          "name": "reason",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 64,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
           "name": "snapshot",
           "optional": false,
           "type": {

@@ -315,6 +315,15 @@ def fixtures(family, rules):
         ok('browser-node', lambda v: v.pop('checked', None), 'node-not-a-toggle')
         ok('browser-node', setp(['checked'], 'mixed'), 'node-checked-mixed')
         over('browser-node', setp(['checked'], True), 'node-checked-bool')
+        for reason in ('conflict', 'permission_denied', 'invalid_argument', 'not_found',
+                       'deadline_exceeded', 'unsupported', 'unavailable', 'internal', 'future_code'):
+            ok('browser-batch-result', lambda v, r=reason: v.update(stop='error', reason=r),
+               'batch-reason-' + reason)
+        ok('browser-batch-result', lambda v: v.pop('reason', None), 'batch-reason-absent')
+        over('browser-batch-result', setp(['reason'], ''), 'batch-reason-empty')
+        over('browser-batch-result', setp(['reason'], 'x' * 65), 'batch-reason-over')
+        ok('browser-edit-result', lambda v: v.update(stop='done', reason='hiding_rule_matched_nothing', changed=2),
+           'edit-hiding-rule-matched-nothing')
         ok('browser-batch-result', lambda v: v.pop('opened', None), 'batch-opened-none')
         over('browser-batch-result', setp(['opened'], [sample(rules, rules['browser-opened-tab'])] * 9), 'batch-opened-over')
         ok('browser-commit', setp(['step'], {'kind': 'submit', 'ref': 'e1'}), 'commit-submit')

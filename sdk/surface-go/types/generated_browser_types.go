@@ -69,17 +69,21 @@ type BrowserBatchResult struct {
 	NavSeq    BrowserBrowserNavSeq
 	Completed uint64
 	Stop      string
+	Reason    *string
 	Snapshot  BrowserBrowserSnapshotResult
 	Opened    *[]BrowserBrowserOpenedTab
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserBatchResult) ToValue() map[string]any {
-	m := make(map[string]any, 6)
+	m := make(map[string]any, 7)
 	m["tab_id"] = v.TabId
 	m["nav_seq"] = v.NavSeq
 	m["completed"] = v.Completed
 	m["stop"] = v.Stop
+	if v.Reason != nil {
+		m["reason"] = *v.Reason
+	}
 	m["snapshot"] = v.Snapshot
 	if v.Opened != nil {
 		m["opened"] = *v.Opened
@@ -105,6 +109,13 @@ func asBrowserBatchResult(x any) (BrowserBatchResult, error) {
 	}
 	if out.Stop, err = codec.AsString(m["stop"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["reason"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Reason = &t
 	}
 	if out.Snapshot, err = asBrowserBrowserSnapshotResult(m["snapshot"]); err != nil {
 		return out, err

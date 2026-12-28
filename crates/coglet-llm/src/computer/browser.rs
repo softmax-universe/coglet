@@ -469,6 +469,9 @@ impl Session {
                         .into_iter()
                         .find(|stop| raw["stop"] == *stop)
                 );
+                if let Some(reason) = raw["reason"].as_str() {
+                    out["reason"] = json!(edit::reason_code(reason));
+                }
                 let opened: Vec<Value> = raw["opened"]
                     .as_array()
                     .into_iter()

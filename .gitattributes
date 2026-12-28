@@ -1,3 +1,10 @@
 .repopt/notes/*.md merge=union
 .repopt/pop-quiz.jsonl merge=union
 docs/ideas/README.md merge=union
+
+# Collapse generated single-line bundles in GitHub reviews. Their sources in
+# spec/ and codegen/ remain reviewable; freshness checks verify these artifacts.
+crates/coglet-types/src/generated/schema.rs linguist-generated=true
+sdk/surface-go/types/generated_schema.go linguist-generated=true
+sdk/surface-python/coglet_surface/generated.py linguist-generated=true
+spec/fixtures/browser/cases.json linguist-generated=true
