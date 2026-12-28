@@ -411,6 +411,18 @@ surface was down is then not counted. Inject `clock=` for a simulator; it must
 preserve the surface epoch across restarts, and its rollback fails closed.
 The runtime, not this SDK, maps its action deadlines into this surface epoch.
 
+Idle `tick()` samples still check rollback against the latest in-memory sample,
+including between checkpoints, but save the clock only when at least one second
+has elapsed since the last saved sample. After a crash, the durable rollback
+floor and default reboot clock can therefore lag idle samples by less than one
+second (assuming ticks continue). Rollback within that unsaved idle interval
+cannot be detected after restart. Protocol work still saves its clock through
+`now()`; action, event, outcome and retention checkpoints are not throttled.
+No grants or pending reads survive a connection, and replay uses retained
+receipts rather than repeating effects. Resuming from an older idle floor can
+only delay receipt aging, not shorten the retention window. The ledger format
+is unchanged and remains readable by the previous version.
+
 ### Adapter API and threading
 
 * `open()` produces hello; `receive(cbor)` consumes one unframed runtime message;
