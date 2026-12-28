@@ -77,6 +77,17 @@ struct MovieSurfaceView: View {
             }
         }
         .background(Color.black)
+        .overlay {
+            if let failure = session.failure {
+                VStack(spacing: 12) {
+                    Text(verbatim: failure)
+                    Button("Try again") { session.retry() }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+            }
+        }
     }
 }
 
