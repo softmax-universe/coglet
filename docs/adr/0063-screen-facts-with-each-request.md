@@ -19,8 +19,8 @@ the prompt, which ADR-0057 and ADR-0061 prevent.
 
 - The router asks the app for `context.now` as a request arrives, since the request may then
   wait for an earlier one or for the voice clean-up while the person moves on. Planning
-  waits at most 1.5 seconds for the answer and goes on without it. The app answers this call
-  at once, beside its other calls, which it answers one at a time. An answer that took over 2 seconds describes a later moment, so it is dropped.
+  waits at most 1.5 seconds for the answer and goes on without it. The app answers one call
+  at a time. An answer that took over 2 seconds describes a later moment, so it is dropped.
   Then the model only learns whether Chrome or another app was in front as the person asked,
   which the hub knows by itself, and that the request waited. This is a capability that the app registers,
   but the planner never offers it to the model as a tool.
