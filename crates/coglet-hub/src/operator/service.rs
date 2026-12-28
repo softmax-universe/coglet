@@ -104,7 +104,7 @@ impl Provisioning {
             })
             || self.grants.iter().any(|g| {
                 g.peer.parse::<iroh::EndpointId>().is_err()
-                    || !grantable_method(&json!(g.method))
+                    || !peer::grantable_method(&json!(g.method))
                     || !super::valid_current("hub-target", &json!(g.target))
             })
         {
