@@ -67,6 +67,7 @@ private struct LiteralSurfaceText: NSViewRepresentable {
         view.textContainerInset = NSSize(width: 12, height: 12)
         view.font = .systemFont(ofSize: NSFont.systemFontSize)
         view.string = text
+        view.textColor = .textColor // a bare NSTextView stays black in dark mode
         scroll.documentView = view
         return scroll
     }
