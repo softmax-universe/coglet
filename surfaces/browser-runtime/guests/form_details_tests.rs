@@ -391,6 +391,7 @@ fn combined_store_and_owner_values_over_limit_release_the_face() {
         assert_eq!(messages.len(), 1);
         assert!(messages[0].1["chrome_task"].is_null());
         Fake::says(&messages[0].1, "8 KiB");
+        f.local_answer(&owner_values(keep));
         f.closed();
         assert!(f.start(form(&["birthday"])).is_null());
         assert_eq!(f.messages()[0].0, "store.details");
@@ -460,6 +461,7 @@ fn combined_task_envelope_limit_releases_pending_form() {
     let messages = f.messages();
     assert!(messages[0].1["chrome_task"].is_null());
     Fake::says(&messages[0].1, "too large");
+    f.local_answer(&owner_values(false));
     assert!(f.start(form(&["birthday"])).is_null());
 }
 #[cfg(feature = "babybear")]
@@ -773,7 +775,7 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
 }
 #[test]
 fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
-    for terminal in ["scope", "refused", "invalid", "save_failed", "complete"] {
+    for terminal in ["scope", "refused", "unavailable", "save_failed", "complete"] {
         let mut f = Fake::waiting(&["birthday"]);
         let answer = owner_values(true);
         if terminal == "scope" || terminal == "complete" {
@@ -788,7 +790,7 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
             let save = f.messages().remove(0).1;
             let result = match terminal {
                 "refused" => json!({"id":save["id"],"refused":true}),
-                "invalid" => json!({"id":save["id"],"unavailable":true}),
+                "unavailable" => json!({"id":save["id"],"unavailable":true}),
                 _ => json!({"id":save["id"],"saved":false}),
             };
             f.hear("/stores/form", "store.details_save_result", result);
