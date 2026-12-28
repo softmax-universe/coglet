@@ -118,9 +118,12 @@ import SoftmaxCore
 }
 
 extension ShellModel {
+    /// Creating the shared launcher starts its background scan, so the first command need not wait.
+    func warmAppInventory() { _ = appLauncher ?? defaultAppLauncher }
+
     func makeVoiceCommandRouter() -> VoiceCommandRouter {
         let router = VoiceCommandRouter(registry: plugins)
-        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        router.register(AppLauncherCore(launcher: appLauncher ?? defaultAppLauncher))
         // Registered after the launcher: "connect to" / "screen share" verbs never overlap its verbs.
         registerScreenSharing(on: router)
         return router
