@@ -776,6 +776,16 @@ final class BrowserTurnToolsTests: XCTestCase {
         }
     }
 
+    func testLocalScrollMalformedBatchIsUncertainAndNotRetried() async {
+        let (tools, _, chrome) = await rig()
+        chrome.badBatch.mutate { $0 = true }
+        turn = "local"
+        let result = await tools.scroll(dy: 600, turn: "local", eligible: { true })
+        XCTAssertEqual(result, "uncertain")
+        XCTAssertEqual(chrome.log.value.filter { $0 == "browser.batch" }.count, 1)
+        turn = nil; tools.turnChanged()
+    }
+
     func testLocalScrollStopAtEachAwaitNeverRepeatsAndRecovers() async throws {
         for held in ["task.begin", "task.join_active", "browser.batch"] {
             let (tools, adapter, chrome) = await rig()
