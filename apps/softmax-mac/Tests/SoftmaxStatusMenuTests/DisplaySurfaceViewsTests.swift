@@ -102,4 +102,154 @@ final class DisplaySurfaceViewsTests: XCTestCase {
         XCTAssertEqual(ImageSurfaceView.clamp(0.01), 0.25)
         XCTAssertEqual(ImageSurfaceView.clamp(2), 2)
     }
+
+    // MARK: - Text and table surfaces
+
+    private let longCell = String(repeating: "a long table cell ", count: 12)
+    private var sampleRows: [[String]] { [["ID", "Description"], ["1", "short"], ["22", longCell]] }
+    private var sampleTable: String { sampleRows.map { $0.joined(separator: "\t") }.joined(separator: "\n") }
+
+    func testColumnWidthsFollowContentWithinBounds() {
+        for scale in [1.0, 1.6] {
+            let widths = TableColumnLayout.widths(sampleRows, textScale: scale)
+            XCTAssertEqual(widths.count, 2)
+            XCTAssertEqual(widths[0], TableColumnLayout.minimumWidth * CGFloat(scale), accuracy: 0.5)
+            XCTAssertEqual(widths[1], TableColumnLayout.maximumWidth * CGFloat(scale), accuracy: 0.5)
+        }
+        let fitted = TableColumnLayout.widths([["Name"], ["a medium sized value"]], textScale: 1)[0]
+        XCTAssertGreaterThan(fitted, TableColumnLayout.minimumWidth)
+        XCTAssertLessThan(fitted, TableColumnLayout.maximumWidth)
+    }
+
+    func testSmallTableIsTopLeadingAlignedAndUnclippedAtBothTextSizes() throws {
+        for scale in [1.0, 1.6] {
+            var frames: [TableCellPosition: CGRect] = [:]
+            let view = TextSurfaceView(text: sampleTable, isTable: true, onCellFrame: { frames[$0] = $1 })
+            try hosted(view, textScale: scale, scheme: .light, size: NSSize(width: 960, height: 640)) { _ in
+                let widths = TableColumnLayout.widths(sampleRows, textScale: scale)
+                XCTAssertEqual(frames.count, 6, "scale \(scale)")
+                let first = try XCTUnwrap(frames[TableCellPosition(row: 0, column: 0)])
+                XCTAssertEqual(first.minX, 0, accuracy: 1)
+                XCTAssertEqual(first.minY, 0, accuracy: 1)
+                for (row, cells) in sampleRows.enumerated() {
+                    for (column, cell) in cells.enumerated() {
+                        let frame = try XCTUnwrap(frames[TableCellPosition(row: row, column: column)])
+                        let top = try XCTUnwrap(frames[TableCellPosition(row: 0, column: column)])
+                        XCTAssertEqual(frame.minX, top.minX, accuracy: 0.5)
+                        XCTAssertEqual(frame.width, widths[column] + 2 * TableColumnLayout.cellPadding, accuracy: 1)
+                        let needed = (cell as NSString).boundingRect(
+                            with: NSSize(width: widths[column], height: .greatestFiniteMagnitude),
+                            options: [.usesLineFragmentOrigin, .usesFontLeading],
+                            attributes: [.font: TableColumnLayout.font(header: row == 0, textScale: scale)]).height
+                        // Half a line of tolerance for AppKit/SwiftUI line metrics; a lost line still fails.
+                        XCTAssertGreaterThanOrEqual(frame.height + 8 * CGFloat(scale), needed + 2 * TableColumnLayout.cellPadding,
+                                                    "clipped cell \(row),\(column) at \(scale)")
+                    }
+                }
+                let short = try XCTUnwrap(frames[TableCellPosition(row: 1, column: 1)])
+                let long = try XCTUnwrap(frames[TableCellPosition(row: 2, column: 1)])
+                XCTAssertGreaterThan(long.height, short.height * 1.4)
+                XCTAssertGreaterThanOrEqual(long.minY, short.maxY)
+            }
+        }
+    }
+
+    func testPlainTextScalesAndWrapsInsideTheWindow() throws {
+        try hosted(TextSurfaceView(text: longCell, isTable: false), textScale: 1.6, scheme: .light,
+                   size: NSSize(width: 320, height: 240)) { host in
+            let text = try XCTUnwrap(textView(in: host))
+            XCTAssertEqual(try XCTUnwrap(text.font).pointSize, SoftmaxDesignTokens.fontBody * 1.6, accuracy: 0.01)
+            XCTAssertEqual(text.string, longCell)
+            XCTAssertLessThanOrEqual(text.frame.width, try XCTUnwrap(text.enclosingScrollView).contentSize.width + 0.5)
+            XCTAssertFalse(text.isAutomaticLinkDetectionEnabled)
+            XCTAssertFalse(text.isAutomaticDataDetectionEnabled)
+        }
+    }
+
+    func testTextAndTableContrastAt1xInLightAndDark() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for isTable in [false, true] {
+                let content = isTable ? "WWWW\tMMMM\nWWWW\tMMMM" : "WWWW MMMM WWWW"
+                try hosted(TextSurfaceView(text: content, isTable: isTable), textScale: 1, scheme: scheme,
+                           size: NSSize(width: 320, height: 240)) { host in
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(
+                        bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width), pixelsHigh: Int(host.bounds.height),
+                        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                    bitmap.size = host.bounds.size
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    // The empty lower corner is window background; the ink is below the header.
+                    let background = try luminance(bitmap, x: bitmap.pixelsWide - 8, y: bitmap.pixelsHigh - 8)
+                    var best = 1.0
+                    for y in 52..<120 {
+                        for x in 0..<200 {
+                            let pixel = try luminance(bitmap, x: x, y: y)
+                            best = max(best, (max(pixel, background) + 0.05) / (min(pixel, background) + 0.05))
+                        }
+                    }
+                    XCTAssertGreaterThanOrEqual(best, 4.5, "\(scheme) table: \(isTable)")
+                    XCTAssertEqual(background < 0.5, scheme == .dark, "\(scheme) table: \(isTable)")
+                }
+            }
+        }
+    }
+
+    func testDisplayWindowsHonourSettingsAndCascade() throws {
+        let defaults = UserDefaults.standard
+        let saved = ["textScale", "appearance"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        defaults.set(1.6, forKey: "textScale")
+        defaults.set("Dark", forKey: "appearance")
+
+        let host = AppKitDisplaySurfaceHost()
+        func open(_ content: DisplayContent) throws -> AppKitDisplaySurfaceWindow {
+            try XCTUnwrap(host.makeWindow(id: UUID(), content: content, title: "Surface", onClosed: { _ in })
+                as? AppKitDisplaySurfaceWindow)
+        }
+        let first = try open(.text("first"))
+        defer { first.close() }
+        let second = try open(.table(sampleTable))
+        defer { second.close() }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+
+        let firstWindow = try XCTUnwrap(first.window)
+        let secondWindow = try XCTUnwrap(second.window)
+        XCTAssertNotEqual(firstWindow.frame.origin, secondWindow.frame.origin)
+        XCTAssertEqual(firstWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+        let text = try XCTUnwrap(textView(in: try XCTUnwrap(firstWindow.contentView)))
+        XCTAssertEqual(try XCTUnwrap(text.font).pointSize, SoftmaxDesignTokens.fontBody * 1.6, accuracy: 0.01)
+    }
+
+    private func hosted(_ view: TextSurfaceView, textScale: Double, scheme: ColorScheme, size: NSSize,
+                        check: (NSView) throws -> Void) throws {
+        let host = NSHostingView(rootView: view
+            .modifier(SoftmaxTheme())
+            .environment(\.softmaxTextScale, textScale)
+            .environment(\.colorScheme, scheme))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        host.frame = NSRect(origin: .zero, size: size)
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        window.display()
+        try check(host)
+    }
+
+    private func textView(in view: NSView) -> NSTextView? {
+        (view as? NSTextView) ?? view.subviews.lazy.compactMap { self.textView(in: $0) }.first
+    }
+
+    private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
+        let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        func linear(_ value: CGFloat) -> Double {
+            value <= 0.04045 ? Double(value) / 12.92 : pow((Double(value) + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+            + 0.0722 * linear(color.blueComponent)
+    }
 }
