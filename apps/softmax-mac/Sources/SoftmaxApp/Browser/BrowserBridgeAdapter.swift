@@ -180,7 +180,8 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Connection lifecycle
 
-    /// Attaches the authenticated host connection. A newer authenticated host replaces an older one.
+    /// Keeps a live connection while it owns work; otherwise the newest host wins.
+    /// A refused candidate returns zero, which is never an attached generation.
     @discardableResult
     public func attach(_ newTransport: any BrowserBridgeTransport,
                        originalOwnerFence: (@Sendable () -> Void)? = nil) async -> UInt64 {
