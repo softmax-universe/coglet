@@ -200,7 +200,7 @@ pub struct Browser(std::rc::Rc<std::cell::RefCell<Option<Module>>>);
 pub struct Module {
     /// Names this module's code to JavaScript, which compiles it once.
     id: u32,
-    original: Vec<u8>,
+    original: std::rc::Rc<[u8]>,
     metered: std::rc::Rc<[u8]>,
     /// The limits that admission read when the module was loaded.
     admitted: (u32, u32),
