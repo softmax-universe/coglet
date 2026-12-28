@@ -35,16 +35,28 @@ final class SettingsAccountLayoutTests: XCTestCase {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
             host.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(host.fittingSize.width, width - 197)
-            var buttons: [NSButton] = []
-            func visit(_ view: NSView) {
-                if let button = view as? NSButton { buttons.append(button) }
-                view.subviews.forEach(visit)
+            // SwiftUI can draw a Button without an NSButton subview. Inspect
+            // its public accessibility element instead of its implementation.
+            var buttons: [any NSAccessibilityProtocol] = []
+            func visit(_ element: any NSAccessibilityProtocol) {
+                if element.accessibilityRole() == .button { buttons.append(element) }
+                for child in element.accessibilityChildren() ?? [] {
+                    if let accessible = child as? any NSAccessibilityProtocol { visit(accessible) }
+                }
             }
             visit(host)
-            let signOut = try XCTUnwrap(buttons.first { $0.title == "Sign out" })
-            let frame = host.convert(signOut.bounds, from: signOut)
-            XCTAssertGreaterThan(frame.minX, host.bounds.minX)
-            XCTAssertLessThan(frame.maxX, host.bounds.maxX)
+            let signOut = try XCTUnwrap(buttons.first {
+                $0.accessibilityLabel() == "Sign out" || $0.accessibilityTitle() == "Sign out"
+                    || $0.accessibilityLabel() == "Sign out of Spotify"
+            })
+            // Accessibility frames use screen coordinates, including for
+            // SwiftUI's virtual elements. Keep both rectangles in that space.
+            let frame = signOut.accessibilityFrame()
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            XCTAssertGreaterThan(frame.width, 0)
+            XCTAssertGreaterThan(frame.height, 0)
+            XCTAssertGreaterThan(frame.minX, bounds.minX)
+            XCTAssertLessThan(frame.maxX, bounds.maxX)
         }
     }
 }
