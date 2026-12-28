@@ -110,9 +110,9 @@ final class GuidedPermissionsTests: XCTestCase {
     }
 
     @MainActor
-    private func accessibilityElements(_ object: Any) -> [NSAccessibilityElementProtocol] {
-        guard let element = object as? NSAccessibilityElementProtocol else { return [] }
-        let children = (object as? NSAccessibilityProtocol)?.accessibilityChildren() ?? []
+    private func accessibilityElements(_ object: Any) -> [NSAccessibilityProtocol] {
+        guard let element = object as? NSAccessibilityProtocol else { return [] }
+        let children = element.accessibilityChildren() ?? []
         return [element] + children.flatMap { accessibilityElements($0) }
     }
 
