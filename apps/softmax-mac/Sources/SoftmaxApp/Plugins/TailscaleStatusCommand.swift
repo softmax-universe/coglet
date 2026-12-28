@@ -42,21 +42,30 @@ enum TailscaleStatusCommand {
         defer { posix_spawn_file_actions_destroy(&actions) }
         guard posix_spawnattr_init(&attributes) == 0 else { throw Failure.launch }
         defer { posix_spawnattr_destroy(&attributes) }
+        // The spawning thread may block or ignore signals, which a child would inherit and
+        // so never see TERM. No app descriptor other than the three below reaches it.
+        var noSignals = sigset_t()
+        var allSignals = sigset_t()
+        sigemptyset(&noSignals)
+        sigfillset(&allSignals)
+        let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT
+            | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
         guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
               posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
               posix_spawn_file_actions_adddup2(&actions, writer, STDOUT_FILENO) == 0,
-              posix_spawn_file_actions_addclose(&actions, reader) == 0,
-              posix_spawn_file_actions_addclose(&actions, writer) == 0,
-              posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
+              posix_spawnattr_setflags(&attributes, flags) == 0,
+              posix_spawnattr_setsigmask(&attributes, &noSignals) == 0,
+              posix_spawnattr_setsigdefault(&attributes, &allSignals) == 0,
               posix_spawnattr_setpgroup(&attributes, 0) == 0 else { throw Failure.launch }
-        let arguments = [path, "status", "--json"].map { strdup($0) }
-        defer { arguments.forEach { free($0) } }
-        var argv = arguments + [nil]
+        let words: [String] = [path, "status", "--json"]
+        var argv: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) }
+        var env: [UnsafeMutablePointer<CChar>?] = ProcessInfo.processInfo.environment
+            .map { strdup("\($0.key)=\($0.value)") }
+        defer { argv.forEach { free($0) }; env.forEach { free($0) } }
+        argv.append(nil)
+        env.append(nil)
         var pid: pid_t = 0
-        let launched = argv.withUnsafeMutableBufferPointer {
-            posix_spawn(&pid, path, &actions, &attributes, $0.baseAddress!, _NSGetEnviron().pointee)
-        }
-        guard launched == 0 else { throw Failure.launch }
+        guard posix_spawn(&pid, path, &actions, &attributes, &argv, &env) == 0 else { throw Failure.launch }
         // Release the parent's writer now, not at EOF. Keep its descriptor out of defer's
         // ownership to avoid closing a subsequently reused descriptor.
         close(writer)
