@@ -671,7 +671,9 @@ impl Planner {
                         {
                             cut["function"]["arguments"] = json!("{}");
                         }
-                        let note = if cap == "browser.edit" {
+                        let note = if display {
+                            "The display call was cut off; no window was opened or replaced. Send the complete call again with more room now (text at most 8192 UTF-8 bytes; table as TSV). If still too long, shorten it."
+                        } else if cap == "browser.edit" {
                             "That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."
                         } else {
                             "That was cut off, so nothing was saved. Send it whole once more: there is more room now. If that is cut off too, shorten it, or for rows and text from pages use save in chrome_code. Each call makes a file of its own."
