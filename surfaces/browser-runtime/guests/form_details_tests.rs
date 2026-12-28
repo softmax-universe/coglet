@@ -884,3 +884,18 @@ fn late_continuations_and_answers_to_closed_forms_stay_local() {
         ));
     }
 }
+
+#[test]
+fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
+    let mut f = Fake::configured();
+    f.files.insert(
+        "/code/manifest.json".into(),
+        manifest().to_string().into_bytes(),
+    );
+    f.files
+        .insert("/data/talk.json".into(), b"unreadable".to_vec());
+    let mut e = event();
+    e.kind = "runtime.inbox".into();
+    f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
+    assert_eq!(f.files["/data/talk.json"], b"unreadable");
+}
