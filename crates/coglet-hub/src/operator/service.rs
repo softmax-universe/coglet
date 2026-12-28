@@ -239,7 +239,7 @@ impl Provisioning {
         p["peer"]
             .as_str()
             .is_some_and(|s| s.parse::<iroh::EndpointId>().is_ok())
-            && grantable_method(&p["method"])
+            && peer::grantable_method(&p["method"])
             && super::valid_current("hub-target", &p["target"])
     }
     fn permits_grant(&self, p: &Value) -> bool {
