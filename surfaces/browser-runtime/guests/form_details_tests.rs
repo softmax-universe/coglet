@@ -55,10 +55,24 @@ impl Fake {
         run(&mut Context::new(self, step, 1, 7))
     }
     fn start(&mut self, form: Form) -> Value {
-        self.start_task(form, json!({"id":"task-1","task":"Fill the form; do not submit."}))
+        self.start_task(
+            form,
+            json!({"id":"task-1","task":"Fill the form; do not submit."}),
+        )
     }
     fn start_task(&mut self, form: Form, task: Value) -> Value {
-        self.run(|ctx| start(ctx, &manifest(), "/faces/owner", json!(1), &task, form, &event()).unwrap())
+        self.run(|ctx| {
+            start(
+                ctx,
+                &manifest(),
+                "/faces/owner",
+                json!(1),
+                &task,
+                form,
+                &event(),
+            )
+            .unwrap()
+        })
     }
     fn hear(&mut self, from: &str, kind: &str, body: Value) -> bool {
         self.run(|ctx| heard(ctx, &manifest(), from, kind, &body, &event()).unwrap())
@@ -77,7 +91,9 @@ impl Fake {
     }
 }
 fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
-    fs.iter().map(|s| ((*s).into(), json!("x".repeat(512)))).collect()
+    fs.iter()
+        .map(|s| ((*s).into(), json!("x".repeat(512))))
+        .collect()
 }
 fn large_fields() -> Vec<&'static str> {
     vec![
@@ -447,7 +463,10 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 #[test]
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
-    f.start_task(form(&["emails", "phones"]), json!({"id":"task-1","task":"x".repeat(8000)}));
+    f.start_task(
+        form(&["emails", "phones"]),
+        json!({"id":"task-1","task":"x".repeat(8000)}),
+    );
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":{"emails":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}));
     let messages = f.messages();

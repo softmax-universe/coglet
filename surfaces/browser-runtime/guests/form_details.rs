@@ -7,7 +7,8 @@ const STATE: &str = "/data/form-details.json";
 const SETTINGS: &str = "/code/settings.json";
 const LIMIT: usize = 8192;
 const STILL_MISSING: &str = "Those details are still missing. I will not guess or ask again.";
-const FACTS_TOO_LARGE: &str = "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
+const FACTS_TOO_LARGE: &str =
+    "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
 const TASK_TOO_LARGE: &str = "The form task is too large to pass to Chrome. Nothing was sent.";
 const STORE_REFUSED: &str =
     "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.";
