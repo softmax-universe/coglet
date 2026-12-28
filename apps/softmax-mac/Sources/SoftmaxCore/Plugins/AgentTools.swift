@@ -41,6 +41,9 @@ public enum AgentToolName {
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
         }
+        if let quitter {
+            do { try register(AppQuitCore(controller: quitter, resolver: resolver).toolSet) } catch { assertionFailure("\(error)") }
+        }
         if let appleScript {
             do { try register(AppleScriptTools(controller: appleScript).toolSet) } catch { assertionFailure("\(error)") }
         }
