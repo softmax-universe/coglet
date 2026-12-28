@@ -131,20 +131,18 @@ func DialUnix(path string, runtimeUID uint32, runtimePID int32) (*net.UnixConn, 
 	if err != nil {
 		return nil, err
 	}
+	return authenticate(c, runtimeUID, runtimePID)
+}
+
+// authenticate checks c's kernel credentials (pid 0: any PID) and closes c on failure.
+func authenticate(c *net.UnixConn, uid uint32, pid int32) (*net.UnixConn, error) {
+	u, auth := (*syscall.Ucred)(nil), error(nil)
 	raw, err := c.SyscallConn()
 	if err == nil {
-		var auth error
-		err = raw.Control(func(fd uintptr) {
-			u, e := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-			if e != nil {
-				auth = e
-			} else if u.Uid != runtimeUID || (runtimePID != 0 && u.Pid != runtimePID) {
-				auth = errors.New("unauthenticated runtime peer")
-			}
-		})
-		if err == nil {
-			err = auth
-		}
+		err = raw.Control(func(fd uintptr) { u, auth = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED) })
+	}
+	if err = cmp.Or(err, auth); err == nil && (u.Uid != uid || (pid != 0 && u.Pid != pid)) {
+		err = errors.New("unauthenticated runtime peer")
 	}
 	if err != nil {
 		_ = c.Close()
