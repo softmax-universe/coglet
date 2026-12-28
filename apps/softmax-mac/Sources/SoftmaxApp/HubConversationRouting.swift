@@ -45,6 +45,17 @@ extension ShellModel {
     }
 
     func receiveHubTurnEvent(_ event: HubConversationEvent) {
+        // No router owns this ID. Even forged/late terminal events must not retire it.
+        if let local = localBrowserScroll {
+            let id: String?
+            switch event {
+            case .presenceUpdate: id = nil
+            case .speech(let turn, _, _, _), .caption(let turn, _, _),
+                 .audio(let turn, _, _, _, _, _), .mood(let turn, _, _, _),
+                 .turnDone(let turn), .failed(let turn): id = turn
+            }
+            if id == local.turn { return }
+        }
         faceHost.hubConversation.receive(event)
         let completedTurn: String?
         switch event {
