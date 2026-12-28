@@ -40,7 +40,7 @@ import Foundation
 
     /// Target words after a screen-sharing verb, or nil for anything else.
     static func target(of utterance: String) -> [String]? {
-        ShortCommandTarget.target(of: utterance, verbs: verbs, filler: filler)
+        VoiceCommandPrefilter.target(of: utterance, verbs: verbs, filler: filler)
     }
 
     /// Matches only a short utterance that starts with a screen-sharing verb and whose target
