@@ -22,15 +22,18 @@ struct Settings {
 struct State {
     pending: Vec<Pending>,
     #[serde(default)]
-    /// Faces whose last form expired or was cancelled, newest last.
+    /// Faces whose last form closed, newest last.
     expired_faces: Vec<String>,
 }
 impl State {
-    fn close(&mut self, face: &str) {
+    fn close(&mut self, at: usize) -> Pending {
+        let p = self.pending.remove(at);
+        let face = &p.to;
         self.expired_faces.retain(|known| known != face);
         self.expired_faces.push(face.into());
         let old = self.expired_faces.len().saturating_sub(16);
         self.expired_faces.drain(..old);
+        p
     }
 }
 #[derive(Deserialize, Serialize)]
@@ -316,7 +319,7 @@ pub fn heard<H: Host>(
                 json!({"say":"Your form-details store refused or could not provide the details. Nothing was sent to Chrome."}),
                 e,
             )?;
-            state.pending.remove(at);
+            state.close(at);
         } else if p.saving && kind == "store.details_save_result" {
             if b["saved"] != true {
                 reply(
@@ -326,11 +329,11 @@ pub fn heard<H: Host>(
                     json!({"say":"Your store did not confirm saving the details."}),
                     e,
                 )?;
-                state.pending.remove(at);
+                state.close(at);
             } else {
                 p.saving = false;
                 if ready(ctx, m, p, e)? == Ready::Terminal {
-                    state.pending.remove(at);
+                    state.close(at);
                 }
             }
         } else if !p.saving && kind == "store.details_result" {
@@ -341,7 +344,7 @@ pub fn heard<H: Host>(
             }) {
                 p.values.extend(values.clone());
                 if ready(ctx, m, p, e)? == Ready::Terminal {
-                    state.pending.remove(at);
+                    state.close(at);
                 }
             } else {
                 reply(
@@ -351,7 +354,7 @@ pub fn heard<H: Host>(
                     json!({"say":"Your store returned invalid form details. Nothing was shared."}),
                     e,
                 )?;
-                state.pending.remove(at);
+                state.close(at);
             }
         }
         save(ctx, &state)?;
@@ -369,8 +372,7 @@ pub fn heard<H: Host>(
         })
         && let Some(at) = state.pending.iter().position(|p| p.to == from)
     {
-        let mut p = state.pending.remove(at);
-        state.close(&p.to);
+        let mut p = state.close(at);
         p.number = b["number"].clone();
         reply(
             ctx,
@@ -409,12 +411,12 @@ pub fn heard<H: Host>(
                     json!({"say":"The page requested details outside this form's approved scope. Nothing more was shared."}),
                     e,
                 )?;
-                state.pending.remove(at);
+                state.close(at);
             }
             save(ctx, &state)?;
             return Ok(true);
         }
-        state.pending.remove(at);
+        state.close(at);
         save(ctx, &state)?;
         return Ok(false);
     }
@@ -447,7 +449,7 @@ pub fn heard<H: Host>(
     let Some(at) = state
         .pending
         .iter()
-        .position(|p| p.to == from && !p.missing.is_empty() && p.request.is_empty())
+        .position(|p| p.to == from)
     else {
         return Ok(false);
     };
@@ -465,6 +467,10 @@ pub fn heard<H: Host>(
         .unwrap_or_default();
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
+    if p.missing.is_empty() || !p.request.is_empty() {
+        reply(ctx, m, p, json!({"say":"This form is not waiting for details. Nothing more was saved or sent."}), e)?;
+        return Ok(true);
+    }
     let Some(values) = answer["values"].as_object().filter(|v| {
         answer.to_string().len() <= LIMIT
             && answer["keep"].is_boolean()
@@ -492,7 +498,7 @@ pub fn heard<H: Host>(
         request(ctx, m, p, "store.details_save", body, e)?;
     } else {
         if ready(ctx, m, p, e)? == Ready::Terminal {
-            state.pending.remove(at);
+            state.close(at);
         }
     }
     save(ctx, &state)?;
@@ -516,16 +522,11 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         };
         reply(ctx, m, p, json!({"say":say}), e)?;
     }
-    let closed: Vec<String> = state
-        .pending
-        .iter()
-        .filter(|p| expired(p))
-        .map(|p| p.to.clone())
-        .collect();
-    for face in closed {
-        state.close(&face);
+    for at in (0..state.pending.len()).rev() {
+        if expired(&state.pending[at]) {
+            state.close(at);
+        }
     }
-    state.pending.retain(|p| !expired(p));
     if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
         save(ctx, &state)?;
     }
