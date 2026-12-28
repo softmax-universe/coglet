@@ -17,7 +17,7 @@ pub const TOOLS: [&str; 7] = [
     "applescript.finder_selection",
     "applescript.unread_mail",
 ];
-pub const REFUSED: &str = "Not available in a turn that has read the calendar or an account. The person can ask for it next, with the words to use.";
+pub const REFUSED: &str = "Not available in a turn that has read private app data, the calendar or an account. The person can ask for it next, with the words to use.";
 
 /// Whether this result put private words in front of the model. An error holds none.
 pub fn read(capability: &str, result: &Value) -> bool {
