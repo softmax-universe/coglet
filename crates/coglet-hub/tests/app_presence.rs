@@ -19,29 +19,53 @@ async fn mindustry_badge_requires_a_connected_domain_matching_foreground() {
     let root = tempfile::tempdir().unwrap();
     let host = SecretKey::generate().public();
     let sample = clock::resume(root.path()).unwrap();
-    let kernel = Kernel::open_with_presence_clock(
-        root.path(), host, Arc::new(|| Some(1)), sample.clone(),
-    ).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root.path(), host, Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
     let backend = AppPresenceBackend::new(
-        kernel, &format!("coglet:{}", SecretKey::generate().public()), sample,
-    ).unwrap();
+        kernel,
+        &format!("coglet:{}", SecretKey::generate().public()),
+        sample,
+    )
+    .unwrap();
     backend.init_or_upsert_face(host).await.unwrap();
-    backend.connect_domain("computer".into(), host, vec![]).await.unwrap();
+    backend
+        .connect_domain("computer".into(), host, vec![])
+        .await
+        .unwrap();
     backend.foreground(1, "mindustry.mac".into()).await.unwrap();
     assert_eq!(backend.focus().active_app, "computer");
     assert_eq!(backend.focus().badge, None);
-    backend.connect_domain("mindustry".into(), host, vec![
-        MatchRule { app_bundle_id: "mindustry.mac".into() },
-        MatchRule { app_bundle_id: "java:mindustry-client".into() },
-    ]).await.unwrap();
+    backend
+        .connect_domain(
+            "mindustry".into(),
+            host,
+            vec![
+                MatchRule {
+                    app_bundle_id: "mindustry.mac".into(),
+                },
+                MatchRule {
+                    app_bundle_id: "java:mindustry-client".into(),
+                },
+            ],
+        )
+        .await
+        .unwrap();
     for (seq, bundle) in [(2, "mindustry.mac"), (3, "java:mindustry-client")] {
         backend.foreground(seq, bundle.into()).await.unwrap();
         assert_eq!(backend.focus().active_app, "mindustry");
-        assert_eq!(backend.focus().badge, Some(coglet_proto::conversation::PresenceBadge {
-            symbol: "M".into(), label: "Mindustry".into(),
-        }));
+        assert_eq!(
+            backend.focus().badge,
+            Some(coglet_proto::conversation::PresenceBadge {
+                symbol: "M".into(),
+                label: "Mindustry".into(),
+            })
+        );
     }
-    backend.foreground(4, "com.apple.finder".into()).await.unwrap();
+    backend
+        .foreground(4, "com.apple.finder".into())
+        .await
+        .unwrap();
     assert_eq!(backend.focus().active_app, "computer");
     assert_eq!(backend.focus().badge, None);
 }
