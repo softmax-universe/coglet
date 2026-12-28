@@ -166,9 +166,28 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         }
     }
 
-    private func accessibilityElements(_ object: Any) -> [any NSAccessibilityProtocol] {
-        guard let element = object as? any NSAccessibilityProtocol else { return [] }
-        return [element] + (element.accessibilityChildren() ?? []).flatMap { accessibilityElements($0) }
+    /// SwiftUI's virtual accessibility nodes implement the Objective-C accessibility selectors
+    /// without necessarily declaring NSAccessibilityProtocol conformance. Do not prune those
+    /// nodes (and all their descendants) with a protocol cast.
+    private struct AccessibilityNode {
+        let object: AnyObject
+
+        func accessibilityIdentifier() -> String? { object.accessibilityIdentifier?() }
+        func accessibilityFrame() -> NSRect { object.accessibilityFrame?() ?? .zero }
+        func accessibilityPerformPress() -> Bool { object.accessibilityPerformPress?() ?? false }
+    }
+
+    private func accessibilityElements(_ object: Any) -> [AccessibilityNode] {
+        var visited = Set<ObjectIdentifier>()
+        func visit(_ object: AnyObject) -> [AccessibilityNode] {
+            guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
+            let children = object.accessibilityChildren?() ?? []
+            // Native subviews can bridge to a separate SwiftUI virtual accessibility tree.
+            let subviews = (object as? NSView)?.subviews ?? []
+            return [AccessibilityNode(object: object)]
+                + (children + subviews).flatMap { visit($0 as AnyObject) }
+        }
+        return visit(object as AnyObject)
     }
 
     private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
