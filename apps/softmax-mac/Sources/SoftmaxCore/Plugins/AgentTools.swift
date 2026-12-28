@@ -74,7 +74,9 @@ public enum AgentToolName {
         let tool = owner.tool, input = Values(value: args), id = UUID()
         let call = Task { @MainActor () -> Values in
             // Switched off before the call could start: it must have no effect.
-            guard !Task.isCancelled else { return Values(value: ["error": "Unavailable"]) }
+            guard !Task.isCancelled, self.isAllowed(name), self.plugins.isEnabled(owner.pluginID) else {
+                return Values(value: ["error": "Unavailable"])
+            }
             do { return Values(value: try await tool.perform(input.value)) }
             catch { return Values(value: ["error": "Denied"]) }
         }
