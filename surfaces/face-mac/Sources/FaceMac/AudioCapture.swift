@@ -19,5 +19,10 @@ public protocol AudioCapture: AnyObject {
     var captureFailed: Bool { get }
     func start() throws
     func stop() -> [PCMFrame]
+    /// Drops whatever a stopped capture keeps for the next start, so that start builds anew.
+    func discardParkedGraph()
 }
-public extension AudioCapture { var captureFailed: Bool { false } }
+public extension AudioCapture {
+    var captureFailed: Bool { false }
+    func discardParkedGraph() {}
+}

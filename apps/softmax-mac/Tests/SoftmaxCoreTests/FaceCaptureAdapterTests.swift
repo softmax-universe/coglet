@@ -86,6 +86,7 @@ final class FaceCaptureAdapterTests: XCTestCase, @unchecked Sendable {
     var samples: [Int16] = []
     func startCapture() throws { isRunning = true; graphGeneration += 1 }
     func stopCapture() { isRunning = false; samples = [] }
+    func releaseParkedGraph() {}
     func readCapture(maximumFrames: Int) -> [Int16] {
         let result = Array(samples.prefix(maximumFrames))
         samples.removeFirst(result.count)
