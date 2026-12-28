@@ -546,4 +546,5 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
 }
 #[cfg(test)]
 #[path = "form_details_tests.rs"]
+#[rustfmt::skip] // Laid out 120 wide: rustfmt --config max_width=120,use_small_heuristics=Max
 mod tests;
