@@ -193,7 +193,7 @@ impl Provisioning {
             }
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
-                | "private_row.put",
+                | "private_row.put" | "peer.revoke",
             ) => true,
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
