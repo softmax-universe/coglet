@@ -188,7 +188,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 if cancelled {
-                    let say = json!({"say":"The form was cancelled. No more details will be shared."});
+                    let say =
+                        json!({"say":"The form was cancelled. No more details will be shared."});
                     reply(ctx, &manifest, from, body["number"].clone(), say, event)?;
                     continue;
                 }
