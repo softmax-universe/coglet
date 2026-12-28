@@ -5,7 +5,9 @@ import WebKit
 /// Navigation/popup/download policy for a web surface. Mirrors the Console's strict approach
 /// (`ConsoleWindowController.navigationPolicy`) but admits user-visible https/loopback/file URLs
 /// through `DisplayURLPolicy`. `javascript:`, `data:`, `blob:` and custom schemes are cancelled.
-@MainActor final class WebSurfaceCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+@MainActor final class WebSurfaceCoordinator: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    @Published private(set) var failure: String?
+    private var requestedURL: URL?
     let policy: DisplayURLPolicy
     weak var webView: WKWebView?
 
