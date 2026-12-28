@@ -333,8 +333,8 @@ pub fn heard<H: Host>(
     if !matches!(kind, "cogent.ask" | "babybear.ask") {
         return Ok(false);
     }
-    if b["ask"]["seen"] != true && b["ask"]["text"] == "cancel" {
-        if let Some(at) = state.pending.iter().position(|p| p.to == from) {
+    if b["ask"]["seen"] != true && b["ask"]["text"] == "cancel"
+        && let Some(at) = state.pending.iter().position(|p| p.to == from) {
             let mut p = state.pending.remove(at);
             p.number = b["number"].clone();
             reply(
