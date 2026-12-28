@@ -422,7 +422,11 @@ pub fn heard<H: Host>(
             state.close(at, ctx.logical_time);
         } else if p.saving || values.is_some() {
             if !p.saving {
-                p.values.extend(values.cloned().unwrap_or_default());
+                // A continuation may read older store data. Values already selected for
+                // this form, especially the person's unsaved answers, take precedence.
+                for (field, value) in values.cloned().unwrap_or_default() {
+                    p.values.entry(field).or_insert(value);
+                }
             }
             p.saving = false;
             if ready(ctx, m, p, e)? == Ready::Terminal {
