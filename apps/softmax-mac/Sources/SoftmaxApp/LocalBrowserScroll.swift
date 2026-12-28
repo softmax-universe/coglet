@@ -53,9 +53,9 @@ extension ShellModel {
               localScrollEligible(source: source, focus: focus) else { return .notApplicable }
         cancelHubConversation()
         let operation = LocalBrowserScroll(direction, source: source, focus: focus)
-        localBrowserScroll = operation
         operation.mark("admission")
         faceHost.hubConversation.begin(operation.turn)
+        localBrowserScroll = operation
         conversationTurns.append(text)
         if conversationTurns.count > 100 { conversationTurns.removeFirst() }
         localTurnRecorded = true
