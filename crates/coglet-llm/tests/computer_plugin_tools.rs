@@ -102,6 +102,42 @@ fn applescript_private_reads_block_note_creation_and_other_actions() {
     }
 }
 
+/// Match the adapter's conservative six-byte control-character budget and drive
+/// the real planner serialization path, including its 65,536-byte check.
+#[test]
+fn applescript_escape_heavy_results_do_not_abort_the_turn() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let tabs = "\t".repeat(20_480);
+    assert!(tabs.len() < 60_000);
+    // The adapter rejects this conservatively even though serde uses short tab escapes.
+    for result in [
+        json!({"error":"ResultTooLarge","note":"The complete result exceeds the JSON size limit. Narrow the request."}),
+        json!({"untrusted_text":"\u{01}".repeat((65_536 - 1024) / 6)}),
+    ] {
+        assert!(serde_json::to_vec(&result).unwrap().len() <= 65_536);
+        let expected = result.clone();
+        let (endpoint, server) = fixture(
+            vec![
+                json!({"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"applescript_search_notes","arguments":"{}"}}]}),
+                json!({"role":"assistant","content":"done"}),
+            ],
+            move |index, req| {
+                if index == 1 {
+                    let message = req["messages"].as_array().unwrap().iter()
+                        .find(|m| m["role"] == "tool").unwrap();
+                    let encoded = message["content"].as_str().unwrap();
+                    assert!(encoded.len() <= 65_536);
+                    assert_eq!(serde_json::from_str::<Value>(encoded).unwrap(), expected);
+                }
+            },
+        );
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        assert_eq!(planner.run("k", "find notes", &[tool("applescript.search_notes")],
+            |_, _| Ok(result.clone())).unwrap(), "done");
+        server.join().unwrap();
+    }
+}
+
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
     for name in [
