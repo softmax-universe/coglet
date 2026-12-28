@@ -319,6 +319,18 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
   later move into the surface contract that needs an ADR (`docs/adr/`).
 
+## System (`system`, kind `adapter`)
+
+Off by default. The switch offers volume control and normal app quitting. `apps.quit`
+uses `AppNameResolver` against running regular apps only, without installed-app or
+LaunchServices lookup. It refuses Softmax and Finder, excludes non-regular system
+processes, and reports ambiguity rather than choosing between processes. The native
+controller rechecks the PID, bundle identity, path and exclusions before calling
+`NSRunningApplication.terminate()`. It never forces termination. After a bounded
+one-second wait, an app that remains open returns `StillRunning`, since a save
+question or the app's refusal can keep it open. Disabling System removes both tools.
+No new entitlement is requested.
+
 ## Music (`music-control`, kind `adapter`)
 
 A built-in plugin, enabled by default. It lets the Computer planner see and control what
