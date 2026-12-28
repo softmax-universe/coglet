@@ -110,28 +110,7 @@ func (l *UnixListener) Accept() (*net.UnixConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := c.SyscallConn()
-	if err == nil {
-		var auth error
-		err = raw.Control(func(fd uintptr) {
-			u, e := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-			if e != nil {
-				auth = e
-				return
-			}
-			if u.Uid != l.uid || (l.pid != 0 && u.Pid != l.pid) {
-				auth = errors.New("unauthenticated runtime peer")
-			}
-		})
-		if err == nil {
-			err = auth
-		}
-	}
-	if err != nil {
-		_ = c.Close()
-		return nil, err
-	}
-	return c, nil
+	return authenticate(c, l.uid, l.pid)
 }
 
 // DialUnix connects when the supervisor provisions a runtime-owned socket.
