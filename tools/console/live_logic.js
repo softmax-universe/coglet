@@ -47,6 +47,15 @@ export function applyActivity(edges, events, seen, activity, now) {
 export const hexToBytes = hex => Uint8Array.from(hex.match(/../g) ?? [], b => parseInt(b, 16));
 
 // Append decoded tail bytes to the previous text and keep the last `max` chars.
-export function appendTail(previousText, hex, max = LOG_WINDOW) {
-  return ((previousText ?? '') + new TextDecoder().decode(hexToBytes(hex))).slice(-max);
+export function appendTail(previousText, hex, max = LOG_WINDOW, decoder) {
+  return ((previousText ?? '') + (decoder ?? new TextDecoder()).decode(hexToBytes(hex), {stream: !!decoder})).slice(-max);
+}
+
+// One captured target in one producer session owns its decoder. UTF-8 streaming
+// retains at most three incomplete trailing bytes, even after an empty read.
+// Keep it on the same record as text/cursor so every lifecycle deletion resets
+// all three together. A read reaching today's EOF is not the end of the stream.
+export function appendCapturedTail(previous, hex, offset, max = LOG_WINDOW) {
+  const decoder = previous?.decoder ?? new TextDecoder();
+  return {text: appendTail(previous?.text, hex, max, decoder), offset, decoder};
 }
