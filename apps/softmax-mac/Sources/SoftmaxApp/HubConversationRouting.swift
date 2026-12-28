@@ -130,7 +130,8 @@ extension ShellModel {
 
     /// Pairing is an explicit destination choice. Offline/old paired routers fail
     /// visibly; they must never cause a turn to run locally or be replayed later.
-    func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
+    func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64,
+                             localScrollRequest: String? = nil) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
         switch routeLocalScroll(text, source: source) {
