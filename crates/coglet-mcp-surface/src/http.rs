@@ -4,11 +4,21 @@ use crate::rpc::{self, Error, Incoming, MAX_MESSAGE, Wire};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 /// Upper bound for one POST; callers give up earlier at their own deadline.
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+/// Answers to pings in flight at once, so that a flood costs few threads.
+const MAX_PONGS: usize = 4;
+
+/// What the thread of one POST reports.
+enum Event {
+    /// A `ping` on the stream, with the session this response named.
+    Ping(Value, Option<String>),
+    Done(Result<Reply, Error>),
+}
 
 struct Reply {
     session: Option<String>,
@@ -23,7 +33,9 @@ pub struct Server {
     session: Option<String>,
     next: u64,
     changed: bool,
-    pending: Option<(u64, Receiver<Result<Reply, Error>>)>,
+    pending: Option<(u64, Receiver<Event>)>,
+    /// One more owner for each answer to a ping still being sent.
+    pongs: Arc<()>,
 }
 
 /// Unit tests serve plain HTTP from these exact URLs. No other build has this.
@@ -46,6 +58,7 @@ fn exchange(
     request: reqwest::blocking::RequestBuilder,
     want: Option<u64>,
     in_session: bool,
+    ping: &dyn Fn(Value, Option<String>),
 ) -> Result<Reply, Error> {
     let broken = |e: &dyn std::fmt::Display| Error::Broken(e.to_string());
     let response = request.send().map_err(|e| broken(&e.without_url()))?;
@@ -79,6 +92,7 @@ fn exchange(
         match rpc::classify(serde_json::from_str(text).map_err(|e| broken(&e))?) {
             Incoming::Response(id, result) if id == Some(want) => reply.result = Some(result),
             Incoming::ListChanged => reply.changed = true,
+            Incoming::Ping(id) => ping(id, reply.session.clone()),
             _ => {}
         }
         Ok(())
@@ -146,10 +160,11 @@ impl Server {
             next: 0,
             changed: false,
             pending: None,
+            pongs: Arc::new(()),
         })
     }
 
-    fn post(&self, message: &Value, want: Option<u64>) -> Receiver<Result<Reply, Error>> {
+    fn request(&self, message: &Value) -> reqwest::blocking::RequestBuilder {
         let mut request = self
             .client
             .post(&self.url)
@@ -162,17 +177,38 @@ impl Server {
         if let Some(session) = &self.session {
             request = request.header("mcp-session-id", session);
         }
+        request
+    }
+
+    fn post(&self, message: &Value, want: Option<u64>) -> Receiver<Event> {
+        let request = self.request(message);
         let (send, receive) = channel();
         let in_session = self.session.is_some();
         std::thread::spawn(move || {
-            let _ = send.send(exchange(request, want, in_session));
+            let done = exchange(request, want, in_session, &|id, session| {
+                let _ = send.send(Event::Ping(id, session));
+            });
+            let _ = send.send(Event::Done(done));
         });
         receive
     }
 
+    /// Answer a ping without waiting for the server to take the answer.
+    fn pong(&self, id: Value) {
+        if Arc::strong_count(&self.pongs) > MAX_PONGS {
+            return;
+        }
+        let request = self.request(&rpc::pong(id));
+        let sending = self.pongs.clone();
+        std::thread::spawn(move || {
+            let _ = request.send();
+            drop(sending);
+        });
+    }
+
     fn finish(
         &mut self,
-        receive: &Receiver<Result<Reply, Error>>,
+        receive: &Receiver<Event>,
         deadline: Instant,
         stop: &dyn Fn() -> bool,
     ) -> Result<Option<Result<Value, Error>>, Error> {
@@ -184,7 +220,14 @@ impl Server {
                 return Err(Error::Expired);
             }
             match receive.recv_timeout(Duration::from_millis(20)) {
-                Ok(reply) => {
+                Ok(Event::Ping(id, session)) => {
+                    // The first response of a session names it.
+                    self.session = session.or(self.session.take());
+                    if !stop() {
+                        self.pong(id);
+                    }
+                }
+                Ok(Event::Done(reply)) => {
                     let reply = reply?;
                     self.session = reply.session.or(self.session.take());
                     self.changed |= reply.changed;

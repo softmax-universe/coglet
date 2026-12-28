@@ -84,23 +84,59 @@ mod linux {
     fn serve() {
         let dir = PathBuf::from(std::env::var("DIR").unwrap());
         std::fs::write(dir.join("data/pid"), std::process::id().to_string()).unwrap();
-        for line in std::io::stdin().lock().lines() {
+        let ping = dir.join("data/ping").exists();
+        let mut lines = std::io::stdin().lock().lines();
+        while let Some(line) = lines.next() {
             let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
             let tool = |name| json!({"name": name, "inputSchema": {"type": "object"}});
-            let result = match message["method"].as_str().unwrap() {
-                "initialize" => json!({}),
-                "tools/list" => json!({"tools": [tool("probe"), tool("peek"), tool("drift")]}),
-                "tools/call" => {
+            let method = message["method"].as_str();
+            let result = match method {
+                None => {
+                    record(&dir, &message);
+                    continue;
+                }
+                Some("initialize") => json!({}),
+                Some("tools/list") => {
+                    json!({"tools": [tool("probe"), tool("peek"), tool("drift")]})
+                }
+                Some("tools/call") => {
+                    if ping {
+                        // The call is answered only after the ping is.
+                        send(&json!({"jsonrpc": "2.0", "id": "r", "method": "roots/list"}));
+                        send(&json!({"jsonrpc": "2.0", "id": 7, "method": "ping"}));
+                        for line in lines.by_ref() {
+                            let answer: Value = serde_json::from_str(&line.unwrap()).unwrap();
+                            record(&dir, &answer);
+                            if answer["id"] == 7 {
+                                break;
+                            }
+                        }
+                    }
                     json!({"content": [{"type": "text", "text": probe().to_string()}]})
                 }
                 _ => continue,
             };
-            println!(
-                "{}",
-                json!({"jsonrpc": "2.0", "id": message["id"], "result": result})
-            );
-            std::io::stdout().flush().unwrap();
+            send(&json!({"jsonrpc": "2.0", "id": message["id"], "result": result}));
+            // By now nothing is asked of the server.
+            if ping && method == Some("tools/list") {
+                send(&json!({"jsonrpc": "2.0", "id": "idle", "method": "ping"}));
+            }
         }
+    }
+
+    fn send(message: &Value) {
+        println!("{message}");
+        std::io::stdout().flush().unwrap();
+    }
+
+    /// Keep an answer the server received, for the test to read.
+    fn record(dir: &Path, answer: &Value) {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(dir.join("data/answers"))
+            .unwrap();
+        writeln!(file, "{answer}").unwrap();
     }
 
     struct Adapter(Child);
@@ -322,6 +358,41 @@ mod linux {
         });
     }
 
+    fn a_ping_is_answered_during_a_call_and_while_idle() {
+        let env = Env::new();
+        std::fs::write(env.path("data/ping"), "").unwrap();
+        let answers = || -> Vec<Value> {
+            let text = std::fs::read_to_string(env.path("data/answers")).unwrap_or_default();
+            // A line still being written is left for the next look.
+            text.split_inclusive('\n')
+                .filter(|line| line.ends_with('\n'))
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
+        };
+        let pong = |id: Value| json!({"jsonrpc": "2.0", "id": id, "result": {}});
+        // With no action, only the idle worker reads the server.
+        env.run(&[], |_, _| {
+            wait("the answer while idle", || !answers().is_empty());
+            assert_eq!(answers(), [pong(json!("idle"))]);
+        });
+
+        std::fs::remove_file(env.path("data/answers")).unwrap();
+        let call = json!({"coglet": C, "id": id(1), "capability": "mcp.call",
+            "args": {"server": "s", "tool": "probe", "args_json": "{}"},
+            "deadline": 50_000_000, "correlation_id": id(101)});
+        env.run(&[call], |state, _| {
+            wait("the call", || {
+                state()["dispatches"][id(1)]["outcome"].is_object()
+            });
+            let outcome = &state()["dispatches"][id(1)]["outcome"];
+            assert_eq!(outcome["status"], "succeeded", "{outcome:#}");
+            // Neither look answered the other request.
+            let seen = answers();
+            assert!(seen.contains(&pong(json!(7))), "{seen:?}");
+            assert!(seen.iter().all(|answer| answer["id"] != "r"), "{seen:?}");
+        });
+    }
+
     /// The server if launched as one; else the tests, taking as much of the
     /// libtest command line as cargo and nextest use.
     #[rustfmt::skip]
@@ -329,7 +400,8 @@ mod linux {
         if std::env::var_os(FIXTURE).is_some() {
             return serve();
         }
-        let tests: [(&str, fn()); 2] = [
+        let tests: [(&str, fn()); 3] = [
+            ("a_ping_is_answered_during_a_call_and_while_idle", a_ping_is_answered_during_a_call_and_while_idle),
             ("a_pinned_call_runs_in_a_sandbox", a_pinned_call_runs_in_a_sandbox),
             ("the_kill_file_stops_launches_and_reaps_the_server", the_kill_file_stops_launches_and_reaps_the_server),
         ];

@@ -23,22 +23,30 @@ pub fn request(id: u64, method: &str, params: Value) -> Value {
     json!({"id": id, "jsonrpc": "2.0", "method": method, "params": params})
 }
 
+/// The answer to a server's `ping`.
+pub fn pong(id: Value) -> Value {
+    json!({"id": id, "jsonrpc": "2.0", "result": {}})
+}
+
 pub enum Incoming {
     Response(Option<u64>, Result<Value, Error>),
     ListChanged,
+    /// A `ping` to answer, with its id.
+    Ping(Value),
     Other,
 }
 
 pub fn classify(mut message: Value) -> Incoming {
     match message.get("method").and_then(Value::as_str) {
-        // Requests from a server are not answered: no client capability is offered.
-        Some(method) => {
-            if method == "notifications/tools/list_changed" && message.get("id").is_none() {
-                Incoming::ListChanged
-            } else {
-                Incoming::Other
+        // Of a server's requests only `ping` is answered, which every receiver
+        // must do: no client capability is offered.
+        Some(method) => match (method, message.get("id")) {
+            ("ping", Some(id @ (Value::String(_) | Value::Number(_)))) => {
+                Incoming::Ping(id.clone())
             }
-        }
+            ("notifications/tools/list_changed", None) => Incoming::ListChanged,
+            _ => Incoming::Other,
+        },
         None => {
             let id = message.get("id").and_then(Value::as_u64);
             let result = match message.get("error") {
