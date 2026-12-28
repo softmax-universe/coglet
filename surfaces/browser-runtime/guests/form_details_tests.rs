@@ -84,8 +84,8 @@ impl Fake {
             .collect()
     }
 }
-fn facts(task: &Value) -> &Value {
-    &task["facts"]["form_details"]["values"]
+fn facts(task: &Value) -> Value {
+    task["facts"]["form_details"]["values"].clone()
 }
 fn form(fs: &[&str]) -> Form {
     Form {
