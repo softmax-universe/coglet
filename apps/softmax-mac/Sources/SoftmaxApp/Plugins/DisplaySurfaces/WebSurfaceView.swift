@@ -13,6 +13,50 @@ import WebKit
 
     init(policy: DisplayURLPolicy) { self.policy = policy }
 
+    func load(_ url: URL) {
+        requestedURL = url
+        failure = nil
+        guard let webView else { return }
+        if url.isFileURL {
+            webView.loadFileURL(url, allowingReadAccessTo: WebSurfaceView.readAccessScope(for: url))
+        } else {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    func retry() {
+        if let requestedURL { load(requestedURL) }
+    }
+
+    private func navigationFailed(_ error: Error) {
+        let error = error as NSError
+        // WebKit reports policy refusals (including downloads) as interrupted frame loads.
+        guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled),
+              !(error.domain == "WebKitErrorDomain" && error.code == 102) else { return }
+        failure = "Unable to load page from \(displaySourceName(requestedURL))"
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        failure = nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        requestedURL = webView.url ?? requestedURL
+        failure = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        failure = "Unable to load page from \(displaySourceName(requestedURL))"
+    }
+
     /// `current` is the page the navigation starts from: remote (non-file) content may never pivot to
     /// a local `file://` URL, even one under an allowed folder.
     static func navigationPolicy(for url: URL?, policy: DisplayURLPolicy, from current: URL? = nil) -> WKNavigationActionPolicy {
