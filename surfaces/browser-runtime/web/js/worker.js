@@ -4,6 +4,7 @@
 import { loadCore } from "./core.js";
 import { openSocket, openStream, signedOut } from "./link.js";
 import { hex } from "./wasi.js";
+import { startupBuffer } from "./startup-buffer.js";
 
 const asked = new URL(self.location.href).searchParams;
 const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
