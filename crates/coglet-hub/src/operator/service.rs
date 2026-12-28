@@ -16,6 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod observe;
+mod peer;
 mod provision;
 pub(crate) mod sender;
 pub use crate::kernel::operator::SpawnPolicy;
