@@ -959,6 +959,9 @@ impl Handler for Service {
             };
             let id = request.value()["operation_id"].clone();
             let op = request.value()["op"].clone();
+            if op == "peer.revoke" {
+                return self.revoke_peer(request, id, op).await;
+            }
             if let Some(reply) = self.admit_non_persisted(request.clone(), id.clone(), op.clone()) {
                 return Ok(reply);
             }
