@@ -36,9 +36,12 @@ final class SettingsLayoutTests: XCTestCase {
             // Audit the whole document, not just the first (short) viewport.
             for _ in 0..<60 {
                 let viewport = scroll.frame
-                let elements = window.descendants(matching: .any).allElementsBoundByIndex
+                // One snapshot of the whole tree. Asking for each element's
+                // attributes on its own takes minutes over five routes.
+                var pending: [any XCUIElementSnapshot] = [try window.snapshot()]
                 var signature = ""
-                for element in elements {
+                while let element = pending.popLast() {
+                    pending.append(contentsOf: element.children)
                     let kind = element.elementType
                     guard [.button, .switch, .checkBox, .radioButton, .textField,
                            .popUpButton, .staticText, .slider, .segmentedControl].contains(kind) else { continue }
