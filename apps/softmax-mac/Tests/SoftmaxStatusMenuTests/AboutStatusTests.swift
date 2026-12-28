@@ -114,17 +114,18 @@ final class AboutStatusTests: XCTestCase {
         XCTAssertNotEqual(try pixels(host), shownStopped, "the open view must follow the runtime")
     }
 
-    func testStatusFitsTheAboutWindowAtTheLargestTextSize() throws {
-        let connection = try connectedRouter()
-        defer { connection.stop() }
-        let model = ShellModel(testing: true, testingHubConnection: connection)
-        defer { model.shutdownOverlayIfInitialized() }
-        // Unconstrained, so a line wider than the window's content area is measured as such.
-        let host = NSHostingView(rootView: AboutView(model: model).informationView
-            .fixedSize()
-            .modifier(SoftmaxTheme())
-            .environment(\.softmaxTextScale, 1.6))
-        XCTAssertLessThanOrEqual(host.fittingSize.width, 420 - 2 * SoftmaxDesignTokens.spacing[4])
-        XCTAssertLessThanOrEqual(host.fittingSize.height, 420 / 3)
+    /// The window scrolls vertically, so only a line wider than its content area could be clipped.
+    /// The release line above the status may wrap, as before.
+    func testStatusLinesFitTheAboutWindowAtTheLargestTextSize() {
+        for runtime in [RuntimeState.running, .stopped, .error] {
+            for router in ["Router connected", "Router connecting…", "Router offline"] {
+                let host = NSHostingView(rootView: Text(AboutView.status(runtime: runtime, router: router))
+                    .fixedSize()
+                    .modifier(SoftmaxTheme())
+                    .environment(\.softmaxTextScale, 1.6))
+                XCTAssertGreaterThan(host.fittingSize.width, 0)
+                XCTAssertLessThanOrEqual(host.fittingSize.width, 420 - 2 * SoftmaxDesignTokens.spacing[4])
+            }
+        }
     }
 }
