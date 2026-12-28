@@ -26,7 +26,6 @@ import Foundation
         ["screen", "share", "to"], ["remote", "into"], ["connect", "to"], ["screen", "share"]
     ]
     private static let filler: Set<String> = ["please", "now", "thanks", "the", "my", "computer"]
-    private static let maxWords = 8
 
     private let opener: ScreenSharingOpening
     private let store: RemoteComputerStore
