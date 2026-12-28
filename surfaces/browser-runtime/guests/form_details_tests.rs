@@ -122,7 +122,10 @@ fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     assert_eq!(messages.len(), 1);
     let (kind, request) = &messages[0];
     assert_eq!(kind, "store.details");
-    assert_eq!(request, &json!({"id":request["id"],"fields":["addresses.home.city","birthday"],"purpose":{"kind":"fill_form","origin":"https://forms.example"}}));
+    assert_eq!(
+        request,
+        &json!({"id":request["id"],"fields":["addresses.home.city","birthday"],"purpose":{"kind":"fill_form","origin":"https://forms.example"}})
+    );
     let values = json!({"addresses.home.city":"Exampleville", "birthday":"1990-02-03"});
     f.store(json!({"id":request["id"], "values": values}));
     let messages = f.messages();
@@ -154,7 +157,10 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     assert_eq!(continued["number"], 3);
     assert_eq!(continued["chrome_task"]["id"], task["id"]);
     assert_eq!(continued["chrome_task"]["task"], task["task"]);
-    has_values(&continued["chrome_task"], json!({"addresses.home.city":"Exampleville"}));
+    has_values(
+        &continued["chrome_task"],
+        json!({"addresses.home.city":"Exampleville"}),
+    );
     for answer in [first, continued] {
         let text = answer["chrome_task"]["task"].as_str().unwrap();
         assert!(!text.contains("1990-02-03"));
@@ -244,7 +250,10 @@ fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
 #[test]
 fn canonical_values_and_serialized_byte_limit_are_enforced() {
     assert!(!canonical("birthday", &json!("tomorrow")));
-    assert!(!canonical("emergency_contact", &json!({"government_id":"x"})));
+    assert!(!canonical(
+        "emergency_contact",
+        &json!({"government_id":"x"})
+    ));
     let (mut f, request) = Fake::lookup(&["birthday"]);
     f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03","password":"bad"}}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
