@@ -165,7 +165,9 @@ import FaceMac
         feeding?.cancel(); feeding = nil
         expiry?.cancel(); expiry = nil
         let cancel = cancelSynthesis; cancelSynthesis = nil
-        if let activeStream { streams[activeStream]?.closed = true }
+        // Retire before invoking any cancellation callbacks; stop never clears
+        // replay history, including a drained stream waiting for another chunk.
+        for stream in Array(streams.keys) { retire(stream) }
         activeStream = nil; idleSince = nil
         cancel?(); session.stop()
         old?.complete("cancelled")
