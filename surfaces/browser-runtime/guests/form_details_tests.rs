@@ -95,25 +95,22 @@ impl Fake {
     }
 }
 fn address(text: &str) -> Value {
-    json!({"line1":text,"line2":null,"city":text,"region":text,"postal_code":text,"country":"US"})
+    json!({"line1":text,"line2":text,"city":text,"region":text,"postal_code":text,"country":"US"})
 }
 fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
     let large = "x".repeat(300);
-    let value = |f: &str| match f.starts_with("address.") {
-        true => address(&large),
-        false => json!(large),
+    let value = |f: &str| match f {
+        "emergency_contact" => json!({"name":large,"relation":large,"phone":"+12025550123"}),
+        "email.personal" | "email.work" => json!(format!("{}@example.test", &large[..280])),
+        f if f.starts_with("address.") => address(&large),
+        _ => json!(large),
     };
     fs.iter().map(|f| ((*f).into(), value(f))).collect()
 }
-const LARGE_FIELDS: [&str; 8] = [
-    "address.home",
-    "address.work",
-    "address.shipping",
-    "address.billing",
-    "name.legal",
-    "name.preferred",
-    "employer",
-    "job_title",
+#[rustfmt::skip]
+const LARGE_FIELDS: [&str; 11] = [
+    "address.home", "address.work", "address.shipping", "address.billing", "name.legal",
+    "name.preferred", "employer", "job_title", "email.personal", "email.work", "emergency_contact",
 ];
 fn owner_values(keep: bool) -> String {
     json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string()
@@ -454,7 +451,7 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
     let fs = &LARGE_FIELDS[..4];
-    f.start_task(form(fs), json!({"id":"task-1","task":"x".repeat(9000)}));
+    f.start_task(form(fs), json!({"id":"task-1","task":"x".repeat(11_000)}));
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":large_values(fs)}));
     let messages = f.messages();
