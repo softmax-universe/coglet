@@ -518,11 +518,6 @@ final class ShellModel: ObservableObject {
                 microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
                 inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
         }
-        ptt.stopPlayback = { [weak self] in
-            self?.cancelHubConversation()
-            self?.realtimeVoice?.interrupt()
-            self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
-        }
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
             self?.replies.presenter.clear()
