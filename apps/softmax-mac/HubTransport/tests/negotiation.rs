@@ -44,6 +44,7 @@ async fn held_token_does_not_stall_conversation_or_escape_repairing() {
         let serving = tokio::spawn(async move {
             let mut tasks = tokio::task::JoinSet::new();
             while let Some(incoming) = server.accept().await {
+                let router_id = server.id();
                 let (gate, started, turns) = (gate.clone(), started.clone(), turns.clone());
                 tasks.spawn(async move {
                     let Ok(c) = incoming.await else { return; };
