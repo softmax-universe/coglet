@@ -198,6 +198,11 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
     # Read, but waiting for room to write what they cause. Reading goes on meanwhile: a runtime
     # that is blocked writing to us does not read what we write to it.
     received = deque()
+    received_bytes = 0
+    # Include incomplete parser storage in the 4 MiB input budget. One read
+    # may cross it by at most 64 KiB; moving a completed frame from the parser
+    # into received does not increase the retained payload total.
+    max_received_bytes = 4 * MAX_FRAME
     was_ready = False
     blocked_since = None
     # Borrow socket descriptors only; stdio/pipe adapters still use read EOF.
