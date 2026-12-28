@@ -58,6 +58,7 @@ import SoftmaxCore
         guard let bundle = Self.normalizedBundleID(app) else { return }
         let next = ForegroundSnapshot(seq: (snapshot?.seq ?? 0) + 1, appBundleID: String(bundle.prefix(256)),
             appName: String((app.localizedName ?? executable).prefix(256)), executableName: String(executable.prefix(256)))
+        observedAt = .now
         snapshot = next; changed?(next)
     }
     private static func minecraftArguments(pid: pid_t) -> Bool {
