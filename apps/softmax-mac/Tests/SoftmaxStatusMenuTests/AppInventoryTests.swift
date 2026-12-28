@@ -130,10 +130,10 @@ final class AppInventoryTests: XCTestCase {
         XCTAssertNotNil(voice.session.timing.marks[.nativeLaunchDispatch])
 
         voice.session.mark(.keyDown)
+        XCTAssertNil(voice.routerLaunchObserver(), "no router turn answers this voice turn")
+        model.faceHost.hubConversation.begin("turn-a")
         voice.routerTurnSent("turn-a")
-        XCTAssertNil(voice.routerLaunchObserver(turn: "turn-b"))
-        XCTAssertNil(voice.routerLaunchObserver(turn: nil))
-        let observer = voice.routerLaunchObserver(turn: "turn-a")
+        let observer = voice.routerLaunchObserver()
         let result = await AppLaunchDispatch.$observer.withValue(observer) {
             await model.agentTools.perform(AppLauncherCore.launchTool, ["name": "Quokka"])
         }
