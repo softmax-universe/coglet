@@ -3,23 +3,66 @@
 // if that is known to be why and else "lost", and return a function that sends a frame.
 // Its `end` gives the connection up.
 
+const SILENCE = 45_000; // Cogora pings every 15 s.
+const ANSWER = 15_000; // For the question after a silent socket.
+
 /** For a page of Cogora's host. */
 export function openSocket(cogora, register, { frame, closed }) {
   const url = new URL("/v1/runtimes/ws", cogora);
   url.protocol = url.protocol.replace("http", "ws");
   const socket = new WebSocket(url);
   const send = (message) => socket.send(JSON.stringify(message));
-  let over = false;
+  const gone = new AbortController();
+  let id, silence, probe;
+  const cancelProbe = () => { probe?.abort(); probe = undefined; };
   // One that is dead already takes its time to close.
-  send.end = () => { if (!over) { over = true; socket.close(); closed("lost"); } };
-  socket.onopen = () => send(register);
-  socket.onmessage = ({ data }) => { if (!over) frame(JSON.parse(data)); };
-  socket.onclose = send.end;
+  const end = () => {
+    if (gone.signal.aborted) return;
+    clearTimeout(silence);
+    cancelProbe();
+    gone.abort();
+    socket.close();
+    closed("lost");
+  };
+  const heard = () => {
+    if (gone.signal.aborted) return;
+    clearTimeout(silence);
+    cancelProbe(); // A frame supersedes both the question and its continuation.
+    silence = setTimeout(() => quiet().catch(() => {}), SILENCE);
+  };
+  /** A healthy socket can stay silent, as a script does not see its pings. So ask
+   *  Cogora whether it still knows the runtime. No answer in time ends it too. */
+  async function quiet() {
+    if (!id) return end();
+    const question = probe = new AbortController();
+    silence = setTimeout(end, ANSWER);
+    const response = await fetch(new URL("/v1/runtimes", cogora), {
+      credentials: "include", redirect: "manual", cache: "no-store", signal: question.signal,
+    });
+    if (question.signal.aborted) return;
+    // A redirect to sign in does not say that Cogora gave the runtime up.
+    if (response.status === 401) return end();
+    if (response.ok) {
+      const { runtimes } = await response.json();
+      if (question.signal.aborted) return;
+      if (!runtimes.some(({ runtime_id }) => runtime_id === id)) return end();
+    }
+    heard();
+  }
+  send.end = end;
+  socket.onopen = () => { heard(); send(register); };
+  socket.onmessage = ({ data }) => {
+    if (gone.signal.aborted) return;
+    heard();
+    const message = JSON.parse(data);
+    if (message.type === "registered") id = message.runtime_id;
+    frame(message);
+  };
+  socket.onclose = end;
   return send;
 }
 
 const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
-const SILENCE = 45_000; // Cogora pings every 15 s.
 // Include the batch being posted, until Cogora takes it. These are local limits,
 // not wire limits: exhausting one gives up the whole connection, never a result.
 const QUEUED_FRAMES = 1024;
