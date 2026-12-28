@@ -52,7 +52,7 @@ async fn held_token_does_not_stall_conversation_or_escape_repairing() {
                         while let Ok((mut send, mut recv)) = c.accept_bi().await {
                             let request = read_frame(&mut recv).await.unwrap();
                             let result = if request["method"] == "hub.enroll" {
-                                json!({"selection":{"version":"2.2"},"device":device.to_string(),"hub":c.local_id().to_string()})
+                                json!({"selection":{"version":"2.2"},"device":device.to_string(),"hub":router_id.to_string()})
                             } else {
                                 assert_eq!(request["method"], "hub.realtime_token");
                                 started.send(()).await.unwrap();
