@@ -123,6 +123,8 @@ struct Config {
     #[serde(default)]
     alpn_proxies: Vec<AlpnProxyConfig>,
     #[serde(default)]
+    rpc_proxy: Option<coglet_hub::rpc_proxy::RpcProxyConfig>,
+    #[serde(default)]
     private_rows: Vec<PrivateRowConfig>,
     #[serde(default)]
     presence: Option<PresenceStartupConfig>,
@@ -584,6 +586,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
     }
     alpns.extend(validate_proxies(&config.alpn_proxies)?);
+    if let Some(rpc_proxy) = &config.rpc_proxy {
+        rpc_proxy.validate()?;
+    }
     let private_rows = if config.private_rows.is_empty() {
         None
     } else {
@@ -645,6 +650,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let kernel = match config.browser_work {
         Some(settings) => kernel.with_browser_work(settings)?,
+        None => kernel,
+    };
+    let kernel = match config.rpc_proxy {
+        Some(settings) => kernel.with_rpc_proxy(settings)?,
         None => kernel,
     };
     let mut invites = BTreeMap::new();

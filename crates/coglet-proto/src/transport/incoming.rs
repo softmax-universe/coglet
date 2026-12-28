@@ -40,6 +40,7 @@ impl Session {
             // correlated refusal; it is never passed to an operation handler.
             let unknown_method = request["method"].as_str().is_some_and(|method| {
                 method != "hub.browser_work"
+                    && method != crate::rpc::METHOD
                     && crate::manage_names::canonical_method(method, (self.clock)())
                         .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
             });

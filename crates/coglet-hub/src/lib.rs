@@ -45,6 +45,8 @@ pub mod private_rows;
 #[cfg(unix)]
 pub mod proxy;
 pub mod realtime;
+#[cfg(unix)]
+pub mod rpc_proxy;
 pub mod runtime_entry;
 #[cfg(all(test, unix))]
 mod scoped_memory;

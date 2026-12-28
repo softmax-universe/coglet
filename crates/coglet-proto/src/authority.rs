@@ -129,6 +129,9 @@ fn authority_schema_never_recognizes_retired_methods() {
 /// Unsigned provisioning uses the current schema, never the historical one.
 /// Canonical names need no clock; aliases require explicit trusted time.
 fn grant_method(method: &str, trusted_unix: Option<u64>) -> Result<&str> {
+    if method == crate::rpc::METHOD {
+        return Ok(method);
+    }
     let method = crate::manage_names::canonical_method(method, trusted_unix)
         .map_err(|_| AuthorityError::PermissionDenied)?;
     let value = crate::wire::profile(&serde_json::json!(method))

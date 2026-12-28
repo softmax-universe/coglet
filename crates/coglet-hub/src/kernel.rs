@@ -25,6 +25,7 @@ pub use devices::AuthorizedPeer;
 /// Connection-scope grants whose expected generation is tracked per peer, as for
 /// `hub.health`: (table, audit name).
 pub(crate) use devices::connection_grant;
+use devices::failure;
 #[cfg(unix)]
 mod observe;
 #[cfg(unix)]
@@ -35,6 +36,8 @@ pub mod private_ownership;
 mod private_ownership_tests;
 pub mod promotion;
 mod realtime_publication;
+#[cfg(unix)]
+mod rpc_proxy;
 #[cfg(unix)]
 pub mod saga;
 #[cfg(unix)]
@@ -111,6 +114,8 @@ pub struct Kernel {
     realtime: Option<Arc<dyn crate::realtime::RealtimeMinter>>,
     realtime_gate: Arc<crate::realtime::Gate>,
     mint_threads: Arc<Semaphore>,
+    #[cfg(unix)]
+    rpc_proxy: Option<crate::rpc_proxy::RpcProxyConfig>,
 }
 fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
@@ -473,6 +478,8 @@ impl Kernel {
             realtime: None,
             realtime_gate: Default::default(),
             mint_threads: Arc::new(Semaphore::new(4)),
+            #[cfg(unix)]
+            rpc_proxy: None,
         })
     }
     async fn work<T: Send + 'static>(
@@ -1048,6 +1055,16 @@ impl OperationHandler for Kernel {
         let submitted = std::time::Instant::now();
         Box::pin(async move {
             let id = request["correlation_id"].clone();
+            if request["method"] == coglet_proto::rpc::METHOD {
+                #[cfg(unix)]
+                {
+                    return self.rpc_proxy(context, request).await;
+                }
+                #[cfg(not(unix))]
+                {
+                    return devices::failure(id, Error::Unavailable);
+                }
+            }
             let result = if request["method"] == coglet_proto::realtime::METHOD {
                 self.realtime_token(context, request).await
             } else {
@@ -1056,34 +1073,8 @@ impl OperationHandler for Kernel {
             };
             match result {
                 Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),
-                Err(error) => failure(id, error),
+                Err(error) => devices::failure(id, error),
             }
         })
     }
-}
-fn failure(id: Value, error: Error) -> Value {
-    let code = match &error {
-        Error::Conflict(_) => "conflict",
-        Error::Invalid => "invalid_argument",
-        Error::Unauthenticated => "unauthenticated",
-        Error::DeadlineExceeded => "deadline_exceeded",
-        Error::Unavailable => "unavailable",
-        Error::UnsupportedVersion => "unsupported_version",
-        Error::Full => "resource_exhausted",
-        Error::Denied => "permission_denied",
-        Error::Authority(e) => match e {
-            AuthorityError::Unauthenticated => "unauthenticated",
-            AuthorityError::PermissionDenied => "permission_denied",
-            AuthorityError::ResourceExhausted => "resource_exhausted",
-            AuthorityError::InvalidArgument => "invalid_argument",
-            AuthorityError::Storage => "unavailable",
-        },
-        _ => "unavailable",
-    };
-    let details = if let Error::Conflict(expected) = error {
-        json!({"expected_offset":expected})
-    } else {
-        json!({})
-    };
-    json!({"type":"error","correlation_id":id,"error":{"code":code,"message":code,"retryable":matches!(code,"unavailable"|"resource_exhausted"),"details":details}})
 }
