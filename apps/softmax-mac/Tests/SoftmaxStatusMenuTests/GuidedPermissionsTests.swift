@@ -92,8 +92,12 @@ final class GuidedPermissionsTests: XCTestCase {
                 let elements = accessibilityElements(hosted)
                 let screenBounds = panel.convertToScreen(hosted.convert(hosted.bounds, to: nil))
                 for id in ["permissions.heading", "permissions.explanation", "permissions.relaunch", "permissions.open_settings"] {
-                    let element = try XCTUnwrap(elements.first { $0.accessibilityIdentifier() == id }, id)
-                    let rect = element.accessibilityFrame()
+                    let element = try XCTUnwrap(elements.first {
+                        accessibilityAttribute(.identifier, of: $0) as? String == id
+                    }, id)
+                    let position = try XCTUnwrap(accessibilityAttribute(.position, of: element) as? NSValue, id)
+                    let size = try XCTUnwrap(accessibilityAttribute(.size, of: element) as? NSValue, id)
+                    let rect = NSRect(origin: position.pointValue, size: size.sizeValue)
                     XCTAssertGreaterThan(rect.height, 0, id)
                     XCTAssertTrue(screenBounds.insetBy(dx: -1, dy: -1).contains(rect), "\(id) clipped at \(appearance) \(scale)")
                 }
