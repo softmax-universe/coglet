@@ -197,43 +197,61 @@ import SwiftUI
 
 struct GuidedPermissionBanner: View {
     @ObservedObject var flow: GuidedPermissions
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.colorScheme) private var scheme
+    private var muted: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.muted : SoftmaxDesignTokens.Light.muted }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             if let step = flow.step {
-                Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus)).font(.headline)
-                Text(step.explanation).font(.body)
+                Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus))
+                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("permissions.heading")
+                Text(step.explanation)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("permissions.explanation")
                 if step.supportsDragToSettings {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 8) {
+                    DesignGroup(label: "Add Softmax to System Settings") {
+                        HStack(alignment: .top, spacing: 8) {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                                .resizable()
-                                .frame(width: 24, height: 24)
-                            VStack(alignment: .leading, spacing: 1) {
+                                .resizable().frame(width: 24, height: 24)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text("Drag Softmax into System Settings")
-                                    .font(.subheadline.weight(.medium))
+                                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
                                 Text("Or click + in System Settings if Softmax isn't listed.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                                    .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                                    .foregroundStyle(muted)
+                            }.fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.08)))
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
                         .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                        Spacer(minLength: 0)
                         Button("Reveal in Finder") {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                     }
                 }
-                if step.mayNeedRelaunch { Text(GuidedPermissionPlan.relaunchNote).font(.caption) }
-                HStack {
+                if step.mayNeedRelaunch {
+                    Text(GuidedPermissionPlan.relaunchNote)
+                        .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                        .foregroundStyle(muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("permissions.relaunch")
+                }
+                Button("Open System Settings") { Task { await flow.openCurrentSettings() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(flow.requesting)
+                    .accessibilityIdentifier("permissions.open_settings")
+                HStack(spacing: 12) {
                     Button("Skip") { flow.skip() }
                     Button("Not Now") { flow.decline() }
                 }
             }
-        }.padding()
+        }
+        .buttonStyle(.bordered)
+        .padding(SoftmaxDesignTokens.spacing[3])
+        .frame(width: 460 + 160 * (scale - 1), alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             flow.refreshOnActivation()
         }
