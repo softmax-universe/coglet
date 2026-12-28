@@ -356,6 +356,15 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('--design-snapshots', snapshots)
         self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
 
+    def test_cold_mac_deep_jobs_allow_hosted_runner_variance(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        for name in ('macos-runtime-conformance', 'macos-app-release', 'macos-snapshots'):
+            job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
+            with self.subTest(job=name):
+                timeout = re.search(r'^    timeout-minutes: (\d+)$', job, re.M)
+                self.assertIsNotNone(timeout)
+                self.assertEqual(int(timeout[1]), 75)
+
     def test_hosted_mac_qualification_and_release_runner_boundaries(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
