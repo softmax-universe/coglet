@@ -53,6 +53,9 @@ class SettingsTypographyTests(unittest.TestCase):
                           (APP / name).read_text())
         calibration = (APP / 'ContrastCalibration.swift').read_text()
         self.assertIn('subtitle: "Press to start, press again to stop."', calibration)
+        # The text stand-in for the native Toggle mode switch is audited too;
+        # default Form text can land on a half pixel at 1x after row relayout.
+        self.assertIn('Text("On").modifier(SettingsRowText())', calibration)
         self.assertIn('.preferredColorScheme(scheme)', calibration)
         self.assertIn('Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")', calibration)
         ui_test = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
