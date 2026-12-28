@@ -223,6 +223,7 @@ public final class BrowserTurnTools {
                 generation = try await adapter.beginStoppableTask(cogletID: Self.owner, label: "Softmax", taskID: task.id,
                                                                    canRestart: request?.turn == task.turn)
                 task.generation = generation
+                taskBegan()
             }
             let fence = task.fence
             let result: BrowserJSON
