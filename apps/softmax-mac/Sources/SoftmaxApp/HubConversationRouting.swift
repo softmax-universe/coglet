@@ -122,6 +122,12 @@ extension ShellModel {
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
+        switch routeLocalScroll(text, source: source) {
+        case .handled: return
+        case .notApplicable: break
+        }
+        // Supersede a local operation even when the replacement is another local intent.
+        if localBrowserScroll != nil { cancelHubConversation() }
         // Local voice commands ("run Minecraft") are handled on this Mac and never reach the hub.
         // No match, or no enabled plugin: fall through unchanged.
         if let handled = await voiceCommands.handle(text) {
