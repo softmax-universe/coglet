@@ -180,9 +180,9 @@ final class ConversationTests: XCTestCase {
         guard case .handled = model.routeLocalScroll("scroll down", source: .voice) else { return XCTFail("not admitted") }
         let next = try XCTUnwrap(model.localBrowserScroll)
         XCTAssertFalse(old === next)
-        await old.task?.value
         XCTAssertEqual(model.faceHost.hubConversation.turn, next.turn)
         model.cancelHubConversation()
+        await old.task?.value
         XCTAssertNil(model.localBrowserScroll)
         await next.task?.value
         XCTAssertNil(model.faceHost.hubConversation.turn)
