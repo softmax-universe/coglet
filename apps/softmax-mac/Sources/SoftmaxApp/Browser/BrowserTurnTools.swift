@@ -277,7 +277,8 @@ public final class BrowserTurnTools {
     public func scroll(dy: Int, turn: String, eligible: @MainActor () -> Bool,
                        milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
         guard [-600, 600].contains(dy), eligible(), turn == currentTurn() else { return "cancelled" }
-        let page = await perform("browser.use_open_tab", [:], turn: turn)
+        let page = await perform("browser.use_open_tab", [:], turn: turn,
+                                 taskBegan: { milestone("task_begin_ack", "returned") })
         if let error = page["error"] as? String { return error }
         milestone("join_ack", "returned")
         guard eligible(), turn == currentTurn(),
