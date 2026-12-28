@@ -160,8 +160,11 @@ struct ImageSurfaceFailureControls: NSViewRepresentable {
 struct ImageSurfaceView: View {
     let url: URL
     let policy: DisplayURLPolicy
-    @State private var image: NSImage?
-    @State private var failed = false
+    @StateObject private var recovery = ImageSurfaceRecovery()
+    private var image: NSImage? {
+        if case .loaded(let image) = recovery.state { return image }
+        return nil
+    }
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
