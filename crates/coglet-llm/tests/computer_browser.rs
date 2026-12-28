@@ -880,7 +880,10 @@ fn selection_recipe_reconciles_existing_rows_unless_explicitly_additive() {
         })
         .collect();
     assert_eq!(examples.len(), 2, "exact and additive examples");
-    for (example, expected) in examples.iter().zip([[false, true, true], [true, true, true]]) {
+    for (example, expected) in examples
+        .iter()
+        .zip([[false, true, true], [true, true, true]])
+    {
         // e9: Paid, selected; e12/e18: Unpaid, unchecked.
         let mut selected = [true, false, false];
         for step in example["steps"].as_array().unwrap() {
