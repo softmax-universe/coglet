@@ -33,7 +33,16 @@ import XCTest
             XCTAssertLessThanOrEqual(hosted.fittingSize.width, 600)
             XCTAssertLessThan(hosted.fittingSize.height, 200)
             XCTAssertEqual(controls.registrationInventory().map(\.id), ["settings.plugins.system.app-quitting"])
-            XCTAssertFalse(plugins.isAppQuittingEnabled, "Rendering never grants consent")
+            let args: CBORValue = .map([.init("control", .text("settings.plugins.system.app-quitting")),
+                .init("verb", .text("toggle")), .init("window", .text("settings"))])
+            XCTAssertThrowsError(try controls.prepare(args, sensitive: false)) {
+                XCTAssertEqual($0 as? ControlRegistryFailure, .permissionDenied)
+            }
+            let prepared = try controls.prepare(args, sensitive: true)
+            XCTAssertThrowsError(try controls.perform(prepared, authorized: { true })) {
+                XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
+            }
+            XCTAssertFalse(plugins.isAppQuittingEnabled, "Neither rendering nor a guest grants consent")
         }
     }
 }
