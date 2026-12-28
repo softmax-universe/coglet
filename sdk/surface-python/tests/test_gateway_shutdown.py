@@ -6,6 +6,7 @@ import threading
 import time
 
 import pytest
+
 from coglet_surface.gateway import GatewayError, ModelGateway
 
 
