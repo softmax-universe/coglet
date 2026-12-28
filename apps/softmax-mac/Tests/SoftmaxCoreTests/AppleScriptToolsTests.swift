@@ -28,6 +28,27 @@ final class AppleScriptToolsTests: XCTestCase {
         XCTAssertEqual(encoded, ["Title", "<div>&lt;img src=&#39;https://example.com&#39;&gt;<br>&amp;</div>"])
     }
 
+    func testEscapedResultsFitPlannerJSONBudget() throws {
+        // Ten 2,048-character excerpts fit the raw limit, but need a JSON budget too.
+        let tabs = String(repeating: "\t", count: 20_480)
+        XCTAssertEqual(AppleScriptTools.answer(.searchNotes, status: 0, output: tabs, truncated: false), .text(tabs))
+        XCTAssertEqual(AppleScriptTools.textResult(tabs)["error"] as? String, "ResultTooLarge")
+        for text in [tabs, String(repeating: "\u{01}", count: 20_480),
+                     String(repeating: "\"\\/\n\t", count: 10_000),
+                     String(repeating: "é😀", count: 9_000),
+                     String(repeating: "x", count: 60_000),
+                     String(repeating: "\u{01}", count: 10_752)] {
+            let result = AppleScriptTools.textResult(text)
+            let encoded = try JSONSerialization.data(withJSONObject: result, options: [.withoutEscapingSlashes])
+            XCTAssertLessThanOrEqual(encoded.count, 65_536)
+            // Include the transport envelope as well as the planner result.
+            let envelope = try JSONSerialization.data(withJSONObject: ["kind": "tool_result", "id": 1, "result": result],
+                                                       options: [.withoutEscapingSlashes])
+            XCTAssertLessThanOrEqual(envelope.count, 65_536)
+        }
+        XCTAssertEqual(AppleScriptTools.textResult("a note")["untrusted_text"] as? String, "a note")
+    }
+
     func testRefusalAndResultParsingFailsClosed() {
         for operation in AppleScriptOperation.allCases {
             XCTAssertEqual(AppleScriptTools.answer(operation, status: 1, output: "Not authorized (-1743)", truncated: false), .notAllowed)
