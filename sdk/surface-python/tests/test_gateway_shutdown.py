@@ -109,6 +109,65 @@ def test_close_interrupts_response_and_rejects_queued_commands(child, tmp_path):
         cleanup(gateway)
 
 
+@pytest.mark.parametrize('pause_at', ['exit', 'entry'])
+def test_single_close_hands_off_pipe_cleanup_at_lock_boundary(child, pause_at):
+    gateway = child('normal')
+    reached = threading.Event()
+    resume = threading.Event()
+
+    class PausedLock:
+        """Hold the real lock across the exact command/close handoff gap."""
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def acquire(self, **kwargs):
+            return self.lock.acquire(**kwargs)
+
+        def release(self):
+            self.lock.release()
+
+        def pause(self):
+            reached.set()
+            assert resume.wait(timeout=3), 'test did not release command lock'
+
+        def __enter__(self):
+            self.acquire()
+            if pause_at == 'entry':
+                self.pause()
+            return self
+
+        def __exit__(self, *_):
+            try:
+                if pause_at == 'exit':
+                    # The old in-lock cleanup check has already run here.
+                    self.pause()
+            finally:
+                self.release()
+
+    gateway._lock = PausedLock()
+    try:
+        caller = launch(lambda: gateway.ledger('account'))
+        assert reached.wait(timeout=3)
+        assert not gateway._closed.is_set()
+        assert joined(launch(gateway.close)) == []
+        assert gateway._process.returncode is not None
+        # close cannot touch buffered streams while the command owns them.
+        assert not gateway._process.stdin.closed
+        assert not gateway._process.stdout.closed
+        resume.set()
+        errors = joined(caller)
+        if pause_at == 'entry':
+            assert len(errors) == 1 and isinstance(errors[0], GatewayError)
+            assert 'closed' in str(errors[0])
+        else:
+            assert errors == []
+        # No second close: the exiting owner must complete the handoff.
+        reaped(gateway)
+    finally:
+        resume.set()
+        cleanup(gateway)
+
+
 def test_close_kills_child_that_ignores_eof_and_term(child, tmp_path):
     gateway = child('ignore-eof')
     try:
