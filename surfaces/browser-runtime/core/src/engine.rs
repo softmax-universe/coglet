@@ -190,9 +190,13 @@ unsafe extern "C" fn coglet_guest_call(
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Browser;
+/// Clones share one most-recent module. A graph's members use identical code;
+/// admission still runs with each member's limits, but fuel rewriting and the
+/// browser's compilation need only happen once. The cache dies with the engine.
+#[derive(Clone, Default)]
+pub struct Browser(std::rc::Rc<std::cell::RefCell<Option<Module>>>);
 
+#[derive(Clone)]
 pub struct Module {
     /// Names this module's code to JavaScript, which compiles it once.
     id: u32,
