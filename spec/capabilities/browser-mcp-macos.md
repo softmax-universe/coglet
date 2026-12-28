@@ -141,8 +141,10 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
      Steps that can be changed back are not final steps and MUST NOT need a
-     commit: choosing an option, tab, menu item or row, ticking, sorting,
-     filtering, opening and closing. A link that opens a page is judged by its
+     commit: choosing an option, tab, menu item or row, ticking, sorting, filtering,
+     opening and closing. The dialog rule for pages in six other languages below
+     overrides this rule for clicks, checks, hovers, drags and key presses in those
+     dialogs, but not for choosing from a dropdown. A link that opens a page is judged by its
      whole name, so a headline with such a verb in it can be opened. One submit is
      allowed: the search of the site itself, which is a `GET` form to the page's own
      origin with a single search field that holds what the same task typed. No other
@@ -158,7 +160,13 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      none and shows no sign of English, every dialog is redacted and refused. In a dialog on a
      page that names one of those six languages, only reading, scrolling, writing in a field
      and choosing from a dropdown need no commit; a click, check, hover, drag or key press on
-     anything in it does. In an English dialog
+     anything in it does. `dismiss_banner` is none of these: it closes a dialog under its own
+     rules. The rule below for a dropdown that is a menu of actions holds there too, but
+     both menu names and sensitive option words are matched in English only; an option
+     such as delete or send written in one of the six languages needs no commit even in
+     a recognized menu of actions. A dialog
+     on such a page is judged with the English words for secrets as well as that language's,
+     and only `<html lang>` picks the language, not a `lang` inside the page. In an English dialog
      that asks a question in its heading or text (other than one that starts with where,
      which, what, when, who or how, or that offers help), or whose text has a word from the extension's list
      about money, signing in or steps that are hard to undo, only the names on a fixed
