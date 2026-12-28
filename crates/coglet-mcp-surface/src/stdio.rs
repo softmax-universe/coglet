@@ -119,12 +119,21 @@ impl Server {
         Ok(incoming)
     }
 
+    fn pong(&mut self, id: Value) {
+        // A full queue loses the answer: nothing ever waits for room.
+        let _ = self.queue(&rpc::pong(id));
+    }
+
     /// Read what arrived while nothing was asked.
     fn drain(&mut self) {
         // Bounded, so a server that never stops talking cannot hold the worker.
         for _ in 0..64 {
             match self.lines.try_recv() {
-                Ok(line) => self.closed |= self.accept(line).is_err(),
+                Ok(line) => match self.accept(line) {
+                    Ok(Incoming::Ping(id)) => self.pong(id),
+                    Ok(_) => {}
+                    Err(_) => self.closed = true,
+                },
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.closed = true;
@@ -162,6 +171,8 @@ impl Wire for Server {
             match self.lines.recv_timeout(Duration::from_millis(20)) {
                 Ok(line) => match self.accept(line)? {
                     Incoming::Response(found, result) if found == Some(id) => return result,
+                    // Asked again: the off-switch may have come on meanwhile.
+                    Incoming::Ping(ping) if !stop() => self.pong(ping),
                     _ => {}
                 },
                 Err(RecvTimeoutError::Timeout) => {}

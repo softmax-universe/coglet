@@ -106,6 +106,9 @@ stops an idle server.
 - Argument schemas may use only the keywords in `src/schema.rs`; a tool with any
   other keyword (for example `$ref` or `pattern`) is left out of the catalog,
   refused, and logged.
+- Of a server's requests only `ping` is answered, with an empty result. A local
+  server's ping is not read while a person decides on a write; it is answered
+  afterwards.
 - There is no standing GET stream: unannounced changes are seen within 30
   seconds, and every call re-lists tools before dispatch.
 - Each session is kept and re-listed every 30 seconds, used or not. A server that

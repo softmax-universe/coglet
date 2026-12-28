@@ -34,6 +34,10 @@ struct Fake {
     slow: AtomicBool,
     /// Times the server has forgotten its sessions.
     forgotten: AtomicUsize,
+    /// Ping on each stream, and end it only once the ping is answered.
+    ping: AtomicBool,
+    /// The answers to pings that came in their session.
+    pongs: Mutex<Vec<Value>>,
 }
 
 impl Fake {
@@ -92,9 +96,18 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
     let hang = || std::thread::sleep(Duration::from_secs(60));
     let session = format!("s{}", fake.forgotten.load(Ordering::SeqCst));
     let gone = || ("404 Not Found", "text/plain", String::new());
-    let (status, kind, reply) = match message["method"].as_str().unwrap() {
+    let method = message["method"].as_str().unwrap_or_default();
+    let in_session = held.as_deref() == Some(session.as_str());
+    let (status, kind, reply) = match method {
         _ if !token.starts_with("tok-") => ("401 Unauthorized", "text/plain", String::new()),
         _ if held.is_some_and(|held| held != session) => gone(),
+        // A message without a method answers one of this server's requests.
+        "" => {
+            if in_session {
+                fake.pongs.lock().unwrap().push(message.clone());
+            }
+            ("202 Accepted", "text/plain", String::new())
+        }
         "initialize" => {
             fake.record("start");
             ("200 OK", json_type, result(json!({})))
@@ -138,7 +151,35 @@ fn answer(fake: &Fake, stream: std::net::TcpStream) {
         }
         _ => ("202 Accepted", "text/plain", String::new()),
     };
+    if kind == sse && fake.ping.load(Ordering::SeqCst) {
+        let id = if method == "tools/call" {
+            json!(7)
+        } else {
+            json!("list")
+        };
+        return ping_then_send(fake, reader.get_mut(), &session, id, &reply);
+    }
     send(reader.get_mut(), &session, (status, kind, reply));
+}
+
+/// A stream that pings first and gives its result only after the answer.
+fn ping_then_send(
+    fake: &Fake,
+    stream: &mut std::net::TcpStream,
+    session: &str,
+    id: Value,
+    reply: &str,
+) {
+    let answered = fake.pongs.lock().unwrap().len();
+    let ping = json!({"jsonrpc":"2.0","id":id,"method":"ping"});
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nmcp-session-id: {session}\r\nconnection: close\r\n\r\ndata: {ping}\n\n",
+    );
+    wait("the answer to a ping", || {
+        fake.pongs.lock().unwrap().len() > answered
+    });
+    let _ = stream.write_all(reply.as_bytes());
 }
 
 fn send(stream: &mut std::net::TcpStream, session: &str, response: (&str, &str, String)) {
@@ -634,6 +675,26 @@ fn an_unused_session_is_kept_and_a_hung_server_is_unreachable() {
     worker.idle();
     assert_eq!(status(&worker), Some(false));
     assert!(worker.wire.is_none() && worker.retry_at > Instant::now());
+}
+
+#[test]
+fn a_ping_is_answered_during_a_call_and_while_idle() {
+    let env = Env::new();
+    let (_surface, mut worker) = worker(&env);
+    env.fake.ping.store(true, Ordering::SeqCst);
+    let pong = |id: Value| json!({"jsonrpc":"2.0","id":id,"result":{}});
+    let pongs = || env.fake.pongs.lock().unwrap().clone();
+    // Idle: the listing that opens the session, then one that keeps it.
+    worker.idle();
+    worker.refreshed = Instant::now() - Duration::from_secs(600);
+    worker.idle();
+    assert_eq!(status(&worker), Some(true));
+    assert_eq!(pongs(), [pong(json!("list")), pong(json!("list"))]);
+
+    // A call lists again, then is pinged on its own stream.
+    let read = job(&worker, Effect::Read, "echo", "x");
+    worker.call(&read).unwrap();
+    assert_eq!(pongs()[2..], [pong(json!("list")), pong(json!(7))]);
 }
 
 #[test]
