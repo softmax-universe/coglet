@@ -87,7 +87,7 @@ import XCTest
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts and AppleScript are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
