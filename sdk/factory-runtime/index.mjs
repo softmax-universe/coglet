@@ -53,7 +53,10 @@ export async function runSkill(artifact, options = {}) {
   let worker, finished = false, count = 0, windowStart = Date.now(), windowActs = 0, notes = 0;
   const delays = new Set();
   return new Promise((resolve, reject) => {
-    let deadline, cancelTimer;
+    let deadline, cancelTimer, pending = 0, guestDone = false, result;
+    const complete = () => {
+      if (guestDone && pending === 0 && !controller.signal.aborted) finish(null, result);
+    };
     const finish = (error, value) => {
       if (finished) return;
       finished = true;
@@ -80,7 +83,10 @@ export async function runSkill(artifact, options = {}) {
     if (signal?.aborted) cancel();
     deadline = setTimeout(() => finish(new Error('Skill deadline exceeded')), timeoutMs);
     worker.on('error', e => finish(e));
-    worker.on('exit', code => { if (!finished) finish(new Error(`Skill worker exited (${code})`)); });
+    worker.on('exit', code => {
+      // A guest may close its port while the host still owns admitted work.
+      if (!finished && (!guestDone || code !== 0)) finish(new Error(`Skill worker exited (${code})`));
+    });
     worker.on('message', async message => {
       if (finished) return;
       if (message.kind === 'ready') { options.onReady?.(); return; }
@@ -89,10 +95,17 @@ export async function runSkill(artifact, options = {}) {
           message.kind === 'done' && (!message.error || message.error.name === 'CancelledError')));
         const e = message.error;
         if (e) { const error = new Error(e.message); error.name = e.name; finish(error); }
-        else finish(null, message.value);
+        else {
+          // EventEmitter does not await this listener. Retain completion until
+          // every earlier capability has settled and its receipt was validated.
+          guestDone = true;
+          result = message.value;
+          complete();
+        }
         return;
       }
-      if (controller.signal.aborted) return;
+      if (guestDone || controller.signal.aborted) return;
+      pending++;
       try {
         if (typeof message.payload !== 'string' || message.payload.length > maxBytes)
           throw new Error('Capability message limit exceeded');
@@ -121,10 +134,13 @@ export async function runSkill(artifact, options = {}) {
         if (finished || controller.signal.aborted) return;
         const reply = JSON.stringify({kind:'reply', id:message.id, value:value ?? null, state:snapshot()});
         if (reply.length > maxBytes) throw new Error('Receipt limit exceeded');
-        worker.postMessage(JSON.parse(reply));
+        if (!guestDone) worker.postMessage(JSON.parse(reply));
       } catch (error) {
         // Capability violations are fatal even when the guest catches errors.
         finish(error);
+      } finally {
+        pending--;
+        complete();
       }
     });
   });
