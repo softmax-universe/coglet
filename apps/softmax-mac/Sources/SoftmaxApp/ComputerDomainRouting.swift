@@ -84,7 +84,7 @@ extension ShellModel {
         // Plugin tools are not in the frozen CBOR surface contract: they are validated by
         // `AgentToolArguments` (closed objects, types, byte limits) inside the dispatcher.
         if AgentToolName.handles(name) {
-            let launchObserver = realtimeVoice?.routerLaunchObserver(turn: call["turn_id"] as? String)
+            let launchObserver = realtimeVoice?.routerLaunchObserver()
             return await AppLaunchDispatch.$observer.withValue(launchObserver) { await agentTools.perform(name, args) }
         }
         // Browser calls answer with the adapter's own error codes, which the planner explains.
