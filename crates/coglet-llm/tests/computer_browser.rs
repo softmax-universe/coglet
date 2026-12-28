@@ -883,15 +883,24 @@ fn gmail_selection_delegates_to_exact_and_additive_reconciliation() {
         .unwrap()
         .0;
     assert!(select.contains("Read and follow `browser/select-items` with `read_skill`"));
-    assert!(select.contains("For a complete-selection request, clear selected nonmatching messages"));
-    assert!(select.contains("Only for an explicitly additive request, preserve existing selections"));
+    assert!(
+        select.contains("For a complete-selection request, clear selected nonmatching messages")
+    );
+    assert!(
+        select.contains("Only for an explicitly additive request, preserve existing selections")
+    );
     assert!(select.contains("Leave already-selected matching messages alone"));
     assert!(select.contains("Verify the resulting selection before reporting completion"));
     let gmail = records()
         .into_iter()
         .find(|record| record["path"] == "browser/site-gmail")
         .unwrap();
-    assert!(gmail["deps"].as_array().unwrap().contains(&json!("browser/select-items")));
+    assert!(
+        gmail["deps"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("browser/select-items"))
+    );
     // Follow the delegation from the served Gmail guidance and exercise both
     // examples with a selected Paid message and two unchecked Unpaid messages.
     assert_selection_recipe_examples(&mut library);
