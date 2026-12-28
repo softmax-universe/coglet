@@ -276,12 +276,19 @@ fn canonical_values_and_serialized_byte_limit_are_enforced() {
     for (field, good, bad) in [
         ("birthday", json!("1990-02-03"), json!("1990-13-03")),
         ("phone.mobile", json!("+12025550123"), json!("555-0123")),
-        ("email.work", json!("a@example.test"), json!(["a@example.test"])),
+        (
+            "email.work",
+            json!("a@example.test"),
+            json!(["a@example.test"]),
+        ),
         ("address.home", address("Example"), json!("Example")),
         ("emergency_contact", contact, json!({"government_id":"x"})),
         ("job_title", json!("Tester"), json!("x".repeat(301))),
     ] {
-        assert!(canonical(field, &good) && !canonical(field, &bad), "{field}");
+        assert!(
+            canonical(field, &good) && !canonical(field, &bad),
+            "{field}"
+        );
     }
     let (mut f, request) = Fake::lookup(&["birthday"]);
     f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03","password":"bad"}}));
@@ -681,7 +688,9 @@ fn babybear_never_shows_a_form_result_again() {
 fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
     let mut f = Fake::configured();
     let mut approved = form(&[]);
-    approved.allowed_fields = ["email.work", "address.billing", "birthday"].map(Into::into).into();
+    approved.allowed_fields = ["email.work", "address.billing", "birthday"]
+        .map(Into::into)
+        .into();
     f.start(approved);
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":{},"missing":[]}));
@@ -692,7 +701,7 @@ fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
     for _ in 0..2 {
         assert!(f.owner(left("https://forms.example", &rows)));
         let lookup = f.messages().remove(0).1;
-        assert_eq!(lookup["fields"], json!(["email.work","address.billing"]));
+        assert_eq!(lookup["fields"], json!(["email.work", "address.billing"]));
         f.store(json!({"id":lookup["id"],"values":values,"missing":[]}));
         has_values(&f.task(), values.clone());
     }
@@ -700,7 +709,10 @@ fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
     assert!(!f.owner(left("https://forms.example", &rows)));
     f.closed();
     let unapproved = json!([{"field":"tel","required":true}]);
-    for (origin, rows) in [("https://evil.example", &rows), ("https://forms.example", &unapproved)] {
+    for (origin, rows) in [
+        ("https://evil.example", &rows),
+        ("https://forms.example", &unapproved),
+    ] {
         let (mut f, lookup) = Fake::lookup(&["birthday"]);
         f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
         f.messages();
@@ -712,8 +724,15 @@ fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
 #[test]
 fn the_outcome_of_a_form_task_is_told_but_not_remembered() {
     let mut f = Fake::setup();
-    f.files.insert("/data/talk.json".into(), json!({"past":[],"waiting":[],"tasks":[{"id":"task-1","said":"Fill a form","form":true}]}).to_string().into_bytes());
-    f.wake_owner(json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Entered 1990-02-03."}}));
+    f.files.insert(
+        "/data/talk.json".into(),
+        json!({"past":[],"waiting":[],"tasks":[{"id":"task-1","said":"Fill a form","form":true}]})
+            .to_string()
+            .into_bytes(),
+    );
+    f.wake_owner(
+        json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Entered 1990-02-03."}}),
+    );
     assert_eq!(f.messages()[0].1["say"], "Entered 1990-02-03.");
     let kept = String::from_utf8_lossy(&f.files["/data/talk.json"]).into_owned();
     assert!(kept.contains("Fill a form") && !kept.contains("1990"));
