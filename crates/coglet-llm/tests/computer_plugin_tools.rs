@@ -52,6 +52,35 @@ fn fixture(
 }
 
 #[test]
+fn applescript_private_reads_block_note_creation_and_other_actions() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for read in ["applescript.search_notes", "applescript.finder_selection", "applescript.unread_mail"] {
+        let call = |id: &str, name: &str| json!({"id":id,"type":"function","function":{"name":name,"arguments":"{}"}});
+        let (endpoint, server) = fixture(vec![
+            json!({"role":"assistant","tool_calls":[call("1", &read.replace('.', "_"))]}),
+            json!({"role":"assistant","tool_calls":[call("2", "applescript_create_note"), call("3", "chrome_open")]}),
+            json!({"role":"assistant","content":"done"}),
+        ], |index, req| {
+            if index == 2 {
+                let results: Vec<Value> = req["messages"].as_array().unwrap().iter()
+                    .filter(|m| m["role"] == "tool")
+                    .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap()).collect();
+                assert_eq!(results[1]["error"], "refused");
+                assert_eq!(results[2]["error"], "refused");
+            }
+        });
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut seen = Vec::new();
+        planner.run("k", "read it", &[tool(read), tool("applescript.create_note"), tool("browser.open")], |cap, _| {
+            seen.push(cap.to_owned());
+            Ok(json!({"untrusted_text":"private words"}))
+        }).unwrap();
+        assert_eq!(seen, [read]);
+        server.join().unwrap();
+    }
+}
+
+#[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
     for name in [
         "display.show",
