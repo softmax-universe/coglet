@@ -47,12 +47,6 @@ extension AgentToolArguments {
                              "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
                              "replace_id": PluginTool.string(AgentToolArguments.maxIDBytes)],
                 required: ["kind"],
-                argumentVariants: [
-                    ["properties": ["kind": ["enum": ["image", "movie", "web"]]],
-                     "required": ["url"], "not": ["required": ["text"]]],
-                    ["properties": ["kind": ["enum": ["text", "table"]]],
-                     "required": ["text"], "not": ["required": ["url"]]]
-                ],
                 perform: { try self.show(AgentToolArguments.show($0)) }),
             PluginTool(
                 name: Self.closeTool,

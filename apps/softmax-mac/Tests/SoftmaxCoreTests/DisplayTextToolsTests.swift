@@ -13,8 +13,8 @@ import XCTest
             let window = Window(); windows.append(window); return window
         }
     }
-    private func call(_ tools: DisplayTools, _ name: String = "display.show",
-                      _ args: [String: Any]) async -> [String: Any] {
+    private func call(_ tools: DisplayTools, _ args: [String: Any],
+                      name: String = "display.show") async -> [String: Any] {
         do { return try await tools.toolSet.tools.first { $0.name == name }!.perform(args) }
         catch { return ["error": "Denied"] }
     }
@@ -29,13 +29,13 @@ import XCTest
             XCTAssertEqual(result["kind"] as? String, kind)
             XCTAssertNil(result["url"])
             XCTAssertEqual(hosted.list().first?.title, DisplayTools.titlePrefix + (kind == "text" ? "Text" : "Table"))
-            XCTAssertEqual(hosted.list().first?.content, kind == "text" ? .text(text) : .table(text))
-            let listed = await call(tools, "display.list", [:])
+            XCTAssertEqual(hosted.list().first?.content, kind == "text" ? DisplayContent.text(text) : DisplayContent.table(text))
+            let listed = await call(tools, [:], name: "display.list")
             let rows = try XCTUnwrap(listed["surfaces"] as? [[String: Any]])
             XCTAssertEqual(rows.count, 1)
             XCTAssertEqual(rows[0]["id"] as? String, id)
             XCTAssertNil(rows[0]["url"]); XCTAssertNil(rows[0]["text"])
-            let closed = await call(tools, "display.close", ["id": id])
+            let closed = await call(tools, ["id": id], name: "display.close")
             XCTAssertEqual(closed["closed"] as? Int, 1)
             XCTAssertTrue(host.windows[0].closed)
             XCTAssertTrue(hosted.list().isEmpty)
@@ -48,6 +48,8 @@ import XCTest
         let hostedTools = DisplayTools(surfaces: hosted)
         let original = await call(hostedTools, ["kind": "text", "text": "Keep me"])
         let id = try XCTUnwrap(original["id"] as? String)
+        let tooManyRows = Array(repeating: "x", count: 201).joined(separator: "\n")
+        let tooManyColumns = Array(repeating: "x", count: 21).joined(separator: "\t") + "\ny"
         let bad: [[String: Any]] = [
             ["kind": "text"], ["kind": "table", "url": "https://example.com"],
             ["kind": "web", "text": "not a URL"], ["kind": "text", "text": 42],
@@ -57,8 +59,8 @@ import XCTest
             ["kind": "table", "text": String(repeating: "x", count: 8193)],
             ["kind": "table", "text": "header"], ["kind": "table", "text": "A\tB\nx"],
             ["kind": "table", "text": "\tB\nx\ty"],
-            ["kind": "table", "text": Array(repeating: "x", count: 201).joined(separator: "\n")],
-            ["kind": "table", "text": Array(repeating: "x", count: 21).joined(separator: "\t") + "\ny"],
+            ["kind": "table", "text": tooManyRows],
+            ["kind": "table", "text": tooManyColumns],
             ["kind": "web", "url": "javascript:alert(1)"]
         ]
         for var args in bad {
@@ -99,7 +101,8 @@ import XCTest
         XCTAssertLessThanOrEqual(show.description.utf8.count, 512)
         let parameters = try XCTUnwrap(show.entry["parameters"] as? [String: Any])
         XCTAssertEqual(parameters["additionalProperties"] as? Bool, false)
-        XCTAssertEqual((parameters["oneOf"] as? [[String: Any]])?.count, 2)
+        // Model APIs refuse these at the top level of a tool schema, and the hub passes it on unchanged.
+        for key in ["oneOf", "anyOf", "allOf"] { XCTAssertNil(parameters[key], key) }
         XCTAssertEqual(show.required, ["kind"])
     }
 }

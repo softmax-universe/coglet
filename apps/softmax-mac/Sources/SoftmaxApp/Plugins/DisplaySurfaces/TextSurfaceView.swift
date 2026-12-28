@@ -50,24 +50,18 @@ private struct LiteralSurfaceText: NSViewRepresentable {
     let text: String
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        let view = NSTextView()
+        // AppKit's factory sizes the text view to its scroll view; a bare `NSTextView()` starts at zero size.
+        let scroll = NSTextView.scrollableTextView()
+        guard let view = scroll.documentView as? NSTextView else { return scroll }
         view.isEditable = false
         view.isSelectable = true
         view.isRichText = false
         view.isAutomaticLinkDetectionEnabled = false
         view.isAutomaticDataDetectionEnabled = false
-        view.isHorizontallyResizable = false
-        view.isVerticallyResizable = true
-        view.minSize = NSSize(width: 0, height: 0)
-        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        view.autoresizingMask = [.width]
-        view.textContainer?.widthTracksTextView = true
         view.textContainerInset = NSSize(width: 12, height: 12)
         view.font = .systemFont(ofSize: NSFont.systemFontSize)
         view.string = text
-        scroll.documentView = view
+        view.textColor = .labelColor
         return scroll
     }
 

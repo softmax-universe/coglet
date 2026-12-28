@@ -9,21 +9,19 @@ import Foundation
     public let description: String
     public let properties: [String: Any]
     public let required: [String]
-    public let argumentVariants: [[String: Any]]?
     public let perform: Perform
 
     public init(name: String, description: String, properties: [String: Any] = [:], required: [String] = [],
-                argumentVariants: [[String: Any]]? = nil, perform: @escaping Perform) {
+                perform: @escaping Perform) {
         self.name = name; self.description = description; self.properties = properties
-        self.required = required; self.argumentVariants = argumentVariants; self.perform = perform
+        self.required = required; self.perform = perform
     }
 
     /// The catalog entry: the arguments are always a closed object.
     public var entry: [String: Any] {
-        var parameters: [String: Any] = ["type": "object", "properties": properties,
-                                         "required": required, "additionalProperties": false]
-        if let argumentVariants { parameters["oneOf"] = argumentVariants }
-        return ["name": name, "description": description, "parameters": parameters]
+        ["name": name, "description": description,
+         "parameters": ["type": "object", "properties": properties, "required": required,
+                        "additionalProperties": false] as [String: Any]]
     }
 
     static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
