@@ -56,6 +56,9 @@ import SwiftUI
     func stopAndRelease() {
         guard !released else { return }
         released = true
+        statusObservation?.invalidate()
+        statusObservation = nil
+        failure = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
