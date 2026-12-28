@@ -53,6 +53,7 @@ pub fn keep<H: Host, T: Serialize>(ctx: &mut Context<'_, H>, talk: &T) -> Result
 
 /// Recognize structured detail-answer attempts before parsing or truncation. Malformed
 /// or fenced objects must not turn private values into an ordinary model question.
+#[cfg(any(feature = "babybear", feature = "cogent"))]
 pub fn detail_answer(text: &str) -> bool {
     let text = text.trim_start();
     text.starts_with('{')
