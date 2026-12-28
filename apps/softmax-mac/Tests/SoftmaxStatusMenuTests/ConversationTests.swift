@@ -175,9 +175,9 @@ final class ConversationTests: XCTestCase {
         let model = ShellModel(testing: true, testingHubConnection: connection)
         model.localScrollContext = { _, _ in true }
         model.pttFocusSeq = 1
-        try await model.deliverConversation("scroll up", source: .voice, generation: model.runtime.generation)
+        guard case .handled = model.routeLocalScroll("scroll up", source: .voice) else { return XCTFail("not admitted") }
         let old = try XCTUnwrap(model.localBrowserScroll)
-        try await model.deliverConversation("scroll down", source: .voice, generation: model.runtime.generation)
+        guard case .handled = model.routeLocalScroll("scroll down", source: .voice) else { return XCTFail("not admitted") }
         let next = try XCTUnwrap(model.localBrowserScroll)
         XCTAssertFalse(old === next)
         await old.task?.value
