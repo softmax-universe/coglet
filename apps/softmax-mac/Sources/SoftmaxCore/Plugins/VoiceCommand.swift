@@ -48,13 +48,11 @@ public enum VoiceCommandPrefilter {
     /// For `<verb> <target...>` utterances returns the target words (filler removed),
     /// or nil when the utterance is too long, has no leading verb, or has no target.
     public static func target(of utterance: String) -> [String]? {
-        ShortCommandTarget.target(of: utterance, verbs: verbWords, filler: filler)
+        target(of: utterance, verbs: verbWords, filler: filler)
     }
-}
 
-/// Shared short-command syntax; each plugin keeps its own ordered verbs and fillers.
-internal enum ShortCommandTarget {
-    static func target(of utterance: String, verbs: [[String]], filler: Set<String>) -> [String]? {
+    /// Shared syntax; each plugin keeps its own ordered verbs and fillers.
+    internal static func target(of utterance: String, verbs: [[String]], filler: Set<String>) -> [String]? {
         var words = VoiceCommandPrefilter.words(utterance)
         guard !words.isEmpty, words.count <= VoiceCommandPrefilter.maxWords else { return nil }
         // Count the polite wrapper toward the limit, before removing it.
