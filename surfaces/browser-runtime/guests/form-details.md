@@ -74,12 +74,18 @@ containing JSON `{"values":{"birthday":"1990-02-03"},"keep":true}`; `keep:false`
 uses them without retention in the store. Omitted missing fields are skipped,
 not guessed or asked again; an empty `values` skips all remaining missing fields.
 Babybear preserves structured owner answers up to 8 KiB without conversation
-truncation; oversized answers are refused locally. While values are missing,
+truncation; oversized answers are refused locally. The Cogent marks the answer
+that asks for values with `form_details_waiting: true`, and `false` when the
+form no longer waits. Only for that Cogent, and for at most five minutes,
+does Babybear treat object/fenced text this way; otherwise its messages are
+handled as before. While values are missing,
 object/fenced text or text naming `"values"`/`"keep"` is treated as an answer
 attempt: malformed input gets a local error, never a model prompt.
 Unrelated owner questions and results of other tasks pass through normally.
 Say `Cancel` (case/punctuation insensitive) to stop in any phase. Waiting for
-owner input or browser completion expires after five minutes. This intentionally deterministic input
+owner input or browser completion expires after five minutes. A
+`missing_fields` result for no pending form, or a values answer after expiry or
+cancellation, gets a fixed local sentence and never reaches the model. This intentionally deterministic input
 avoids asking a model to interpret private values or guess them. The question
 warns that journal copies cannot reliably be removed. With consent the Cogent
 sends `store.details_save {id, values, source:"owner", date, recorded_at_us}`;

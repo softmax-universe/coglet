@@ -427,11 +427,9 @@ pub fn heard<H: Host>(
             s.contains("\"values\"")
                 && (s.contains("\"keep\"") || s.starts_with('{') || s.starts_with("```"))
         });
-    // A continuation for a form this face no longer has: say so, claim nothing.
-    let late_fields = done.get("missing_fields").is_some()
-        && (state.expired_faces.iter().any(|face| face == from)
-            || state.pending.iter().any(|p| p.to == from));
-    if late_fields || late_answer {
+    // A continuation that matched no pending form above must not reach the model,
+    // which would claim that nothing was sent.
+    if done.get("missing_fields").is_some() || late_answer {
         act(
             ctx,
             m,
