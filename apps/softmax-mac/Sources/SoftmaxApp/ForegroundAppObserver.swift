@@ -11,6 +11,10 @@ import SoftmaxCore
     /// Local display state only; the list of running apps is never sent to the router.
     private(set) var context = CompanionAppContext()
     var contextChanged: ((CompanionAppContext) -> Void)?
+    /// Isolated shell fixtures only; never installed by production observation.
+    func installTestSnapshot(_ value: ForegroundSnapshot) {
+        snapshot = value; observedAt = .now
+    }
     func start() {
         guard observers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
