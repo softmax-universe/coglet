@@ -45,8 +45,12 @@ struct State {
 impl State {
     fn close(&mut self, at: usize, now: u64) -> Pending {
         let p = self.pending.remove(at);
-        self.expired_faces.retain(|face| *face != p.to);
-        self.expired_faces.push(p.to.clone());
+        self.close_face(&p.to, now);
+        p
+    }
+    fn close_face(&mut self, to: &str, now: u64) {
+        self.expired_faces.retain(|face| face != to);
+        self.expired_faces.push(to.into());
         let old = self.expired_faces.len().saturating_sub(16);
         self.expired_faces.drain(..old);
         self.closed_at
