@@ -505,7 +505,7 @@ impl Planner {
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
         // Set by a call that was cut off, which then gets room.
-        let mut writing = 0;
+        let mut writing: u32 = 0;
         // The last long reply must leave time for the answer after it.
         let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let mut code_calls = browser::code::CALLS;
