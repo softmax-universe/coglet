@@ -214,7 +214,9 @@ public final class BrowserBridgeService: ObservableObject {
     private var pendingRuntimeLease: BrowserAuthenticatedRuntimeLease?
     // Retain candidates before adapter cleanup suspends; Stop must burn them too.
     func reserveRuntimeLease(_ lease: BrowserAuthenticatedRuntimeLease) {
-        revokeRuntimeLeases(); pendingRuntimeLease = lease
+        pendingRuntimeLease?.revoke(); pendingRuntimeLease = lease
+        // The adapter fences the incumbent only if replacement is admitted.
+        // Merely offering a candidate must not cancel its running task.
     }
     private func revokeRuntimeLeases() {
         runtimeLease?.revoke(); runtimeLease = nil
