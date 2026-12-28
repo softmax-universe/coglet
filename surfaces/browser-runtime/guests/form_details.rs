@@ -142,6 +142,7 @@ fn reply<H: Host>(
     e: &Event,
 ) -> Result<(), HostError> {
     b["number"] = p.number.clone();
+    b["form_details_delivery"] = json!(ctx.next_id()?);
     // Tells Babybear whether this form now waits for a structured answer.
     if b.get("form_details_waiting").is_none() {
         b["form_details_waiting"] = json!(false);

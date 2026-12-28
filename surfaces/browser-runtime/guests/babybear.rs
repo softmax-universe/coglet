@@ -44,6 +44,8 @@ struct Talk {
     /// Cogent last asked with `chrome.tasks`, which a form needs.
     #[serde(default)]
     form_from: Option<String>,
+    #[serde(default)]
+    form_delivery: Value,
 }
 
 /// The question that waits for an answer.
@@ -234,6 +236,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
+                    let delivery = &said["form_details_delivery"];
+                    if delivery.is_string() && *delivery == talk.form_delivery {
+                        continue;
+                    }
                     let open = talk.open.take_if(answers);
                     let waits = said["form_details_waiting"].as_bool();
                     // A form's answer comes once, also after later questions, which stay open.
@@ -247,6 +253,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         None => continue,
                     };
+                    talk.form_delivery = delivery.clone();
                     // Other answers leave it: the form waits through unrelated questions.
                     match waits {
                         Some(true) => {

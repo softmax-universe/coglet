@@ -634,7 +634,13 @@ fn babybear_delivers_form_results_once_past_unrelated_questions() {
             replies.reverse();
         }
         for (number, body) in replies {
-            assert_eq!(answered(&mut face, number, body).len(), 1);
+            let rendered = answered(&mut face, number, body.clone());
+            assert_eq!(rendered.len(), 1);
+            let args = serde_json::to_value(&rendered[0].args).unwrap();
+            let shown: Value = serde_json::from_str(args["text"].as_str().unwrap()).unwrap();
+            assert_eq!(shown["say"], body["say"]);
+            assert_eq!(shown["chrome_task"], body["chrome_task"]);
+            assert!(answered(&mut face, number, body).is_empty());
         }
         assert!(answered(&mut face, 1, json!({"say":"old"})).is_empty());
     }
