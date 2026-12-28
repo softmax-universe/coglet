@@ -153,6 +153,44 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
         }
     }
 
+    @MainActor func testQueuedFinalRemainsProtectedUntilItActuallyDrains() {
+        for audio in [false, true] {
+            var clock: UInt64 = 10
+            let (player, synth, device) = historyFixture(now: { clock })
+            var completed = 0
+            admit(player, audio: audio, stream: "held", final: false) { XCTAssertNil($0); completed += 1 }
+            admit(player, audio: audio, stream: "held", chunk: 1) { XCTAssertNil($0); completed += 1 }
+            clock += 25 * 60 * 60 * 1_000_000
+            admit(player, audio: audio, stream: "other") { XCTAssertEqual($0, "conflict") }
+            admit(player, audio: audio, stream: "held") { XCTAssertEqual($0, "conflict") }
+            render(synth, device, audio: audio)
+            render(synth, device, audio: audio)
+            XCTAssertEqual(completed, 2)
+            admit(player, audio: audio, stream: "held") { XCTAssertEqual($0, "conflict") }
+            admit(player, audio: audio, stream: "other") { XCTAssertNil($0); completed += 1 }
+            render(synth, device, audio: audio)
+            XCTAssertEqual(completed, 3)
+            player.stop()
+        }
+    }
+    @MainActor func testFinalAudioContinuationRetiresOnlyAfterNativeDrain() {
+        let (player, synth, device) = historyFixture()
+        let frame = PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+        var completed = false
+        player.enqueueAudio(stream: "pcm", chunk: 0, seq: 0, frames: [frame],
+                            finalAudio: false, final: false) { XCTAssertNil($0); completed = true }
+        device.callbacks.removeFirst()()
+        XCTAssertFalse(completed)
+        player.enqueueAudio(stream: "pcm", chunk: 0, seq: 1, frames: [frame],
+                            finalAudio: true, final: true) { XCTAssertNil($0) }
+        XCTAssertFalse(completed)
+        render(synth, device, audio: true)
+        XCTAssertTrue(completed)
+        player.enqueueAudio(stream: "pcm", chunk: 0, seq: 2, frames: [],
+                            finalAudio: true, final: true) { XCTAssertEqual($0, "conflict") }
+        admit(player, audio: true, stream: "pcm") { XCTAssertEqual($0, "conflict") }
+        player.stop()
+    }
     @MainActor func testNewCaptureInStreamGapFencesDelayedChunk() throws {
         let keys = BridgeKeys(); let ptt = PushToTalk(keys: keys, audio: BridgeCapture())
         ptt.permissions = .init(microphone: .granted, inputMonitoring: .granted); ptt.start()
