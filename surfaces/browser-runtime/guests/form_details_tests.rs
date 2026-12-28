@@ -715,7 +715,7 @@ impl Fake {
     fn no_model(&self) {
         assert!(self.actions.iter().all(|a| a.capability != "chat.complete"));
     }
-    fn local_answer(&mut self, text: &str) {
+    fn local_answer(&mut self, text: &str) -> Value {
         self.wake_owner(json!({"number":9,"ask":{"text":text}}));
         assert!(self.actions.iter().all(|a| a.capability != "chat.complete"));
         let replies = self.messages();
@@ -727,6 +727,7 @@ impl Fake {
             !String::from_utf8_lossy(self.files.get("/data/talk.json").unwrap_or(&Vec::new()))
                 .contains("1990-02-03")
         );
+        replies[0].1.clone()
     }
 }
 #[test]
@@ -788,7 +789,7 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         f.closed();
         let bare = r#"{"birthday":"1990-02-03","keep":false}"#;
         for late in [&answer, bare, "{1990-02-03", "```\n1990-02-03\n```"] {
-            f.local_answer(late);
+            Fake::says(&f.local_answer(late), "expired");
         }
         f.wake_owner(
             json!({"number":10,"chrome_task_result":{"id":"task-1","missing_fields":["birthday"]}}),
