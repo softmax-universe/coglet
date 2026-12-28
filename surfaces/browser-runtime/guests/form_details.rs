@@ -540,7 +540,7 @@ pub fn heard<H: Host>(
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     if p.missing.is_empty() || !p.request.is_empty() {
-        say(ctx, m, p, NOT_WAITING, e)?;
+        reply(ctx, m, p, json!({"say":NOT_WAITING,"form_details_waiting":!p.missing.is_empty()}), e)?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {
