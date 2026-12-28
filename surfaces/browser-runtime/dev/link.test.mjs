@@ -163,6 +163,65 @@ socketTest("a frame while the question is open keeps the socket", async () => {
   assert.deepEqual(it.closed, []);
 });
 
+socketTest("repeated frames abort held probes, leaving at most one live request", async () => {
+  const it = open();
+  socket.says(registered);
+  let live = 0, peak = 0;
+  answer = () => {
+    live++;
+    peak = Math.max(peak, live);
+    asked.at(-1).signal.addEventListener("abort", () => live--, { once: true });
+    return never();
+  };
+  for (let n = 0; n < 4; n++) {
+    await pass(45_000);
+    assert.equal(live, 1);
+    await pass(1000);
+    socket.says({ type: "call", call: n });
+    assert.ok(asked.at(-1).signal.aborted);
+    assert.equal(live, 0);
+    assert.equal(timers.length, 1);
+    assert.deepEqual(it.closed, []);
+  }
+  assert.equal(peak, 1);
+  await pass(45_000);
+  it.send.end();
+  assert.equal(live, 0, "connection exit also aborts its current probe");
+  await over(it);
+});
+
+for (const stage of ["fetch", "json"]) {
+  for (const result of ["absent", "present", "unauthorized", "failure"]) {
+    socketTest(`superseded ${stage} ${result} cannot close or retime a newer probe`, async () => {
+      const it = open();
+      socket.says(registered);
+      let resolve, reject;
+      const held = new Promise((yes, no) => { resolve = yes; reject = no; });
+      answer = stage === "fetch" ? () => held : async () => ({ ok: true, json: () => held });
+      await pass(45_000);
+      await pass(1000);
+      socket.says({ type: "call", call: 1 });
+      assert.ok(asked[0].signal.aborted);
+      answer = never;
+      await pass(45_000);
+      assert.equal(asked.length, 2);
+      assert.equal(asked[1].signal.aborted, false);
+      const deadline = timers[0];
+      if (result === "failure") reject(new Error("late failure"));
+      else if (stage === "fetch") resolve(result === "unauthorized"
+        ? new Response(null, { status: 401 }) : await lists(...(result === "present" ? ["r1"] : []))());
+      else resolve({ runtimes: result === "present" ? [{ runtime_id: "r1" }] : [] });
+      await settle();
+      assert.deepEqual(it.closed, []);
+      assert.deepEqual(timers, [deadline], "obsolete continuation cannot replace the deadline");
+      assert.equal(asked[1].signal.aborted, false);
+      await pass(15_000);
+      assert.deepEqual(it.closed, ["lost"]);
+      await over(it);
+    });
+  }
+}
+
 socketTest("a redirect to sign in instead of an answer keeps it", async () => {
   const it = open();
   socket.says(registered);
