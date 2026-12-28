@@ -269,6 +269,28 @@ fn canonical_values_and_serialized_byte_limit_are_enforced() {
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
 #[test]
+fn cancel_before_model_handover_blocks_late_disclosure() {
+    let mut f = Fake::setup();
+    f.wake_owner(json!({"number":1,"ask":{"text":"Fill a form","chrome":{"tasks":true,"form":form(&["birthday"])}}}));
+    let id = f.actions.remove(0).id;
+    f.wake_owner(json!({"number":2,"ask":{"text":"Cancel."}}));
+    f.no_model();
+    let replies = f.messages();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1["number"], 2);
+    Fake::says(&replies[0].1, "cancelled");
+    let row = json!({"id":"late-row","event":{"payload":{"id":id,"result":{"payload_json":json!({"text":"CHROME_TASK: Fill the form."}).to_string()}}}});
+    f.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
+    let mut e = event();
+    e.kind = "runtime.inbox".into();
+    f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
+    assert!(f.actions.is_empty());
+    let talk: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert_eq!(talk["waiting"], json!([]));
+    assert_eq!(talk["tasks"], json!([]));
+    assert!(!f.files.contains_key(STATE));
+}
+#[test]
 fn guest_handover_reaches_store_and_persists_consumed_model_request() {
     let mut f = Fake::setup();
     f.files.insert("/data/talk.json".into(), json!({"past":[],"tasks":[],"waiting":[{"id":"model-1","said":"Fill a form","from":"/faces/owner","number":1,"chrome":true,"form":form(&["birthday"])}]}).to_string().into_bytes());
