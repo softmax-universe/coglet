@@ -171,6 +171,9 @@ pub fn start<H: Host>(
         );
     };
     let mut state: State = json_file(ctx, STATE)?;
+    if state.pending.iter().any(|p| p.to == to) {
+        return Ok(json!({"say":"Please finish or cancel the current form first."}));
+    }
     if state.pending.len() >= 16 {
         return Ok(json!({"say":"Too many forms are waiting. Please finish one first."}));
     }
