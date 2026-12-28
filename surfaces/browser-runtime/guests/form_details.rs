@@ -197,6 +197,11 @@ pub fn start<H: Host>(
     save(ctx, &state)?;
     Ok(Value::Null)
 }
+#[derive(PartialEq)]
+enum Ready {
+    Pending,
+    Terminal,
+}
 fn ready<H: Host>(
     ctx: &mut Context<'_, H>,
     m: &Value,
