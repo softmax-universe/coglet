@@ -8,11 +8,18 @@ import SoftmaxCore
     private var cache: [InstalledApp] = []
     private var nextScan: ContinuousClock.Instant?
 
-    private var scanning = false
+    private(set) var isScanning = false
+    private let scanApps: @Sendable () -> [InstalledApp]
+    private let opener: (@MainActor (URL) async -> Bool)?
 
     /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
-    init(workspace: NSWorkspace = .shared) {
+    /// `scan` and `opener` are test seams; without an opener NSWorkspace opens the bundle.
+    init(workspace: NSWorkspace = .shared,
+         scan: @escaping @Sendable () -> [InstalledApp] = { WorkspaceAppLauncher.scan() },
+         opener: (@MainActor (URL) async -> Bool)? = nil) {
         self.workspace = workspace
+        self.scanApps = scan
+        self.opener = opener
         refresh()
     }
 
