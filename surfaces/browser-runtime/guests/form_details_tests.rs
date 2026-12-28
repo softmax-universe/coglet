@@ -280,7 +280,8 @@ fn cancel_before_model_handover_blocks_late_disclosure() {
     assert_eq!(replies[0].1["number"], 2);
     Fake::says(&replies[0].1, "cancelled");
     let row = json!({"id":"late-row","event":{"payload":{"id":id,"result":{"payload_json":json!({"text":"CHROME_TASK: Fill the form."}).to_string()}}}});
-    f.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
+    f.files
+        .insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
     let mut e = event();
     e.kind = "runtime.inbox".into();
     f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
