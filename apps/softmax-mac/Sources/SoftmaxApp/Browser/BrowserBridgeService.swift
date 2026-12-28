@@ -404,16 +404,16 @@ public final class BrowserBridgeService: ObservableObject {
                         lease.revoke(); connection.close(); return
                     }
                     self.reserveRuntimeLease(lease)
-                    self.current = connection; self.connectedBrowser = host.browser
                     // Single ordered consumer: a screenshot frame must be processed before its result.
                     let generation = await adapter.attach(connection, originalOwnerFence: { lease.revoke() })
-                    guard self.current === connection, self.enabled.contains(host.browser), lease.isCurrent else {
+                    guard generation != 0, self.pendingRuntimeLease === lease,
+                          self.enabled.contains(host.browser), lease.isCurrent else {
                         lease.revoke(); connection.close()
                         await adapter.transportClosed(generation: generation)
-                        // Settings must not keep showing a connection that never attached.
-                        if self.current === connection { self.current = nil; self.connectedBrowser = nil }
+                        if self.pendingRuntimeLease === lease { self.pendingRuntimeLease = nil }
                         return
                     }
+                    self.current = connection; self.connectedBrowser = host.browser
                     self.pendingRuntimeLease = nil; self.runtimeLease = lease
                     // The extension cannot tell an open native port from a missing host
                     // until something arrives. This fixed read starts no task and lets its
