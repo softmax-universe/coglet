@@ -334,6 +334,8 @@ import FoundationNetworking
         if delta > 0 { position(state: "playing") }
     }
     public func playbackBegan() { rendered = 0 }
+    /// A deferred renderer error has the same terminal behavior as onAudio throwing.
+    public func playbackFailed() { failed(reason: "playback_unavailable") }
     public func playbackEnded(cancelled: Bool) {
         if rendering && !stoppingForBarge { position(state: cancelled ? "stopped" : "finished") }
         // Every playback on this Mac ends here, one per spoken chunk; only the provider's own audio is a whole reply.

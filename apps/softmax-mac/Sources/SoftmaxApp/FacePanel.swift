@@ -13,7 +13,10 @@ final class FaceHost: ObservableObject {
     let driver: any FaceDriver
     let speech: FaceSpeechSink
     let observedPlayback: ObservedFacePlayback
-    private var realtimeToken: UUID?
+    private lazy var realtimeAudio = RealtimeSpeechQueue(speech: speech) { [unowned self] in
+        shell?.realtimeVoice?.session.playbackBegan()
+        return beginSpeech()
+    }
     @Published var presenceBadge: BearForeheadBadge?
     /// Drives the app icons floating above the head (`DomainUpdateBubblesOverlay`).
     @Published var appContext = CompanionAppContext()
@@ -41,9 +44,10 @@ final class FaceHost: ObservableObject {
     private var runtimeStream: String?
     private var runtimeSilent = false
     private weak var shell: ShellModel?
-    init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
+    init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
+         playbackDevice: (any FacePlaybackDevice)? = nil) {
         self.shell = shell; self.driver = driver
-        observedPlayback = ObservedFacePlayback(device: EngineFacePlayback())
+        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? EngineFacePlayback())
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
@@ -58,7 +62,8 @@ final class FaceHost: ObservableObject {
         playback.onFinish = { [weak self] in self?.showRestingState() }
         // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
         let runtimeResult = playback.onResult
-        playback.onResult = { [weak shell] cancelled in
+        playback.onResult = { [weak self, weak shell] cancelled in
+            guard self?.realtimeAudio.playbackEnded(cancelled: cancelled) != false else { return }
             shell?.realtimeVoice?.session.playbackEnded(cancelled: cancelled)
             runtimeResult?(cancelled)
         }
@@ -71,7 +76,7 @@ final class FaceHost: ObservableObject {
             let presenter = shell.replies.presenter
             guard shell.replies.modes.speaks || presenter.visibleText == nil || presenter.isShowingReminder else { return false }
             return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
-                && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
+                && !self.realtimeAudio.active && shell.realtimeVoice?.session.isTurnActive != true
         }
         hubConversation.onTurnChanged = { [weak self, weak shell] in
             shell?.browserTurnTools.turnChanged()
@@ -127,7 +132,7 @@ final class FaceHost: ObservableObject {
     func silenceReply() {
         hubConversation.silenceCurrentTurn()
         if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
-        if realtimeToken != nil { stopRealtime() }
+        if realtimeAudio.active { stopRealtime() }
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset(); showRestingState() }
     /// Neither listening nor speaking: thinking while the person waits for the router, else idle.
@@ -135,22 +140,18 @@ final class FaceHost: ObservableObject {
     func beginSpeech() -> UUID {
         driver.reset()
         let token = playback.begin()
-        shell?.stopFacePlayback = { [weak self] in self?.playback.stop() }
+        shell?.stopFacePlayback = { [weak self] in self?.stopRealtime() }
         return token
     }
     func enqueueRealtime(_ frames: [PCMFrame]) throws {
-        // An output change ends playback under a reply that may still be arriving. The rest plays on
-        // a new token: the old one's stale error would close the voice session.
-        if realtimeToken == nil || realtimeToken == speech.lostToken { realtimeToken = beginSpeech() }
-        guard let token = realtimeToken else { return }
-        for frame in frames { try speech.enqueue(frame, token: token) }
+        try realtimeAudio.enqueue(frames)
     }
     func finishRealtime() {
-        guard let token = realtimeToken else { return }
-        realtimeToken = nil
-        try? speech.finish(token: token)
+        do { try realtimeAudio.finish() }
+        catch { shell?.realtimeVoice?.session.playbackFailed() }
     }
-    func stopRealtime() { realtimeToken = nil; playback.stop() }
+    func stopRealtime() { realtimeAudio.cancel() }
+    func retireRealtime() { if realtimeAudio.active { stopRealtime() } }
     /// Option key-down: show `.listening` on the first rendered frame, before
     /// audio start completes. A failed start fires onTalkChange ->
     /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.
@@ -203,8 +204,10 @@ final class FaceHost: ObservableObject {
             MainActor.assumeIsolated { self?.stepSpeechClock() }
         }
     }
-    private func stepSpeechClock() {
-        guard speech.active else { speechClock?.invalidate(); speechClock = nil; return }
+    func stepSpeechClock() {
+        do { try realtimeAudio.drain() }
+        catch { shell?.realtimeVoice?.session.playbackFailed() }
+        guard speech.active || realtimeAudio.active else { speechClock?.invalidate(); speechClock = nil; return }
         observedPlayback.sample(); speech.tick()
     }
     func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }

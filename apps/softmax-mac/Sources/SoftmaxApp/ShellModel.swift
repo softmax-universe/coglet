@@ -496,6 +496,15 @@ final class ShellModel: ObservableObject {
         talkState == .idle ? machine.state : talkState
     }
 
+    /// Install the capture fence even in isolated shells, without starting audio or hotkeys.
+    private func configurePlaybackInterruption() {
+        ptt.stopPlayback = { [weak self] in
+            self?.cancelHubConversation()
+            self?.realtimeVoice?.interrupt()
+            self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
+        }
+    }
+
     func configureTalk() {
         guard !testing, !headlessRoomHost, !runtime.isTerminating else { return }
         if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
@@ -516,11 +525,6 @@ final class ShellModel: ObservableObject {
             PermissionSnapshot(
                 microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
                 inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
-        }
-        ptt.stopPlayback = { [weak self] in
-            self?.cancelHubConversation()
-            self?.realtimeVoice?.interrupt()
-            self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
@@ -717,6 +721,7 @@ final class ShellModel: ObservableObject {
             let route = VoiceRoute(rawValue: defaults.string(forKey: "voiceRoute") ?? "") ?? .openaiRealtime
             preferredVoiceRoute = route; activeVoiceRoute = route
         }
+        configurePlaybackInterruption()
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         observeHotkeyRecording()
