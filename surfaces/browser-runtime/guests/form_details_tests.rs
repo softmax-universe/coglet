@@ -629,7 +629,8 @@ fn babybear_delivers_form_results_once_past_unrelated_questions() {
         }
         let result = f.messages().remove(0).1;
         let weather = (asked(&face), json!({"say":"Sunny"}));
-        let mut replies = [(result["number"].as_u64().unwrap(), result), weather];
+        let replay = (result["number"].as_u64().unwrap(), result.clone());
+        let mut replies = [replay.clone(), weather];
         if !form_first {
             replies.reverse();
         }
