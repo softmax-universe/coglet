@@ -477,7 +477,7 @@ final class ShellModel: ObservableObject {
         localTurnRecorded = false
         defer { sendingText = false }
         do {
-            try await deliverConversation(text, source: .text, generation: runtime.generation)
+            try await deliverConversation(text, source: .text, generation: runtime.generation, localScrollRequest: draft)
         } catch {
             textSendError = hubConnection?.conversationDestination == .remote
                 ? "Message not sent — check router connection and conversation support."
