@@ -180,10 +180,18 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Connection lifecycle
 
-    /// Attaches the authenticated host connection. A newer authenticated host replaces an older one.
+    /// Keeps a live connection while it owns work; otherwise the newest host wins.
+    /// A refused candidate returns zero, which is never an attached generation.
     @discardableResult
     public func attach(_ newTransport: any BrowserBridgeTransport,
                        originalOwnerFence: (@Sendable () -> Void)? = nil) async -> UInt64 {
+        // Admission and request/task custody share this actor: no gap for a
+        // request to start between checking idleness and reserving replacement.
+        if transport != nil && (!pending.isEmpty || !activeTasks.isEmpty || commitInFlight) {
+            originalOwnerFence?()
+            newTransport.close()
+            return 0
+        }
         // Reserve replacement identity before the first suspension. A second
         // attach may supersede this one while native cleanup is awaiting.
         transportGeneration &+= 1

@@ -37,7 +37,83 @@ private actor HeldLeaseConsent: BrowserConsentPresenting {
     func release() { resume?.resume(); resume = nil }
 }
 
+private struct QuietLeaseConsent: BrowserConsentPresenting {
+    func requestConsent(_ request: BrowserConsentRequest) async -> Bool { false }
+    func cancelAll() async {}
+}
+
+private final class PendingLeaseTransport: BrowserBridgeTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var requestID: String?
+    private var closed = false
+    let sent: XCTestExpectation
+    init(_ sent: XCTestExpectation) { self.sent = sent }
+    func send(_ data: Data) throws {
+        let json = try BrowserJSON.parse(data, maxBytes: 1_000_000)
+        guard let id = json["id"]?.stringValue else { return }
+        lock.withLock { requestID = id }
+        sent.fulfill()
+    }
+    func close() { lock.withLock { closed = true } }
+    var isClosed: Bool { lock.withLock { closed } }
+    func reply() throws -> Data {
+        let id = lock.withLock { requestID ?? "" }
+        return try BrowserJSON.object(["id": .string(id), "result": .object([:])]).serialized()
+    }
+}
+
 final class BrowserAuthenticatedRuntimeLeaseTests: XCTestCase {
+    func testPendingRequestRefusesNewcomerWithoutFencingIncumbent() async throws {
+        let sent = expectation(description: "request held by first extension")
+        let transport = PendingLeaseTransport(sent), trace = LeaseTrace()
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: QuietLeaseConsent())
+        let generation = await adapter.attach(transport, originalOwnerFence: { trace.add("old.fence") })
+        let request = Task { try await adapter.attention(true) }
+        await fulfillment(of: [sent], timeout: 2)
+        let refused = await adapter.attach(LeaseTransport("new", trace), originalOwnerFence: { trace.add("new.fence") })
+        XCTAssertEqual(refused, 0)
+        XCTAssertEqual(trace.all, ["new.fence", "new.close"])
+        XCTAssertFalse(transport.isClosed)
+        // Even the refused candidate's EOF must not cancel the old request.
+        await adapter.transportClosed(generation: refused)
+        await adapter.receive(try transport.reply(), generation: generation)
+        _ = try await request.value
+        let current = await adapter.connectionGeneration
+        XCTAssertEqual(current, generation)
+    }
+
+    func testTaskBetweenRequestsKeepsConnectionButEOFAcceptsNext() async throws {
+        let sent = expectation(description: "task begin sent")
+        let transport = PendingLeaseTransport(sent), trace = LeaseTrace()
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: QuietLeaseConsent())
+        let generation = await adapter.attach(transport)
+        let begin = Task { try await adapter.beginTask(cogletID: "c", label: nil, taskID: "t") }
+        await fulfillment(of: [sent], timeout: 2)
+        await adapter.receive(try transport.reply(), generation: generation)
+        try await begin.value
+        let refused = await adapter.attach(LeaseTransport("new", trace))
+        XCTAssertEqual(refused, 0)
+        XCTAssertEqual(trace.all, ["new.close"])
+        XCTAssertFalse(transport.isClosed)
+        await adapter.transportClosed(generation: generation)
+        let accepted = await adapter.attach(LeaseTransport("next", trace))
+        XCTAssertGreaterThan(accepted, generation)
+        XCTAssertFalse(trace.all.contains("next.close"))
+        // Late EOF from the first extension cannot retire the successor.
+        await adapter.transportClosed(generation: generation)
+        let connected = await adapter.isConnected
+        XCTAssertTrue(connected)
+    }
+
+    func testIdleConnectionStillReplaced() async {
+        let trace = LeaseTrace()
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: QuietLeaseConsent())
+        let first = await adapter.attach(LeaseTransport("old", trace), originalOwnerFence: { trace.add("old.fence") })
+        let second = await adapter.attach(LeaseTransport("new", trace))
+        XCTAssertGreaterThan(second, first)
+        XCTAssertEqual(trace.all, ["old.fence", "old.close"])
+    }
+
     func testOverlappingReplacementCannotOverwriteOrRetireSuccessorFence() async throws {
         let trace = LeaseTrace(), entered = expectation(description: "old native cleanup held")
         let consent = HeldLeaseConsent(entered)

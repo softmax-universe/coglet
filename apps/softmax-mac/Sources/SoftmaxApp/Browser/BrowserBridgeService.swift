@@ -214,7 +214,9 @@ public final class BrowserBridgeService: ObservableObject {
     private var pendingRuntimeLease: BrowserAuthenticatedRuntimeLease?
     // Retain candidates before adapter cleanup suspends; Stop must burn them too.
     func reserveRuntimeLease(_ lease: BrowserAuthenticatedRuntimeLease) {
-        revokeRuntimeLeases(); pendingRuntimeLease = lease
+        pendingRuntimeLease?.revoke(); pendingRuntimeLease = lease
+        // The adapter fences the incumbent only if replacement is admitted.
+        // Merely offering a candidate must not cancel its running task.
     }
     private func revokeRuntimeLeases() {
         runtimeLease?.revoke(); runtimeLease = nil
@@ -402,16 +404,16 @@ public final class BrowserBridgeService: ObservableObject {
                         lease.revoke(); connection.close(); return
                     }
                     self.reserveRuntimeLease(lease)
-                    self.current = connection; self.connectedBrowser = host.browser
                     // Single ordered consumer: a screenshot frame must be processed before its result.
                     let generation = await adapter.attach(connection, originalOwnerFence: { lease.revoke() })
-                    guard self.current === connection, self.enabled.contains(host.browser), lease.isCurrent else {
+                    guard generation != 0, self.pendingRuntimeLease === lease,
+                          self.enabled.contains(host.browser), lease.isCurrent else {
                         lease.revoke(); connection.close()
                         await adapter.transportClosed(generation: generation)
-                        // Settings must not keep showing a connection that never attached.
-                        if self.current === connection { self.current = nil; self.connectedBrowser = nil }
+                        if self.pendingRuntimeLease === lease { self.pendingRuntimeLease = nil }
                         return
                     }
+                    self.current = connection; self.connectedBrowser = host.browser
                     self.pendingRuntimeLease = nil; self.runtimeLease = lease
                     // The extension cannot tell an open native port from a missing host
                     // until something arrives. This fixed read starts no task and lets its
