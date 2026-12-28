@@ -179,29 +179,57 @@ final class ComputerDomainBridge: @unchecked Sendable {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw WireError.invalid }
         defer { closeSession(fd, ticket: ticket) }
-        try await onSocket(ticket: ticket) {
+        try await run(on: socketQueue, ticket: ticket) {
             try self.register(fd: fd, root: root, device: device, ticket: ticket)
         }
         await publishRegistration(true, ticket: ticket)
-        do {
-            while current(ticket), !Task.isCancelled {
-                let request = try await onSocket(ticket: ticket) { Payload(value: try Self.read(fd: fd)) }
-                let call = request.value
-                guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
-                      id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-                      call["arguments"] is [String: Any] else { throw WireError.invalid }
-                guard let payload = await dispatch(request, ticket: ticket) else { return true }
-                guard current(ticket), !Task.isCancelled else { return true }
-                try await onSocket(ticket: ticket) {
-                    try Self.write(["kind": "tool_result", "id": id, "result": payload.value], fd: fd)
-                }
+        // The socket is read all the time, so that `context.now` doesn't wait behind a slow call.
+        let buffering = AsyncStream<Call>.Continuation.BufferingPolicy.bufferingOldest(Self.maximumWaitingCalls)
+        let (queued, queue) = AsyncStream.makeStream(of: Call.self, bufferingPolicy: buffering)
+        let (unqueued, beside) = AsyncStream.makeStream(of: Call.self, bufferingPolicy: buffering)
+        let ended = Ended()
+        // Returns after both lanes, so nothing reads or writes `fd` when it is closed.
+        await withTaskGroup(of: Void.self) { group in
+            for calls in [queued, unqueued] {
+                group.addTask { await self.answer(calls, fd: fd, ticket: ticket, ended: ended) }
             }
-        } catch { /* A registered session ended; reset the retry delay. */ }
+            do {
+                while current(ticket), !Task.isCancelled {
+                    let request = try await run(on: socketQueue, ticket: ticket) { Payload(value: try Self.read(fd: fd)) }
+                    let call = request.value
+                    guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
+                          id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                          call["arguments"] is [String: Any] else { throw WireError.invalid }
+                    let lane = call["capability"] as? String == Self.unqueuedTool ? beside : queue
+                    guard case .enqueued = lane.yield(Call(id: id, request: request)) else { throw WireError.invalid }
+                }
+            } catch { /* A registered session ended; reset the retry delay. */ }
+            end(fd, ended)
+            queue.finish()
+            beside.finish()
+        }
         return true
     }
+    /// Runs one lane's calls in turn and sends each result.
+    private func answer(_ calls: AsyncStream<Call>, fd: Int32, ticket: UInt64, ended: Ended) async {
+        for await call in calls {
+            guard let payload = await dispatch(call.request, ticket: ticket, ended: ended),
+                  current(ticket), !Task.isCancelled else { return }
+            do {
+                try await run(on: writeQueue, ticket: ticket) {
+                    try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd)
+                }
+            } catch { return end(fd, ended) }
+        }
+    }
+    /// No waiting call starts after this, and a blocked read or write returns.
+    private func end(_ fd: Int32, _ ended: Ended) {
+        ended.set()
+        shutdown(fd, SHUT_RDWR)
+    }
     @MainActor
-    private func dispatch(_ call: Payload, ticket: UInt64) async -> Payload? {
-        guard current(ticket), !Task.isCancelled else { return nil }
+    private func dispatch(_ call: Payload, ticket: UInt64, ended: Ended) async -> Payload? {
+        guard current(ticket), !Task.isCancelled, !ended.isSet else { return nil }
         return await handler(call)
     }
     enum WireError: Error { case invalid }
