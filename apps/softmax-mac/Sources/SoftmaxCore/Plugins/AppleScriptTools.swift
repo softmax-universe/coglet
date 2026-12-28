@@ -145,7 +145,7 @@ public enum AppleScriptAnswer: Equatable, Sendable {
     private func perform(_ operation: AppleScriptOperation, _ args: [String: Any]) async throws -> [String: Any] {
         let arguments = try Self.arguments(operation, args)
         switch await controller.run(operation, arguments: arguments) {
-        case .text(let text): return ["untrusted_text": text]
+        case .text(let text): return Self.textResult(text)
         case .count(let count): return ["unread": count]
         case .created: return ["created": true]
         case .notAllowed:
