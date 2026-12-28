@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn peer_revoke_is_closed_and_requires_explicit_uid_operation() {
         let peer = iroh::SecretKey::generate().public().to_string();
-        let request = |params| Request::decode(&serde_json::to_vec(&json!({
+        let request = |params| Request::parse(&serde_json::to_vec(&json!({
             "version":"local-1", "operation_id":"01".repeat(16),
             "op":"peer.revoke", "timeout_ms":1000, "params":params
         })).unwrap());
