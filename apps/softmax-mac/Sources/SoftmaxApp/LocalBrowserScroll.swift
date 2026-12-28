@@ -31,7 +31,7 @@ extension ShellModel {
     /// Production facts are sampled again after join, before any input. The test seam
     /// replaces only this app-context check; adapter policy and generations still apply.
     func localScrollEligible(source: ConversationSource, focus: UInt64) -> Bool {
-        if let localScrollContext { return localScrollContext(source, focus) }
+        if testing, let localScrollContext { return localScrollContext(source, focus) }
         guard browserBridgeActive, let browser = browserService.connectedBundleID,
               let snapshot = foregroundObserver.snapshot, snapshot.seq == focus,
               snapshot.appBundleID == browser,
