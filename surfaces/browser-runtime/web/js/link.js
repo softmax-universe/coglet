@@ -19,6 +19,7 @@ export function openSocket(cogora, register, { frame, closed }) {
   const end = () => {
     if (gone.signal.aborted) return;
     clearTimeout(silence);
+    cancelProbe();
     gone.abort();
     socket.close();
     closed("lost");
