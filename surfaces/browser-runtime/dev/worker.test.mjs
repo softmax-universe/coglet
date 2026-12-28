@@ -15,7 +15,10 @@ after(() => rmSync(js, { recursive: true, force: true }));
 cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
 const stand = (file, code) => writeFileSync(`${js}/${file}`, code);
 stand("package.json", '{"type":"module"}');
-stand("core.js", `export const loadCore = async () => ({ command: (request) => ({ did: request.op }) });`);
+stand("core.js", `export const loadCore = async () => ({ command: (request) => {
+  globalThis.commands.push(request);
+  return { did: request.op };
+} });`);
 // Cogora takes every `register`.
 stand("link.js", `export const openSocket = (cogora, register, { frame }) => {
     queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", path: "/user/someone/runtimes/tab" }));
