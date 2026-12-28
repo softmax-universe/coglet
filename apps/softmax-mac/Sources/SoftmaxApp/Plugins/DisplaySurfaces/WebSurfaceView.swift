@@ -8,6 +8,8 @@ import WebKit
 @MainActor final class WebSurfaceCoordinator: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published private(set) var failure: String?
     private var requestedURL: URL?
+    private var activeNavigation: WKNavigation?
+    private var rejectedHTTPResponse = false
     let policy: DisplayURLPolicy
     weak var webView: WKWebView?
 
