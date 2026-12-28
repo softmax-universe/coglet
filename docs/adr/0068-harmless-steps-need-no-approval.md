@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-23
-- Supersedes / superseded by: Amends ADR-0049 and ADR-0057 (Chrome tasks)
+- Supersedes / superseded by: Amends ADR-0049 and ADR-0057 (Chrome tasks). Amended by ADR-0076 (dialogs in six more languages)
 
 ## Context
 
