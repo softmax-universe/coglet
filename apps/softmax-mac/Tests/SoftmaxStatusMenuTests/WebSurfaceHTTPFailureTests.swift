@@ -113,110 +113,88 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
     func testNoticeMinimumGeometryAndOneXContrastInBothAppearances() throws {
         for dark in [false, true] {
             var retries = 0
-            let message = "Unable to load page from a-long-but-valid-host.example (HTTP 503)"
-            let host = NSHostingView(rootView: WebSurfaceFailureNotice(message: message, retry: { retries += 1 })
-                .environment(\.colorScheme, dark ? .dark : .light))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            let text = "Unable to load page from a-long-but-valid-host.example (HTTP 503)"
+            let size = NSSize(width: 320, height: 240)
+            let host = NSHostingView(rootView: WebSurfaceFailureNotice(message: text, retry: { retries += 1 }))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = host
+            window.setContentSize(size)
             defer { window.contentView = nil; window.close() }
-            host.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
             window.orderBack(nil)
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-            window.display()
-            let elements = accessibilityElements(host)
-            let label = try XCTUnwrap(elements.first { $0.accessibilityIdentifier() == "webFailureMessage" })
-            let button = try XCTUnwrap(elements.first { $0.accessibilityIdentifier() == "webFailureRetry" })
-            let content = window.convertToScreen(host.convert(host.bounds, to: nil))
-            for element in [label, button] {
-                XCTAssertTrue(content.insetBy(dx: -1, dy: -1).contains(element.accessibilityFrame()))
-                XCTAssertGreaterThan(element.accessibilityFrame().height, 10)
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while find(WebSurfaceFailureNotice.Controls.self, in: host) == nil, Date() < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             }
-            XCTAssertFalse(label.accessibilityFrame().intersects(button.accessibilityFrame()))
-            XCTAssertTrue(button.accessibilityPerformPress())
+            let controls = try XCTUnwrap(find(WebSurfaceFailureNotice.Controls.self, in: host))
+            host.layoutSubtreeIfNeeded()
+            controls.layoutSubtreeIfNeeded()
+
+            XCTAssertEqual(host.bounds.size, size)
+            XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(controls.convert(controls.bounds, to: host)))
+            let message = controls.message.convert(controls.message.bounds, to: controls)
+            let button = controls.button.convert(controls.button.bounds, to: controls)
+            for frame in [message, button] {
+                XCTAssertTrue(controls.bounds.insetBy(dx: 15.5, dy: 15.5).contains(frame), "\(dark): \(frame)")
+                XCTAssertGreaterThan(frame.height, 10)
+            }
+            XCTAssertFalse(message.intersects(button))
+            XCTAssertGreaterThanOrEqual(button.width + 0.5, controls.button.intrinsicContentSize.width)
+            // The long host wraps, and every line of it has room.
+            let needed = try XCTUnwrap(controls.message.cell).cellSize(
+                forBounds: NSRect(x: 0, y: 0, width: message.width, height: 10_000))
+            XCTAssertGreaterThanOrEqual(message.height + 0.5, needed.height, "\(dark): \(message)")
+            XCTAssertGreaterThan(message.height, 24)
+            XCTAssertEqual(controls.message.stringValue, text)
+            XCTAssertEqual(controls.button.title, "Try again")
+
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(controls.bounds.width),
+                pixelsHigh: Int(controls.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            bitmap.size = controls.bounds.size // Explicit 1x, even on a Retina runner.
+            controls.cacheDisplay(in: controls.bounds, to: bitmap)
+            let height = controls.bounds.height
+            let background = try luminance(bitmap, NSPoint(x: 8, y: 8), height: height)
+            XCTAssertEqual(background < 0.5, dark)
+            XCTAssertGreaterThanOrEqual(
+                try contrast(bitmap, in: message, against: background, height: height), 4.5, "message, dark: \(dark)")
+            // Inside the bezel, left of the title.
+            let bezel = try luminance(bitmap, NSPoint(x: button.minX + 9, y: button.midY), height: height)
+            XCTAssertGreaterThanOrEqual(
+                try contrast(bitmap, in: button.insetBy(dx: 10, dy: 8), against: bezel, height: height),
+                4.5, "button, dark: \(dark)")
+
+            controls.button.performClick(nil)
             XCTAssertEqual(retries, 1)
-
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 240,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-            bitmap.size = host.bounds.size // Explicit 1x, even on a Retina runner.
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            for element in [label, button] {
-                let screen = window.convertFromScreen(element.accessibilityFrame())
-                var rect = host.convert(screen, from: nil)
-                if element.accessibilityIdentifier() == "webFailureRetry" {
-                    rect = rect.insetBy(dx: 10, dy: 5) // Text and fill, not the button border.
-                }
-                // NSHostingView is flipped; bitmap coordinates have the same top-left origin.
-                let region = host.isFlipped ? rect : NSRect(x: rect.minX, y: 240 - rect.maxY,
-                                                          width: rect.width, height: rect.height)
-                var low = 1.0, high = 0.0
-                for y in max(0, Int(region.minY))..<min(240, Int(region.maxY)) {
-                    for x in max(0, Int(region.minX))..<min(320, Int(region.maxX)) {
-                        let value = try luminance(bitmap, x: x, y: y)
-                        low = min(low, value); high = max(high, value)
-                    }
-                }
-                XCTAssertGreaterThanOrEqual((high + 0.05) / (low + 0.05), 4.5,
-                                           "1x text contrast: \(dark), \(element.accessibilityIdentifier() ?? "")")
-            }
         }
     }
 
-    func testAccessibilityTraversalIncludesVirtualNodesWithoutProtocolConformance() throws {
-        let leaf = VirtualAccessibilityNode(identifier: "webFailureMessage")
-        let root = VirtualAccessibilityNode(identifier: "root")
-        root.children = [leaf, root] // A repeated node must not recurse forever.
-        defer { root.children = [] }
-        XCTAssertFalse((leaf as AnyObject) is any NSAccessibilityProtocol)
-        let elements = accessibilityElements(root)
-        XCTAssertEqual(elements.count, 2)
-        let label = try XCTUnwrap(elements.first { $0.accessibilityIdentifier() == "webFailureMessage" })
-        XCTAssertEqual(label.accessibilityFrame(), NSRect(x: 10, y: 20, width: 100, height: 40))
+    private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        (view as? T) ?? view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
 
-    private final class VirtualAccessibilityNode: NSObject {
-        let identifier: String
-        var children: [Any] = []
-        init(identifier: String) { self.identifier = identifier }
-        @objc func accessibilityIdentifier() -> String? { identifier }
-        @objc func accessibilityChildren() -> [Any]? { children }
-        @objc func accessibilityFrame() -> NSRect { NSRect(x: 10, y: 20, width: 100, height: 40) }
-    }
-
-    /// SwiftUI's virtual accessibility nodes implement the Objective-C accessibility selectors
-    /// without necessarily declaring NSAccessibilityProtocol conformance. Do not prune those
-    /// nodes (and all their descendants) with a protocol cast.
-    private struct AccessibilityNode {
-        let object: AnyObject
-
-        func accessibilityIdentifier() -> String? { object.accessibilityIdentifier?() }
-        func accessibilityFrame() -> NSRect { object.accessibilityFrame?() ?? .zero }
-        func accessibilityPerformPress() -> Bool { object.accessibilityPerformPress?() ?? false }
-    }
-
-    private func accessibilityElements(_ object: Any) -> [AccessibilityNode] {
-        var visited = Set<ObjectIdentifier>()
-        func visit(_ object: AnyObject) -> [AccessibilityNode] {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
-            let children = object.accessibilityChildren?() ?? []
-            // Native subviews can bridge to a separate SwiftUI virtual accessibility tree.
-            let subviews = (object as? NSView)?.subviews ?? []
-            return [AccessibilityNode(object: object)]
-                + (children + subviews).flatMap { visit($0 as AnyObject) }
-        }
-        return visit(object as AnyObject)
-    }
-
-    private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
-        let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+    /// `point` is in the unflipped coordinates of the drawn view; bitmap rows count from the top.
+    private func luminance(_ bitmap: NSBitmapImageRep, _ point: NSPoint, height: CGFloat) throws -> Double {
+        let color = try XCTUnwrap(bitmap.colorAt(x: Int(point.x), y: Int(height - point.y))?.usingColorSpace(.sRGB))
         func linear(_ v: CGFloat) -> Double {
             v <= 0.04045 ? Double(v) / 12.92 : pow((Double(v) + 0.055) / 1.055, 2.4)
         }
         return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
+    }
+
+    private func contrast(_ bitmap: NSBitmapImageRep, in rect: NSRect, against background: Double,
+                          height: CGFloat) throws -> Double {
+        var best = 1.0
+        for y in stride(from: rect.minY.rounded(.up), to: rect.maxY, by: 1) {
+            for x in stride(from: rect.minX.rounded(.up), to: rect.maxX, by: 1) {
+                let pixel = try luminance(bitmap, NSPoint(x: x, y: y), height: height)
+                best = max(best, (max(pixel, background) + 0.05) / (min(pixel, background) + 0.05))
+            }
+        }
+        return best
     }
 }
 
