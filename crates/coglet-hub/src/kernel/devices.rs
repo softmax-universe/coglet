@@ -362,6 +362,97 @@ impl Kernel {
         .await
     }
 
+    /// Operator inverse of [`Kernel::revoke_peer`]: lift the revocation fence,
+    /// enroll `peer` again and provision only `grants`. Nothing else that the
+    /// revocation retired comes back. A peer that is neither revoked nor enrolled
+    /// is refused, so this never replaces an invite. An enrolled peer must have
+    /// exactly the requested grants already; only an idempotent retry is allowed.
+    pub async fn allow_peer(&self, peer: EndpointId, grants: Vec<Grant>) -> Result<()> {
+        let boundary = self.boundary.clone();
+        let changed = self.changed.clone();
+        self.work(move |s| {
+            // Same lock order as revocation: State, boundary, Authority.
+            let mut fence = boundary.lock().map_err(|_| Error::Denied)?;
+            s.authority.configure_local(|_| -> Result<()> {
+                let id = peer.to_string();
+                let tx = s
+                    .store
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let revoked = tx.execute("DELETE FROM revoked_peers WHERE peer=?1", [&id])? > 0;
+                if !revoked
+                    && !tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM proto_peers WHERE peer=?1)",
+                        [&id],
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    return Err(Error::Denied);
+                }
+                // An enrolled peer is accepted only for an exact recovery retry.
+                // pre_enroll_in is additive: accepting a narrower list would leave
+                // unlisted authority (possibly outside this operator's ceilings).
+                // Do not delete/recreate grants here: that would lose generation
+                // and tombstone protections and retire attachments on a retry.
+                if !revoked {
+                    let mut stmt = tx.prepare(
+                        "SELECT method,target,expires,generation FROM proto_grants WHERE peer=?1",
+                    )?;
+                    let existing = stmt
+                        .query_map([&id], |r| {
+                            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    if existing.len() != grants.len()
+                        || !existing.iter().all(|(method, target, expires, generation)| {
+                            grants.iter().any(|g| {
+                                g.method == *method
+                                    && g.target.as_deref().unwrap_or_default() == target
+                                    && g.expires.to_string() == *expires
+                                    && g.generation.to_string() == *generation
+                            })
+                        })
+                    {
+                        return Err(Error::Denied);
+                    }
+                }
+                // A replaced grant retires private attachments, as `grant.provision` does.
+                for g in &grants {
+                    let old: Option<(String, String)> = tx
+                        .query_row(
+                            "SELECT expires,generation FROM proto_grants WHERE peer=?1 AND method=?2 AND target=?3",
+                            params![id, g.method, g.target.as_deref().unwrap_or_default()],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
+                    if old.is_some_and(|(expires, generation)| {
+                        expires != g.expires.to_string() || generation != g.generation.to_string()
+                    }) {
+                        crate::operator::private::attach_purge_authority_in(
+                            &tx,
+                            &id,
+                            g.target.as_deref(),
+                            Some(&g.method),
+                        )?;
+                    }
+                }
+                Authority::pre_enroll_in(&tx, peer, &grants, (s.clock)())?;
+                sync_connection_grants(&tx, peer, &grants)?;
+                audit(
+                    &tx,
+                    json!({"method":"operator.allow_peer","peer":id,"outcome":"applied"}),
+                )?;
+                tx.commit()?;
+                Ok(())
+            })?;
+            fence.revoked.remove(&peer);
+            changed.send_modify(|v| *v = v.wrapping_add(1));
+            Ok(())
+        })
+        .await
+    }
+
     /// Ensure grants on an already-enrolled peer at startup without re-issuing an
     /// invite. Returns `Ok(true)` if the peer is already enrolled (or revoked),
     /// `Ok(false)` if the peer is not yet enrolled and needs an invite.

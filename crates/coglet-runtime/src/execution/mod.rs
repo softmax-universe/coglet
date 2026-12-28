@@ -580,3 +580,6 @@ pub struct Runtime {
     #[serde(skip)]
     pub(crate) step_logs: Vec<crate::LogAppend>,
 }
+
+#[cfg(all(test, not(feature = "private-ownership-foundation")))]
+mod disposable_tests;

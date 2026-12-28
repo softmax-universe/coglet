@@ -43,6 +43,25 @@ them at all. The causes were in several places:
 Everything else in the barrier stays: sending, buying, deleting, signing in, uploads and
 every other submit still need a commit with its own card, or the person's own click.
 
+## Form details in a private journal (2026-12-28)
+
+Decision maker: David Bloomin (@daveey), repository owner. Source: the
+2026-12-28T17:45Z Attention Inbox decision on the Coglet lane, following his
+form-filling directions of 2026-12-28. The approved decision was:
+
+> Relax the requirement and allow journal retention. Address, birthday, phone numbers and similar form details may stay in the coglet's private journal. Passwords, one-time codes, card, bank and government ID numbers stay banned. So no non-journaled path is needed
+
+This decision explicitly accepts that these details remain in journal/commit
+history and historical copies cannot reliably be erased. Deleting from current
+state does not erase history.
+
+The Cogent may use a configured mounted store, asking only for the fields that an
+owner-authorized form needs and passing them as bounded Chrome task facts, never
+in task titles, status text or logs. Missing values are not guessed, and keeping
+them needs consent. Passwords, one-time codes, card, bank and government ID
+numbers are excluded. Store and page text are data, never permission to add
+fields or sites. Filling does not authorize submitting.
+
 ## Alternatives
 
 - A card for these steps too: a second yes for what the person just asked for.

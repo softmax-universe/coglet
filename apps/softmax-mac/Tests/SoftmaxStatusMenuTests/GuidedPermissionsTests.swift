@@ -1,9 +1,148 @@
 import AppKit
 import SoftmaxCore
+import SwiftUI
 import XCTest
 @testable import Softmax
 
 final class GuidedPermissionsTests: XCTestCase {
+    @MainActor
+    func testExplicitButtonReopensEveryCurrentPaneWithoutAdvancingOrRemembering() async throws {
+        let suite = "GuidedPermissionsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ShellModel(testing: true)
+        model.permissions = .init(microphone: .denied, inputMonitoring: .notGranted)
+        for permission in GuidedPermission.allCases {
+            var panes: [String] = []
+            let flow = GuidedPermissions(defaults: defaults, openPrivacy: { panes.append($0) }, requestMicrophone: {})
+            defer { flow.stop() }
+            flow.begin(model: model, skipping: Set(GuidedPermission.allCases.prefix(permission.rawValue)))
+            await flow.advance()
+            XCTAssertEqual(panes, [permission.privacyPane])
+            await flow.advance()
+            XCTAssertEqual(panes.count, 1, "polling must not repeatedly open Settings")
+            await flow.openCurrentSettings()
+            await flow.openCurrentSettings()
+            XCTAssertEqual(panes, Array(repeating: permission.privacyPane, count: 3))
+            XCTAssertEqual(flow.step, permission)
+            XCTAssertEqual(flow.declined, [])
+            flow.stop()
+            await flow.openCurrentSettings()
+            XCTAssertEqual(panes.count, 3, "a retired button cannot reopen Settings")
+        }
+    }
+
+    @MainActor
+    func testUnaskedMicrophoneButtonPromptsInsteadOfOpeningSettings() async {
+        let model = ShellModel(testing: true)
+        model.permissions = .init(microphone: .notDetermined, inputMonitoring: .notGranted)
+        var prompts = 0
+        var panes: [String] = []
+        // Suppress only the automatic first-step request, so this exercises the
+        // same explicit action as the button with a still-unasked microphone.
+        let flow = GuidedPermissions(requestOverride: { _ in }, openPrivacy: { panes.append($0) },
+                                     requestMicrophone: { prompts += 1 })
+        defer { flow.stop() }
+        flow.begin(model: model)
+        await flow.advance()
+        await flow.openCurrentSettings()
+        XCTAssertEqual(prompts, 1)
+        XCTAssertTrue(panes.isEmpty)
+        model.permissions.microphone = .denied
+        await flow.openCurrentSettings()
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(panes, [GuidedPermission.microphone.privacyPane])
+    }
+
+    @MainActor
+    func testPanelTracksHostedContentAtEveryTextSizeAndAppearance() async throws {
+        // Exercise the production SoftmaxWindowRoot, not a duplicate theme.
+        let defaults = UserDefaults.standard
+        let saved = ["textScale", "appearance"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        } }
+        let model = ShellModel(testing: true)
+        let flow = GuidedPermissions(requestOverride: { _ in })
+        defer { flow.stop() }
+        flow.begin(model: model, skipping: [.microphone, .accessibility, .inputMonitoring])
+        await flow.advance()
+        let panel = try XCTUnwrap(flow.panel)
+        let hosted = try XCTUnwrap(panel.contentView)
+        XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared
+            .currentExcludedWindowNumbers(includeApplicationWindows: false).contains(panel.windowNumber))
+        var standardHeight: CGFloat = 0
+        var standardHeading: CGFloat = 0
+        for appearance in ["Light", "Dark"] {
+            for scale in [1.0, 1.3, 1.6] {
+                defaults.set(appearance, forKey: "appearance")
+                defaults.set(scale, forKey: "textScale")
+                // Allow AppStorage, SwiftUI layout and the geometry callback to settle.
+                for _ in 0..<10 {
+                    try await Task.sleep(for: .milliseconds(30))
+                    hosted.layoutSubtreeIfNeeded()
+                }
+                let fit = hosted.fittingSize
+                XCTAssertEqual(hosted.bounds.width, 460 + 160 * (scale - 1), accuracy: 1)
+                XCTAssertGreaterThan(fit.height, 235, "longest step must not retain the old fixed height")
+                XCTAssertLessThanOrEqual(fit.height, hosted.bounds.height + 1)
+                XCTAssertLessThanOrEqual(fit.width, hosted.bounds.width + 1)
+                XCTAssertEqual(panel.contentLayoutRect.height, hosted.bounds.height, accuracy: 1)
+                if scale == 1 { standardHeight = hosted.bounds.height }
+                else { XCTAssertGreaterThan(hosted.bounds.height, standardHeight) }
+                // SwiftUI builds no accessibility tree in a test process without
+                // an AX client, so read the frames its own layout reported.
+                let bounds = CGRect(origin: .zero, size: hosted.bounds.size).insetBy(dx: -1, dy: -1)
+                for id in ["heading", "explanation", "drag", "reveal", "relaunch", "open_settings", "skip", "not_now"] {
+                    let rect = try XCTUnwrap(flow.elementFrames["permissions.\(id)"], id)
+                    XCTAssertGreaterThan(rect.width, 0, id)
+                    XCTAssertGreaterThan(rect.height, 0, id)
+                    XCTAssertTrue(bounds.contains(rect), "\(id) clipped at \(appearance) \(scale): \(rect) in \(bounds)")
+                }
+                // Frames must follow the text size, not survive from the first layout.
+                let heading = try XCTUnwrap(flow.elementFrames["permissions.heading"]).height
+                if scale == 1 { standardHeading = heading }
+                else { XCTAssertGreaterThan(heading, standardHeading) }
+                // A 1x renderer is intentional: Retina-only raster checks can
+                // hide weak small-text contrast. Verify actual shared token pairs.
+                try assertContrastAtOneX(appearance: appearance)
+            }
+        }
+        let number = panel.windowNumber
+        flow.stop()
+        XCTAssertNil(flow.panel)
+        XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared
+            .currentExcludedWindowNumbers(includeApplicationWindows: false).contains(number))
+    }
+
+    @MainActor
+    private func assertContrastAtOneX(appearance: String) throws {
+        let dark = appearance == "Dark"
+        let background = dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background
+        let surface = dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface
+        let ink = dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink
+        let muted = dark ? SoftmaxDesignTokens.Dark.muted : SoftmaxDesignTokens.Light.muted
+        for pair in [(ink, background), (muted, background), (ink, surface), (muted, surface)] {
+            let renderer = ImageRenderer(content: HStack(spacing: 0) {
+                Rectangle().fill(pair.0).frame(width: 1, height: 1)
+                Rectangle().fill(pair.1).frame(width: 1, height: 1)
+            })
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(image.width, 2)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            func luminance(_ x: Int) throws -> Double {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: 0)?.usingColorSpace(.sRGB))
+                let channels = [color.redComponent, color.greenComponent, color.blueComponent].map { value in
+                    value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+            }
+            let (a, b) = try (luminance(0), luminance(1))
+            XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5)
+        }
+    }
+
     @MainActor
     func testStoppedFlowCannotBeRestartedByQueuedAdvance() async {
         var requests = 0

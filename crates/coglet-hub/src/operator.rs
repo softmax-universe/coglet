@@ -226,6 +226,35 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         }
         return Ok(());
     }
+    if op == "peer.allow" {
+        closed(p, &["peer", "grants"])?;
+        let grants = p["grants"].as_array().ok_or(Error::Invalid)?;
+        if !valid("node-id", &p["peer"]) || grants.len() > 64 {
+            return Err(Error::Invalid);
+        }
+        for (i, grant) in grants.iter().enumerate() {
+            // `hub.rpc` is grantable but not in the `hub-method` schema, so
+            // `grant.provision` validation alone would refuse to restore it.
+            if grant["method"] == coglet_proto::rpc::METHOD {
+                closed(
+                    grant,
+                    &["peer", "method", "target", "generation", "expires_unix_s"],
+                )?;
+                if !grant["target"].is_null()
+                    || grant["generation"].as_u64().is_none()
+                    || grant["expires_unix_s"].as_u64().is_none()
+                {
+                    return Err(Error::Invalid);
+                }
+            } else {
+                validate_params("grant.provision", grant)?;
+            }
+            if grant["peer"] != p["peer"] || grants[..i].contains(grant) {
+                return Err(Error::Invalid);
+            }
+        }
+        return Ok(());
+    }
     if op == "private_row.get" {
         closed(p, &["store", "id"])?;
         let store_ok = matches!(

@@ -619,6 +619,7 @@ final class ShellModel: ObservableObject {
             }
         })
         let adapter = OverlayAdapter(windowManager: manager)
+        adapter.cardStore.style = { .softmax() }
         adapter.onDrawingCue = { [weak self] in
             guard let self, !self.testing, self.talkState != .speaking, self.talkState != .listening else { return }
             self.drawingCues.play(.drawing)
