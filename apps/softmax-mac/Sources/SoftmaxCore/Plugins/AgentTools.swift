@@ -5,7 +5,7 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
-        + MusicControlCore.toolNames + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+        + MusicControlCore.toolNames + AppleScriptTools.toolNames + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
