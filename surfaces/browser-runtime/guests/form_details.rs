@@ -207,7 +207,7 @@ fn ready<H: Host>(
     m: &Value,
     p: &mut Pending,
     e: &Event,
-) -> Result<(), HostError> {
+) -> Result<Ready, HostError> {
     p.request.clear();
     p.missing = p
         .form
@@ -224,7 +224,8 @@ fn ready<H: Host>(
                 p,
                 json!({"say":"Those details are still missing. I will not guess or ask again."}),
                 e,
-            );
+            )?;
+            return Ok(Ready::Terminal);
         }
         p.asked.extend(p.missing.clone());
         return reply(
@@ -233,7 +234,8 @@ fn ready<H: Host>(
             p,
             json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false). Journal copies cannot reliably be removed.",p.missing.join(", "))}),
             e,
-        );
+        )?;
+        return Ok(Ready::Pending);
     }
     let values: serde_json::Map<String, Value> = p
         .values
@@ -249,7 +251,8 @@ fn ready<H: Host>(
             p,
             json!({"say":"The form details exceed the 8 KiB limit. Nothing was sent to Chrome."}),
             e,
-        );
+        )?;
+        return Ok(Ready::Terminal);
     }
     reply(
         ctx,
@@ -257,7 +260,8 @@ fn ready<H: Host>(
         p,
         json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}}),
         e,
-    )
+    )?;
+    Ok(Ready::Pending)
 }
 pub fn heard<H: Host>(
     ctx: &mut Context<'_, H>,
@@ -298,7 +302,9 @@ pub fn heard<H: Host>(
                 state.pending.remove(at);
             } else {
                 p.saving = false;
-                ready(ctx, m, p, e)?;
+                if ready(ctx, m, p, e)? == Ready::Terminal {
+                    state.pending.remove(at);
+                }
             }
         } else if !p.saving && kind == "store.details_result" {
             if let Some(values) = b["values"].as_object().filter(|v| {
@@ -307,7 +313,9 @@ pub fn heard<H: Host>(
                         .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
             }) {
                 p.values.extend(values.clone());
-                ready(ctx, m, p, e)?;
+                if ready(ctx, m, p, e)? == Ready::Terminal {
+                    state.pending.remove(at);
+                }
             } else {
                 reply(
                     ctx,
@@ -324,6 +332,21 @@ pub fn heard<H: Host>(
     }
     if !matches!(kind, "cogent.ask" | "babybear.ask") {
         return Ok(false);
+    }
+    if b["ask"]["seen"] != true && b["ask"]["text"] == "cancel" {
+        if let Some(at) = state.pending.iter().position(|p| p.to == from) {
+            let mut p = state.pending.remove(at);
+            p.number = b["number"].clone();
+            reply(
+                ctx,
+                m,
+                &p,
+                json!({"say":"The form was cancelled. No more details will be shared."}),
+                e,
+            )?;
+            save(ctx, &state)?;
+            return Ok(true);
+        }
     }
     let done = &b["chrome_task_result"];
     if let Some(at) = state
@@ -360,29 +383,17 @@ pub fn heard<H: Host>(
         save(ctx, &state)?;
         return Ok(false);
     }
-    let Some(p) = state
+    let Some(at) = state
         .pending
-        .iter_mut()
-        .find(|p| p.to == from && !p.missing.is_empty() && p.request.is_empty())
+        .iter()
+        .position(|p| p.to == from && !p.missing.is_empty() && p.request.is_empty())
     else {
         return Ok(false);
     };
     if b["ask"]["seen"] == true {
         return Ok(true);
     }
-    if b["ask"]["text"] == "cancel" {
-        let id = p.id.clone();
-        reply(
-            ctx,
-            m,
-            p,
-            json!({"say":"The form was cancelled. No more details will be shared."}),
-            e,
-        )?;
-        state.pending.retain(|p| p.id != id);
-        save(ctx, &state)?;
-        return Ok(true);
-    }
+    let p = &mut state.pending[at];
     p.number = b["number"].clone();
     let answer = b["ask"]["text"]
         .as_str()
@@ -411,7 +422,9 @@ pub fn heard<H: Host>(
         let body = json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
         request(ctx, m, p, "store.details_save", body, e)?;
     } else {
-        ready(ctx, m, p, e)?;
+        if ready(ctx, m, p, e)? == Ready::Terminal {
+            state.pending.remove(at);
+        }
     }
     save(ctx, &state)?;
     Ok(true)
