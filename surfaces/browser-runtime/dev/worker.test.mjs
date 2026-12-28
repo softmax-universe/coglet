@@ -119,7 +119,7 @@ test("startup bounds event count across repeated failures and refuses commands e
 test("startup bounds payload bytes without truncating or reordering admitted commands", async () => {
   const it = await worker([gone, gone, answer()]);
   await until("wait", () => timers.length);
-  const payload = "é🐻".repeat(30_000);
+  const payload = "é🐻".repeat(45_000);
   it.send(command(0, payload));
   it.send(command(1, payload));
   it.send(command(2, payload));
