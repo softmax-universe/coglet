@@ -119,6 +119,15 @@ import XCTest
     }
 
     func testVerbsAndFiller() async throws {
+        for verb in ScreenSharingCore.verbs.map({ $0.joined(separator: " ") }) {
+            XCTAssertEqual(ScreenSharingCore.target(of: verb + " my Editor's computer thanks!"), ["editors"])
+        }
+        XCTAssertEqual(ScreenSharingCore.target(of: "screen share with"), ["with"])
+        XCTAssertEqual(ScreenSharingCore.target(of: "screen share to up app application"), ["up", "app", "application"])
+        for text in ["connect to", "screen share please", "connect to my computer now"] { XCTAssertNil(ScreenSharingCore.target(of: text)) }
+        for text in ["connect to one two three four five six", "please connect to one two three four five"] {
+            XCTAssertNotNil(ScreenSharingCore.target(of: text)); XCTAssertNil(ScreenSharingCore.target(of: text + " seven"))
+        }
         let (router, opener, _, cleanup) = try make(); defer { cleanup() }
         for text in ["screen share mac mini two", "share screen with mac mini two", "open screen sharing to mac mini two",
                      "remote into mac mini two", "please connect to the mac mini two", "connect to mac mini 2 please"] {
