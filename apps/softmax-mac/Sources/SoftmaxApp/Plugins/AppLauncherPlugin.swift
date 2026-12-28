@@ -82,6 +82,8 @@ import SoftmaxCore
     func launch(_ app: InstalledApp) async -> Bool {
         let url = URL(fileURLWithPath: app.path, isDirectory: true)
         guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        AppLaunchDispatch.observer?()
+        if let opener { return await opener(url) }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
