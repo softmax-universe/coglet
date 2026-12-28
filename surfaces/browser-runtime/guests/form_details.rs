@@ -9,10 +9,12 @@ const LIMIT: usize = 8192;
 const NOTICE_0: &str = "Those details are still missing. I will not guess or ask again.";
 const NOTICE_1: &str = "The form details exceed the 8 KiB limit. Nothing was sent to Chrome.";
 const NOTICE_2: &str = "The form task is too large to pass to Chrome. Nothing was sent.";
-const NOTICE_3: &str = "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.";
+const NOTICE_3: &str =
+    "Your form-details store refused or could not provide the details. Nothing was sent to Chrome.";
 const NOTICE_4: &str = "Your store did not confirm saving the details.";
 const NOTICE_5: &str = "Your store returned invalid form details. Nothing was shared.";
-const NOTICE_6: &str = "The page requested details outside this form's approved scope. Nothing more was shared.";
+const NOTICE_6: &str =
+    "The page requested details outside this form's approved scope. Nothing more was shared.";
 const NOTICE_7: &str = "This form is not waiting for details. Nothing more was saved or sent.";
 const AWAY: &str = "Your form-details store is unavailable. No details were sent to Chrome.";
 #[derive(Clone, Default, Deserialize, Serialize)]

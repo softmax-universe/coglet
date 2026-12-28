@@ -85,7 +85,25 @@ impl Fake {
     }
 }
 fn large_fields() -> Vec<&'static str> {
-    vec!["legal_name", "preferred_name", "employer", "addresses.home.line1", "addresses.home.line2", "addresses.home.city", "addresses.home.region", "addresses.home.postal_code", "addresses.home.country", "addresses.work.line1", "addresses.work.line2", "addresses.work.city", "addresses.work.region", "addresses.work.postal_code", "addresses.work.country", "addresses.shipping.line1", "addresses.shipping.line2"]
+    vec![
+        "legal_name",
+        "preferred_name",
+        "employer",
+        "addresses.home.line1",
+        "addresses.home.line2",
+        "addresses.home.city",
+        "addresses.home.region",
+        "addresses.home.postal_code",
+        "addresses.home.country",
+        "addresses.work.line1",
+        "addresses.work.line2",
+        "addresses.work.city",
+        "addresses.work.region",
+        "addresses.work.postal_code",
+        "addresses.work.country",
+        "addresses.shipping.line1",
+        "addresses.shipping.line2",
+    ]
 }
 fn facts(task: &Value) -> Value {
     task["facts"]["form_details"]["values"].clone()
