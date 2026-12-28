@@ -28,6 +28,7 @@ public enum VoiceCommandPrefilter {
     public static let maxWords = 8
     /// Leading verbs, longest first so "switch to" wins over a bare "switch".
     public static let verbs = ["switch to", "launch", "start", "open", "run"]
+    private static let verbWords = verbs.map { $0.split(separator: " ").map(String.init) }
     /// Politeness words that may trail or lead a command without changing its meaning.
     private static let filler: Set<String> = ["please", "now", "up", "the", "app", "application", "thanks"]
 
@@ -46,19 +47,16 @@ public enum VoiceCommandPrefilter {
 
     /// For `<verb> <target...>` utterances returns the target words (filler removed),
     /// or nil when the utterance is too long, has no leading verb, or has no target.
-    public static func target(of utterance: String) -> [String]? {
-        var words = words(utterance)
-        guard !words.isEmpty, words.count <= maxWords else { return nil }
-        // Tolerate a leading polite wrapper: "please open Safari".
+    public static func target(of utterance: String) -> [String]? { target(of: utterance, verbs: verbWords, filler: filler) }
+
+    /// Shared syntax; each plugin keeps its own ordered verbs and fillers.
+    internal static func target(of utterance: String, verbs: [[String]], filler: Set<String>) -> [String]? {
+        var words = VoiceCommandPrefilter.words(utterance)
+        guard !words.isEmpty, words.count <= VoiceCommandPrefilter.maxWords else { return nil }
+        // Count the polite wrapper toward the limit, before removing it.
         if words.first == "please" { words.removeFirst() }
-        var rest: [String]?
-        for verb in verbs {
-            let verbWords = verb.split(separator: " ").map(String.init)
-            if words.count > verbWords.count, Array(words.prefix(verbWords.count)) == verbWords {
-                rest = Array(words.dropFirst(verbWords.count)); break
-            }
-        }
-        guard var target = rest else { return nil }
+        guard let verb = verbs.first(where: { words.count > $0.count && Array(words.prefix($0.count)) == $0 }) else { return nil }
+        var target = Array(words.dropFirst(verb.count))
         while let last = target.last, filler.contains(last) { target.removeLast() }
         while let first = target.first, filler.contains(first) { target.removeFirst() }
         return target.isEmpty ? nil : target

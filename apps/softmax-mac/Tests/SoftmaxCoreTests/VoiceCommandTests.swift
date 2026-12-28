@@ -118,6 +118,11 @@ import XCTest
     func testPrefilterBoundsAndVerbs() {
         XCTAssertEqual(VoiceCommandPrefilter.target(of: "switch to Safari"), ["safari"])
         XCTAssertEqual(VoiceCommandPrefilter.target(of: "start the Xcode app"), ["xcode"])
+        for text in ["open one two three four five six seven", "please open two three four five six seven"] {
+            XCTAssertNotNil(VoiceCommandPrefilter.target(of: text)); XCTAssertNil(VoiceCommandPrefilter.target(of: text + " eight"))
+        }
+        XCTAssertEqual(VoiceCommandPrefilter.target(of: "OPEN up the Editor’s app application now thanks!"), ["editors"])
+        XCTAssertEqual(VoiceCommandPrefilter.target(of: "open my computer"), ["my", "computer"])
         XCTAssertNil(VoiceCommandPrefilter.target(of: "open one two three four five six seven eight"))
         XCTAssertNil(VoiceCommandPrefilter.target(of: "switch"))
         XCTAssertNil(VoiceCommandPrefilter.target(of: "open please"))
