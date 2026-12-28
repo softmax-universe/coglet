@@ -165,8 +165,8 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         }
     }
 
-    private func accessibilityElements(_ object: Any) -> [any NSAccessibility] {
-        guard let element = object as? any NSAccessibility else { return [] }
+    private func accessibilityElements(_ object: Any) -> [any NSAccessibilityProtocol] {
+        guard let element = object as? any NSAccessibilityProtocol else { return [] }
         return [element] + (element.accessibilityChildren() ?? []).flatMap { accessibilityElements($0) }
     }
 
