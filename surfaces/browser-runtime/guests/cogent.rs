@@ -23,7 +23,7 @@
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
 use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
-use crate::{act, inbox, manifest, primer};
+use crate::{act, form_details, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -84,6 +84,8 @@ struct Waiting {
     /// Whether the asker can do tasks in Chrome.
     #[serde(default)]
     chrome: bool,
+    #[serde(default)]
+    form: Option<form_details::Form>,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +120,8 @@ struct Ask {
 
 #[derive(Default, Deserialize)]
 struct Chrome {
+    #[serde(default)]
+    form: Option<form_details::Form>,
     #[serde(default)]
     tasks: bool,
     #[serde(default)]
@@ -154,10 +158,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
+        if event.kind == "timer.fired" {
+            form_details::expire(ctx, &manifest, event)?;
+        }
         match event.kind.as_str() {
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
+                let body: Value = serde_json::from_str(json).unwrap_or_default();
+                if form_details::heard(ctx, &manifest, from, payload["kind"].as_str().unwrap_or_default(), &body, event)? {
+                    continue;
+                }
                 match payload["kind"].as_str().unwrap_or_default() {
                     primer::ASK => {
                         primer::heard(ctx, &manifest, from, json, event)?;
@@ -199,6 +210,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 let elsewhere = talk.past.iter().any(|(_, a)| a.starts_with(FROM_APP));
+                let mut form = None;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let said = task.map(|at| talk.tasks.remove(at).said);
@@ -243,6 +255,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // Then the page wrote the words, and only the person may ask for a task.
                     let tasks = chrome.tasks && !turn.seen;
                     if tasks {
+                        form = chrome.form;
                         rules += "\n\n";
                         rules += CHROME.trim();
                         rules += &in_front(&chrome.facts);
@@ -263,6 +276,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     from: from.to_owned(),
                     number: number.into(),
                     chrome,
+                    form,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);
@@ -280,7 +294,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 for outcome in inbox::news(ctx, &wanted)? {
                     if !primer::came_back(ctx, &manifest, &outcome, event)? {
-                        answers.extend(came_back(&mut talk, &outcome));
+                        if let Some((to, number, mut body)) = came_back(&mut talk, &outcome) {
+                            if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form")) {
+                                if let Ok(form) = serde_json::from_value(form) {
+                                    body = form_details::start(ctx, &manifest, &to, number.clone(), &body["chrome_task"], form, event)?;
+                                }
+                            }
+                            if !body.is_null() { answers.push((to, number, body)); }
+                        }
                     }
                 }
                 if !answers.is_empty() {
@@ -303,7 +324,10 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
     let body = match answer(outcome) {
         Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
             Some(task) => {
-                let body = json!({"chrome_task": {"id": asked.id, "task": task}});
+                let mut body = json!({"chrome_task": {"id": asked.id, "task": task}});
+                if let Some(form) = asked.form {
+                    body["_form"] = json!(form);
+                }
                 let (id, said) = (asked.id, asked.said);
                 talk.tasks.push(Task { id, said });
                 let old = talk.tasks.len().saturating_sub(MAX_WAITING);
