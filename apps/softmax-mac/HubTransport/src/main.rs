@@ -146,8 +146,19 @@ async fn run() -> Result<()> {
             retired.push_back(id);
         };
         let mut eof = false;
+        // Link-scoped tasks never write stdout. Dropping the set cancels all
+        // pending requests, and no old receipt can enter the next link's loop.
+        let mut tokens = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
+                Some(result) = tokens.join_next(), if !tokens.is_empty() => {
+                    if link.as_ref().is_some_and(|l| l.connection.close_reason().is_some()) {
+                        break;
+                    }
+                    if let Ok(reply) = result {
+                        emit(json!({"realtime_token":reply})).await?;
+                    }
+                },
                 _ = async {
                     match &link { Some(link) => { link.connection.closed().await; }, None => std::future::pending().await }
                 } => break,
