@@ -31,6 +31,13 @@ clock results do not establish native-device latency or physical-off-switch
 qualification. `tests/repeat_registry.py` retains 20 complete functional registry
 JUnit reports under two owned CPU burners; this proof is non-required CI.
 
+## Opt-in multi-model Vote/Rank
+
+[`coglet_surface.vote_rank`](VOTE_RANK.md) provides bounded two/three-model async
+fan-out with structured ballots and optional peer ranking. Results are
+recommendations, never approval or execution authority; provider adapters,
+budgets, recordings and disclosure consent remain caller-owned.
+
 ## Caller-owned last-seen changes
 
 `coglet_surface.last_seen` is an optional pure local helper, imported directly
