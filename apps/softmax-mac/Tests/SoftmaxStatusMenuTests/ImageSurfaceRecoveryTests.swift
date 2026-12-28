@@ -32,6 +32,8 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         var cancelled = false
     }
 
+    private let remote = URL(string: "https://fixture.invalid/image.png")!
+
     private func fixtureURL() -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("recovery-\(UUID().uuidString).png")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
@@ -97,7 +99,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
     func testRepeatedRetryAdmitsOneAttempt() async throws {
         let gate = Gate()
         let recovery = ImageSurfaceRecovery(load: gate.load)
-        recovery.open(fixtureURL(), policy: policy)
+        recovery.open(remote, policy: policy)
         recovery.retry() // Ignored while the first attempt is loading.
         try await gate.wait(forCalls: 1)
         let first = recovery.task
@@ -122,7 +124,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         for succeeds in [true, false] {
             let gate = Gate()
             let recovery = ImageSurfaceRecovery(load: gate.load)
-            recovery.open(fixtureURL(), policy: policy)
+            recovery.open(remote, policy: policy)
             try await gate.wait(forCalls: 1)
             let task = try XCTUnwrap(recovery.task)
             recovery.close()
@@ -143,10 +145,10 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
     func testRetiredAttemptCannotOverwriteItsReplacement() async throws {
         let gate = Gate()
         let recovery = ImageSurfaceRecovery(load: gate.load)
-        recovery.open(fixtureURL(), policy: policy)
+        recovery.open(remote, policy: policy)
         try await gate.wait(forCalls: 1)
         let retired = recovery.task
-        recovery.open(fixtureURL(), policy: policy)
+        recovery.open(remote, policy: policy)
         try await gate.wait(forCalls: 2)
         let current = recovery.task
         gate.held.removeFirst().resume(returning: try png())
@@ -205,10 +207,10 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
 
             let image = try bitmap1x(size: controls.bounds.size)
             controls.cacheDisplay(in: controls.bounds, to: image)
-            let window1x = try luminance(image, NSPoint(x: 8, y: 8), height: controls.bounds.height)
-            XCTAssertEqual(window1x < 0.5, scheme == .dark)
+            let background = try luminance(image, NSPoint(x: 8, y: 8), height: controls.bounds.height)
+            XCTAssertEqual(background < 0.5, scheme == .dark)
             XCTAssertGreaterThanOrEqual(
-                try contrast(image, in: message, against: window1x, height: controls.bounds.height), 4.5, "\(scheme)")
+                try contrast(image, in: message, against: background, height: controls.bounds.height), 4.5, "\(scheme)")
             // Inside the bezel, left of the title.
             let bezel = try luminance(image, NSPoint(x: button.minX + 9, y: button.midY), height: controls.bounds.height)
             XCTAssertGreaterThanOrEqual(

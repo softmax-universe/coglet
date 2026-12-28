@@ -161,7 +161,8 @@ struct ImageSurfaceFailureControls: NSViewRepresentable {
         @objc private func tryAgain() { retry() }
     }
 
-    func makeNSView(context: Context) -> Controls { Controls(frame: .zero) }
+    // Not `.zero`: the 16 point margins cannot be satisfied in an empty frame.
+    func makeNSView(context: Context) -> Controls { Controls(frame: NSRect(x: 0, y: 0, width: 320, height: 240)) }
     func updateNSView(_ view: Controls, context: Context) { view.retry = retry }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Controls, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 240))
