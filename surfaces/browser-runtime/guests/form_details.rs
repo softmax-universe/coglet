@@ -237,17 +237,13 @@ pub fn start<H: Host>(
     save(ctx, &state)?;
     Ok(Value::Null)
 }
-#[derive(PartialEq)]
-enum Ready {
-    Pending,
-    Terminal,
-}
+/// True if the form is over.
 fn ready<H: Host>(
     ctx: &mut Context<'_, H>,
     m: &Value,
     p: &mut Pending,
     e: &Event,
-) -> Result<Ready, HostError> {
+) -> Result<bool, HostError> {
     p.request.clear();
     p.at = ctx.logical_time;
     let timer = ctx.next_id()?;
@@ -262,7 +258,7 @@ fn ready<H: Host>(
     if !p.missing.is_empty() {
         if p.missing.iter().any(|f| p.asked.contains(f)) {
             say(ctx, m, p, STILL_MISSING, e)?;
-            return Ok(Ready::Terminal);
+            return Ok(true);
         }
         p.asked.extend(p.missing.clone());
         reply(
@@ -272,7 +268,7 @@ fn ready<H: Host>(
             json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
             e,
         )?;
-        return Ok(Ready::Pending);
+        return Ok(false);
     }
     let values: serde_json::Map<String, Value> = p
         .values
@@ -283,16 +279,16 @@ fn ready<H: Host>(
     let facts = json!({"form_details":{"origin":p.form.origin,"values":values}});
     if facts.to_string().len() > LIMIT {
         say(ctx, m, p, FACTS_TOO_LARGE, e)?;
-        return Ok(Ready::Terminal);
+        return Ok(true);
     }
     let body = json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}});
     // Babybear forwards exactly this object to page.render (16,000 bytes).
     if body.to_string().len() > 16_000 {
         say(ctx, m, p, TASK_TOO_LARGE, e)?;
-        return Ok(Ready::Terminal);
+        return Ok(true);
     }
     reply(ctx, m, p, body, e)?;
-    Ok(Ready::Pending)
+    Ok(false)
 }
 pub fn heard<H: Host>(
     ctx: &mut Context<'_, H>,
@@ -321,7 +317,7 @@ pub fn heard<H: Host>(
                 state.close(at);
             } else {
                 p.saving = false;
-                if ready(ctx, m, p, e)? == Ready::Terminal {
+                if ready(ctx, m, p, e)? {
                     state.close(at);
                 }
             }
@@ -332,7 +328,7 @@ pub fn heard<H: Host>(
                         .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
             }) {
                 p.values.extend(values.clone());
-                if ready(ctx, m, p, e)? == Ready::Terminal {
+                if ready(ctx, m, p, e)? {
                     state.close(at);
                 }
             } else {
@@ -357,13 +353,8 @@ pub fn heard<H: Host>(
     {
         let mut p = state.close(at);
         p.number = b["number"].clone();
-        reply(
-            ctx,
-            m,
-            &p,
-            json!({"say":"The form was cancelled. No more details will be shared."}),
-            e,
-        )?;
+        let text = "The form was cancelled. No more details will be shared.";
+        say(ctx, m, &p, text, e)?;
         save(ctx, &state)?;
         return Ok(true);
     }
@@ -473,10 +464,8 @@ pub fn heard<H: Host>(
         p.saving = true;
         let body = json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
         request(ctx, m, p, "store.details_save", body, e)?;
-    } else {
-        if ready(ctx, m, p, e)? == Ready::Terminal {
-            state.close(at);
-        }
+    } else if ready(ctx, m, p, e)? {
+        state.close(at);
     }
     save(ctx, &state)?;
     Ok(true)

@@ -104,10 +104,7 @@ fn owner_values(keep: bool) -> String {
     json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string()
 }
 fn has_values(task: &Value, expected: Value) {
-    assert_eq!(facts(task), expected);
-}
-fn facts(task: &Value) -> Value {
-    task["facts"]["form_details"]["values"].clone()
+    assert_eq!(task["facts"]["form_details"]["values"], expected);
 }
 fn form(fs: &[&str]) -> Form {
     Form {
@@ -271,6 +268,10 @@ fn canonical_values_and_serialized_byte_limit_are_enforced() {
     let (mut f, request) = Fake::lookup(&["birthday"]);
     f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03","password":"bad"}}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
+    let fs = large_fields();
+    let (mut f, request) = Fake::lookup(&fs);
+    f.store(json!({"id":request["id"],"values":large_values(&fs)}));
+    assert!(f.messages()[0].1["chrome_task"].is_null());
 }
 #[test]
 fn guest_handover_reaches_store_and_persists_consumed_model_request() {
@@ -287,16 +288,6 @@ fn guest_handover_reaches_store_and_persists_consumed_model_request() {
     assert_eq!(messages[0].0, "store.details");
     let talk: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert_eq!(talk["waiting"], json!([]));
-}
-#[test]
-fn over_limit_facts_never_leave_the_cogent() {
-    let mut f = Fake::configured();
-    let fs = large_fields();
-    f.start(form(&fs));
-    let request = f.messages().remove(0).1;
-    let values = large_values(&fs);
-    f.store(json!({"id":request["id"],"values":values}));
-    assert!(f.messages()[0].1["chrome_task"].is_null());
 }
 #[test]
 fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
@@ -537,9 +528,6 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
 #[cfg(feature = "babybear")]
 fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     let mut body = json!({"text":text,"chrome":{"tasks":true}});
-    if text == "Fill the form" {
-        body["chrome"]["form"] = json!({});
-    }
     if let Some(path) = cogent {
         body["cogent"] = json!(path);
     }
@@ -763,10 +751,8 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
         f.local_answer(&answer);
         if keep {
             f.saved(&sent.1["id"]);
-            assert_eq!(
-                facts(&f.messages()[0].1["chrome_task"])["birthday"],
-                "1990-02-03"
-            );
+            let expected = json!({"birthday":"1990-02-03"});
+            has_values(&f.messages()[0].1["chrome_task"], expected);
             f.local_answer(&answer);
         }
     }

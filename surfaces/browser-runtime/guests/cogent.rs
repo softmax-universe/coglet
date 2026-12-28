@@ -263,19 +263,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let tasks = chrome.tasks && !turn.seen;
                     if tasks {
                         if let Some(raw) = chrome.form {
-                            match serde_json::from_value::<form_details::Form>(raw) {
-                                Ok(scope) if form_details::valid(&scope) => form = Some(scope),
-                                _ => {
-                                    reply(
-                                        ctx,
-                                        &manifest,
-                                        from,
-                                        number,
-                                        json!({"say":"Those form fields or that destination are not allowed."}),
-                                        event,
-                                    )?;
-                                    continue;
-                                }
+                            form = serde_json::from_value(raw).ok().filter(form_details::valid);
+                            if form.is_none() {
+                                let say = json!({"say":"Those form fields or that destination are not allowed."});
+                                reply(ctx, &manifest, from, number, say, event)?;
+                                continue;
                             }
                         }
                         rules += "\n\n";

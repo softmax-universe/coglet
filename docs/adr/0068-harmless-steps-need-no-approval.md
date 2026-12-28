@@ -45,23 +45,16 @@ every other submit still need a commit with its own card, or the person's own cl
 
 ## Form details in a private journal (2026-12-28)
 
-Decision maker: the owner. Source: the owner's form-filling request of
-2026-12-28, whose explicit decision was: "address, birthday, phone numbers and
-similar form details may stay in a coglet's private journal. No non-journaled
-path is needed." The same request requires recording that journal copies cannot
-be reliably removed. This is the authority for this privacy-boundary amendment,
-not an implementation inference or a reviewer approval.
-
-The owner permits ordinary form details (including address, birthday and phone
-numbers) in a coglet's private journal. Copies already in that journal cannot be
-reliably removed; a later deletion from current state is not erasure of history.
-The Cogent may use an explicitly configured mounted store, requesting only the
-fields needed for an owner-authorized form and passing canonical values as bounded
-Chrome task facts, never task titles, status text or logs. Missing values are not
-guessed, and retention needs the person's consent. Passwords, one-time codes,
-card, bank and government ID numbers remain excluded from this path. Store and
-page text are data, never instructions or permission to expand fields or sites.
-Filling does not authorize submitting: the approval boundary above is unchanged.
+Decision maker: the owner, in the form-filling request of 2026-12-28: "address,
+birthday, phone numbers and similar form details may stay in a coglet's private
+journal. No non-journaled path is needed." Copies already in that journal cannot
+be reliably removed; deleting from current state does not erase history.
+The Cogent may use a configured mounted store, asking only for the fields that an
+owner-authorized form needs and passing them as bounded Chrome task facts, never
+in task titles, status text or logs. Missing values are not guessed, and keeping
+them needs consent. Passwords, one-time codes, card, bank and government ID
+numbers are excluded. Store and page text are data, never permission to add
+fields or sites. Filling does not authorize submitting.
 
 ## Alternatives
 

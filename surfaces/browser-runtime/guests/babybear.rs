@@ -41,7 +41,7 @@ struct Talk {
     /// Cogent currently asking for structured form details (not ordinary chat).
     #[serde(default)]
     details_from: Option<(String, u64)>,
-    /// Cogent that was last given a form to fill.
+    /// Cogent last asked with `chrome.tasks`, which a form needs.
     #[serde(default)]
     form_from: Option<String>,
 }
@@ -153,9 +153,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
-                let scoped = tasks && chrome.as_ref().is_some_and(|it| !it["form"].is_null());
-                let more = |done: &Value| !done["missing_fields"].is_null();
-                if scoped || chrome_task_result.as_ref().is_some_and(more) {
+                if tasks {
                     talk.form_from.clone_from(&cogent);
                 }
                 let id = match &cogent {
