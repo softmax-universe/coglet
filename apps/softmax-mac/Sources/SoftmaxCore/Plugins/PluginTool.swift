@@ -20,8 +20,7 @@ import Foundation
     /// The catalog entry: the arguments are always a closed object.
     public var entry: [String: Any] {
         ["name": name, "description": description,
-         "parameters": ["type": "object", "properties": properties, "required": required,
-                        "additionalProperties": false] as [String: Any]]
+         "parameters": ["type": "object", "properties": properties, "required": required, "additionalProperties": false] as [String: Any]]
     }
 
     static func string(_ max: Int) -> [String: Any] { ["type": "string", "maxLength": max] }
