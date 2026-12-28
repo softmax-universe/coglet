@@ -125,6 +125,8 @@ fn form(fs: &[&str]) -> Form {
         allowed_fields: fs.iter().map(|s| (*s).into()).collect(),
     }
 }
+#[path = "form_details_cancel_tests.rs"]
+mod cancel_tests;
 #[test]
 fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     let mut f = Fake::configured();
