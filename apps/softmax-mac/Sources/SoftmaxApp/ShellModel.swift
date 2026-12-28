@@ -721,6 +721,7 @@ final class ShellModel: ObservableObject {
             let route = VoiceRoute(rawValue: defaults.string(forKey: "voiceRoute") ?? "") ?? .openaiRealtime
             preferredVoiceRoute = route; activeVoiceRoute = route
         }
+        configurePlaybackInterruption()
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         observeHotkeyRecording()
