@@ -3,6 +3,13 @@ use coglet_proto::authority::Grant;
 use serde_json::{Value, json};
 use std::io;
 
+/// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
+/// accept it; the other grant operations still refuse it at validation.
+pub(super) fn grantable_method(method: &Value) -> bool {
+    method == coglet_proto::rpc::METHOD
+        || crate::operator::valid_current("hub-method", method)
+}
+
 impl Service {
     // Complete revocation and eviction during admission, not in a cancellable
     // socket waiter: the durable fence must always retire active sessions.
