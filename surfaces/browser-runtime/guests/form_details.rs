@@ -212,7 +212,8 @@ fn ready<H: Host>(
 ) -> Result<Ready, HostError> {
     p.request.clear();
     p.at = ctx.logical_time;
-    ctx.timer(&p.id, p.at.saturating_add(300_000_000))?;
+    let timer = ctx.next_id()?;
+    ctx.timer(&timer, p.at.saturating_add(300_000_000))?;
     p.missing = p
         .form
         .fields
