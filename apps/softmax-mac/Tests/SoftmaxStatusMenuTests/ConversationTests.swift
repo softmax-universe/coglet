@@ -619,10 +619,12 @@ final class ConversationTests: XCTestCase {
         try send("b", "next", to: lost)
         try send("c", "context.now", to: lost)
         _ = try await resultID(from: lost)
-        Darwin.close(lost)
-        tools.release()
-        let peer = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(lost) }
+        bridge.start(root: server.root, device: "replacement")
+        let peer = try await server.acceptRegistration(device: "replacement")
         defer { Darwin.close(peer) }
+        tools.release()
+        try await waitForRegistration { tools.finished.contains("slow") }
         try send("d", "after", to: peer)
         let answered = try await resultID(from: peer)
         XCTAssertEqual(answered, callID("d"))
