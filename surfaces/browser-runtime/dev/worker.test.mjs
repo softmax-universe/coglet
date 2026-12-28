@@ -64,6 +64,7 @@ async function worker(core, { signedIn = () => new Response("{}"), cogora = "htt
   const said = (event) => posted.find((message) => message.event === event);
   return {
     posted,
+    commands,
     said,
     fetched: () => fetched,
     send: (data) => globalThis.self.onmessage({ data }),
