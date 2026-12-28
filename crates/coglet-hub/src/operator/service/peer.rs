@@ -6,8 +6,7 @@ use std::io;
 /// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
 /// accept it; the other grant operations still refuse it at validation.
 pub(super) fn grantable_method(method: &Value) -> bool {
-    method == coglet_proto::rpc::METHOD
-        || crate::operator::valid_current("hub-method", method)
+    method == coglet_proto::rpc::METHOD || crate::operator::valid_current("hub-method", method)
 }
 
 impl Service {
