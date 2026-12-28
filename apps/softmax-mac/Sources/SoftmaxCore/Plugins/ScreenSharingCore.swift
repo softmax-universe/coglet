@@ -40,17 +40,7 @@ import Foundation
 
     /// Target words after a screen-sharing verb, or nil for anything else.
     static func target(of utterance: String) -> [String]? {
-        var words = VoiceCommandPrefilter.words(utterance)
-        guard !words.isEmpty, words.count <= maxWords else { return nil }
-        if words.first == "please" { words.removeFirst() }
-        var rest: [String]?
-        for verb in verbs where words.count > verb.count && Array(words.prefix(verb.count)) == verb {
-            rest = Array(words.dropFirst(verb.count)); break
-        }
-        guard var target = rest else { return nil }
-        while let last = target.last, filler.contains(last) { target.removeLast() }
-        while let first = target.first, filler.contains(first) { target.removeFirst() }
-        return target.isEmpty ? nil : target
+        ShortCommandTarget.target(of: utterance, verbs: verbs, filler: filler)
     }
 
     /// Matches only a short utterance that starts with a screen-sharing verb and whose target
