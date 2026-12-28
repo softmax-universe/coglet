@@ -75,6 +75,7 @@ import SoftmaxCore
 
     func activate(bundleID: String) -> Bool {
         guard let app = runningApp(bundleID) else { return false }
+        AppLaunchDispatch.observer?()
         return app.activate()
     }
 
