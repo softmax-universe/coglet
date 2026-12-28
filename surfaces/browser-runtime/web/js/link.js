@@ -34,17 +34,20 @@ export function openSocket(cogora, register, { frame, closed }) {
    *  Cogora whether it still knows the runtime. No answer in time ends it too. */
   async function quiet() {
     if (!id) return end();
+    const question = probe = new AbortController();
     silence = setTimeout(end, ANSWER);
     const response = await fetch(new URL("/v1/runtimes", cogora), {
-      credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
+      credentials: "include", redirect: "manual", cache: "no-store", signal: question.signal,
     });
+    if (question.signal.aborted) return;
     // A redirect to sign in does not say that Cogora gave the runtime up.
     if (response.status === 401) return end();
     if (response.ok) {
       const { runtimes } = await response.json();
+      if (question.signal.aborted) return;
       if (!runtimes.some(({ runtime_id }) => runtime_id === id)) return end();
     }
-    if (!gone.signal.aborted) heard();
+    heard();
   }
   send.end = end;
   socket.onopen = () => { heard(); send(register); };
