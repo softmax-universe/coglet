@@ -134,7 +134,7 @@ extension ShellModel {
                              localScrollRequest: String? = nil) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
-        switch routeLocalScroll(text, source: source) {
+        switch routeLocalScroll(localScrollRequest ?? text, source: source) {
         case .handled: return
         case .notApplicable: break
         }
