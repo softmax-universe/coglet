@@ -183,8 +183,8 @@ struct ImageSurfaceView: View {
                 }
                 .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
                     .onEnded { zoom = Self.clamp(zoom * $0) })
-            } else if failed {
-                Text("Unable to load image").foregroundStyle(.secondary)
+            } else if case .failed = recovery.state {
+                ImageSurfaceFailureControls { recovery.retry() }
             } else {
                 ProgressView()
             }
