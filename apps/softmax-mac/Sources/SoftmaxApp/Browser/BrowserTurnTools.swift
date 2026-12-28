@@ -175,7 +175,8 @@ public final class BrowserTurnTools {
     }
 
     public func perform(_ operation: String, _ arguments: [String: Any], turn: String?,
-                        taskBegan: @MainActor () -> Void = {}) async -> [String: Any] {
+                        taskBegan: @MainActor () -> Void = {},
+                        eligible: @MainActor () -> Bool = { true }) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
         // The router may not have heard yet that the person turned this off.
         guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
