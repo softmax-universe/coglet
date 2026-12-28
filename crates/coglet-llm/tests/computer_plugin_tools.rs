@@ -1,4 +1,4 @@
-use coglet_llm::computer::{CAPABILITIES, Planner, browser};
+use coglet_llm::computer::{CAPABILITIES, Planner, browser, private};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -162,6 +162,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "music.now_playing",
         "music.control",
         "music.play",
+        "system.volume",
         "applescript.search_notes",
         "applescript.create_note",
         "applescript.finder_selection",
@@ -180,6 +181,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     aliases.sort();
     aliases.dedup();
     assert_eq!(aliases.len(), CAPABILITIES.len());
+    // Changing the Mac's volume is an effect that page or private words must not cause.
+    assert!(!browser::allowed_after_page("system.volume"));
+    assert!(!private::allowed_after("system.volume"));
 }
 
 #[test]

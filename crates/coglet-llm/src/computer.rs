@@ -21,6 +21,7 @@ pub const CAPABILITIES: &[&str] = &[
     "music.now_playing",
     "music.control",
     "music.play",
+    "system.volume",
     "applescript.search_notes",
     "applescript.create_note",
     "applescript.finder_selection",

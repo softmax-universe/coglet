@@ -5,7 +5,7 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
-        + MusicControlCore.toolNames + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + AppleScriptTools.toolNames
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
@@ -24,7 +24,7 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
-                calendar: CalendarCore, appleScript: AppleScriptControlling? = nil,
+                calendar: CalendarCore, volume: VolumeControlling, appleScript: AppleScriptControlling? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), plugins: PluginRegistry) {
         self.plugins = plugins
@@ -34,6 +34,7 @@ public enum AgentToolName {
             AppLauncherCore.toolSet(launcher: launcher, resolver: resolver),
             ScreenSharingCore.toolSet(opener: opener, computers: computers),
             MusicControlCore(controller: music, spotify: spotify).toolSet,
+            SystemVolumeCore(controller: volume).toolSet,
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet }

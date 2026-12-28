@@ -31,6 +31,7 @@ import XCTest
         let launcher: FakeLauncher
         let opener: FakeOpener
         let music: FakeMusicPlayers
+        let volume: FakeVolume
         let registry: PluginRegistry
         let cleanup: () -> Void
     }
@@ -43,17 +44,18 @@ import XCTest
                     RemoteComputer(id: "m2", name: "Studio", host: "studio.local")])
         let host = FakeHost()
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
-        let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
+        let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers(), volume = FakeVolume()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor, AppleScriptTools.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
+                           CalendarCore.descriptor, AppleScriptTools.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
-                                        calendar: CalendarCore(reader: FakeCalendar()), appleScript: FakeAppleScripts(),
+                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, appleScript: FakeAppleScripts(),
                                         computers: store, plugins: registry)
-        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
+        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
 
@@ -64,7 +66,7 @@ import XCTest
     /// Name, argument names and required ones, in the offered order.
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
-        for id in [CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
+        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
         let offered = rig.tools.catalog().map { entry -> String in
             let parameters = entry["parameters"] as? [String: Any]
             let properties = (parameters?["properties"] as? [String: Any])?.keys.sorted() ?? []
@@ -75,6 +77,7 @@ import XCTest
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
+            "system.volume level,muted;",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query"
         ])
@@ -83,9 +86,9 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        let optional = [CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
-                       "the calendar and accounts are off until the person turns them on")
+        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
+                       "volume, calendar, accounts and AppleScript are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         for id in optional { rig.registry.setEnabled(false, id: id) }
@@ -293,6 +296,22 @@ import XCTest
         let off = await rig.tools.perform("music.control", ["action": "pause"])
         XCTAssertEqual(off["error"] as? String, "Unavailable")
         XCTAssertEqual(rig.music.ran, ["now_playing on spotify"])
+    }
+
+    // MARK: system volume
+
+    func testVolumeToolIsOffUntilThePersonTurnsItOn() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let off = await rig.tools.perform("system.volume", ["muted": true])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        XCTAssertFalse(names(rig).contains("system.volume"))
+        XCTAssertTrue(rig.volume.changes.isEmpty)
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        let on = await rig.tools.perform("system.volume", ["muted": true])
+        XCTAssertEqual(on["muted"] as? Bool, true)
+        let denied = await rig.tools.perform("system.volume", ["level": 200])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        XCTAssertEqual(rig.volume.changes, [VolumeChange(muted: true)])
     }
 
     func testReminderToolsWorkOnlyWhileEnabled() async throws {
