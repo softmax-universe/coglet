@@ -78,6 +78,10 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     public private(set) var turn: String? { didSet { if turn != oldValue { onTurnChanged?() } } }
     /// Runs in the middle of a turn change: read `turn`, but don't change it.
     public var onTurnChanged: (() -> Void)?
+    /// The turn begun here has had no words or audio yet. A turn the router starts never waits.
+    public private(set) var awaitingReply = false { didSet { if awaitingReply != oldValue { onAwaitingReplyChanged?() } } }
+    /// Like `onTurnChanged`, may run in the middle of a turn change: read, but don't change anything here.
+    public var onAwaitingReplyChanged: (() -> Void)?
     private var next: UInt64 = 0
     private var final = false
     private var openAudioChunk: UInt64?
@@ -107,13 +111,13 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             self.retireCurrentTurn()
         }
     }
-    public func begin(_ id: String) { stop(); turn = id; resetTurn() }
+    public func begin(_ id: String) { stop(); turn = id; resetTurn(); awaitingReply = true }
     public func stop() {
         if let turn { retire(turn) }
         turn = nil; resetTurn(); speech.stop(); driver.reset()
     }
     private func resetTurn() {
-        next = 0; final = false; openAudioChunk = nil; expectedSeq = 0; silent = nil; worded = []
+        next = 0; final = false; openAudioChunk = nil; expectedSeq = 0; silent = nil; worded = []; awaitingReply = false
     }
     /// Stops this turn's speech and keeps receiving its words.
     public func silenceCurrentTurn() {
@@ -130,6 +134,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
         return decided
     }
     private func words(_ text: String, chunk: UInt64, turn id: String) {
+        awaitingReply = false
         worded.insert(chunk); onText?(id, text, chunk)
         onMilestone?(id, .firstWords)
     }
@@ -180,6 +185,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
                 guard openAudioChunk == chunk, seq == expectedSeq else { fail(); return }
                 expectedSeq += 1
             }
+            awaitingReply = false
             if finalAudio { openAudioChunk = nil }
             if end { final = true }
             guard !isSilent() else {
