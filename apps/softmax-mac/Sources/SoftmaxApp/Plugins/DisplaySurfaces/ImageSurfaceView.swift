@@ -55,6 +55,107 @@ enum ImageSurfaceLoader {
     }
 }
 
+/// One admitted URL per presentation; retirement fences even a loader that ignores cancellation.
+@MainActor
+final class ImageSurfaceRecovery: ObservableObject {
+    enum State { case idle, loading, loaded(NSImage), failed }
+    typealias Load = @MainActor (URL, DisplayURLPolicy) async throws -> Data
+    @Published private(set) var state: State = .idle
+    private var task: Task<Void, Never>?
+    private var attempt = UUID()
+    private var source: (URL, DisplayURLPolicy)?
+    private let load: Load
+
+    init(load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) }) {
+        self.load = load
+    }
+
+    func open(_ url: URL, policy: DisplayURLPolicy) {
+        close()
+        source = (url, policy)
+        begin()
+    }
+
+    func retry() {
+        guard case .failed = state else { return }
+        begin() // Changes state synchronously, before another click can be admitted.
+    }
+
+    func close() {
+        attempt = UUID()
+        task?.cancel()
+        task = nil
+        source = nil
+        state = .idle
+    }
+
+    private func begin() {
+        guard let (url, policy) = source else { return }
+        let token = UUID()
+        attempt = token
+        state = .loading
+        let load = self.load
+        task = Task { [weak self] in
+            do {
+                let data = try await load(url, policy)
+                try Task.checkCancellation()
+                guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                guard let self, self.attempt == token, !Task.isCancelled else { return }
+                self.task = nil
+                self.state = .loaded(decoded)
+            } catch {
+                guard let self, self.attempt == token, !Task.isCancelled else { return }
+                self.task = nil
+                self.state = .failed
+            }
+        }
+    }
+}
+
+/// Native controls keep keyboard activation and measurable AppKit geometry at minimum size.
+struct ImageSurfaceFailureControls: NSViewRepresentable {
+    var retry: () -> Void
+
+    final class Controls: NSView {
+        let message = NSTextField(labelWithString: "Unable to load image")
+        let button = NSButton(title: "Try again", target: nil, action: nil)
+        var retry: () -> Void = {}
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            message.textColor = .labelColor
+            message.font = .systemFont(ofSize: 13)
+            message.alignment = .center
+            button.bezelStyle = .rounded
+            button.target = self
+            button.action = #selector(tryAgain)
+            button.setAccessibilityIdentifier("image.try-again")
+            message.setAccessibilityIdentifier("image.failure")
+            let stack = NSStackView(views: [message, button])
+            stack.orientation = .vertical
+            stack.alignment = .centerX
+            stack.spacing = 12
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+                stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+                stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+                stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+                stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
+                stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -16)
+            ])
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+        @objc private func tryAgain() { retry() }
+    }
+
+    func makeNSView(context: Context) -> Controls { Controls(frame: .zero) }
+    func updateNSView(_ view: Controls, context: Context) { view.retry = retry }
+}
+
 /// Aspect-fit image surface with pinch/slider zoom. Loads a local file or an https/loopback image.
 struct ImageSurfaceView: View {
     let url: URL
