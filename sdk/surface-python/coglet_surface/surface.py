@@ -676,7 +676,11 @@ class Surface:
             correlation_id=correlation_id()))
 
     def tick(self):
-        now = self.now()
+        now = self._sample()
+        # Idle samples need only a periodic durable floor. Protocol work still
+        # uses now(), preserving every action/event/retention clock checkpoint.
+        if now - self._get('clock') >= 1_000_000:
+            self._set('clock', now)
         if now - self.last_received >= 3_000_000:
             self.disconnect()
             raise ProtocolError('peer heartbeat timeout')
