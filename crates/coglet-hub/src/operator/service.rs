@@ -49,12 +49,6 @@ fn worker_capability_operation(op: &str) -> bool {
     matches!(op, "worker.capability.grant" | "worker.capability.revoke")
 }
 
-/// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
-/// accept it; the other grant operations still refuse it at validation.
-fn grantable_method(method: &Value) -> bool {
-    method == coglet_proto::rpc::METHOD || super::valid_current("hub-method", method)
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrantPolicy {
