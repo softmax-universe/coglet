@@ -439,6 +439,8 @@ private struct CompanionAppIconButton: View {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
         } else if icon.id == CompanionApps.minecraftDomain {
             BlockTile()
+        } else if icon.id == CompanionApps.mindustryDomain {
+            MindustryTile()
         } else if icon.id == CompanionApps.computerID {
             tile.overlay(Image(systemName: "desktopcomputer")
                 .font(.system(size: diameter * 0.46, weight: .semibold))
