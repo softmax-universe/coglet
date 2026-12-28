@@ -105,5 +105,6 @@ import XCTest
         throw ProbeDidNotLaunch(name: name)
     }
 
+    private struct ProbeDidNotCompile: Error {}
     private struct ProbeDidNotLaunch: Error { let name: String }
 }
