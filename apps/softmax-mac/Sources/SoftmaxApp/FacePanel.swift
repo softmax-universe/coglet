@@ -13,7 +13,10 @@ final class FaceHost: ObservableObject {
     let driver: any FaceDriver
     let speech: FaceSpeechSink
     let observedPlayback: ObservedFacePlayback
-    private lazy var realtimeAudio = RealtimeSpeechQueue(speech: speech) { [unowned self] in beginSpeech() }
+    private lazy var realtimeAudio = RealtimeSpeechQueue(speech: speech) { [unowned self] in
+        shell?.realtimeVoice?.session.playbackBegan()
+        return beginSpeech()
+    }
     @Published var presenceBadge: BearForeheadBadge?
     /// Drives the app icons floating above the head (`DomainUpdateBubblesOverlay`).
     @Published var appContext = CompanionAppContext()

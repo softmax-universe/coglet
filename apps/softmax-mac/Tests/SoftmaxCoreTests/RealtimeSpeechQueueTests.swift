@@ -141,7 +141,7 @@ final class RealtimeSpeechQueueTests: XCTestCase {
         XCTAssertFalse(queue.active)
     }
 
-    @MainActor func testProviderBurstDoesNotFailSessionAndRetirementFencesTail() async throws {
+    @MainActor func testProviderBurstDoesNotFailSessionAndFinishWaitsForTail() async throws {
         let tokens = FakeTokens(result: .success(.init(route: .openaiRealtime, token: "fixture", expiresAt: Date().addingTimeInterval(100), model: "test")))
         let socket = FakeSocket()
         var receive: (@MainActor (String) -> Void)?
@@ -163,7 +163,7 @@ final class RealtimeSpeechQueueTests: XCTestCase {
         voice.submit(Utterance(operationID: 1, frames: [pcm(1)], startedAt: 0, endedAt: 1))
         let event = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta", "item_id": "reply", "delta": Data(repeating: 0, count: 48000).base64EncodedString()])
         for _ in 0..<25 { receive?(String(decoding: event, as: UTF8.self)) }
-        receive?("{\"type\":\"response.audio.done\"}")
+        receive?("{\"type\":\"response.done\"}")
         XCTAssertNil(failure); XCTAssertFalse(socket.closed)
         XCTAssertEqual(queue.pendingCount, 15)
         for _ in 0..<25 { device.render(); try queue.drain() }
