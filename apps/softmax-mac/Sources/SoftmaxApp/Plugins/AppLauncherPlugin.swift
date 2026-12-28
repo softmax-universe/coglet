@@ -35,16 +35,23 @@ import SoftmaxCore
     private func apply(_ apps: [InstalledApp]) {
         cache = apps
         nextScan = ContinuousClock.now.advanced(by: .seconds(30))
-        scanning = false
     }
 
     private func refresh() {
-        guard !scanning else { return }
-        scanning = true
+        guard !isScanning else { return }
+        isScanning = true
+        let cold = nextScan == nil, scan = scanApps
         Task.detached(priority: .utility) { [weak self] in
-            let apps = Self.scan()
-            await MainActor.run { self?.apply(apps) }
+            let apps = scan()
+            await MainActor.run { self?.finishRefresh(apps, cold: cold) }
         }
+    }
+
+    private func finishRefresh(_ apps: [InstalledApp], cold: Bool) {
+        isScanning = false
+        // An early command scanned inline while the warm-up was under way: its result is newer.
+        if cold, nextScan != nil { return }
+        apply(apps)
     }
 
     /// LaunchServices lookup for apps outside the scanned folders (e.g. a dev build). The URL
