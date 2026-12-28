@@ -63,7 +63,7 @@ extension ShellModel {
         operation.task = Task { [weak self, weak operation] in
             guard let self, let operation else { return }
             operation.mark("task_begin")
-            let outcome = await browserTurnTools.scroll(dy: direction.dy, turn: operation.turn,
+            let outcome = await self.browserTurnTools.scroll(dy: direction.dy, turn: operation.turn,
                 eligible: { [weak self, weak operation] in
                     guard let self, let operation, self.localBrowserScroll === operation else { return false }
                     return self.localScrollEligible(source: source, focus: focus)
