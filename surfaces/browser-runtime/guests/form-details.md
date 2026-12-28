@@ -84,7 +84,7 @@ attempt: malformed input gets a local error, never a model prompt.
 Unrelated owner questions and results of other tasks pass through normally.
 Say `Cancel` (case/punctuation insensitive) to stop in any phase. Waiting for
 owner input or browser completion expires after five minutes. A
-`missing_fields` result for no pending form, or a values answer after expiry or
+`missing_fields` result for a form this face no longer has, or a values answer after expiry or
 cancellation, gets a fixed local sentence and never reaches the model. This intentionally deterministic input
 avoids asking a model to interpret private values or guess them. The question
 warns that journal copies cannot reliably be removed. With consent the Cogent
