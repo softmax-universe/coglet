@@ -21,7 +21,32 @@ import FaceMac
     private let session: FacePlaybackSession
     private let synthesis: any LocalSpeechSynthesis
     private let now: () -> UInt64
+    /// Only live streams count toward admission. Closed input is still live until
+    /// its final queued/native item terminates.
     private var streams: [String: Stream] = [:]
+    /// speech.md requires tombstones for the adapter action-retention window.
+    /// Match SurfaceActionLedger's 24 hours plus its maximum admitted deadline
+    /// lead (60 seconds), conservatively measured from playback retirement.
+    /// This is time-bounded, NOT count-bounded: volume must not weaken replay checks.
+    private static let retiredRetention: UInt64 = (24 * 60 * 60 + 60) * 1_000_000
+    private var retired: [String: UInt64] = [:]
+    private var lastRetiredPrune: UInt64?
+
+    private func retire(_ stream: String) {
+        guard streams.removeValue(forKey: stream) != nil else { return }
+        retired[stream] = now()
+    }
+    private func pruneRetired() {
+        let time = now()
+        // Avoid scanning a day's history on every chunk. Late pruning is safe.
+        if let lastRetiredPrune, time >= lastRetiredPrune,
+           time - lastRetiredPrune < 60_000_000 { return }
+        lastRetiredPrune = time
+        for (stream, since) in retired {
+            if since > time { retired[stream] = time } // a restarted test/host clock
+            else if time - since >= Self.retiredRetention { retired[stream] = nil }
+        }
+    }
     private var activeStream: String?
     private var queue: [Item] = []
     private var current: Item?
@@ -47,7 +72,7 @@ import FaceMac
             if cancelled {
                 item.complete("cancelled"); stop()
             } else {
-                if item.final { activeStream = nil; idleSince = nil }
+                if item.final { retire(item.stream); activeStream = nil; idleSince = nil }
                 else { idleSince = ProcessInfo.processInfo.systemUptime }
                 item.complete(nil)
                 if item.final { onStreamDrained?(item.stream) }
@@ -61,6 +86,8 @@ import FaceMac
         if let idleSince, ProcessInfo.processInfo.systemUptime - idleSince >= 60 { stop() }
         guard !text.isEmpty, text.utf8.count <= 4096 else { completion("invalid_argument"); return }
         guard queue.count + (current == nil ? 0 : 1) < 64 else { completion("resource_exhausted"); return }
+        pruneRetired()
+        guard retired[stream] == nil else { completion("conflict"); return }
         guard streams[stream] != nil || streams.count < 4096 else { completion("resource_exhausted"); return }
         var state = streams[stream] ?? Stream()
         guard !state.closed, state.next == chunk, chunk < 64,
@@ -82,6 +109,8 @@ import FaceMac
         if seq == 0 {
             if let idleSince, ProcessInfo.processInfo.systemUptime - idleSince >= 60 { stop() }
             guard queue.count + (current == nil ? 0 : 1) < 64 else { completion("resource_exhausted"); return }
+            pruneRetired()
+            guard retired[stream] == nil else { completion("conflict"); return }
             guard streams[stream] != nil || streams.count < 4096 else { completion("resource_exhausted"); return }
             var state = streams[stream] ?? Stream()
             guard !state.closed, state.next == chunk, chunk < 64,
@@ -125,6 +154,7 @@ import FaceMac
             current?.final = true
             if current?.audio == true, current?.audioComplete == false { current?.audioComplete = true; feed() }
         } else if activeStream == stream {
+            retire(stream)
             activeStream = nil; idleSince = nil
             onStreamDrained?(stream)
         }
@@ -135,7 +165,9 @@ import FaceMac
         feeding?.cancel(); feeding = nil
         expiry?.cancel(); expiry = nil
         let cancel = cancelSynthesis; cancelSynthesis = nil
-        if let activeStream { streams[activeStream]?.closed = true }
+        // Retire before invoking any cancellation callbacks; stop never clears
+        // replay history, including a drained stream waiting for another chunk.
+        for stream in Array(streams.keys) { retire(stream) }
         activeStream = nil; idleSince = nil
         cancel?(); session.stop()
         old?.complete("cancelled")
