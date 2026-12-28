@@ -314,10 +314,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut wanted = primer::waiting(ctx)?;
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
                 let mut answers = Vec::new();
+                let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
                         && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
                     {
+                        consumed = true;
                         if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
                             && let Ok(form) = serde_json::from_value(form)
                         {
@@ -336,7 +338,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                     }
                 }
-                keep(ctx, &talk)?;
+                if consumed { keep(ctx, &talk)?; }
                 for (to, number, body) in answers {
                     reply(ctx, &manifest, &to, number, body, event)?;
                 }

@@ -21,6 +21,8 @@ struct Settings {
 #[derive(Default, Deserialize, Serialize)]
 struct State {
     pending: Vec<Pending>,
+    #[serde(default)]
+    expired_faces: Vec<String>,
 }
 #[derive(Deserialize, Serialize)]
 struct Pending {
@@ -237,7 +239,7 @@ fn ready<H: Host>(
             ctx,
             m,
             p,
-            json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
+            json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
             e,
         )?;
         return Ok(Ready::Pending);
@@ -401,6 +403,16 @@ pub fn heard<H: Host>(
         save(ctx, &state)?;
         return Ok(false);
     }
+    let late_answer = !state.pending.iter().any(|p| p.to == from)
+        && state.expired_faces.iter().any(|face| face == from)
+        && b["ask"]["seen"] != true
+        && b["ask"]["text"].as_str().is_some_and(crate::talk::detail_answer);
+    if done.get("missing_fields").is_some() || late_answer {
+        act(ctx, m, "router.send", json!({"target_path":from,"kind":"cogent.answer",
+            "correlation_id":"", "payload_json":json!({"number":b["number"],
+                "say":"That form expired or is no longer pending. Please start it again if needed."}).to_string()}), e)?;
+        return Ok(true);
+    }
     let Some(at) = state
         .pending
         .iter()
@@ -473,6 +485,11 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         };
         reply(ctx, m, p, json!({"say":say}), e)?;
     }
+    for p in state.pending.iter().filter(|p| expired(p)) {
+        if !state.expired_faces.contains(&p.to) { state.expired_faces.push(p.to.clone()); }
+    }
+    let old = state.expired_faces.len().saturating_sub(16);
+    state.expired_faces.drain(..old);
     state.pending.retain(|p| !expired(p));
     if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
         save(ctx, &state)?;

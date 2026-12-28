@@ -38,6 +38,9 @@ struct Talk {
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
+    /// Cogent currently asking for structured form details (not ordinary chat).
+    #[serde(default)]
+    details_from: Option<String>,
 }
 
 /// The question that waits for an answer.
@@ -112,8 +115,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     continue;
                 }
-                let details = !turn.seen && crate::talk::detail_answer(&turn.text);
-                if details && (turn.text.len() > crate::talk::MAX_DETAILS || cogent.is_none()) {
+                let waiting: Talk = read(ctx)?;
+                let details = cogent.is_some()
+                    && waiting.details_from == cogent
+                    && !turn.seen && crate::talk::detail_answer(&turn.text);
+                if details && turn.text.len() > crate::talk::MAX_DETAILS {
                     let mut talk: Talk = read(ctx)?;
                     talk.asked += 1;
                     talk.open = None;
@@ -121,7 +127,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     render(
                         ctx,
                         &manifest,
-                        json!({"trouble":"Those details need a cogent and must fit within 8 KiB. Nothing was sent."}),
+                        json!({"trouble":"Those details must fit within 8 KiB. Nothing was sent."}),
                         event,
                     )?;
                     continue;
@@ -222,6 +228,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let Some(open) = talk.open.take_if(answers) else {
                         continue;
                     };
+                    talk.details_from = if said["form_details_waiting"] == true {
+                        open.cogent.clone()
+                    } else { None };
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
