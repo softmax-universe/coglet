@@ -98,8 +98,10 @@ class ModelGateway:
 
     def _ask(self, command):
         line = json.dumps(command, allow_nan=False, separators=(',', ':'))
+        if self._closed.is_set():
+            raise GatewayError('the gateway is closed')
         with self._lock:
-            if self._process.stdin.closed:
+            if self._closed.is_set():
                 raise GatewayError('the gateway is closed')
             try:
                 self._process.stdin.write(line + '\n')
@@ -109,10 +111,16 @@ class ModelGateway:
                 answer = ''
             except BaseException:
                 # An answer left unread would be taken for the next command's.
+                self._closed.set()
                 self._process.kill()
-                with contextlib.suppress(OSError):
-                    self._process.stdin.close()
+                self._process.wait(timeout=1)
                 raise
+            finally:
+                if self._closed.is_set():
+                    self._close_pipes()
+            if self._closed.is_set():
+                raise GatewayError(
+                    'the gateway is closed; interrupted operation outcome is unknown')
         if not answer:
             raise GatewayError('the gateway ended')
         answer = json.loads(answer)
