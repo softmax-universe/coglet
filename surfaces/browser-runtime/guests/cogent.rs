@@ -300,31 +300,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
                 let mut answers = Vec::new();
                 for outcome in inbox::news(ctx, &wanted)? {
-                    if !primer::came_back(ctx, &manifest, &outcome, event)? {
-                        if let Some((to, number, mut body)) = came_back(&mut talk, &outcome) {
-                            if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
-                            {
-                                if let Ok(form) = serde_json::from_value(form) {
-                                    body = form_details::start(
-                                        ctx,
-                                        &manifest,
-                                        &to,
-                                        number.clone(),
-                                        &body["chrome_task"],
-                                        form,
-                                        event,
-                                    )?;
-                                }
-                            }
-                            if !body.is_null() {
-                                answers.push((to, number, body));
-                            }
+                    if !primer::came_back(ctx, &manifest, &outcome, event)?
+                        && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
+                    {
+                        if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
+                            && let Ok(form) = serde_json::from_value(form)
+                        {
+                            body = form_details::start(
+                                ctx, &manifest, &to, number.clone(), &body["chrome_task"], form, event,
+                            )?;
+                        }
+                        if !body.is_null() {
+                            answers.push((to, number, body));
                         }
                     }
                 }
-                if !answers.is_empty() {
-                    keep(ctx, &talk)?;
-                }
+                keep(ctx, &talk)?;
                 for (to, number, body) in answers {
                     reply(ctx, &manifest, &to, number, body, event)?;
                 }
