@@ -1093,6 +1093,27 @@ final class ConversationTests: XCTestCase {
     }
 }
 
+/// A handler whose `slow` call waits until the test releases it.
+@MainActor
+private final class SlowTools {
+    private(set) var started: [String] = []
+    private(set) var finished: [String] = []
+    private var released = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    func perform(_ call: ComputerDomainBridge.Payload) async -> ComputerDomainBridge.Payload {
+        let tool = call.value["capability"] as? String ?? ""
+        started.append(tool)
+        if tool == "slow", !released { await withCheckedContinuation { waiting = $0 } }
+        finished.append(tool)
+        return .init(value: [:])
+    }
+    func release() {
+        released = true
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 /// Bounded listener; peer reads time out so failures cannot hang XCTest.
 @MainActor
 final class ComputerTestSocket {
