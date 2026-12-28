@@ -908,18 +908,40 @@ fn closed_guard_expires_for_cancel_expiry_and_completion_and_reads_old_state() {
         let mut f = Fake::waiting(&["birthday"]);
         let now = if terminal == "expiry" { 300_000_001 } else { 1 };
         match terminal {
-            "cancel" => { f.owner(json!({"number":2,"ask":{"text":"Cancel"}})); }
+            "cancel" => {
+                f.owner(json!({"number":2,"ask":{"text":"Cancel"}}));
+            }
             "expiry" => f.expire_at(now),
-            "complete" => { f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Done"}})); }
-            _ => { f.files.insert(STATE.into(), br#"{"pending":[],"expired_faces":["/faces/owner"]}"#.to_vec()); }
+            "complete" => {
+                f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Done"}}));
+            }
+            _ => {
+                f.files.insert(
+                    STATE.into(),
+                    br#"{"pending":[],"expired_faces":["/faces/owner"]}"#.to_vec(),
+                );
+            }
         }
         f.actions.clear();
-        for text in ["{\"example\":1}", "```rust\nlet x = 1;\n```", "What does \"keep\" mean?"] {
+        for text in [
+            "{\"example\":1}",
+            "```rust\nlet x = 1;\n```",
+            "What does \"keep\" mean?",
+        ] {
             for delay in [CLOSED_WAIT, 3 * CLOSED_WAIT] {
                 f.run(|ctx| {
                     ctx.logical_time = now + delay;
-                    assert!(!heard(ctx, &manifest(), "/faces/owner", "cogent.ask",
-                        &json!({"number":3,"ask":{"text":text}}), &event()).unwrap());
+                    assert!(
+                        !heard(
+                            ctx,
+                            &manifest(),
+                            "/faces/owner",
+                            "cogent.ask",
+                            &json!({"number":3,"ask":{"text":text}}),
+                            &event()
+                        )
+                        .unwrap()
+                    );
                 });
                 assert!(f.actions.is_empty());
             }
@@ -951,12 +973,23 @@ fn legacy_continuations_stop_after_two() {
 fn babybear_unsolicited_form_answers_need_form_scope_and_delivery() {
     for scoped in [false, true] {
         let mut face = Fake::setup();
-        submit(&mut face, if scoped { "Fill the form" } else { "Ordinary task" }, Some("/cogent"));
+        submit(
+            &mut face,
+            if scoped {
+                "Fill the form"
+            } else {
+                "Ordinary task"
+            },
+            Some("/cogent"),
+        );
         answered(&mut face, 1, json!({"say":"Started"}));
         let mut body = json!({"chrome_task":{"id":"task-1"},"form_details_waiting":false});
         assert!(answered(&mut face, 1, body.clone()).is_empty());
         body["form_details_delivery"] = json!("delivery-1");
-        assert_eq!(answered(&mut face, 1, body.clone()).len(), usize::from(scoped));
+        assert_eq!(
+            answered(&mut face, 1, body.clone()).len(),
+            usize::from(scoped)
+        );
         assert!(answered(&mut face, 1, body).is_empty());
     }
 }

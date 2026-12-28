@@ -49,7 +49,8 @@ impl State {
         self.expired_faces.push(p.to.clone());
         let old = self.expired_faces.len().saturating_sub(16);
         self.expired_faces.drain(..old);
-        self.closed_at.retain(|face, _| self.expired_faces.contains(face));
+        self.closed_at
+            .retain(|face, _| self.expired_faces.contains(face));
         self.closed_at.insert(p.to.clone(), now);
         p
     }
@@ -483,9 +484,10 @@ pub fn heard<H: Host>(
         return Ok(false);
     }
     // Apply the same fail-closed recognition after every terminal outcome.
-    let closed = state.closed_at.get(from).is_some_and(|at| {
-        ctx.logical_time < at.saturating_add(CLOSED_WAIT)
-    });
+    let closed = state
+        .closed_at
+        .get(from)
+        .is_some_and(|at| ctx.logical_time < at.saturating_add(CLOSED_WAIT));
     let late_answer = !state.pending.iter().any(|p| p.to == from)
         && closed
         && b["ask"]["seen"] != true
