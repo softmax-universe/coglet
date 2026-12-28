@@ -2,7 +2,6 @@
 use super::*;
 use coglet_guest_rust::{Action, Operation};
 use std::collections::BTreeMap;
-
 #[derive(Default)]
 struct Fake {
     files: BTreeMap<String, Vec<u8>>,
@@ -93,7 +92,6 @@ fn form(fs: &[&str]) -> Form {
         allowed_fields: fs.iter().map(|s| (*s).into()).collect(),
     }
 }
-
 #[test]
 fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     let mut f = Fake::configured();
@@ -121,7 +119,6 @@ fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     assert!(!task["task"].as_str().unwrap().contains("1990"));
     assert!(task["facts"].to_string().len() <= LIMIT);
 }
-
 #[test]
 fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     let mut f = Fake::configured();
@@ -171,7 +168,6 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
         assert!(answer["say"].is_null());
     }
 }
-
 #[test]
 fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     let (mut f, request) = Fake::lookup(&["birthday"]);
@@ -191,7 +187,6 @@ fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     f.saved(&messages[0].1["id"]);
     assert!(f.messages()[0].1["chrome_task"].is_object());
 }
-
 #[test]
 fn page_prose_spoofed_store_and_out_of_scope_continuation_cannot_expand_fields() {
     let (mut f, request) = Fake::lookup(&["birthday"]);
@@ -209,7 +204,6 @@ fn page_prose_spoofed_store_and_out_of_scope_continuation_cannot_expand_fields()
     f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","origin":"https://evil.example","missing_fields":["emails"]}}));
     assert_eq!(f.messages()[0].0, "cogent.answer");
 }
-
 #[test]
 fn late_fields_are_bound_to_task_face_origin_and_owner_ceiling() {
     let mut f = Fake::configured();
@@ -225,7 +219,6 @@ fn late_fields_are_bound_to_task_face_origin_and_owner_ceiling() {
     assert!(f.owner(late));
     assert_eq!(f.messages()[0].1["fields"], json!(["birthday"]));
 }
-
 #[test]
 fn banned_kinds_are_refused_and_store_away_is_plain_language() {
     for banned in [
@@ -251,7 +244,6 @@ fn banned_kinds_are_refused_and_store_away_is_plain_language() {
     });
     assert_eq!(f.messages()[0].1["say"], AWAY);
 }
-
 #[test]
 fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
     let mut f = Fake::setup();
@@ -268,7 +260,6 @@ fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
     }));
     assert!(!f.files.contains_key(STATE));
 }
-
 #[test]
 fn canonical_values_and_serialized_byte_limit_are_enforced() {
     assert!(!canonical("birthday", &json!("tomorrow")));
@@ -280,7 +271,6 @@ fn canonical_values_and_serialized_byte_limit_are_enforced() {
     f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03","password":"bad"}}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
-
 #[test]
 fn guest_handover_reaches_store_and_persists_consumed_model_request() {
     let mut f = Fake::setup();
@@ -297,7 +287,6 @@ fn guest_handover_reaches_store_and_persists_consumed_model_request() {
     let talk: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert_eq!(talk["waiting"], json!([]));
 }
-
 #[test]
 fn over_limit_facts_never_leave_the_cogent() {
     let mut f = Fake::configured();
@@ -327,7 +316,6 @@ fn over_limit_facts_never_leave_the_cogent() {
     f.store(json!({"id":request["id"],"values":values}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
-
 #[test]
 fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
     for kind in ["cogent.ask", "babybear.ask"] {
@@ -367,21 +355,15 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
             assert_eq!(messages.len(), 1, "{phase}");
             assert_eq!(messages[0].1["number"], 9);
             Fake::says(&messages[0].1, "cancelled");
-            let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-            assert!(state.pending.is_empty());
+            f.closed();
             f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
-            f.hear(
-                "/stores/form",
-                "store.details_save_result",
-                json!({"id":save_id,"saved":true}),
-            );
+            f.saved(&save_id);
             assert!(f.messages().is_empty(), "{phase}: late reply resumed form");
             assert!(f.start(form(&["birthday"])).is_null());
             assert_eq!(f.messages()[0].0, "store.details");
         }
     }
 }
-
 #[test]
 fn combined_store_and_owner_values_over_limit_release_the_face() {
     for keep in [false, true] {
@@ -430,23 +412,17 @@ fn combined_store_and_owner_values_over_limit_release_the_face() {
         f.owner(json!({"number":2,"ask":{"text":answer.to_string()}}));
         if keep {
             let save = f.messages().remove(0).1;
-            f.hear(
-                "/stores/form",
-                "store.details_save_result",
-                json!({"id":save["id"],"saved":true}),
-            );
+            f.saved(&save["id"]);
         }
         let messages = f.messages();
         assert_eq!(messages.len(), 1);
         assert!(messages[0].1["chrome_task"].is_null());
         Fake::says(&messages[0].1, "8 KiB");
-        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-        assert!(state.pending.is_empty());
+        f.closed();
         assert!(f.start(form(&["birthday"])).is_null());
         assert_eq!(f.messages()[0].0, "store.details");
     }
 }
-
 #[test]
 fn waiting_allows_other_turns_partial_answers_and_expires() {
     let (mut f, lookup) = Fake::lookup(&["birthday", "addresses.home.line2"]);
@@ -479,7 +455,6 @@ fn waiting_allows_other_turns_partial_answers_and_expires() {
         assert!(f.start(form(&["birthday"])).is_null());
     }
 }
-
 #[test]
 fn rejected_continuations_are_terminal_even_during_lookup() {
     for done in [
@@ -503,7 +478,6 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
         }
     }
 }
-
 #[test]
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
@@ -526,7 +500,6 @@ fn combined_task_envelope_limit_releases_pending_form() {
     Fake::says(&messages[0].1, "too large");
     assert!(f.start(form(&["birthday"])).is_null());
 }
-
 #[cfg(feature = "babybear")]
 #[test]
 fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
@@ -550,10 +523,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         f.messages();
         // Separate hosts model Babybear and the Cogent, including their saved talks.
         let mut face = Fake::default();
-        face.files.insert(
-            "/code/manifest.json".into(),
-            manifest().to_string().into_bytes(),
-        );
+        face.with_manifest();
         asked_for_details(&mut face);
         let actions = submit(&mut face, &text, Some("/cogent"));
         let routed: Vec<Value> = actions
@@ -602,7 +572,6 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         }
     }
 }
-
 #[test]
 fn malformed_form_gets_plain_refusal_without_model_or_store() {
     for scope in [
@@ -621,7 +590,6 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
         Fake::says(&messages[0].1, "not allowed");
     }
 }
-
 #[cfg(feature = "babybear")]
 fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     let mut body = json!({"text":text,"chrome":{"tasks":true}});
@@ -668,16 +636,12 @@ fn sent_text(actions: &[Action]) -> String {
     let body: Value = serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
     body["ask"]["text"].as_str().unwrap().into()
 }
-
 #[cfg(feature = "babybear")]
 #[test]
 fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
     let large = format!("```\n{}\n```", "x".repeat(9000));
     let mut face = Fake::default();
-    face.files.insert(
-        "/code/manifest.json".into(),
-        manifest().to_string().into_bytes(),
-    );
+    face.with_manifest();
     for text in ["{\"a\":1}", "What does \"keep\" mean here?", large.as_str()] {
         let plain = submit(&mut face, text, None);
         assert!(plain.iter().any(|a| a.capability == "chat.complete"));
@@ -706,7 +670,6 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
         crate::talk::cut(&large)
     );
 }
-
 #[test]
 fn late_continuations_and_answers_to_closed_forms_stay_local() {
     let late = json!({"values":{"birthday":"1990-02-03"},"keep":false}).to_string();
@@ -731,7 +694,6 @@ fn late_continuations_and_answers_to_closed_forms_stay_local() {
         assert!(!f.owner(json!({"number":5,"ask":{"text":"What's the weather?"}})));
     }
 }
-
 #[test]
 fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
     let mut f = Fake::setup();
@@ -742,7 +704,6 @@ fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
     f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
     assert_eq!(f.files["/data/talk.json"], b"unreadable");
 }
-
 impl Fake {
     fn setup() -> Self {
         let mut f = Self::configured();
@@ -789,6 +750,10 @@ impl Fake {
     fn says(body: &Value, expected: &str) {
         assert!(body["say"].as_str().unwrap().contains(expected));
     }
+    fn closed(&self) {
+        let state: State = serde_json::from_slice(&self.files[STATE]).unwrap();
+        assert!(state.pending.is_empty());
+    }
     fn no_model(&self) {
         assert!(self.actions.iter().all(|a| a.capability != "chat.complete"));
     }
@@ -827,11 +792,7 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
         );
         f.local_answer(&answer);
         if keep {
-            f.hear(
-                "/stores/form",
-                "store.details_save_result",
-                json!({"id":sent.1["id"],"saved":true}),
-            );
+            f.saved(&sent.1["id"]);
             assert_eq!(
                 facts(&f.messages()[0].1["chrome_task"])["birthday"],
                 "1990-02-03"
@@ -863,8 +824,7 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
             f.hear("/stores/form", "store.details_save_result", result);
         }
         f.actions.clear();
-        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-        assert!(state.pending.is_empty());
+        f.closed();
         f.local_answer(&answer);
         f.wake_owner(
             json!({"number":10,"chrome_task_result":{"id":"task-1","missing_fields":["birthday"]}}),
