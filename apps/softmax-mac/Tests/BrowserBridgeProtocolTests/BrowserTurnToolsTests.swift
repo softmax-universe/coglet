@@ -744,6 +744,86 @@ final class BrowserTurnToolsTests: XCTestCase {
         try await wait(for: chrome) { $0.contains("kill") }
     }
 
+    func testLocalScrollUsesJoinedTabAndNavigationExactlyOnce() async {
+        let (tools, _, chrome) = await rig()
+        turn = "local"
+        let result = await tools.scroll(dy: -600, turn: "local", eligible: { true })
+        XCTAssertEqual(result, "uncertain", "fixture batch returns another tab; never claim success")
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.join_active", "browser.batch"])
+        XCTAssertEqual(chrome.sent.value.last?["args"], .object([
+            "tab_id": .int(3), "nav_seq": .int(1),
+            "steps": .array([.object(["kind": .string("scroll"), "dy_px": .int(-600)])])]))
+        turn = nil; tools.turnChanged()
+    }
+
+    func testLocalScrollRefusalOldJoinAndLostContextNeverDispatchBatch() async {
+        for variant in 0..<3 {
+            let (tools, _, chrome) = await rig()
+            turn = "local"
+            if variant == 0 { chrome.oldJoin.mutate { $0 = true } }
+            if variant == 1 { chrome.refused.mutate { $0 = ["task.join_active": "origin is blocked"] } }
+            var checks = 0
+            let result = await tools.scroll(dy: 600, turn: "local", eligible: {
+                checks += 1
+                return variant != 2 || checks == 1
+            })
+            XCTAssertNotEqual(result, "returned")
+            XCTAssertFalse(chrome.log.value.contains("browser.batch"))
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testLocalScrollStopAtEachAwaitNeverRepeatsAndRecovers() async throws {
+        for held in ["task.begin", "task.join_active", "browser.batch"] {
+            let (tools, adapter, chrome) = await rig()
+            turn = "old"
+            chrome.silent.mutate { $0 = [held] }
+            let old = Task { await tools.scroll(dy: 600, turn: "old", eligible: { true }) }
+            try await wait(for: chrome) { $0.contains(held) }
+            tools.turnCancelled(); turn = "new"; tools.turnChanged()
+            let result = await old.value
+            XCTAssertNotEqual(result, "returned")
+            chrome.silent.mutate { $0 = [] }
+            _ = await tools.perform("browser.open", lamp, turn: "new")
+            XCTAssertEqual(chrome.log.value.filter { $0 == "browser.batch" }.count, held == "browser.batch" ? 1 : 0)
+            XCTAssertEqual(chrome.log.value.filter { $0 == "task.end" }.count, 1)
+            XCTAssertEqual(turn, "new")
+            await adapter.kill(reason: "runtime_kill", emitEvent: false)
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testLocalScrollTimeoutAndTransportReplacementNeverReplay() async throws {
+        for replace in [false, true] {
+            let (tools, adapter, chrome) = await rig(timeoutNs: 30_000_000)
+            turn = "local"
+            chrome.silent.mutate { $0 = ["browser.batch"] }
+            let run = Task { await tools.scroll(dy: 600, turn: "local", eligible: { true }) }
+            try await wait(for: chrome) { $0.contains("browser.batch") }
+            if replace { _ = await adapter.attach(Extension()) }
+            let result = await run.value
+            XCTAssertNotEqual(result, "returned")
+            XCTAssertEqual(chrome.log.value.filter { $0 == "browser.batch" }.count, 1)
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testLocalScrollWaitsForHeldPredecessorEnd() async throws {
+        let (tools, _, chrome) = await rig(timeoutNs: 80_000_000)
+        turn = "old"
+        _ = await tools.perform("browser.open", lamp, turn: "old")
+        chrome.silent.mutate { $0 = ["task.end"] }
+        turn = "local"; tools.turnChanged()
+        try await wait(for: chrome) { $0.contains("task.end") }
+        let local = Task { await tools.scroll(dy: 600, turn: "local", eligible: { true }) }
+        await Task.yield()
+        XCTAssertEqual(chrome.log.value.filter { $0 == "task.begin" }.count, 1)
+        tools.turnCancelled(); turn = nil; tools.turnChanged()
+        let result = await local.value
+        XCTAssertNotEqual(result, "returned")
+        XCTAssertFalse(chrome.log.value.contains("browser.batch"))
+    }
+
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog(wholeTasks: false).compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
