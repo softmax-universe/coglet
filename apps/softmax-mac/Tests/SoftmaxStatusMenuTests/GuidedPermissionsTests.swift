@@ -89,7 +89,10 @@ final class GuidedPermissionsTests: XCTestCase {
                 XCTAssertEqual(panel.contentLayoutRect.height, hosted.bounds.height, accuracy: 1)
                 if scale == 1 { standardHeight = hosted.bounds.height }
                 else { XCTAssertGreaterThan(hosted.bounds.height, standardHeight) }
-                let elements = accessibilityElements(hosted)
+                // Start at the window: AppKit can expose the SwiftUI AX root
+                // as a window child rather than as a native hosting subview.
+                let elements = accessibilityElements(panel)
+                let identifiers = elements.compactMap { accessibilityAttribute(.identifier, of: $0) as? String }
                 let screenBounds = panel.convertToScreen(hosted.convert(hosted.bounds, to: nil))
                 for id in ["permissions.heading", "permissions.explanation", "permissions.relaunch", "permissions.open_settings"] {
                     let element = try XCTUnwrap(elements.first {
