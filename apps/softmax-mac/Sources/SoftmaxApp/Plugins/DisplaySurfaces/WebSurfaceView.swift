@@ -164,14 +164,7 @@ private struct WebSurfaceContent: NSViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         context.coordinator.webView = view
-        if url.isFileURL {
-            // WebKit can only grant read access to a file or folder. A single HTML file gets just itself
-            // (so it cannot read siblings such as ~/Downloads); a directory the user picked, or an
-            // `index.html`-style page that needs its own assets, gets exactly that directory.
-            view.loadFileURL(url, allowingReadAccessTo: Self.readAccessScope(for: url))
-        } else {
-            view.load(URLRequest(url: url))
-        }
+        context.coordinator.load(url)
         return view
     }
 
