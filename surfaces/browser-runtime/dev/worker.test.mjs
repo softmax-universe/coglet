@@ -95,6 +95,77 @@ test("the runtime registers after core.wasm could not be fetched, with what the 
   assert.equal(it.said("failed"), undefined);
 });
 
+const command = (reply, payload = "") => ({ type: "command", reply, request: { op: `look-${reply}`, payload } });
+const replies = (it) => it.posted.filter(({ type }) => type === "reply");
+
+test("startup bounds event count across repeated failures and refuses commands explicitly", async () => {
+  const it = await worker([gone, gone, answer()]);
+  await until("wait", () => timers.length);
+  it.send(command(0));
+  for (let i = 0; i < 127; i++) it.send({ type: "event", kind: "page.click", payload: { i } });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    for (let i = 0; i < 1000; i++) it.send({ type: "event", kind: "page.click", payload: { i } });
+    it.send(command(attempt + 1));
+    assert.match(replies(it).at(-1).error, /startup buffer is full/);
+    await it.waits();
+  }
+  await until("connection", () => it.said("connected"));
+  assert.deepEqual(it.commands.map(({ op }) => op), ["look-0"]);
+  assert.equal(replies(it).filter(({ ok }) => ok).length, 1);
+  it.send(command(3));
+  assert.deepEqual(replies(it).at(-1), { type: "reply", reply: 3, ok: { did: "look-3" } });
+});
+
+test("startup bounds payload bytes without truncating or reordering admitted commands", async () => {
+  const it = await worker([gone, gone, answer()]);
+  await until("wait", () => timers.length);
+  const payload = "é🐻".repeat(30_000);
+  it.send(command(0, payload));
+  it.send(command(1, payload));
+  it.send(command(2, payload));
+  assert.match(replies(it)[0].error, /payload limit/);
+  await it.waits();
+  await until("wait", () => timers.length);
+  it.send(command(3, "x".repeat(1024 * 1024)));
+  assert.match(replies(it)[1].error, /payload limit/);
+  it.send(command(4)); // A refusal does not poison the queue.
+  await it.waits();
+  await until("connection", () => it.said("connected"));
+  assert.deepEqual(it.commands.map(({ op, payload }) => ({ op, payload })), [
+    { op: "look-0", payload }, { op: "look-1", payload }, { op: "look-4", payload: "" },
+  ]);
+  assert.deepEqual(replies(it).filter(({ ok }) => ok).map(({ reply }) => reply), [0, 1, 4]);
+  assert.deepEqual(replies(it).map(({ reply }) => reply).sort(), [0, 1, 2, 3, 4]);
+});
+
+test("startup admits at most 128 commands, even when each is small", async () => {
+  const it = await worker([gone, answer()]);
+  await until("wait", () => timers.length);
+  for (let i = 0; i < 256; i++) it.send(command(i));
+  assert.equal(replies(it).length, 128);
+  assert.ok(replies(it).every(({ error }) => /full/.test(error)));
+  await it.waits();
+  await until("connection", () => it.said("connected"));
+  assert.deepEqual(replies(it).filter(({ ok }) => ok).map(({ reply }) => reply), Array.from({ length: 128 }, (_, i) => i));
+  assert.equal(replies(it).length, 256);
+});
+
+test("terminal startup clears pending commands and refuses later inspect commands", async () => {
+  for (const event of ["failed", "signed-out"]) {
+    let release;
+    const held = () => new Promise((resolve) => { release = resolve; });
+    const it = await worker([held], { signedIn: () => new Response(null, { status: 401 }) });
+    it.send(command(0));
+    it.send({ type: "event", kind: "page.click", payload: "old" });
+    release(answer("no", { status: event === "failed" ? 404 : 503 })());
+    await it.ends(event);
+    for (let i = 1; i <= 256; i++) it.send(command(i));
+    assert.equal(replies(it).length, 257);
+    assert.ok(replies(it).every(({ error }) => error.includes(event === "failed" ? "startup failed" : "startup signed out")));
+    assert.deepEqual(it.commands, []);
+  }
+});
+
 test("the wait grows up to a limit, over a server that restarts and a download that breaks off", async () => {
   const busy = [500, 502, 503, 408, 429].map((status) => answer("later", { status }));
   const it = await worker([...busy, breaks, gone, answer()]);
