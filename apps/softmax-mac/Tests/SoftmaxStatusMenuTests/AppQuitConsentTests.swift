@@ -1,4 +1,5 @@
 import AppKit
+import CogletTypes
 import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
