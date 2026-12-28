@@ -1,13 +1,11 @@
 """Shutdown proofs using owned local children, without a provider or Rust build."""
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
 
 import pytest
-
 from coglet_surface.gateway import GatewayError, ModelGateway
 
 

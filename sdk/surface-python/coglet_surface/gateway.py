@@ -7,12 +7,12 @@ recordings. ``model(account)`` is a ``model`` for ``seat.SeatHost``.
 Build the program with
 ``cargo build --release -p coglet-llm --bin coglet-llm-gateway``.
 """
-from collections.abc import Callable, Mapping
 import contextlib
 import json
 import os
 import subprocess
 import threading
+from collections.abc import Callable, Mapping
 
 from .surface import Rejection
 
@@ -88,10 +88,7 @@ class ModelGateway:
                         self._process.kill()
                         self._process.wait(timeout=1)
             finally:
-                if idle:
-                    self._close_pipes()
-                    self._lock.release()
-                elif self._lock.acquire(blocking=False):
+                if idle or self._lock.acquire(blocking=False):
                     self._close_pipes()
                     self._lock.release()
                 # Otherwise the interrupted command closes its own pipes.
