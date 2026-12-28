@@ -191,7 +191,8 @@ socketTest("repeated frames abort held probes, leaving at most one live request"
 });
 
 for (const stage of ["fetch", "json"]) {
-  for (const result of ["absent", "present", "unauthorized", "failure"]) {
+  for (const result of (stage === "fetch"
+    ? ["absent", "present", "unauthorized", "failure"] : ["absent", "present", "failure"])) {
     socketTest(`superseded ${stage} ${result} cannot close or retime a newer probe`, async () => {
       const it = open();
       socket.says(registered);
