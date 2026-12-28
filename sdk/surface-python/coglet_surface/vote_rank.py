@@ -88,7 +88,7 @@ async def _call(callback, request, timeout):
         return await asyncio.wait_for(callback(request), timeout)
     except TimeoutError:
         return Outcome.TIMEOUT
-    except Exception:
+    except Exception:  # noqa: BLE001 -- isolate caller backends, never expose their payloads
         return Outcome.BACKEND_ERROR
 
 
