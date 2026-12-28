@@ -14,6 +14,32 @@ import FaceMac
     func stop() -> [PCMFrame] { [] }
 }
 final class HubConversationPlaybackTests: XCTestCase {
+    @MainActor func testLocalOccupancyRejectsProactiveAndRetiresStaleOutput() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var rejected: [String] = [], words: [String] = []
+        conversation.onProactiveRejected = { rejected.append($0) }
+        conversation.onText = { _, text, _ in words.append(text) }
+        conversation.begin("local")
+        conversation.receive(.caption(turn: "proactive", text: "not now", chunk: 0))
+        XCTAssertEqual(rejected, ["proactive"])
+        XCTAssertEqual(conversation.turn, "local")
+        conversation.stop()
+        conversation.begin("router")
+        for event in [HubConversationEvent.caption(turn: "local", text: "old", chunk: 0),
+                      .audio(turn: "proactive", chunk: 0, seq: 0, frames: [], finalAudio: true, final: true),
+                      .failed(turn: "local"), .turnDone(turn: "local")] {
+            conversation.receive(event)
+        }
+        XCTAssertEqual(conversation.turn, "router")
+        XCTAssertTrue(words.isEmpty)
+        conversation.receive(.caption(turn: "router", text: "fresh", chunk: 0))
+        XCTAssertEqual(words, ["fresh"])
+        conversation.stop()
+    }
+
     @MainActor func testFullBurstDrainsOneAtATimeAndCancellationDiscardsBuffer() {
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
