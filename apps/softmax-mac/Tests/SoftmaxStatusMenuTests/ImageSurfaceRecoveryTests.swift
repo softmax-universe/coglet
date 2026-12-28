@@ -27,6 +27,11 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         }
     }
 
+    @MainActor private final class Flags {
+        var started = false
+        var cancelled = false
+    }
+
     private func fixtureURL() -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("recovery-\(UUID().uuidString).png")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
@@ -134,14 +139,13 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
     }
 
     func testTearingDownTheViewCancelsItsLoad() throws {
-        var started = false
-        var cancelled = false
+        let flags = Flags()
         let load: ImageSurfaceRecovery.Load = { _, _ in
-            started = true
+            flags.started = true
             do {
                 try await Task.sleep(nanoseconds: 60_000_000_000)
             } catch {
-                cancelled = true
+                flags.cancelled = true
                 throw error
             }
             return Data()
@@ -149,11 +153,11 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         autoreleasepool {
             let window = window(with: NSHostingView(
                 rootView: ImageSurfaceView(url: fixtureURL(), policy: policy, load: load)), scheme: .light)
-            XCTAssertTrue(spin { started })
+            XCTAssertTrue(spin { flags.started })
             window.contentView = nil // What the surface window does when it closes.
             window.close()
         }
-        XCTAssertTrue(spin { cancelled })
+        XCTAssertTrue(spin { flags.cancelled })
     }
 
     func testFailureControlsFitTheMinimumWindowAndRetryNatively() throws {
@@ -187,7 +191,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(
                 try contrast(image, in: message, against: window1x, height: controls.bounds.height), 4.5, "\(scheme)")
             // Inside the bezel, left of the title.
-            let bezel = try luminance(image, NSPoint(x: button.minX + 7, y: button.midY), height: controls.bounds.height)
+            let bezel = try luminance(image, NSPoint(x: button.minX + 9, y: button.midY), height: controls.bounds.height)
             XCTAssertGreaterThanOrEqual(
                 try contrast(image, in: button.insetBy(dx: 10, dy: 6), against: bezel, height: controls.bounds.height),
                 4.5, "\(scheme)")
@@ -220,8 +224,8 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         return condition()
     }
 
-    private func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
-        (view as? View) ?? view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
+    private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        (view as? T) ?? view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
 
     /// One pixel per point, whatever the display of the host.

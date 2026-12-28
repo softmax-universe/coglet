@@ -49,6 +49,8 @@ enum ImageSurfaceLoader {
     }
 
     static func readFile(_ url: URL) throws -> Data {
+        var url = url
+        url.removeAllCachedResourceValues() // A retry must bound the file as it is now.
         let size = (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
         if size > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
         return try Data(contentsOf: url)
@@ -67,7 +69,8 @@ final class ImageSurfaceRecovery: ObservableObject {
     private let load: Load
 
     init(load: Load? = nil) {
-        self.load = load ?? { try await ImageSurfaceLoader.load($0, policy: $1) }
+        if let load { self.load = load }
+        else { self.load = { try await ImageSurfaceLoader.load($0, policy: $1) } }
     }
 
     deinit { task?.cancel() } // A torn-down window need not deliver `onDisappear`.
