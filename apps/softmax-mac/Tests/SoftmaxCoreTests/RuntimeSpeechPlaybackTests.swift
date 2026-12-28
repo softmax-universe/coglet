@@ -34,6 +34,125 @@ import FaceMac
     func stop() -> [PCMFrame] { [] }
 }
 final class RuntimeSpeechPlaybackTests: XCTestCase {
+    @MainActor private func historyFixture(now: @escaping () -> UInt64 = { 10 })
+        -> (RuntimeSpeechPlayback, BridgeTestSynthesis, BridgeTestDevice) {
+        let ptt = PushToTalk(keys: BridgeKeys(), audio: BridgeCapture())
+        let synth = BridgeTestSynthesis(); let device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(
+            session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)),
+            synthesis: synth, now: now)
+        return (player, synth, device)
+    }
+    @MainActor private func admit(_ player: RuntimeSpeechPlayback, audio: Bool, stream: String,
+                                 chunk: UInt64 = 0, final: Bool = true,
+                                 completion: @escaping (String?) -> Void) {
+        if audio {
+            player.enqueueAudio(stream: stream, chunk: chunk, seq: 0,
+                                frames: [PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)],
+                                finalAudio: true, final: final, completion: completion)
+        } else {
+            player.enqueue(text: "chunk", stream: stream, chunk: chunk, final: final, completion: completion)
+        }
+    }
+    @MainActor private func render(_ synth: BridgeTestSynthesis, _ device: BridgeTestDevice, audio: Bool) {
+        if !audio {
+            guard !synth.completions.isEmpty else { XCTFail("missing synthesis"); return }
+            synth.completions.removeFirst()(.success([
+                PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+            ]))
+        }
+        guard !device.callbacks.isEmpty else { XCTFail("missing native playback"); return }
+        device.callbacks.removeFirst()()
+    }
+    @MainActor func testCompletedHistoryDoesNotExhaustEitherAdmissionPath() {
+        for audio in [false, true] {
+            let (player, synth, device) = historyFixture()
+            var completed = 0
+            for index in 0..<4100 {
+                admit(player, audio: audio, stream: "done-\(index)") {
+                    XCTAssertNil($0); completed += 1
+                }
+                render(synth, device, audio: audio)
+            }
+            XCTAssertEqual(completed, 4100)
+            // Even the oldest ID must remain fenced after >4096 later replies.
+            for chunk: UInt64 in [0, 1] {
+                admit(player, audio: audio, stream: "done-0", chunk: chunk) { XCTAssertEqual($0, "conflict") }
+            }
+            admit(player, audio: audio, stream: "after-history") { XCTAssertNil($0); completed += 1 }
+            render(synth, device, audio: audio)
+            XCTAssertEqual(completed, 4101)
+            player.stop()
+        }
+    }
+    @MainActor func testCancelledAndClosedHistoriesDoNotExhaustEitherAdmissionPath() {
+        for audio in [false, true] {
+            for close in [false, true] {
+                let (player, synth, device) = historyFixture()
+                var completed = 0
+                for index in 0..<4100 {
+                    let stream = "retired-\(index)"
+                    admit(player, audio: audio, stream: stream, final: false) {
+                        XCTAssertEqual($0, close ? nil : "cancelled"); completed += 1
+                    }
+                    if close {
+                        // Alternate closing a queued/native item and an already drained gap.
+                        if index.isMultiple(of: 2) { player.closeStream(stream) }
+                        render(synth, device, audio: audio)
+                        player.closeStream(stream)
+                    } else {
+                        player.stop()
+                        // Deliver stale native/synthesis callbacks after retirement.
+                        for callback in synth.completions { callback(.success([])) }
+                        synth.completions.removeAll()
+                        for callback in device.callbacks { callback() }
+                        device.callbacks.removeAll()
+                    }
+                }
+                XCTAssertEqual(completed, 4100)
+                for chunk: UInt64 in [0, 1] {
+                    admit(player, audio: audio, stream: "retired-0", chunk: chunk) { XCTAssertEqual($0, "conflict") }
+                    admit(player, audio: audio, stream: "retired-4099", chunk: chunk) { XCTAssertEqual($0, "conflict") }
+                }
+                player.enqueueAudio(stream: "retired-4099", chunk: 0, seq: 1, frames: [],
+                                    finalAudio: true, final: true) { XCTAssertEqual($0, "conflict") }
+                admit(player, audio: audio, stream: "after-retirement") { XCTAssertNil($0); completed += 1 }
+                render(synth, device, audio: audio)
+                XCTAssertEqual(completed, 4101)
+                player.stop()
+            }
+        }
+    }
+    @MainActor func testRetirementWindowIncludesDeadlineHoldAndDoesNotEvictLiveQueuedChunks() {
+        for audio in [false, true] {
+            var clock: UInt64 = 10
+            let (player, synth, device) = historyFixture(now: { clock })
+            admit(player, audio: audio, stream: "old") { XCTAssertNil($0) }
+            render(synth, device, audio: audio)
+            clock += 24 * 60 * 60 * 1_000_000
+            admit(player, audio: audio, stream: "old") { XCTAssertEqual($0, "conflict") }
+            // Keep both current and queued chunks live across history expiry.
+            var liveCompleted = 0
+            admit(player, audio: audio, stream: "live", final: false) { XCTAssertNil($0); liveCompleted += 1 }
+            admit(player, audio: audio, stream: "live", chunk: 1, final: false) { XCTAssertNil($0); liveCompleted += 1 }
+            clock += 61 * 1_000_000
+            admit(player, audio: audio, stream: "old") { XCTAssertEqual($0, "conflict") }
+            admit(player, audio: audio, stream: "live", chunk: 0) { XCTAssertEqual($0, "conflict") }
+            render(synth, device, audio: audio)
+            render(synth, device, audio: audio)
+            admit(player, audio: audio, stream: "live", chunk: 2) { XCTAssertNil($0); liveCompleted += 1 }
+            render(synth, device, audio: audio)
+            XCTAssertEqual(liveCompleted, 3)
+            // History expired, but a delayed nonzero chunk still cannot open a stream.
+            admit(player, audio: audio, stream: "old", chunk: 1) { XCTAssertEqual($0, "conflict") }
+            admit(player, audio: audio, stream: "old") { XCTAssertNil($0) }
+            render(synth, device, audio: audio)
+            // Retirement of live happened only now, not at its final admission.
+            admit(player, audio: audio, stream: "live") { XCTAssertEqual($0, "conflict") }
+            player.stop()
+        }
+    }
+
     @MainActor func testNewCaptureInStreamGapFencesDelayedChunk() throws {
         let keys = BridgeKeys(); let ptt = PushToTalk(keys: keys, audio: BridgeCapture())
         ptt.permissions = .init(microphone: .granted, inputMonitoring: .granted); ptt.start()
