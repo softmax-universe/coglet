@@ -46,10 +46,12 @@ def test_idle_rollback_is_checked_between_checkpoints(tmp_path):
 
 @pytest.mark.parametrize('default_clock', [False, True])
 def test_restart_uses_durable_floor_not_unsaved_idle_sample(tmp_path, monkeypatch, default_clock):
-    clock = [10_000_000]
+    clock = [0]
     s, _ = make_surface(tmp_path, clock=lambda: clock[0])
     s.grant([])
     s.drain()
+    clock[0] = 10_000_000
+    s.last_received = s.last_health = s.now()
     clock[0] += 999_999
     s.tick()
     assert s.last_clock == clock[0] and s._get('clock') == 10_000_000
