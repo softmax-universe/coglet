@@ -606,7 +606,7 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
-    func testComputerBridgeReconnectsWithoutRunningCallsOfALostConnection() async throws {
+    func testComputerBridgeReplacementDoesNotReceiveOldResultsOrCalls() async throws {
         let server = try ComputerTestSocket()
         defer { server.close() }
         let tools = SlowTools()
