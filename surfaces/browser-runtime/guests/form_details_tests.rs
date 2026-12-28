@@ -550,6 +550,9 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
 #[cfg(feature = "babybear")]
 fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     let mut body = json!({"text":text,"chrome":{"tasks":true}});
+    if text == "Fill the form" {
+        body["chrome"]["form"] = json!(form(&["birthday"]));
+    }
     if let Some(path) = cogent {
         body["cogent"] = json!(path);
     }
@@ -896,5 +899,64 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         Fake::says(&f.messages()[0].1, "expired");
         f.wake_owner(json!({"number":11,"ask":{"text":"What's the weather?"}}));
         assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
+    }
+}
+
+#[test]
+fn closed_guard_expires_for_cancel_expiry_and_completion_and_reads_old_state() {
+    for terminal in ["cancel", "expiry", "complete", "old"] {
+        let mut f = Fake::waiting(&["birthday"]);
+        let now = if terminal == "expiry" { 300_000_001 } else { 1 };
+        match terminal {
+            "cancel" => { f.owner(json!({"number":2,"ask":{"text":"Cancel"}})); }
+            "expiry" => f.expire_at(now),
+            "complete" => { f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","answer":"Done"}})); }
+            _ => { f.files.insert(STATE.into(), br#"{"pending":[],"expired_faces":["/faces/owner"]}"#.to_vec()); }
+        }
+        f.actions.clear();
+        for text in ["{\"example\":1}", "```rust\nlet x = 1;\n```", "What does \"keep\" mean?"] {
+            for delay in [CLOSED_WAIT, 3 * CLOSED_WAIT] {
+                f.run(|ctx| {
+                    ctx.logical_time = now + delay;
+                    assert!(!heard(ctx, &manifest(), "/faces/owner", "cogent.ask",
+                        &json!({"number":3,"ask":{"text":text}}), &event()).unwrap());
+                });
+                assert!(f.actions.is_empty());
+            }
+        }
+    }
+}
+#[test]
+fn legacy_continuations_stop_after_two() {
+    let (mut f, lookup) = Fake::lookup(&["birthday"]);
+    f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+    f.task();
+    let left = json!({"number":2,"chrome_task_result":{"id":"task-1","origin":"https://forms.example","missing_fields":["birthday"]}});
+    for _ in 0..2 {
+        assert!(f.owner(left.clone()));
+        let lookup = f.messages().remove(0).1;
+        assert_eq!(lookup["store"], "details");
+        f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+        f.task();
+    }
+    assert!(f.owner(left));
+    let replies = f.messages();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].0, "cogent.answer");
+    assert!(replies[0].1["chrome_task"].is_null());
+    f.closed();
+}
+#[cfg(feature = "babybear")]
+#[test]
+fn babybear_unsolicited_form_answers_need_form_scope_and_delivery() {
+    for scoped in [false, true] {
+        let mut face = Fake::setup();
+        submit(&mut face, if scoped { "Fill the form" } else { "Ordinary task" }, Some("/cogent"));
+        answered(&mut face, 1, json!({"say":"Started"}));
+        let mut body = json!({"chrome_task":{"id":"task-1"},"form_details_waiting":false});
+        assert!(answered(&mut face, 1, body.clone()).is_empty());
+        body["form_details_delivery"] = json!("delivery-1");
+        assert_eq!(answered(&mut face, 1, body.clone()).len(), usize::from(scoped));
+        assert!(answered(&mut face, 1, body).is_empty());
     }
 }
