@@ -82,7 +82,8 @@ final class ImageSurfaceRecovery: ObservableObject {
     }
 
     func retry() {
-        guard case .failed = phase else { return }
+        // Admit again: a local path may have become a link out of the allowed folders since open.
+        guard case .failed = phase, let (url, policy) = source, policy.allowsNavigation(to: url) else { return }
         begin() // Changes state synchronously, before another click can be admitted.
     }
 
@@ -118,7 +119,7 @@ final class ImageSurfaceRecovery: ObservableObject {
     }
 }
 
-/// Native controls keep keyboard activation and measurable AppKit geometry at minimum size.
+/// AppKit controls, so tests can measure their geometry and contrast at the minimum window size.
 struct ImageSurfaceFailureControls: NSViewRepresentable {
     var retry: () -> Void
 

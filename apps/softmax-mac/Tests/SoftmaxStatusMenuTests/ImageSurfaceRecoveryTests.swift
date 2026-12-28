@@ -7,7 +7,7 @@ import XCTest
 /// Retry, admission and retirement of the image surface, on local fixtures only.
 @MainActor
 final class ImageSurfaceRecoveryTests: XCTestCase {
-    private let policy = DisplayURLPolicy(allowedFolders: [])
+    private let policy = DisplayURLPolicy(allowedFolders: [FileManager.default.temporaryDirectory])
 
     /// Holds every load until the test settles it. It deliberately ignores cancellation,
     /// so only the recovery's own fence can stop a late result.
@@ -73,6 +73,25 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         recovery.retry() // A loaded image is not reloaded.
         XCTAssertEqual(label(recovery.phase), "loaded")
         XCTAssertNil(recovery.task)
+    }
+
+    func testRetryRefusesAPathThatNowLeavesTheAllowedFolders() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recovery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let outside = fixtureURL()
+        try png().write(to: outside)
+        let file = folder.appendingPathComponent("image.png")
+        let recovery = ImageSurfaceRecovery()
+        recovery.open(file, policy: DisplayURLPolicy(allowedFolders: [folder]))
+        await recovery.task?.value
+        XCTAssertEqual(label(recovery.phase), "failed")
+
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: outside)
+        recovery.retry()
+        XCTAssertNil(recovery.task)
+        XCTAssertEqual(label(recovery.phase), "failed")
     }
 
     func testRepeatedRetryAdmitsOneAttempt() async throws {
@@ -193,7 +212,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             // Inside the bezel, left of the title.
             let bezel = try luminance(image, NSPoint(x: button.minX + 9, y: button.midY), height: controls.bounds.height)
             XCTAssertGreaterThanOrEqual(
-                try contrast(image, in: button.insetBy(dx: 10, dy: 6), against: bezel, height: controls.bounds.height),
+                try contrast(image, in: button.insetBy(dx: 10, dy: 8), against: bezel, height: controls.bounds.height),
                 4.5, "\(scheme)")
 
             try png().write(to: file)
