@@ -79,4 +79,15 @@ final class RealtimeFaceHostTests: XCTestCase {
         device.onOutputChange?(); host.stepSpeechClock()
         XCTAssertFalse(host.speech.active); XCTAssertEqual(device.samples.count, 240000)
     }
+    @MainActor func testSessionRetirementClearsTailAfterOutputChange() throws {
+        let shell = ShellModel(testing: true); let device = RealtimeHostDevice()
+        let host = FaceHost(shell: shell, playbackDevice: device)
+        try host.enqueueRealtime(reply()); host.finishRealtime()
+        device.onOutputChange?(); host.retireRealtime(); host.stepSpeechClock()
+        XCTAssertFalse(host.speech.active); XCTAssertEqual(device.samples.count, 240000)
+        try host.enqueueRealtime([reply()[0]])
+        XCTAssertTrue(host.speech.active)
+        host.stopRealtime()
+    }
+
 }

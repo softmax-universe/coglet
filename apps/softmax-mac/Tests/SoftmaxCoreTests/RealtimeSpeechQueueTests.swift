@@ -112,4 +112,30 @@ final class RealtimeSpeechQueueTests: XCTestCase {
         XCTAssertThrowsError(try queue.drain())
         XCTAssertFalse(queue.active); XCTAssertEqual(queue.pendingCount, 0)
     }
+    @MainActor func testOutputChangeWhileProviderStillSendingPreservesOrder() throws {
+        let device = RealtimeQueueDevice(); let sink = FaceSpeechSink(device: device)
+        let queue = RealtimeSpeechQueue(speech: sink, begin: { sink.begin() })
+        sink.onFinish = { _ = queue.playbackEnded(cancelled: $0) }
+        try queue.enqueue((0..<12).map { pcm($0) })
+        device.onOutputChange?()
+        try queue.enqueue([pcm(12)]); try queue.finish()
+        for _ in 0..<3 { device.render(); try queue.drain() }
+        XCTAssertEqual(device.scheduled.map { $0.samples[0] }, (0..<13).map { Float($0) / 100 })
+        XCTAssertFalse(queue.active)
+    }
+    @MainActor func testPendingEntryCapAndSampleCapAreFinite() throws {
+        let device = RealtimeQueueDevice(); let sink = FaceSpeechSink(device: device)
+        let queue = RealtimeSpeechQueue(speech: sink, begin: { sink.begin() })
+        let tiny = pcm(1, count: 1)
+        try queue.enqueue(Array(repeating: tiny, count: 512 + RealtimeSpeechQueue.maximumPendingFrames))
+        XCTAssertEqual(queue.pendingCount, RealtimeSpeechQueue.maximumPendingFrames)
+        XCTAssertThrowsError(try queue.enqueue([tiny]))
+        XCTAssertEqual(queue.pendingCount, 0)
+        let highRate = PCMFrame(samples: Array(repeating: 0.1, count: 192000), sampleRate: 192000, timestamp: 0)
+        try queue.enqueue(Array(repeating: highRate, count: 20))
+        XCTAssertEqual(queue.pendingCount, 10)
+        XCTAssertThrowsError(try queue.enqueue([highRate]))
+        XCTAssertFalse(queue.active)
+    }
+
 }
