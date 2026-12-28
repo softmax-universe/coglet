@@ -282,7 +282,7 @@ public final class BrowserTurnTools {
                        milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
         guard [-600, 600].contains(dy), eligible(), turn == currentTurn() else { return "cancelled" }
         let page = await perform("browser.use_open_tab", [:], turn: turn,
-                                 taskBegan: { milestone("task_begin_ack", "returned") })
+                                 taskBegan: { milestone("task_begin_ack", "returned") }, eligible: eligible)
         if let error = page["error"] as? String { return error }
         milestone("join_ack", "returned")
         guard eligible(), turn == currentTurn(),
