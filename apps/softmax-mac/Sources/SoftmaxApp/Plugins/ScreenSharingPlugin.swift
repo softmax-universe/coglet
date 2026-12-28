@@ -52,29 +52,27 @@ import SoftmaxCore
         RemoteComputerDiscovery.tailscaleCLIPaths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    /// Runs the CLI synchronously with a 5 s kill timer. Called only off the main actor.
-    nonisolated private static func runTailscaleStatus(path: String) -> [DiscoveredComputer] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = ["status", "--json"]
-        let pipe = Pipe()
-        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return [] }
-        let deadline = DispatchSource.makeTimerSource(queue: .global())
-        deadline.schedule(deadline: .now() + 5)
-        deadline.setEventHandler { if process.isRunning { process.terminate() } }
-        deadline.resume()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit(); deadline.cancel()
-        return process.terminationStatus == 0 ? RemoteComputerDiscovery.parseTailscaleStatus(data) : []
-    }
+    @Published private(set) var importingTailscale = false
+    @Published private(set) var tailscaleImportFailure: String?
 
-    /// One-shot `tailscale status --json` (no polling); run off the main actor with a timeout.
-    func importTailscalePeers() async {
-        guard let path = Self.tailscaleCLI() else { return }
-        let peers = await Task.detached(priority: .utility) { Self.runTailscaleStatus(path: path) }.value
-        let kept = discovered.filter { $0.origin != .tailscale }
-        discovered = (kept + peers).sorted { ($0.name.lowercased(), $0.host) < ($1.name.lowercased(), $1.host) }
+    /// One-shot import only. Concurrent clicks cannot create additional workers, and a
+    /// failed command preserves the last inventory (and never touches saved computers).
+    func importTailscalePeers(pathOverride: String? = nil, timeout: TimeInterval = 5) async {
+        guard !importingTailscale else { return }
+        guard let path = pathOverride ?? Self.tailscaleCLI() else { return }
+        importingTailscale = true
+        tailscaleImportFailure = nil
+        defer { importingTailscale = false }
+        do {
+            let data = try await Task.detached(priority: .utility) {
+                try TailscaleStatusCommand.run(path: path, timeout: timeout)
+            }.value
+            let peers = RemoteComputerDiscovery.parseTailscaleStatus(data)
+            let kept = discovered.filter { $0.origin != .tailscale }
+            discovered = (kept + peers).sorted { ($0.name.lowercased(), $0.host) < ($1.name.lowercased(), $1.host) }
+        } catch {
+            tailscaleImportFailure = error.localizedDescription
+        }
     }
 }
 
