@@ -137,9 +137,10 @@ import SoftmaxCore
             let report = VoiceNetworkPath(satisfied: path.status == .satisfied,
                 interfaces: path.availableInterfaces.map { "\($0.index):\($0.name):\($0.type)" },
                 gateways: path.gateways.map { String(describing: $0) })
-            Task { @MainActor in self?.pathChanged(report) }
+            MainActor.assumeIsolated { self?.pathChanged(report) }
         }
-        monitor.start(queue: DispatchQueue(label: "softmax.voice.network"))
+        // Preserve report ordering with the turn and microphone state changes.
+        monitor.start(queue: .main)
         syncConversationMode()
         activity()
     }
