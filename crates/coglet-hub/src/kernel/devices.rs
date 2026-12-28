@@ -365,7 +365,8 @@ impl Kernel {
     /// Operator inverse of [`Kernel::revoke_peer`]: lift the revocation fence,
     /// enroll `peer` again and provision only `grants`. Nothing else that the
     /// revocation retired comes back. A peer that is neither revoked nor enrolled
-    /// is refused, so this never replaces an invite.
+    /// is refused, so this never replaces an invite. An enrolled peer must have
+    /// exactly the requested grants already; only an idempotent retry is allowed.
     pub async fn allow_peer(&self, peer: EndpointId, grants: Vec<Grant>) -> Result<()> {
         let boundary = self.boundary.clone();
         let changed = self.changed.clone();
