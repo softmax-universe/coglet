@@ -2623,7 +2623,8 @@
    ],
    "deps": [
     "browser/triage-list",
-    "browser/write-message"
+    "browser/write-message",
+    "browser/select-items"
    ],
    "origin": {
     "Pack": {
