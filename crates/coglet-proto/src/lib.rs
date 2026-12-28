@@ -17,6 +17,7 @@ pub mod private_ownership;
 pub mod provision;
 pub mod quarantine;
 pub mod realtime;
+pub mod rpc;
 /// Exact identities of retained records, never current admission or aliases.
 pub use coglet_types::retired_method;
 pub mod scheduler;

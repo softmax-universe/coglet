@@ -396,6 +396,9 @@ impl Session {
         if request["method"] == "hub.browser_work" && reply["type"] == "reply" {
             return crate::browser_poll_wire::check_reply(request, reply);
         }
+        if request["method"] == crate::rpc::METHOD && reply["type"] == "reply" {
+            return crate::rpc::check_reply(request, reply);
+        }
         validate("hub-frame", reply)?;
         if reply["correlation_id"] != request["correlation_id"] {
             return Err(error("correlation mismatch"));
@@ -463,6 +466,8 @@ impl Session {
     pub(super) fn validate_request(&self, request: &Value) -> Result<(), TransportError> {
         if request["method"] == "hub.browser_work" {
             crate::browser_poll_wire::check_request(request)
+        } else if request["method"] == crate::rpc::METHOD {
+            crate::rpc::check_request(request)
         } else if request["method"] == "hub.install" {
             crate::signing::validate_install_request(request, (self.clock)()).map_err(error)
         } else if request["method"] == crate::provision::METHOD {

@@ -30,6 +30,7 @@ pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static s
         "hub.health" => Some(("health_grants", "health")),
         "device.register" => Some(("device_grants", "device")),
         coglet_proto::realtime::METHOD => Some(("realtime_grants", "realtime")),
+        coglet_proto::rpc::METHOD => Some(("rpc_grants", "rpc")),
         _ => None,
     }
 }
@@ -53,6 +54,7 @@ pub(crate) fn revoke_in(tx: &Transaction<'_>, peer: EndpointId) -> Result<()> {
         "DELETE FROM device_grants WHERE peer=?1",
         params![&peer_str],
     )?;
+    tx.execute("DELETE FROM rpc_grants WHERE peer=?1", params![&peer_str])?;
     tx.execute(
         "INSERT OR IGNORE INTO revoked_peers(peer) VALUES(?1)",
         params![&peer_str],
@@ -81,6 +83,10 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             peer TEXT PRIMARY KEY
         );
         CREATE TABLE IF NOT EXISTS device_grants(
+            peer TEXT PRIMARY KEY,
+            generation TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rpc_grants(
             peer TEXT PRIMARY KEY,
             generation TEXT NOT NULL
         );",
@@ -188,6 +194,57 @@ impl State {
         )?;
         tx.commit()?;
         Ok(json!({"node_id": node_id, "role": role, "name": name}))
+    }
+
+    pub(super) fn resolve_peer_identity(&self, peer: EndpointId) -> Result<Option<AuthorizedPeer>> {
+        let registered: Option<(String, String, String)> = self
+            .store
+            .db
+            .query_row(
+                "SELECT node_id, role, name FROM devices WHERE peer=?1",
+                [peer.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let policy: Option<(Option<String>, Option<String>)> = self
+            .store
+            .db
+            .query_row(
+                "SELECT allowed_role, node_id FROM peer_policies WHERE peer=?1",
+                [peer.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match (registered, policy) {
+            (Some((node_id, role, name)), Some((allowed_role, expected_node))) => {
+                if let Some(allowed) = allowed_role
+                    && role != allowed
+                {
+                    return Err(Error::Denied);
+                }
+                if let Some(expected) = expected_node
+                    && !same_node_id(&expected, &node_id)
+                {
+                    return Err(Error::Denied);
+                }
+                Ok(Some(AuthorizedPeer {
+                    node_id,
+                    role,
+                    name,
+                }))
+            }
+            (Some((node_id, role, name)), None) => Ok(Some(AuthorizedPeer {
+                node_id,
+                role,
+                name,
+            })),
+            (None, Some((Some(allowed_role), Some(expected_node)))) => Ok(Some(AuthorizedPeer {
+                name: expected_node.clone(),
+                node_id: expected_node,
+                role: allowed_role,
+            })),
+            (None, _) => Ok(None),
+        }
     }
 }
 

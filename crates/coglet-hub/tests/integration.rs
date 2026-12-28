@@ -75,6 +75,8 @@ mod registration_rotation;
 mod relay;
 #[path = "integration/router2_service.rs"]
 mod router2_service;
+#[path = "integration/rpc_proxy.rs"]
+mod rpc_proxy;
 #[path = "integration/runtime_entry_authority.rs"]
 mod runtime_entry_authority;
 #[path = "integration/serve.rs"]
