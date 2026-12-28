@@ -183,6 +183,11 @@ struct SpotifyAccountRow: View {
                         do { try account.signOut(); signOutFailed = false } catch { signOutFailed = true }
                     }
                     .localOnlySetting(id: Self.id + "sign-out", registry: registry, route: "plugins", label: "Sign out of Spotify", failure: failure)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .global)
+                    } action: { frame in
+                        signOutFrameChanged?(frame)
+                    }
                 } else if flow.state == .waiting {
                     Button("Cancel") { flow.cancel() }
                         .localOnlySetting(id: Self.id + "cancel", registry: registry, route: "plugins", label: "Cancel the Spotify sign-in", failure: failure)
