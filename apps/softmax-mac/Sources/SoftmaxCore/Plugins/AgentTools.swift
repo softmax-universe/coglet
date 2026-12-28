@@ -6,6 +6,7 @@ import Foundation
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+        + AppleScriptTools.toolNames
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -23,7 +24,7 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
-                calendar: CalendarCore,
+                calendar: CalendarCore, appleScript: AppleScriptControlling? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), plugins: PluginRegistry) {
         self.plugins = plugins
@@ -38,6 +39,9 @@ public enum AgentToolName {
         ] + AccountService.allCases.map { $0.toolSet }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
+        }
+        if let appleScript {
+            do { try register(AppleScriptTools(controller: appleScript).toolSet) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }

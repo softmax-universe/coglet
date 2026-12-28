@@ -11,6 +11,7 @@ enum BuiltInPlugins {
         // `voice.screen-sharing` is registered with its implementation by `ShellModel.voiceCommands`.
         ScreenSharingCore.descriptor,
         MusicControlCore.descriptor,
+        AppleScriptTools.descriptor,
         RemindersCore.descriptor,
         CalendarCore.descriptor
     ] + AccountService.allCases.map(\.descriptor)
@@ -31,6 +32,11 @@ struct PluginsSettings: View {
                     }
                     SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
                                       registry: model.appControls, failure: model.appControlFailure)
+                }
+                if descriptor.id == AppleScriptTools.pluginID, model.plugins.isEnabled(descriptor.id) {
+                    AppleScriptAccessRow(scripts: model.appleScript, registry: model.appControls, failure: model.appControlFailure) {
+                        model.openPrivacy("Privacy_Automation")
+                    }
                 }
                 if let service = AccountService(rawValue: descriptor.id), model.plugins.isEnabled(descriptor.id) {
                     AccountRow(accounts: model.accounts, service: service, registry: model.appControls,

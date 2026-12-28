@@ -46,12 +46,12 @@ import XCTest
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor, AppleScriptTools.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
-                                        calendar: CalendarCore(reader: FakeCalendar()),
+                                        calendar: CalendarCore(reader: FakeCalendar()), appleScript: FakeAppleScripts(),
                                         computers: store, plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -78,13 +78,13 @@ import XCTest
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query"
         ])
-        XCTAssertEqual(names(rig), AgentToolName.all)
+        XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        let optional = [CalendarCore.pluginID, "slack", "github", "gmail"]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications", "gmail.search"]),
+        let optional = [CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
                        "the calendar and accounts are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
@@ -118,6 +118,24 @@ import XCTest
         let result = await rig.tools.perform("display.show", ["kind": "web", "url": "https://example.com"])
         XCTAssertEqual(result["error"] as? String, "Unavailable")
         XCTAssertTrue(rig.host.opened.isEmpty)
+    }
+
+    func testAppleScriptOffMeansNotOfferedAndUnavailable() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for name in AppleScriptTools.toolNames {
+            XCTAssertFalse(names(rig).contains(name))
+            let off = await rig.tools.perform(name, [:])
+            XCTAssertEqual(off["error"] as? String, "Unavailable")
+        }
+        rig.registry.setEnabled(true, id: AppleScriptTools.pluginID)
+        XCTAssertTrue(Set(AppleScriptTools.toolNames).isSubset(of: Set(names(rig))))
+        let on = await rig.tools.perform("applescript.search_notes", ["query": "hello"])
+        XCTAssertEqual(on["untrusted_text"] as? String, "a note")
+        let bad = await rig.tools.perform("applescript.search_notes", ["query": String(repeating: "x", count: 257)])
+        XCTAssertEqual(bad["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: AppleScriptTools.pluginID)
+        let off = await rig.tools.perform("applescript.create_note", ["title": "x", "body": "y"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
     }
 
     // MARK: display.show

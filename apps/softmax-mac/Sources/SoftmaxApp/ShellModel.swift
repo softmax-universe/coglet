@@ -295,6 +295,7 @@ final class ShellModel: ObservableObject {
     private var pluginsSubscription: AnyCancellable?
     private var agentToolsSubscription: AnyCancellable?
     let music = AppleScriptMusicController()
+    let appleScript = AppleScriptPlugin()
     lazy var spotify = SpotifyAccount(keychain: testing ? EmptyKeychain() : SecurityHubKeychain(), send: SpotifyWeb.send)
     lazy var spotifySignIn: SpotifySignInFlow = makeSpotifySignIn()
     /// A method, because Swift 6 refuses the awaiting closure in a property's initial value.
@@ -323,6 +324,7 @@ final class ShellModel: ObservableObject {
         spotify: spotify,
         reminders: reminders,
         calendar: calendar,
+        appleScript: appleScript,
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
