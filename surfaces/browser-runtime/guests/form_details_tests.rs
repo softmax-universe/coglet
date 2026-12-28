@@ -96,25 +96,9 @@ fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
         .collect()
 }
 fn large_fields() -> Vec<&'static str> {
-    vec![
-        "legal_name",
-        "preferred_name",
-        "employer",
-        "addresses.home.line1",
-        "addresses.home.line2",
-        "addresses.home.city",
-        "addresses.home.region",
-        "addresses.home.postal_code",
-        "addresses.home.country",
-        "addresses.work.line1",
-        "addresses.work.line2",
-        "addresses.work.city",
-        "addresses.work.region",
-        "addresses.work.postal_code",
-        "addresses.work.country",
-        "addresses.shipping.line1",
-        "addresses.shipping.line2",
-    ]
+    "legal_name preferred_name employer addresses.home.line1 addresses.home.line2 addresses.home.city addresses.home.region addresses.home.postal_code addresses.home.country addresses.work.line1 addresses.work.line2 addresses.work.city addresses.work.region addresses.work.postal_code addresses.work.country addresses.shipping.line1 addresses.shipping.line2"
+        .split(' ')
+        .collect()
 }
 fn owner_values(keep: bool) -> String {
     json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string()
@@ -246,14 +230,9 @@ fn late_fields_are_bound_to_task_face_origin_and_owner_ceiling() {
 }
 #[test]
 fn banned_kinds_are_refused_and_store_away_is_plain_language() {
-    for banned in [
-        "password",
-        "one_time_code",
-        "card_number",
-        "bank_account",
-        "government_id",
-        "addresses.home.password",
-    ] {
+    let kinds =
+        "password one_time_code card_number bank_account government_id addresses.home.password";
+    for banned in kinds.split(' ') {
         let mut f = Fake::configured();
         assert!(f.start(form(&[banned]))["say"].is_string());
         assert!(f.messages().is_empty());
@@ -558,6 +537,9 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
 #[cfg(feature = "babybear")]
 fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     let mut body = json!({"text":text,"chrome":{"tasks":true}});
+    if text == "Fill the form" {
+        body["chrome"]["form"] = json!({});
+    }
     if let Some(path) = cogent {
         body["cogent"] = json!(path);
     }
@@ -569,7 +551,7 @@ fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     std::mem::take(&mut face.actions)
 }
 #[cfg(feature = "babybear")]
-fn answered(face: &mut Fake, number: u64, mut body: Value) {
+fn answered(face: &mut Fake, number: u64, mut body: Value) -> Vec<Action> {
     body["number"] = json!(number);
     let mut e = event();
     e.payload = serde_json::from_value(
@@ -577,7 +559,7 @@ fn answered(face: &mut Fake, number: u64, mut body: Value) {
     )
     .unwrap();
     face.run(|ctx| crate::babybear::wake(ctx, &[e]).unwrap());
-    face.actions.clear();
+    std::mem::take(&mut face.actions)
 }
 #[cfg(feature = "babybear")]
 fn asked_for_details(face: &mut Fake) {
@@ -635,28 +617,38 @@ fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
         crate::talk::cut(&large)
     );
 }
+#[cfg(feature = "babybear")]
 #[test]
-fn late_continuations_and_answers_to_closed_forms_stay_local() {
-    let late = owner_values(false);
-    for cancel in [false, true] {
-        let (mut f, lookup) = Fake::lookup(&["birthday"]);
-        f.store(json!({"id":lookup["id"],"values":{}}));
-        if cancel {
-            f.owner(json!({"number":2,"ask":{"text":"Cancel"}}));
+fn babybear_delivers_form_results_once_past_unrelated_questions() {
+    for (keep, form_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut f, mut request) = Fake::lookup(&["birthday"]);
+        let mut face = Fake::default();
+        face.with_manifest();
+        submit(&mut face, "Fill the form", Some("/cogent"));
+        if keep {
+            f.store(json!({"id":request["id"],"values":{}}));
+            answered(&mut face, 1, f.messages().remove(0).1);
+            submit(&mut face, &owner_values(true), Some("/cogent"));
+            f.owner(json!({"number":2,"ask":{"text":owner_values(true)}}));
+            request = f.messages().remove(0).1;
+        }
+        submit(&mut face, "What's the weather?", Some("/cogent"));
+        assert!(!f.owner(json!({"number":3,"ask":{"text":"What's the weather?"}})));
+        if keep {
+            f.saved(&request["id"]);
         } else {
-            f.expire_at(300_000_001);
+            f.store(json!({"id":request["id"],"values":{"birthday":"1990-02-03"}}));
         }
-        f.messages();
-        for body in [
-            json!({"number":3,"ask":{"text":late}}),
-            json!({"number":4,"chrome_task_result":{"id":"task-1","origin":"https://forms.example","missing_fields":["birthday"]}}),
-        ] {
-            assert!(f.hear("/faces/owner", "cogent.ask", body));
-            let messages = f.messages();
-            assert_eq!(messages.len(), 1);
-            Fake::says(&messages[0].1, "expired");
+        let result = f.messages().remove(0).1;
+        let weather = (asked(&face), json!({"say":"Sunny"}));
+        let mut replies = [(result["number"].as_u64().unwrap(), result), weather];
+        if !form_first {
+            replies.reverse();
         }
-        assert!(!f.owner(json!({"number":5,"ask":{"text":"What's the weather?"}})));
+        for (number, body) in replies {
+            assert_eq!(answered(&mut face, number, body).len(), 1);
+        }
+        assert!(answered(&mut face, 1, json!({"say":"old"})).is_empty());
     }
 }
 #[test]
@@ -781,10 +773,15 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
 }
 #[test]
 fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
-    for terminal in ["scope", "refused", "unavailable", "save_failed", "complete"] {
+    let ends = "scope refused unavailable save_failed complete cancel expiry";
+    for terminal in ends.split(' ') {
         let mut f = Fake::waiting(&["birthday"]);
         let answer = owner_values(true);
-        if terminal == "scope" || terminal == "complete" {
+        if terminal == "cancel" {
+            f.wake_owner(json!({"number":2,"ask":{"text":"Cancel"}}));
+        } else if terminal == "expiry" {
+            f.expire_at(300_000_001);
+        } else if terminal == "scope" || terminal == "complete" {
             let done = if terminal == "scope" {
                 json!({"id":"task-1","origin":"https://evil.example","missing_fields":["birthday"]})
             } else {
@@ -803,12 +800,29 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         }
         f.actions.clear();
         f.closed();
-        f.local_answer(&answer);
+        let bare = r#"{"birthday":"1990-02-03","keep":false}"#;
+        for late in [&answer, bare, "{1990-02-03", "```\n1990-02-03\n```"] {
+            f.local_answer(late);
+        }
         f.wake_owner(
             json!({"number":10,"chrome_task_result":{"id":"task-1","missing_fields":["birthday"]}}),
         );
         f.no_model();
-        f.actions.clear();
+        Fake::says(&f.messages()[0].1, "expired");
+        // Much later, pasted code is an ordinary question again.
+        let code = json!({"number":12,"ask":{"text":"{1}"}});
+        assert!(!f.run(|ctx| {
+            ctx.logical_time = 4_000_000_000;
+            heard(
+                ctx,
+                &manifest(),
+                "/faces/owner",
+                "cogent.ask",
+                &code,
+                &event(),
+            )
+            .unwrap()
+        }));
         f.wake_owner(json!({"number":11,"ask":{"text":"What's the weather?"}}));
         assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
     }

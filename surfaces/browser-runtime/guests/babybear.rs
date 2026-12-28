@@ -41,6 +41,9 @@ struct Talk {
     /// Cogent currently asking for structured form details (not ordinary chat).
     #[serde(default)]
     details_from: Option<(String, u64)>,
+    /// Cogent that was last given a form to fill.
+    #[serde(default)]
+    form_from: Option<String>,
 }
 
 /// The question that waits for an answer.
@@ -150,6 +153,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
+                let scoped = tasks && chrome.as_ref().is_some_and(|it| !it["form"].is_null());
+                let more = |done: &Value| !done["missing_fields"].is_null();
+                if scoped || chrome_task_result.as_ref().is_some_and(more) {
+                    talk.form_from.clone_from(&cogent);
+                }
                 let id = match &cogent {
                     Some(path) => {
                         let mut ask = json!({"number": talk.asked});
@@ -228,14 +236,24 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
-                    let Some(open) = talk.open.take_if(answers) else {
-                        continue;
+                    let open = talk.open.take_if(answers);
+                    let waits = said["form_details_waiting"].as_bool();
+                    // A form's answer comes once, also after later questions, which stay open.
+                    let chrome = match open {
+                        Some(open) => open.chrome,
+                        None if waits.is_some()
+                            && from.is_some()
+                            && talk.form_from.as_deref() == from =>
+                        {
+                            true
+                        }
+                        None => continue,
                     };
                     // Other answers leave it: the form waits through unrelated questions.
-                    match said["form_details_waiting"].as_bool() {
+                    match waits {
                         Some(true) => {
                             let until = ctx.logical_time.saturating_add(300_000_000);
-                            talk.details_from = open.cogent.clone().map(|path| (path, until));
+                            talk.details_from = from.map(|path| (path.into(), until));
                         }
                         Some(false) => talk.details_from = None,
                         None => {}
@@ -243,7 +261,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
-                        None if open.chrome && said["chrome_task"].is_object() => {
+                        None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }
                         None => {
