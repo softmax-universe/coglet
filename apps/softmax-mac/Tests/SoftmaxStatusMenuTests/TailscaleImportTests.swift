@@ -91,7 +91,7 @@ final class TailscaleImportTests: XCTestCase {
 
     func testOutputCapAndExactBoundary() throws {
         XCTAssertEqual(TailscaleStatusCommand.maximumOutputBytes, 1_048_576)
-        try assertFailure("/usr/bin/head -c 1048577 /dev/zero", expected: .oversized)
+        try assertFailure("/bin/dd if=/dev/zero bs=1048577 count=1 2>/dev/null", expected: .oversized)
         try assertFailure("while :; do printf '01234567890123456789012345678901'; done",
                           expected: .oversized, cap: 256)
         let (directory, helper, witness) = try fixture("printf '12345678'")
