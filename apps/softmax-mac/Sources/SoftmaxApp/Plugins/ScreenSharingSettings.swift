@@ -51,6 +51,9 @@ struct ScreenSharingSettings: View {
                             route: "plugins", label: "Add discovered computer", failure: model.appControlFailure)
                 }
             }
+            if let failure = discoverer.tailscaleImportFailure {
+                Text(failure).font(.callout).foregroundStyle(.red)
+            }
             if discoverer.tailscaleAvailable {
                 Button("Import Tailscale peers") { Task { await discoverer.importTailscalePeers() } }
                     .disabled(discoverer.importingTailscale)
