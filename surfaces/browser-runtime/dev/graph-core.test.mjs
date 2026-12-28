@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { loadCore } from "../web/js/core.js";
 import { hex } from "../web/js/wasi.js";
 
-test("graph members share compiled code, not instances or admission", async () => {
+test("graph members share compiled code and reject invalid replacement code", async () => {
   const module = await WebAssembly.compile(readFileSync(process.env.CORE_WASM));
   const chrome = new URL("../../../crates/coglet-hub/src/app_presence/chrome/", import.meta.url);
   const wasm = hex(readFileSync(new URL("coglets.wasm", chrome)));
