@@ -93,6 +93,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         try await waitUntil { server.held != nil }
         owner.load(server.url("/normal"))
         try await waitUntil { web.title == "fixture-ok" && !web.isLoading }
+        owner.webView(web, didStartProvisionalNavigation: old)
         owner.webView(web, didFail: old, withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut))
         owner.webView(web, didFailProvisionalNavigation: old,
                       withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost))
