@@ -191,21 +191,38 @@ fn truncated_display_gets_room_for_near_limit_text_and_table() {
         let args = json!({"kind":kind,"text":text,"replace_id":"existing"});
         let full = args.to_string();
         let cut = "{\"kind\":\"text\",\"replace_id\":\"existing\",\"text\":\"unfinished";
-        let call = |raw: &str| json!({"role":"assistant","content":null,"tool_calls":[
-            {"id":"display","type":"function","function":{"name":"display_show","arguments":raw}}]});
+        let call = |raw: &str| {
+            json!({"role":"assistant","content":null,"tool_calls":[
+            {"id":"display","type":"function","function":{"name":"display_show","arguments":raw}}]})
+        };
         let (endpoint, server) = fixture(
-            vec![call(cut), call(&full), json!({"role":"assistant","content":"Shown."})],
+            vec![
+                call(cut),
+                call(&full),
+                json!({"role":"assistant","content":"Shown."}),
+            ],
             |index, req| {
                 if index == 0 {
                     assert_eq!(req["max_completion_tokens"], 512);
-                    assert!(req["messages"][0]["content"].as_str().unwrap().contains("long text or TSV table"));
+                    assert!(
+                        req["messages"][0]["content"]
+                            .as_str()
+                            .unwrap()
+                            .contains("long text or TSV table")
+                    );
                 } else {
                     assert_eq!(req["max_completion_tokens"], 12_288);
                     let messages = req["messages"].as_array().unwrap();
                     let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
-                    let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+                    let result: Value =
+                        serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
                     assert_eq!(result["error"], "cut_off");
-                    assert!(result["note"].as_str().unwrap().contains("no window was opened or replaced"));
+                    assert!(
+                        result["note"]
+                            .as_str()
+                            .unwrap()
+                            .contains("no window was opened or replaced")
+                    );
                     let first = messages.iter().find(|m| m["role"] == "assistant").unwrap();
                     assert_eq!(first["tool_calls"][0]["function"]["arguments"], "{}");
                 }
@@ -213,10 +230,17 @@ fn truncated_display_gets_room_for_near_limit_text_and_table() {
         );
         let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
         let mut seen = Vec::new();
-        let reply = planner.run("k", "show the results", &[tool("display.show")], |cap, args| {
-            seen.push((cap.to_owned(), args));
-            Ok(json!({"id":"existing","kind":kind}))
-        }).unwrap();
+        let reply = planner
+            .run(
+                "k",
+                "show the results",
+                &[tool("display.show")],
+                |cap, args| {
+                    seen.push((cap.to_owned(), args));
+                    Ok(json!({"id":"existing","kind":kind}))
+                },
+            )
+            .unwrap();
         assert_eq!(reply, "Shown.");
         assert_eq!(seen, [("display.show".to_owned(), args)]);
         server.join().unwrap();
@@ -228,19 +252,24 @@ fn near_limit_display_succeeds_without_a_retry() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let text = "x".repeat(8192);
     let args = json!({"kind":"text","text":text});
-    let (endpoint, server) = fixture(vec![
-        json!({"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function",
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function",
             "function":{"name":"display_show","arguments":args.to_string()}}]}),
-        json!({"role":"assistant","content":"Shown."}),
-    ], |_, _| {});
+            json!({"role":"assistant","content":"Shown."}),
+        ],
+        |_, _| {},
+    );
     let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
     let mut calls = 0;
-    planner.run("k", "show it", &[tool("display.show")], |cap, received| {
-        calls += 1;
-        assert_eq!(cap, "display.show");
-        assert_eq!(received, args);
-        Ok(json!({"id":"1"}))
-    }).unwrap();
+    planner
+        .run("k", "show it", &[tool("display.show")], |cap, received| {
+            calls += 1;
+            assert_eq!(cap, "display.show");
+            assert_eq!(received, args);
+            Ok(json!({"id":"1"}))
+        })
+        .unwrap();
     assert_eq!(calls, 1);
     server.join().unwrap();
 }
