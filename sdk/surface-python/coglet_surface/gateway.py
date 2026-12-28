@@ -55,14 +55,46 @@ class ModelGateway:
     def __exit__(self, *_):
         self.close()
 
+    def _close_pipes(self):
+        # Only the command-lock owner touches the buffered Python streams.
+        with contextlib.suppress(OSError):
+            self._process.stdin.close()
+        self._process.stdout.close()
+
     def close(self) -> None:
-        with self._lock:
+        """Stop and reap the child, interrupting any outstanding command.
+
+        An interrupted provider operation has an unknown outcome. Its durable
+        reservation/recording is left alone; shutdown never retries a request.
+        """
+        self._closed.set()
+        with self._close_lock:
+            idle = self._lock.acquire(blocking=False)
             try:
-                self._process.stdin.close()
-            except BrokenPipeError:
-                pass
-            self._process.wait()
-            self._process.stdout.close()
+                if idle:
+                    with contextlib.suppress(OSError):
+                        self._process.stdin.close()
+                else:
+                    # Closing a buffered pipe could itself wait behind readline
+                    # or a blocked write. Signal the child without touching it.
+                    self._process.terminate()
+                try:
+                    self._process.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    self._process.terminate()
+                    try:
+                        self._process.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        self._process.kill()
+                        self._process.wait(timeout=1)
+            finally:
+                if idle:
+                    self._close_pipes()
+                    self._lock.release()
+                elif self._lock.acquire(blocking=False):
+                    self._close_pipes()
+                    self._lock.release()
+                # Otherwise the interrupted command closes its own pipes.
 
     def _ask(self, command):
         line = json.dumps(command, allow_nan=False, separators=(',', ':'))
