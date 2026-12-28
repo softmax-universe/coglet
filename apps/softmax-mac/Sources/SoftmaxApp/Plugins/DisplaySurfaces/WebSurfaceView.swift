@@ -116,7 +116,13 @@ import WebKit
            response.statusCode >= 400 {
             // Response callbacks have no WKNavigation identity. Ignore a response belonging to
             // a replaced request; terminal callbacks below are fenced by navigation identity.
-            if response.url == requestedURL {
+            // Fragments identify document locations, not HTTP resources. Keep the original
+            // requested URL for retry, but compare the URLs actually sent to the server.
+            var responseResource = response.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) }
+            var requestedResource = requestedURL.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) }
+            responseResource?.fragment = nil
+            requestedResource?.fragment = nil
+            if let responseResource, responseResource == requestedResource {
                 rejectedHTTPResponse = true
                 failure = "Unable to load page from \(displaySourceName(requestedURL)) (HTTP \(response.statusCode))"
             }
