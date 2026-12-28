@@ -24,7 +24,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
     }
 
     func testHTML404And503RetryTheRequestedURLAndRecoverTo200() async throws {
-        for status in [404, 503] {
+        for (status, fragment) in [(404, ""), (503, ""), (404, "#section"), (503, "#section")] {
             let server = try await HTTPFixture()
             defer { server.stop() }
             server.status = status
