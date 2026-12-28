@@ -50,7 +50,7 @@ public struct QuitApp: Sendable {
             guard matches.count == 1, let target = matches.first else {
                 return ["error": "Ambiguous", "candidates": matches.map { $0.app.name }]
             }
-            guard !target.protected, target.app.bundleID != "com.apple.finder" else { return ["error": "Denied"] }
+            guard !target.protected, !["com.apple.finder", "com.softmax.app", "com.softmax.app.proof"].contains(target.app.bundleID) else { return ["error": "Denied"] }
             guard controller.isRunning(target) else { return ["error": "NotRunning"] }
             guard controller.terminate(target) else { return ["error": "Refused"] }
             await controller.waitForExit(target)
