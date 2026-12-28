@@ -271,6 +271,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                 if frames:  # The peer is alive, even if its health has to wait its turn below.
                     surface.last_received = surface.now()
                 received.extend(frames)
+                received_bytes += sum(map(len, frames))
             while received and len(pending.frames) + len(surface.queue) < 64:
                 if ended():
                     return
