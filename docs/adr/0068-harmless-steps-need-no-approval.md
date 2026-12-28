@@ -45,10 +45,16 @@ every other submit still need a commit with its own card, or the person's own cl
 
 ## Form details in a private journal (2026-12-28)
 
-Decision maker: the owner, in the form-filling request of 2026-12-28: "address,
-birthday, phone numbers and similar form details may stay in a coglet's private
-journal. No non-journaled path is needed." Copies already in that journal cannot
-be reliably removed; deleting from current state does not erase history.
+Decision maker: David Bloomin (@daveey), repository owner. Source: the
+2026-12-28T17:45Z Attention Inbox decision on the Coglet lane, following his
+form-filling directions of 2026-12-28. The approved decision was:
+
+> Relax the requirement and allow journal retention. Address, birthday, phone numbers and similar form details may stay in the coglet's private journal. Passwords, one-time codes, card, bank and government ID numbers stay banned. So no non-journaled path is needed
+
+This decision explicitly accepts that these details remain in journal/commit
+history and historical copies cannot reliably be erased. Deleting from current
+state does not erase history.
+
 The Cogent may use a configured mounted store, asking only for the fields that an
 owner-authorized form needs and passing them as bounded Chrome task facts, never
 in task titles, status text or logs. Missing values are not guessed, and keeping
