@@ -46,7 +46,7 @@ import XCTest
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
-                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor, AppleScriptTools.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
