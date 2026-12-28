@@ -39,9 +39,7 @@ import Foundation
     public func deactivate() {}
 
     /// Target words after a screen-sharing verb, or nil for anything else.
-    static func target(of utterance: String) -> [String]? {
-        VoiceCommandPrefilter.target(of: utterance, verbs: verbs, filler: filler)
-    }
+    static func target(of utterance: String) -> [String]? { VoiceCommandPrefilter.target(of: utterance, verbs: verbs, filler: filler) }
 
     /// Matches only a short utterance that starts with a screen-sharing verb and whose target
     /// names a saved computer. Two equally good computers are reported (not opened) so the
