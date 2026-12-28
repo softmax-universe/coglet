@@ -106,7 +106,7 @@ import XCTest
         XCTAssertTrue(names(rig).isEmpty)
     }
 
-    func testQuitIsUnavailableUntilSystemIsEnabled() async throws {
+    func testQuitRequiresSeparateConsentAndSystemEnablement() async throws {
         let rig = try make(); defer { rig.cleanup() }
         XCTAssertFalse(SystemVolumeCore.descriptor.enabledByDefault)
         XCTAssertFalse(names(rig).contains("apps.quit"))
