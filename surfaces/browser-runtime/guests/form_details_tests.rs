@@ -255,3 +255,30 @@ fn canonical_values_and_serialized_byte_limit_are_enforced() {
     );
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
+
+#[test]
+fn guest_handover_reaches_store_and_persists_consumed_model_request() {
+    let mut f = Fake::configured();
+    f.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+    f.files.insert("/data/talk.json".into(), json!({"past":[],"tasks":[],"waiting":[{"id":"model-1","said":"Fill a form","from":"/faces/owner","number":1,"chrome":true,"form":form(&["birthday"])}]}).to_string().into_bytes());
+    let row=json!({"id":"row-1","event":{"payload":{"id":"model-1","outcome":{"output":{"text":"CHROME_TASK: Fill the form; do not submit."}}}}});
+    f.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
+    let mut e=event(); e.kind="runtime.inbox".into();
+    f.run(|ctx| crate::cogent::wake(ctx,&[e]).unwrap());
+    let messages=f.messages();
+    assert_eq!(messages.len(),1);
+    assert_eq!(messages[0].0,"store.details");
+    let talk: Value=serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert_eq!(talk["waiting"],json!([]));
+}
+
+#[test]
+fn over_limit_facts_never_leave_the_cogent() {
+    let mut f=Fake::configured();
+    let mut fs=vec!["legal_name","preferred_name","employer"];
+    fs.extend(["addresses.home.line1","addresses.home.line2","addresses.home.city","addresses.home.region","addresses.home.postal_code","addresses.home.country","addresses.work.line1","addresses.work.line2","addresses.work.city","addresses.work.region","addresses.work.postal_code","addresses.work.country","addresses.shipping.line1","addresses.shipping.line2"]);
+    f.start(form(&fs)); let request=f.messages().remove(0).1;
+    let values: serde_json::Map<String,Value>=fs.iter().map(|s|((*s).into(),json!("x".repeat(512)))).collect();
+    f.hear("/stores/form","store.details_result",json!({"id":request["id"],"values":values}));
+    assert!(f.messages()[0].1["chrome_task"].is_null());
+}
