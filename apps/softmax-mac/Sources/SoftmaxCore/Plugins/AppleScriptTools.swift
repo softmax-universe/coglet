@@ -129,7 +129,7 @@ public enum AppleScriptAnswer: Equatable, Sendable {
     }
 
     /// Budget the complete planner result, not just osascript's stdout. Control characters
-    /// can occupy six JSON bytes each. Count conservatively (even tabs as \u005CuXXXX),
+    /// can occupy six JSON bytes each. Count conservatively (even tabs as six-byte escapes),
     /// reserving 1 KiB for keys/envelopes within the planner's 65,536-byte limit.
     public nonisolated static func textResult(_ text: String) -> [String: Any] {
         var bytes = 1024
