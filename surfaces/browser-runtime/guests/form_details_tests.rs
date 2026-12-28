@@ -96,7 +96,7 @@ fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
         .collect()
 }
 fn large_fields() -> Vec<&'static str> {
-    "legal_name preferred_name employer addresses.home.line1 addresses.home.line2 addresses.home.city addresses.home.region addresses.home.postal_code addresses.home.country addresses.work.line1 addresses.work.line2 addresses.work.city addresses.work.region addresses.work.postal_code addresses.work.country addresses.shipping.line1 addresses.shipping.line2"
+    "legal_name preferred_name employer addresses.home.line1 email.work address.home addresses.home.region addresses.home.postal_code addresses.home.country addresses.work.line1 addresses.work.line2 addresses.work.city addresses.work.region addresses.work.postal_code addresses.work.country addresses.shipping.line1 addresses.shipping.line2"
         .split(' ')
         .collect()
 }
@@ -117,7 +117,7 @@ fn form(fs: &[&str]) -> Form {
 fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     let mut f = Fake::configured();
     assert!(
-        f.start(form(&["addresses.home.city", "birthday"]))
+        f.start(form(&["address.home", "birthday"]))
             .is_null()
     );
     let messages = f.messages();
@@ -126,13 +126,13 @@ fn address_and_birthday_disclose_exactly_those_fields_as_data() {
     assert_eq!(kind, "store.details");
     assert_eq!(
         request["fields"],
-        json!(["addresses.home.city", "birthday"])
+        json!(["address.home", "birthday"])
     );
     assert_eq!(
         request["purpose"],
         json!({"kind":"fill_form", "origin":"https://forms.example"})
     );
-    let values = json!({"addresses.home.city":"Exampleville", "birthday":"1990-02-03"});
+    let values = json!({"address.home":"Exampleville", "birthday":"1990-02-03"});
     f.store(json!({"id":request["id"], "values": values}));
     let messages = f.messages();
     let task = &messages[0].1["chrome_task"];
@@ -145,7 +145,7 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     let mut f = Fake::configured();
     let task = json!({"id":"application-7","task":"Open https://forms.example/applications/7/edit and fill only the applicant form, not the household form. Leave marketing unchecked; do not submit."});
     let mut scope = form(&["birthday"]);
-    scope.allowed_fields.push("addresses.home.city".into());
+    scope.allowed_fields.push("address.home".into());
     assert!(f.start_task(scope, task.clone()).is_null());
     let lookup = f.messages().remove(0).1;
     f.store(json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
@@ -153,19 +153,19 @@ fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
     assert_eq!(first["chrome_task"]["id"], task["id"]);
     assert_eq!(first["chrome_task"]["task"], task["task"]);
     has_values(&first["chrome_task"], json!({"birthday":"1990-02-03"}));
-    assert!(f.owner(json!({"number":2,"chrome_task_result":{"id":task["id"],"origin":"https://forms.example","missing_fields":["addresses.home.city"]}})));
+    assert!(f.owner(json!({"number":2,"chrome_task_result":{"id":task["id"],"origin":"https://forms.example","missing_fields":["address.home"]}})));
     let lookup = f.messages().remove(0).1;
-    assert_eq!(lookup["fields"], json!(["addresses.home.city"]));
+    assert_eq!(lookup["fields"], json!(["address.home"]));
     f.store(json!({"id":lookup["id"],"values":{}}));
     assert!(f.messages()[0].1["say"].is_string());
-    f.owner(json!({"number":3,"ask":{"text":json!({"values":{"addresses.home.city":"Exampleville"},"keep":false}).to_string()}}));
+    f.owner(json!({"number":3,"ask":{"text":json!({"values":{"address.home":"Exampleville"},"keep":false}).to_string()}}));
     let continued = f.messages().remove(0).1;
     assert_eq!(continued["number"], 3);
     assert_eq!(continued["chrome_task"]["id"], task["id"]);
     assert_eq!(continued["chrome_task"]["task"], task["task"]);
     has_values(
         &continued["chrome_task"],
-        json!({"addresses.home.city":"Exampleville"}),
+        json!({"address.home":"Exampleville"}),
     );
     for answer in [first, continued] {
         let text = answer["chrome_task"]["task"].as_str().unwrap();
@@ -207,7 +207,7 @@ fn page_prose_spoofed_store_and_out_of_scope_continuation_cannot_expand_fields()
         &f.messages()[0].1["chrome_task"],
         json!({"birthday":"1990-02-03"}),
     );
-    f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","origin":"https://evil.example","missing_fields":["emails"]}}));
+    f.owner(json!({"number":2,"chrome_task_result":{"id":"task-1","origin":"https://evil.example","missing_fields":["email.work"]}}));
     assert_eq!(f.messages()[0].0, "cogent.answer");
 }
 #[test]
@@ -228,7 +228,7 @@ fn late_fields_are_bound_to_task_face_origin_and_owner_ceiling() {
 #[test]
 fn banned_kinds_are_refused_and_store_away_is_plain_language() {
     let kinds =
-        "password one_time_code card_number bank_account government_id addresses.home.password";
+        "password one_time_code card_number bank_account government_id address.home.password";
     for banned in kinds.split(' ') {
         let mut f = Fake::configured();
         assert!(f.start(form(&[banned]))["say"].is_string());
@@ -375,7 +375,7 @@ fn combined_store_and_owner_values_over_limit_release_the_face() {
 }
 #[test]
 fn waiting_allows_other_turns_partial_answers_and_expires() {
-    let (mut f, lookup) = Fake::lookup(&["birthday", "addresses.home.line2"]);
+    let (mut f, lookup) = Fake::lookup(&["birthday", "email.work"]);
     f.store(json!({"id":lookup["id"],"values":{}}));
     Fake::says(&f.messages()[0].1, "Cancel");
     for body in [
@@ -406,7 +406,7 @@ fn waiting_allows_other_turns_partial_answers_and_expires() {
 fn rejected_continuations_are_terminal_even_during_lookup() {
     for done in [
         json!({"origin":"https://evil.example","missing_fields":["birthday"]}),
-        json!({"origin":"https://forms.example","missing_fields":["emails"]}),
+        json!({"origin":"https://forms.example","missing_fields":["email.work"]}),
         json!({"origin":"https://forms.example","missing_fields":"birthday"}),
     ] {
         for outstanding in [false, true] {
@@ -429,11 +429,11 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
     f.start_task(
-        form(&["emails", "phones"]),
+        form(&["email.work", "phones"]),
         json!({"id":"task-1","task":"x".repeat(8000)}),
     );
     let lookup = f.messages().remove(0).1;
-    f.store(json!({"id":lookup["id"],"values":{"emails":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}));
+    f.store(json!({"id":lookup["id"],"values":{"email.work":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}));
     let messages = f.messages();
     assert!(messages[0].1["chrome_task"].is_null());
     Fake::says(&messages[0].1, "too large");
@@ -443,7 +443,7 @@ fn combined_task_envelope_limit_releases_pending_form() {
 #[cfg(feature = "babybear")]
 #[test]
 fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
-    let values = json!({"emails":vec!["a".repeat(512);8]});
+    let values = json!({"email.work":vec!["a".repeat(512);8]});
     let valid = json!({"values":values,"keep":false}).to_string();
     assert!((4097..8192).contains(&valid.len()));
     for text in [
@@ -457,7 +457,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         let ordinary = text == "What's the weather?";
         let oversized = text.len() > LIMIT;
         let mut f = Fake::setup();
-        f.start(form(&["emails"]));
+        f.start(form(&["email.work"]));
         let lookup = f.messages().remove(0).1;
         f.store(json!({"id":lookup["id"],"values":{}}));
         f.messages();
@@ -487,7 +487,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
             f.no_model();
             assert!(
                 !String::from_utf8_lossy(f.files.get("/data/talk.json").unwrap_or(&Vec::new()))
-                    .contains("emails")
+                    .contains("email.work")
             );
             let reply = f.messages().remove(0).1;
             if text == valid {

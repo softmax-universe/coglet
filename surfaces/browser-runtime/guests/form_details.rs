@@ -63,7 +63,6 @@ struct Pending {
     missing: Vec<String>,
     saving: bool,
     /// Times the browser asked for more, which it does twice at most.
-    #[serde(default)]
     rounds: u8,
 }
 /// The fields of the store that `store: details` reads and writes.
@@ -88,7 +87,7 @@ pub fn valid(f: &Form) -> bool {
         && fields(&f.allowed_fields)
         && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
-/// The shapes that the store accepts, so that it does not refuse what the person typed.
+/// The store's shapes. It also checks the calendar and refuses what looks like a secret.
 #[rustfmt::skip]
 fn canonical(f: &str, v: &Value) -> bool {
     let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control));
@@ -399,38 +398,39 @@ pub fn heard<H: Host>(
     {
         let p = &mut state.pending[at];
         p.number = b["number"].clone();
-        let (browser, legacy) = (done.get("missing"), done.get("missing_fields"));
-        if legacy.is_some() || browser.is_some() && p.rounds < 2 {
-            let next = match browser {
-                Some(left) => left["fields"]
-                    .as_array()
-                    .filter(|_| left["origin"] == p.form.origin)
-                    .map(|rows| wanted(p, rows)),
-                None => serde_json::from_value::<Vec<String>>(done["missing_fields"].clone())
-                    .ok()
-                    .filter(|fs| {
-                        fields(fs)
-                            && done["origin"] == p.form.origin
-                            && fs.iter().all(|f| p.form.allowed_fields.contains(f))
-                    }),
-            };
-            match next.filter(|_| p.request.is_empty()) {
-                // Nothing approved is left to add: the browser's outcome goes to the person.
-                Some(fs) if fs.is_empty() && browser.is_some() => {}
-                Some(fs) => {
-                    p.form.fields = fs;
-                    p.rounds = p.rounds.saturating_add(1);
-                    lookup(ctx, m, p, e)?;
-                    save(ctx, &state)?;
-                    return Ok(true);
-                }
-                None => {
-                    say(ctx, m, p, OUT_OF_SCOPE, e)?;
-                    state.close(at);
-                    save(ctx, &state)?;
-                    return Ok(true);
-                }
-            }
+        // What the browser left empty comes beside its outcome, which the person gets if
+        // nothing approved can be added.
+        let left = &done["missing"];
+        let next = left["fields"]
+            .as_array()
+            .filter(|_| left["origin"] == p.form.origin && p.rounds < 2 && p.request.is_empty())
+            .map(|rows| wanted(p, rows))
+            .filter(|fs| !fs.is_empty());
+        // The older form of the same, which has no outcome beside it.
+        let legacy = done.get("missing_fields").filter(|_| left.is_null());
+        let next = match legacy {
+            Some(missing) => serde_json::from_value::<Vec<String>>(missing.clone())
+                .ok()
+                .filter(|fs| {
+                    fields(fs)
+                        && done["origin"] == p.form.origin
+                        && fs.iter().all(|f| p.form.allowed_fields.contains(f))
+                        && p.request.is_empty()
+                }),
+            None => next,
+        };
+        if let Some(fs) = next {
+            p.form.fields = fs;
+            p.rounds = p.rounds.saturating_add(1);
+            lookup(ctx, m, p, e)?;
+            save(ctx, &state)?;
+            return Ok(true);
+        }
+        if legacy.is_some() {
+            say(ctx, m, p, OUT_OF_SCOPE, e)?;
+            state.close(at);
+            save(ctx, &state)?;
+            return Ok(true);
         }
         state.close(at);
         save(ctx, &state)?;
