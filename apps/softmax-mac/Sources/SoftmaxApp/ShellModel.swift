@@ -324,6 +324,7 @@ final class ShellModel: ObservableObject {
         spotify: spotify,
         reminders: reminders,
         calendar: calendar,
+        appleScript: appleScript,
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
