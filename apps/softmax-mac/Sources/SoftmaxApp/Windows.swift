@@ -215,7 +215,7 @@ struct SettingsView: View {
                 // Reusing the owner across differently sized pages can leave rendered
                 // controls inside the viewport but outside its native hit region.
                 .id(model.selectedTab)
-                .frame(width: max(0, viewport.size.width - 197), height: viewport.size.height,
+                .frame(width: max(0, viewport.size.width - 181), height: viewport.size.height,
                        alignment: .topLeading)
             }
             .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
