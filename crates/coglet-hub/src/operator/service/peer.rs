@@ -1,5 +1,4 @@
 use super::{Reply, Request, Service, common_error};
-use crate::Error;
 use serde_json::{Value, json};
 use std::io;
 
