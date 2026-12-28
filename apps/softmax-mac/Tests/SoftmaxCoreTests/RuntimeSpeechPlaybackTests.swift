@@ -76,7 +76,7 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
             }
             XCTAssertEqual(completed, 4100)
             // Even the oldest ID must remain fenced after >4096 later replies.
-            for chunk: UInt64 in [0, 1] {
+            for chunk in [UInt64(0), 1] {
                 admit(player, audio: audio, stream: "done-0", chunk: chunk) { XCTAssertEqual($0, "conflict") }
             }
             admit(player, audio: audio, stream: "after-history") { XCTAssertNil($0); completed += 1 }
@@ -110,7 +110,7 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
                     }
                 }
                 XCTAssertEqual(completed, 4100)
-                for chunk: UInt64 in [0, 1] {
+                for chunk in [UInt64(0), 1] {
                     admit(player, audio: audio, stream: "retired-0", chunk: chunk) { XCTAssertEqual($0, "conflict") }
                     admit(player, audio: audio, stream: "retired-4099", chunk: chunk) { XCTAssertEqual($0, "conflict") }
                 }
