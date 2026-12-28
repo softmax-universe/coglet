@@ -10,6 +10,7 @@ import WebKit
     private var requestedURL: URL?
     private var activeNavigation: WKNavigation?
     private var rejectedHTTPResponse = false
+    private let retiredNavigations = NSHashTable<WKNavigation>.weakObjects()
     let policy: DisplayURLPolicy
     weak var webView: WKWebView?
 
@@ -19,6 +20,7 @@ import WebKit
         requestedURL = url
         failure = nil
         rejectedHTTPResponse = false
+        if let activeNavigation { retiredNavigations.add(activeNavigation) }
         activeNavigation = nil
         guard let webView else { return }
         if url.isFileURL {
@@ -41,19 +43,26 @@ import WebKit
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if let navigation, retiredNavigations.contains(navigation) { return }
+        if let activeNavigation, activeNavigation !== navigation { retiredNavigations.add(activeNavigation) }
+        activeNavigation = navigation
+        rejectedHTTPResponse = false
         failure = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard navigation === activeNavigation, !rejectedHTTPResponse else { return }
         requestedURL = webView.url ?? requestedURL
         failure = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard navigation === activeNavigation else { return }
         navigationFailed(error)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard navigation === activeNavigation else { return }
         navigationFailed(error)
     }
 
@@ -95,7 +104,21 @@ import WebKit
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)
+        // MIME/download refusals remain refusals, not recoverable page errors.
+        guard navigationResponse.canShowMIMEType else { decisionHandler(.cancel); return }
+        if navigationResponse.isForMainFrame,
+           let response = navigationResponse.response as? HTTPURLResponse,
+           response.statusCode >= 400 {
+            // Response callbacks have no WKNavigation identity. Ignore a response belonging to
+            // a replaced request; terminal callbacks below are fenced by navigation identity.
+            if response.url == requestedURL {
+                rejectedHTTPResponse = true
+                failure = "Unable to load page from \(displaySourceName(requestedURL)) (HTTP \(response.statusCode))"
+            }
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     /// Popups load in the same surface when allowed; they never open a second window.
@@ -146,18 +169,35 @@ struct WebSurfaceView: View {
         ZStack {
             WebSurfaceContent(url: url, coordinator: coordinator)
             if let failure = coordinator.failure {
-                VStack(spacing: 12) {
-                    Text(verbatim: failure)
-                    Button("Try again") { coordinator.retry() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.background)
+                WebSurfaceFailureNotice(message: failure, retry: coordinator.retry)
             }
         }
     }
 
     static func readAccessScope(for url: URL, surfacesFolder: URL = DisplayURLPolicy.defaultSurfacesFolder()) -> URL {
         WebSurfaceContent.readAccessScope(for: url, surfacesFolder: surfacesFolder)
+    }
+}
+
+/// Semantic native colors retain contrast in both appearances; wrap long host names at minimum size.
+struct WebSurfaceFailureNotice: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(verbatim: message)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("webFailureMessage")
+            Button("Try again", action: retry)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("webFailureRetry")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
