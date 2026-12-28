@@ -61,6 +61,7 @@ pub fn detail_answer(text: &str) -> bool {
         || text.contains("\"values\"")
         || text.contains("\"keep\"")
 }
+#[cfg(feature = "babybear")]
 pub const MAX_DETAILS: usize = 8 * 1024;
 
 /// The start of `text` that the conversation has room for.
