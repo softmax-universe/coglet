@@ -74,6 +74,9 @@ final class FaceHost: ObservableObject {
                 && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
         }
         hubConversation.onTurnChanged = { [weak self, weak shell] in
+            if let shell, let local = shell.localBrowserScroll, self?.hubConversation.turn != local.turn {
+                shell.retireLocalScroll()
+            }
             shell?.browserTurnTools.turnChanged()
             if self?.hubConversation.turn == nil { shell?.replies.presenter.finish() }
         }
