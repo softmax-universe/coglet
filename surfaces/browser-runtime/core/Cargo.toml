@@ -32,9 +32,7 @@ wat = "1.245.1"
 ignored = ["regex"]
 
 [profile.release]
-# Admission, fuel rewriting and snapshot serialization are on the live path.
-# Optimize for execution time rather than size in the runtime (not its guests).
-opt-level = 3
+opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
