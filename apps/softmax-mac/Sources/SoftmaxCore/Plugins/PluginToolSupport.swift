@@ -35,6 +35,12 @@ public enum AgentToolArguments {
         return number.intValue
     }
 
+    /// JSON `true` or `false` only: `1` and `"true"` are not booleans.
+    static func boolean(_ raw: Any) throws -> Bool {
+        guard !(raw is String), let number = raw as? NSNumber, String(cString: number.objCType) == "c" else { throw Failure.invalid }
+        return number.boolValue
+    }
+
     public static func empty(_ args: [String: Any]) throws { guard args.isEmpty else { throw Failure.invalid } }
 
     public static func name(_ args: [String: Any], key: String) throws -> String {
