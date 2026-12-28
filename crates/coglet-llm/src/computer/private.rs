@@ -8,7 +8,15 @@ pub const EVENTS: &str = "calendar.events";
 pub const SLACK: &str = "slack.search";
 pub const GITHUB: &str = "github.notifications";
 pub const GMAIL: &str = "gmail.search";
-pub const TOOLS: [&str; 4] = [EVENTS, SLACK, GITHUB, GMAIL];
+pub const TOOLS: [&str; 7] = [
+    EVENTS,
+    SLACK,
+    GITHUB,
+    GMAIL,
+    "applescript.search_notes",
+    "applescript.finder_selection",
+    "applescript.unread_mail",
+];
 pub const REFUSED: &str = "Not available in a turn that has read the calendar or an account. The person can ask for it next, with the words to use.";
 
 /// Whether this result put private words in front of the model. An error holds none.
