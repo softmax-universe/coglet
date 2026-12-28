@@ -236,7 +236,7 @@ struct WebSurfaceFailureNotice: NSViewRepresentable {
         @objc private func tryAgain() { retry() }
     }
 
-    // Not `.zero`: the margins cannot be satisfied in an empty frame.
+    // Not `.zero`: the message needs a width for its first layout.
     func makeNSView(context: Context) -> Controls { Controls(frame: NSRect(x: 0, y: 0, width: 320, height: 240)) }
     func updateNSView(_ view: Controls, context: Context) {
         view.message.stringValue = message
