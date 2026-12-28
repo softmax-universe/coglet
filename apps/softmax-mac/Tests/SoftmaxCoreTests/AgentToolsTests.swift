@@ -67,6 +67,7 @@ import XCTest
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
         for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
+        rig.registry.setAppQuittingEnabled(true)
         let offered = rig.tools.catalog().map { entry -> String in
             let parameters = entry["parameters"] as? [String: Any]
             let properties = (parameters?["properties"] as? [String: Any])?.keys.sorted() ?? []
