@@ -576,7 +576,7 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         let say = if !p.request.is_empty() {
             AWAY
         } else if p.missing.is_empty() {
-            "I stopped waiting for the browser. The form may still be running or have finished. Check Chrome before starting it again; no further details will be sent."
+            "The wait for browser details expired. The form may still be running or have finished. Check Chrome before starting it again; no further details will be sent."
         } else {
             "The pending form expired. Please start it again if needed."
         };
