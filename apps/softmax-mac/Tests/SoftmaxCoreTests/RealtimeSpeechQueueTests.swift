@@ -1,5 +1,8 @@
 import XCTest
 import FaceMac
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import SoftmaxCore
 
 @MainActor private final class RealtimeQueueDevice: FacePlaybackDevice {
@@ -136,6 +139,37 @@ final class RealtimeSpeechQueueTests: XCTestCase {
         XCTAssertEqual(queue.pendingCount, 10)
         XCTAssertThrowsError(try queue.enqueue([highRate]))
         XCTAssertFalse(queue.active)
+    }
+
+    @MainActor func testProviderBurstDoesNotFailSessionAndRetirementFencesTail() async throws {
+        let tokens = FakeTokens(result: .success(.init(route: .openaiRealtime, token: "fixture", expiresAt: Date().addingTimeInterval(100), model: "test")))
+        let socket = FakeSocket()
+        var receive: (@MainActor (String) -> Void)?
+        let voice = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: tokens), sockets: { _, callback, _ in
+            receive = callback; return socket
+        })
+        let device = RealtimeQueueDevice(); let sink = FaceSpeechSink(device: device)
+        let queue = RealtimeSpeechQueue(speech: sink, begin: { sink.begin() })
+        voice.onAudio = { try queue.enqueue($0) }
+        voice.onAudioEnd = { try? queue.finish() }
+        voice.onStopAudio = { queue.cancel() }
+        sink.onFinish = { if queue.playbackEnded(cancelled: $0) { voice.playbackEnded(cancelled: $0) } }
+        var failure: String?
+        voice.onRoute = { _, reason in if let reason { failure = reason } }
+        voice.begin(operation: 1)
+        for _ in 0..<1000 where receive == nil { await Task.yield() }
+        XCTAssertNotNil(receive)
+        receive?("{\"type\":\"session.updated\"}")
+        voice.submit(Utterance(operationID: 1, frames: [pcm(1)], startedAt: 0, endedAt: 1))
+        let event = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta", "item_id": "reply", "delta": Data(repeating: 0, count: 48000).base64EncodedString()])
+        for _ in 0..<25 { receive?(String(decoding: event, as: UTF8.self)) }
+        receive?("{\"type\":\"response.audio.done\"}")
+        XCTAssertNil(failure); XCTAssertFalse(socket.closed)
+        XCTAssertEqual(queue.pendingCount, 15)
+        for _ in 0..<25 { device.render(); try queue.drain() }
+        XCTAssertEqual(device.scheduled.flatMap(\.samples).count, 600000)
+        XCTAssertNil(failure); XCTAssertFalse(sink.active)
+        voice.close()
     }
 
 }
