@@ -135,8 +135,7 @@ final class ConversationTests: XCTestCase {
         model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
         model.pttFocusSeq = 42
         // The adapter is deliberately disconnected. Admission is still terminal.
-        let sent = await model.submitText("scroll down")
-        XCTAssertTrue(sent)
+        guard case .handled = model.routeLocalScroll("scroll down", source: .text) else { return XCTFail("not admitted") }
         let typed = try XCTUnwrap(model.localBrowserScroll)
         XCTAssertEqual(model.faceHost.hubConversation.turn, typed.turn)
         // A rejected proactive update must retire helper ownership, not only hide playback.
