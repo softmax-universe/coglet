@@ -28,7 +28,11 @@ struct ContrastCalibrationView: View {
                         .modifier(SettingsRowText(isError: true)).modifier(SoftmaxErrorText())
                 }
                 Section {
-                    SettingsRow(title: "Toggle mode", subtitle: "Press to start, press again to stop.") { Text("On") }
+                    SettingsRow(title: "Toggle mode", subtitle: "Press to start, press again to stop.") {
+                        // This is text rather than the production native switch:
+                        // use the audited leaf typography and pixel alignment too.
+                        Text("On").modifier(SettingsRowText())
+                    }
                 } footer: {
                     SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
                         .accessibilityIdentifier("calibration-voice-privacy")
