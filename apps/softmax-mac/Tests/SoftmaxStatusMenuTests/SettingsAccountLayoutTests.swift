@@ -36,7 +36,7 @@ final class SettingsAccountLayoutTests: XCTestCase {
             // A wrapping row's ideal width is one unwrapped line. Do not let
             // that ideal grow the window past the detail width.
             host.sizingOptions = []
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width - 197, height: 240),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width - 181, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = host
@@ -51,15 +51,15 @@ final class SettingsAccountLayoutTests: XCTestCase {
             }
             // Offered the detail width, the row must not ask for more.
             let needed = NSHostingController(rootView: row.padding(20).modifier(SoftmaxTheme()))
-                .sizeThatFits(in: CGSize(width: width - 197, height: 1000))
-            XCTAssertLessThanOrEqual(needed.width, width - 197 + 0.5)
+                .sizeThatFits(in: CGSize(width: width - 181, height: 1000))
+            XCTAssertLessThanOrEqual(needed.width, width - 181 + 0.5)
             let frame = try XCTUnwrap(controlFrame, "Sign out geometry at window width \(width)")
             let bounds = try XCTUnwrap(contentFrame, "Settings detail geometry")
             // Both are measured in the same SwiftUI global coordinate space.
             // Verify the measured root really is the window content viewport,
             // not an overflowing ideal-size row that would mask the regression.
             XCTAssertEqual(bounds.width, host.bounds.width, accuracy: 0.5)
-            XCTAssertEqual(bounds.width, width - 197, accuracy: 0.5)
+            XCTAssertEqual(bounds.width, width - 181, accuracy: 0.5)
             XCTAssertGreaterThan(frame.width, 0)
             XCTAssertGreaterThan(frame.height, 0)
             XCTAssertGreaterThan(frame.minX, bounds.minX)
