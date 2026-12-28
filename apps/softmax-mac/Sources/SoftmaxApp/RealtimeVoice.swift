@@ -143,6 +143,14 @@ import SoftmaxCore
         syncConversationMode()
         activity()
     }
+    /// Testable report seam; a working-path change never interrupts a live turn.
+    func pathChanged(_ report: VoiceNetworkPath) {
+        guard enabled else { return }
+        session.manager.networkReachable = report.satisfied
+        let retired = session.pathChanged(report, microphoneOpen: isOpen)
+        if !report.satisfied { shell?.ptt.cancel(); warm.networkLost() }
+        else if retired { warm.close(); activity() }
+    }
     private var canPrewarmCloudVoice: Bool {
         enabled && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
             && shell?.hubConnection?.state == .connected
