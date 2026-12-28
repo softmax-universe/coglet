@@ -43,6 +43,11 @@ public struct OverlayCardState: Equatable, Sendable, Identifiable {
     public var dragOffset: CGSize
     public let resolvedFrame: CGRect
 
+    /// Line breaks would spend the two title lines early.
+    var displayTitle: String {
+        title.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+
     public var effectiveFrame: CGRect {
         resolvedFrame.offsetBy(dx: dragOffset.width, dy: dragOffset.height)
     }
@@ -73,6 +78,11 @@ public final class OverlayCardStore {
     private var cardOrder: [String] = []
     private var hostedViews: [String: NSView] = [:]
     private weak var canvasByCardIDLookup: OverlayWindowManager?
+
+    /// Read once per shown card.
+    public var style: @MainActor () -> OverlayCardStyle = { .system }
+    var onElementFrame: ((OverlayCardElement, CGRect) -> Void)?
+    private var layouts: [String: (style: OverlayCardStyle, scrollsActions: Bool)] = [:]
 
     public var onAction: (@MainActor (OverlayActionEvent) -> Void)?
     public var onUserClose: (@MainActor (String) -> Void)?
@@ -136,25 +146,39 @@ public final class OverlayCardStore {
             )
         }
 
-        let originPoint = anchor.point(in: display.frame.size)
-        let cardSize = Self.defaultCardSize
-        let clampedX = max(8, min(originPoint.x, max(8, display.frame.size.width - cardSize.width - 8)))
-        let clampedY = max(8, min(originPoint.y, max(8, display.frame.size.height - cardSize.height - 8)))
-        let frame = CGRect(x: clampedX, y: clampedY, width: cardSize.width, height: cardSize.height)
-
         let existing = cardsByID[id]
-        let state = OverlayCardState(
-            id: id,
-            displayID: display.displayID,
-            anchor: anchor,
-            title: title,
-            markdown: markdown,
-            pinnable: pinnable,
-            actions: actions,
-            isPinned: existing?.isPinned ?? pinnable,
-            dragOffset: existing?.dragOffset ?? .zero,
-            resolvedFrame: frame
-        )
+        func makeState(frame: CGRect) -> OverlayCardState {
+            OverlayCardState(
+                id: id,
+                displayID: display.displayID,
+                anchor: anchor,
+                title: title,
+                markdown: markdown,
+                pinnable: pinnable,
+                actions: actions,
+                isPinned: existing?.isPinned ?? pinnable,
+                dragOffset: existing?.dragOffset ?? .zero,
+                resolvedFrame: frame
+            )
+        }
+
+        let cardStyle = style()
+        let layout = Self.layout(for: makeState(frame: .zero), style: cardStyle, in: display.frame.size)
+        let cardSize = layout.size
+        let originPoint = anchor.point(in: display.frame.size)
+        func clamped(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: max(8, min(point.x, max(8, display.frame.size.width - cardSize.width - 8))),
+                    y: max(8, min(point.y, max(8, display.frame.size.height - cardSize.height - 8))))
+        }
+        var origin = clamped(originPoint)
+        // A replacement keeps its drag offset. If its size changed, keep the new size on the display.
+        if let existing, existing.resolvedFrame.size != cardSize {
+            let offset = existing.dragOffset
+            let dragged = clamped(CGPoint(x: origin.x + offset.width, y: origin.y + offset.height))
+            origin = CGPoint(x: dragged.x - offset.width, y: dragged.y - offset.height)
+        }
+        let state = makeState(frame: CGRect(origin: origin, size: cardSize))
+        layouts[id] = (cardStyle, layout.scrollsActions)
 
         if existing == nil {
             cardOrder.append(id)
@@ -168,6 +192,38 @@ public final class OverlayCardStore {
             windowManager?.setInteractiveCardCount(liveCardCount(on: display.displayID), for: display.displayID)
         }
         return state
+    }
+
+    /// Card size for one style and display. Width and height grow with Text size; width also grows
+    /// until the title fits two lines, and height until the title and buttons fit. Neither passes the
+    /// display minus an 8 pt margin; if the buttons then cannot all fit, they scroll with the body.
+    private static func layout(
+        for card: OverlayCardState, style: OverlayCardStyle, in display: CGSize
+    ) -> (size: CGSize, scrollsActions: Bool) {
+        let scale = style.textScale
+        let maxWidth = max(1, display.width - 16)
+        let maxHeight = max(1, display.height - 16)
+        var width = min(maxWidth, (defaultCardSize.width * scale).rounded())
+
+        let font = NSFont.systemFont(ofSize: 14 * scale, weight: .semibold)
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+        // Padding, spacing, drag grip, pin and close buttons beside the title.
+        let chrome = 52 + 60 * scale
+        let title = card.displayTitle as NSString
+        while width < maxWidth && title.boundingRect(
+            with: CGSize(width: max(1, width - chrome), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        ).height > lineHeight * 2.5 {
+            width = min(maxWidth, width + 20)
+        }
+
+        let measure = NSHostingView(rootView: OverlayCardView(card: card, style: style, measuring: true)
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true))
+        let needed = measure.fittingSize.height.rounded(.up)
+        let height = min(maxHeight, max((defaultCardSize.height * scale).rounded(), needed))
+        return (CGSize(width: width, height: height), needed > maxHeight)
     }
 
     /// Translates a card by drag delta while keeping it attached to its overlay surface.
@@ -207,6 +263,7 @@ public final class OverlayCardStore {
     public func removeCard(id: String) -> Bool {
         guard let removed = cardsByID.removeValue(forKey: id) else { return false }
         cardOrder.removeAll { $0 == id }
+        layouts[id] = nil
         images[id] = nil
         unmountCardView(id: id, displayID: removed.displayID)
         return true
@@ -224,6 +281,7 @@ public final class OverlayCardStore {
         }
         cardsByID.removeAll()
         images.removeAll()
+        layouts.removeAll()
         cardOrder.removeAll()
         for displayID in affectedDisplays {
             canvasByCardIDLookup?.setInteractiveCardCount(0, for: displayID)
@@ -233,6 +291,7 @@ public final class OverlayCardStore {
     private func mountCardView(_ card: OverlayCardState, on canvas: OverlayCanvasView) {
         if let existing = hostedViews[card.id] as? NSHostingView<OverlayCardView> {
             existing.rootView = makeSwiftUIView(for: card)
+            existing.appearance = appearance(for: card)
             existing.frame = card.effectiveFrame
             if existing.superview !== canvas {
                 (existing.superview as? OverlayCanvasView)?.unregisterInteractiveView(existing)
@@ -244,6 +303,10 @@ public final class OverlayCardStore {
         }
 
         let hosting = NSHostingView(rootView: makeSwiftUIView(for: card))
+        // The store owns the size, so the reported bounds are the drawn ones.
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        hosting.appearance = appearance(for: card)
         hosting.frame = card.effectiveFrame
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
@@ -262,10 +325,17 @@ public final class OverlayCardStore {
         canvasByCardIDLookup?.setInteractiveCardCount(liveCardCount(on: displayID), for: displayID)
     }
 
+    private func appearance(for card: OverlayCardState) -> NSAppearance? {
+        layouts[card.id]?.style.appearance.flatMap { NSAppearance(named: $0) }
+    }
+
     private func makeSwiftUIView(for card: OverlayCardState) -> OverlayCardView {
         OverlayCardView(
             card: card,
+            style: layouts[card.id]?.style ?? .system,
             image: images[card.id],
+            scrollsActions: layouts[card.id]?.scrollsActions ?? false,
+            onElementFrame: onElementFrame,
             onDragDelta: { [weak self] delta in
                 self?.moveCard(id: card.id, delta: delta)
             },
@@ -283,89 +353,185 @@ public final class OverlayCardStore {
     }
 }
 
+// MARK: - Card Style
+
+public struct OverlayCardPalette: Sendable {
+    public let background, ink, accent, accentInk, border: Color
+
+    public init(background: Color, ink: Color, accent: Color, accentInk: Color, border: Color) {
+        self.background = background
+        self.ink = ink
+        self.accent = accent
+        self.accentInk = accentInk
+        self.border = border
+    }
+}
+
+/// Text size, Appearance and colours of one card. The store reads it when a card is shown, so a
+/// later settings change applies to the next card and never reflows a card that is already placed.
+public struct OverlayCardStyle: Sendable {
+    public let textScale: CGFloat
+    /// `nil` follows the system.
+    public let appearance: NSAppearance.Name?
+    public let light: OverlayCardPalette
+    public let dark: OverlayCardPalette
+
+    public init(textScale: CGFloat, appearance: NSAppearance.Name?, light: OverlayCardPalette, dark: OverlayCardPalette) {
+        self.textScale = textScale
+        self.appearance = appearance
+        self.light = light
+        self.dark = dark
+    }
+
+    /// For hosts without the app's design tokens. The app supplies its own style.
+    public static let system: OverlayCardStyle = {
+        let palette = OverlayCardPalette(
+            background: Color(nsColor: .windowBackgroundColor), ink: .primary,
+            accent: Color(nsColor: .controlAccentColor), accentInk: .white,
+            border: Color(nsColor: .separatorColor))
+        return OverlayCardStyle(textScale: 1, appearance: nil, light: palette, dark: palette)
+    }()
+}
+
+/// Parts of a card whose laid-out frames native tests read.
+public enum OverlayCardElement: Hashable, Sendable {
+    case title
+    case action(String)
+}
+
 // MARK: - SwiftUI Card View
+
+private struct OverlayCardButtonStyle: ButtonStyle {
+    let fill: Color
+    let ink: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(fill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
 
 /// Floating, draggable Markdown/artifact overlay card with up to 4 interactive buttons.
 public struct OverlayCardView: View {
     public let card: OverlayCardState
+    public let style: OverlayCardStyle
     public let image: CGImage?
+    /// Scrolls the buttons with the body when the display is too small to hold them all.
+    let scrollsActions: Bool
+    /// Lays out at natural height, with the least body room, so the store can size the card.
+    let measuring: Bool
+    let onElementFrame: ((OverlayCardElement, CGRect) -> Void)?
     public let onDragDelta: (CGSize) -> Void
     public let onTogglePin: () -> Void
     public let onClose: () -> Void
     public let onButtonClick: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var lastDragTranslation: CGSize = .zero
 
     public init(
         card: OverlayCardState,
+        style: OverlayCardStyle = .system,
         image: CGImage? = nil,
+        scrollsActions: Bool = false,
+        measuring: Bool = false,
+        onElementFrame: ((OverlayCardElement, CGRect) -> Void)? = nil,
         onDragDelta: @escaping (CGSize) -> Void = { _ in },
         onTogglePin: @escaping () -> Void = {},
         onClose: @escaping () -> Void = {},
         onButtonClick: @escaping (String) -> Void = { _ in }
     ) {
         self.card = card
+        self.style = style
         self.image = image
+        self.scrollsActions = scrollsActions
+        self.measuring = measuring
+        self.onElementFrame = onElementFrame
         self.onDragDelta = onDragDelta
         self.onTogglePin = onTogglePin
         self.onClose = onClose
         self.onButtonClick = onButtonClick
     }
 
+    private var palette: OverlayCardPalette { scheme == .dark ? style.dark : style.light }
+    private var ink: Color { contrast == .increased ? .primary : palette.ink }
+    private var bodyFont: Font { .system(size: 14 * style.textScale) }
+    private var captionSize: CGFloat { 11 * style.textScale }
+    private static let coordinateSpace = "softmax-overlay-card"
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             Divider()
-            ScrollView {
-                if let image {
-                    OverlayImageCardView(image: image, caption: card.markdown)
-                } else {
-                    markdownBody.frame(maxWidth: .infinity, alignment: .leading)
+            if measuring {
+                Color.clear.frame(height: 60 * style.textScale)
+                actionBar
+            } else if scrollsActions {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        content
+                        actionBar
+                    }
                 }
-            }
-            if !card.actions.isEmpty {
+            } else {
+                ScrollView { content }
                 actionBar
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .font(bodyFont)
+        .foregroundStyle(ink)
+        .tint(palette.accent)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.background)
+                .shadow(color: Color.black.opacity(0.22), radius: 14, y: 6)
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    reduceMotion ? Color.primary.opacity(0.65) : Color.primary.opacity(0.18),
-                    lineWidth: reduceMotion ? 2 : 1
+                    reduceMotion || contrast == .increased ? ink.opacity(0.65) : palette.border,
+                    lineWidth: reduceMotion || contrast == .increased ? 2 : 1
                 )
         )
-        .shadow(color: Color.black.opacity(0.22), radius: 14, y: 6)
+        .coordinateSpace(.named(Self.coordinateSpace))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.title)
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "line.3.horizontal")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: captionSize))
                 .accessibilityHidden(true)
-            Text(card.title)
-                .font(.system(size: 14, weight: .semibold))
-                .lineLimit(1)
-            Spacer(minLength: 4)
+            Text(card.displayTitle)
+                .font(.system(size: 14 * style.textScale, weight: .semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { frameReporter(.title) }
+                .help(card.title)
             if card.pinnable {
                 Button(action: onTogglePin) {
                     Image(systemName: card.isPinned ? "pin.fill" : "pin")
-                        .font(.caption)
+                        .font(.system(size: captionSize))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityLabel(card.isPinned ? "Unpin card" : "Pin card")
             }
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: captionSize, weight: .semibold))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel("Dismiss card")
         }
         .contentShape(Rectangle())
@@ -386,30 +552,63 @@ public struct OverlayCardView: View {
     }
 
     @ViewBuilder
+    private var content: some View {
+        if let image {
+            OverlayImageCardView(image: image, caption: card.markdown, captionSize: captionSize)
+        } else {
+            markdownBody.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
     private var markdownBody: some View {
         if let attributed = try? AttributedString(
             markdown: card.markdown,
             options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
             Text(attributed)
-                .font(.system(size: 13))
                 .textSelection(.enabled)
         } else {
             Text(card.markdown)
-                .font(.system(size: 13))
                 .textSelection(.enabled)
         }
     }
 
+    /// One row when every label fits on one line, otherwise full-width buttons whose labels wrap.
+    @ViewBuilder
     private var actionBar: some View {
-        HStack(spacing: 8) {
-            ForEach(card.actions.prefix(OverlayLimits.maxButtonsPerCard), id: \.actionID) { action in
-                Button(action.label) {
-                    onButtonClick(action.actionID)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .accessibilityIdentifier("overlay.card.\(card.id).action.\(action.actionID)")
+        if !card.actions.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { actionButtons(stacked: false) }
+                VStack(spacing: 8) { actionButtons(stacked: true) }
+            }
+        }
+    }
+
+    private func actionButtons(stacked: Bool) -> some View {
+        ForEach(card.actions.prefix(OverlayLimits.maxButtonsPerCard), id: \.actionID) { action in
+            Button {
+                onButtonClick(action.actionID)
+            } label: {
+                Text(action.label)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: !stacked, vertical: true)
+                    .frame(maxWidth: stacked ? .infinity : nil)
+            }
+            .buttonStyle(OverlayCardButtonStyle(fill: palette.accent, ink: palette.accentInk))
+            .background { frameReporter(.action(action.actionID)) }
+            .accessibilityIdentifier("overlay.card.\(card.id).action.\(action.actionID)")
+        }
+    }
+
+    @ViewBuilder
+    private func frameReporter(_ element: OverlayCardElement) -> some View {
+        if let onElementFrame {
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .named(Self.coordinateSpace))
+                Color.clear
+                    .onAppear { onElementFrame(element, frame) }
+                    .onChange(of: frame) { _, changed in onElementFrame(element, changed) }
             }
         }
     }
