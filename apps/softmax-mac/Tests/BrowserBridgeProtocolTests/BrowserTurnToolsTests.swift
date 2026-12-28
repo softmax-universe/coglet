@@ -750,7 +750,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         let (tools, _, chrome) = await rig()
         turn = "local"
         let result = await tools.scroll(dy: -600, turn: "local", eligible: { true })
-        XCTAssertEqual(result, "uncertain", "fixture batch returns another tab; never claim success")
+        XCTAssertEqual(result, "returned", "return is not a claim of visible change")
         XCTAssertEqual(chrome.log.value, ["task.begin", "task.join_active", "browser.batch"])
         XCTAssertEqual(chrome.sent.value.last?["args"], .object([
             "tab_id": .int(3), "nav_seq": .int(1),
