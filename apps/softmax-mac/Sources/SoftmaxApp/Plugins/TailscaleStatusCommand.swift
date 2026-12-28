@@ -105,6 +105,10 @@ enum TailscaleStatusCommand {
                 usleep(5_000)
             } else { failure = .io; break }
         }
+        // No reader thread or open pipe survives failure, even if a descendant has
+        // moved out of the original group. Never wait for that descendant's EOF.
+        close(reader)
+        descriptors[0] = -1
         let cleaned = cleanup()
         if let failure { throw failure }
         guard cleaned else { throw Failure.cleanup }
