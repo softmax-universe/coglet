@@ -115,7 +115,12 @@ final class TailscaleImportTests: XCTestCase {
         XCTAssertEqual(previous.count, 1)
         let (failedDirectory, failedHelper, witness) = try fixture("trap '' TERM\nwhile :; do :; done")
         defer { try? FileManager.default.removeItem(at: failedDirectory) }
-        await discoverer.importTailscalePeers(pathOverride: failedHelper, timeout: 0.1)
+        let pending = Task { await discoverer.importTailscalePeers(pathOverride: failedHelper, timeout: 0.1) }
+        // The first call sets its guard before suspending for the native command.
+        while !discoverer.importingTailscale { await Task.yield() }
+        await discoverer.importTailscalePeers(pathOverride: helper, timeout: 0.5)
+        XCTAssertTrue(discoverer.importingTailscale)
+        await pending.value
         XCTAssertNotNil(discoverer.tailscaleImportFailure)
         XCTAssertFalse(discoverer.importingTailscale)
         XCTAssertEqual(discoverer.discovered, previous)
