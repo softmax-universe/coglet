@@ -179,7 +179,7 @@ pub fn start<H: Host>(
     }
     let mut p = Pending {
         id: task["id"].as_str().unwrap_or_default().into(),
-        task: task["task"].as_str().unwrap_or_default().into(),
+        task: "Fill the authorized form using only the supplied facts, on the authorized origin. Do not submit without the person's approval.".into(),
         to: to.into(),
         number,
         form,
