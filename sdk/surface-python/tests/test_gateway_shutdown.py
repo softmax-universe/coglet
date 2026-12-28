@@ -55,7 +55,7 @@ def launch(fn):
     def run():
         try:
             fn()
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - report thread failures to the test
             errors.append(error)
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
