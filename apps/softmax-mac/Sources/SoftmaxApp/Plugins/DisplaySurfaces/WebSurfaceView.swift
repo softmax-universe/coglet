@@ -50,6 +50,11 @@ import WebKit
         failure = nil
     }
 
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        guard navigation === activeNavigation else { return }
+        requestedURL = webView.url ?? requestedURL
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigation === activeNavigation, !rejectedHTTPResponse else { return }
         requestedURL = webView.url ?? requestedURL
