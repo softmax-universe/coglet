@@ -61,8 +61,9 @@ fn open(request: &Value) -> Result<Value> {
     });
     let members = members.collect::<Result<_>>()?;
     let dir = Path::new(text(request, "dir")?);
+    let browser = Browser::default();
     let graph = Graph::open_with(dir, COMPUTE_MODE, members, |code, budgets| {
-        PortableEngine::new(Browser, code, budgets)
+        PortableEngine::new(browser.clone(), code, budgets)
     })?;
     let calls = Calls::default();
     OPEN.with_borrow_mut(|open| *open = Some(Open { graph, calls }));

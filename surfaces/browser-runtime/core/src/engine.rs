@@ -190,13 +190,17 @@ unsafe extern "C" fn coglet_guest_call(
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Browser;
+/// Clones share one most-recent module. A graph's members use identical code;
+/// admission still runs with each member's limits, but fuel rewriting and the
+/// browser's compilation need only happen once. The cache dies with the engine.
+#[derive(Clone, Default)]
+pub struct Browser(std::rc::Rc<std::cell::RefCell<Option<Module>>>);
 
+#[derive(Clone)]
 pub struct Module {
     /// Names this module's code to JavaScript, which compiles it once.
     id: u32,
-    original: Vec<u8>,
+    original: std::rc::Rc<[u8]>,
     metered: std::rc::Rc<[u8]>,
     /// The limits that admission read when the module was loaded.
     admitted: (u32, u32),
@@ -272,16 +276,28 @@ impl Engine for Browser {
     fn load(&self, wasm: &[u8], limits: &Limits) -> Result<Module> {
         check(limits)?;
         admit(wasm, limits)?;
+        if let Some(module) = self
+            .0
+            .borrow()
+            .as_ref()
+            .filter(|m| m.original.as_ref() == wasm)
+        {
+            let mut module = module.clone();
+            module.admitted = (limits.memory_pages, limits.runtime_bytes);
+            return Ok(module);
+        }
         static LOADED: AtomicU32 = AtomicU32::new(0);
-        Ok(Module {
+        let module = Module {
             id: LOADED.fetch_add(1, Ordering::Relaxed),
-            original: wasm.to_vec(),
+            original: wasm.into(),
             metered: meter::meter(wasm)
                 .map_err(|_| Error::UnqualifiedModule)?
                 .into(),
             admitted: (limits.memory_pages, limits.runtime_bytes),
             imports: imports(wasm)?.into(),
-        })
+        };
+        *self.0.borrow_mut() = Some(module.clone());
+        Ok(module)
     }
     fn instantiate(&self, module: &Module, limits: Limits) -> Result<BrowserInstance> {
         check(&limits)?;
