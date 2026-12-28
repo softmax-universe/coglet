@@ -1,5 +1,5 @@
 use super::{Reply, Request, Service, common_error};
-use coglet_proto::authority::Grant;
+use coglet_proto::{authority::Grant, transport::Session};
 use serde_json::{Value, json};
 use std::io;
 
@@ -10,6 +10,43 @@ pub(super) fn grantable_method(method: &Value) -> bool {
 }
 
 impl Service {
+    /// Detach and close any active session whose peer has been revoked.
+    pub fn evict_revoked(&self) {
+        let revoked: Vec<(String, Session)> = {
+            let Ok(mut sessions) = self.sessions.lock() else {
+                return;
+            };
+            let keys: Vec<String> = sessions
+                .keys()
+                .filter(|k| {
+                    k.parse::<iroh::EndpointId>()
+                        .is_ok_and(|id| self.kernel.is_peer_revoked(id))
+                })
+                .cloned()
+                .collect();
+            if keys.is_empty() {
+                return;
+            }
+            let mut lifetimes = self
+                .session_lifetimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut removed = Vec::with_capacity(keys.len());
+            for key in keys {
+                if let Some(old) = lifetimes.remove(&key) {
+                    old.store(false, std::sync::atomic::Ordering::Release);
+                }
+                if let Some((_, session)) = sessions.remove(&key) {
+                    removed.push((key, session));
+                }
+            }
+            removed
+        };
+        for (_, session) in revoked {
+            session.close(2, b"peer revoked");
+        }
+    }
+
     // Complete revocation and eviction during admission, not in a cancellable
     // socket waiter: the durable fence must always retire active sessions.
     pub(super) async fn revoke_peer(
@@ -23,6 +60,7 @@ impl Service {
             .unwrap_or_default()
             .parse()
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid peer"))?;
+        let _revocation = self.revocation.lock().await;
         let response = match self.kernel.revoke_peer(peer).await {
             Ok(()) => {
                 self.evict_revoked();
@@ -70,6 +108,7 @@ impl Service {
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(invalid)?;
+        let _revocation = self.revocation.lock().await;
         let response = match self.kernel.allow_peer(peer, grants).await {
             Ok(()) => Self::non_persisted_applied(&id, &op, json!({"peer": peer.to_string()})),
             Err(error) => {
@@ -236,5 +275,92 @@ mod tests {
         for dynamic in [false, true] {
             assert!(!policy.permits_with_dynamic(identity, &within, dynamic));
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn peer_allow_waits_for_revocation_to_evict_the_session() {
+        use crate::operator::server::Handler;
+        use coglet_proto::transport::{ALPN, Role};
+        use iroh::{Endpoint, EndpointAddr, endpoint::presets};
+        use std::{sync::Arc, sync::atomic::Ordering, time::Duration};
+
+        let bind = || {
+            Endpoint::builder(presets::Minimal)
+                .alpns(vec![ALPN.to_vec()])
+                .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+                .unwrap()
+                .bind()
+        };
+        let (hub, device) = (bind().await.unwrap(), bind().await.unwrap());
+        let address =
+            EndpointAddr::new(hub.id()).with_ip_addr(*hub.bound_sockets().first().unwrap());
+        let (dialed, accepted) = tokio::join!(device.connect(address, ALPN), async {
+            hub.accept().await.unwrap().await
+        });
+        let dialed = dialed.unwrap();
+        let session = Session::new(accepted.unwrap(), hub.id(), Role::Hub).unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        let kernel = crate::Kernel::open(root.path(), hub.id(), Arc::new(|| Some(1))).unwrap();
+        let peer = device.id();
+        let id = peer.to_string();
+        let provisioning = serde_json::from_value(json!({
+            "uid":42,"actor":format!("coglet:{}", "11".repeat(32)),
+            "operations":["peer.revoke","peer.allow"],"max_window_ms":0,
+            "grants":[{"peer":id,"method":"hub.rpc","target":null,"max_expires_unix_s":100}]
+        }))
+        .unwrap();
+        let service = Arc::new(Service::new(kernel.clone(), 42, provisioning).unwrap());
+        service.attach(session).unwrap();
+        let pin = service.session_lifetimes.lock().unwrap()[&id].clone();
+        let operate = |op: &str, params: Value| {
+            let request = Request::parse(
+                &serde_json::to_vec(&json!({
+                    "version":"local-1", "operation_id":"01".repeat(16),
+                    "op":op, "timeout_ms":1000, "params":params
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            let service = service.clone();
+            tokio::spawn(async move {
+                let identity = PeerIdentity {
+                    uid: 42,
+                    gid: None,
+                    pid: None,
+                };
+                let reply = service.admit(identity, request).await.unwrap();
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                reply.response(deadline).await.unwrap()
+            })
+        };
+
+        let (revoke, allow) = {
+            // Holding the session map stops revocation between commit and eviction.
+            let _sessions = service.sessions.lock().unwrap();
+            let revoke = operate("peer.revoke", json!({"peer":id}));
+            let started = std::time::Instant::now();
+            while !kernel.is_peer_revoked(peer) {
+                assert!(started.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let allow = operate("peer.allow", json!({"peer":id,"grants":[]}));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(kernel.is_peer_revoked(peer), "recovery overtook eviction");
+            (revoke, allow)
+        };
+        for operation in [revoke, allow] {
+            let response = operation.await.unwrap();
+            assert_eq!(response["receipt"]["state"], "applied", "{response}");
+        }
+        assert!(!kernel.is_peer_revoked(peer));
+        assert!(service.gateway_session(&id).is_none());
+        assert!(!service.sessions.lock().unwrap().contains_key(&id));
+        assert!(!pin.load(Ordering::Acquire));
+        tokio::time::timeout(Duration::from_secs(5), dialed.closed())
+            .await
+            .unwrap();
+        hub.close().await;
+        device.close().await;
     }
 }
