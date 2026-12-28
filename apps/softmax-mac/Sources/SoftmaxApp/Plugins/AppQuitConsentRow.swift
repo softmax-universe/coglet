@@ -6,7 +6,7 @@ import SoftmaxAppSurface
 struct AppQuitConsentRow: View {
     @ObservedObject var plugins: PluginRegistry
     let registry: ControlRegistry
-    let failure: (String) -> Void
+    let failure: (ControlRegistryFailure) -> Void
 
     var body: some View {
         SettingsRow(title: "Allow quitting apps", subtitle: "Let Softmax ask running apps to quit normally. Apps may ask about unsaved work. Never forces a quit.") {
