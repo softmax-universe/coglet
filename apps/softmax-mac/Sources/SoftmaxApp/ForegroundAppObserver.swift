@@ -6,6 +6,7 @@ import SoftmaxCore
 @MainActor final class ForegroundAppObserver {
     private var observers: [NSObjectProtocol] = []
     private(set) var snapshot: ForegroundSnapshot?
+    private(set) var observedAt: ContinuousClock.Instant?
     var changed: ((ForegroundSnapshot) -> Void)?
     /// Local display state only; the list of running apps is never sent to the router.
     private(set) var context = CompanionAppContext()
