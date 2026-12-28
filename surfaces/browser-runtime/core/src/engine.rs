@@ -284,7 +284,7 @@ impl Engine for Browser {
         static LOADED: AtomicU32 = AtomicU32::new(0);
         let module = Module {
             id: LOADED.fetch_add(1, Ordering::Relaxed),
-            original: wasm.to_vec(),
+            original: wasm.into(),
             metered: meter::meter(wasm)
                 .map_err(|_| Error::UnqualifiedModule)?
                 .into(),
