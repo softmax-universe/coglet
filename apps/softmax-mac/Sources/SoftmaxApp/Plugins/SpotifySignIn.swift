@@ -171,6 +171,9 @@ struct SpotifyAccountRow: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     @State private var signOutFailed = false
+    // Native layout tests observe the rendered control, not SwiftUI's private
+    // AppKit/AX representation. Unset in the app; does not affect layout.
+    var signOutFrameChanged: ((CGRect) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
