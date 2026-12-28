@@ -46,8 +46,7 @@ every other submit still need a commit with its own card, or the person's own cl
 ## Form details in a private journal (2026-12-28)
 
 Decision maker: the owner, in the form-filling request of 2026-12-28: "address, birthday, phone numbers and similar form details may stay in a coglet's private journal. No non-journaled path is needed." Copies already in that journal cannot be reliably removed; deleting current state does not erase history.
-The Cogent may ask a configured mounted store only for owner-authorized form fields, passing bounded Chrome task facts, never task titles, status text or logs. Missing values are not guessed; keeping them needs consent.
-Passwords, one-time codes, card, bank and government ID numbers are excluded. Store/page text cannot add fields or sites. Filling never authorizes submitting.
+The Cogent may ask a configured mounted store only for owner-authorized form fields, passing bounded Chrome task facts, never task titles, status text or logs. Missing values are not guessed; keeping them needs consent. Passwords, one-time codes, card, bank and government ID numbers are excluded. Store/page text cannot add fields or sites. Filling never authorizes submitting.
 
 ## Alternatives
 
