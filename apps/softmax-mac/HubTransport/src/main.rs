@@ -300,6 +300,7 @@ async fn run() -> Result<()> {
                 }
             }
         }
+        drop(tokens); // abort mints and discard completed receipts before offline
         drop(conversation); // abort reader; no retained text, chunks, or replay
         if let Some(link) = link {
             link.connection.close(0u32.into(), b"local disconnect");
