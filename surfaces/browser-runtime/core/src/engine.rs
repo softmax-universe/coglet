@@ -290,7 +290,9 @@ impl Engine for Browser {
                 .into(),
             admitted: (limits.memory_pages, limits.runtime_bytes),
             imports: imports(wasm)?.into(),
-        })
+        };
+        *self.0.borrow_mut() = Some(module.clone());
+        Ok(module)
     }
     fn instantiate(&self, module: &Module, limits: Limits) -> Result<BrowserInstance> {
         check(&limits)?;
