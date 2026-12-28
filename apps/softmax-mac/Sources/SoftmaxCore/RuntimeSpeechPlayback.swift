@@ -109,6 +109,8 @@ import FaceMac
         if seq == 0 {
             if let idleSince, ProcessInfo.processInfo.systemUptime - idleSince >= 60 { stop() }
             guard queue.count + (current == nil ? 0 : 1) < 64 else { completion("resource_exhausted"); return }
+            pruneRetired()
+            guard retired[stream] == nil else { completion("conflict"); return }
             guard streams[stream] != nil || streams.count < 4096 else { completion("resource_exhausted"); return }
             var state = streams[stream] ?? Stream()
             guard !state.closed, state.next == chunk, chunk < 64,
