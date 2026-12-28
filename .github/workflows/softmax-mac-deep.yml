@@ -314,9 +314,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
-    # Allow hosted runner variance across native helpers, Swift tests, and both
-    # XCFramework architectures, matching the other cold Mac deep builds.
-    timeout-minutes: 75
+    # Cold hosted builds must also compile both XCFramework architectures.
+    timeout-minutes: 55
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
