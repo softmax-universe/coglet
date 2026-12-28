@@ -18,8 +18,19 @@ impl Host for Fake {
     fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(path).cloned())
     }
-    fn read_file_range(&mut self, path: &str, offset: u64, limit: usize) -> Result<Option<Vec<u8>>, HostError> {
-        Ok(self.files.get(path).map(|b| b.iter().skip(offset as usize).take(limit).copied().collect()))
+    fn read_file_range(
+        &mut self,
+        path: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        Ok(self.files.get(path).map(|b| {
+            b.iter()
+                .skip(offset as usize)
+                .take(limit)
+                .copied()
+                .collect()
+        }))
     }
     fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
         self.files.insert(path.into(), bytes.into());
