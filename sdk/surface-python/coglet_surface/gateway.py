@@ -97,27 +97,35 @@ class ModelGateway:
         line = json.dumps(command, allow_nan=False, separators=(',', ':'))
         if self._closed.is_set():
             raise GatewayError('the gateway is closed')
-        with self._lock:
-            if self._closed.is_set():
-                raise GatewayError('the gateway is closed')
-            try:
-                self._process.stdin.write(line + '\n')
-                self._process.stdin.flush()
-                answer = self._process.stdout.readline()
-            except BrokenPipeError:
-                answer = ''
-            except BaseException:
-                # An answer left unread would be taken for the next command's.
-                self._closed.set()
-                self._process.kill()
-                self._process.wait(timeout=1)
-                raise
-            finally:
+        try:
+            with self._lock:
                 if self._closed.is_set():
+                    raise GatewayError('the gateway is closed')
+                try:
+                    self._process.stdin.write(line + '\n')
+                    self._process.stdin.flush()
+                    answer = self._process.stdout.readline()
+                except BrokenPipeError:
+                    answer = ''
+                except BaseException:
+                    # An answer left unread would be taken for the next command's.
+                    self._closed.set()
+                    self._process.kill()
+                    self._process.wait(timeout=1)
+                    raise
+                if self._closed.is_set():
+                    raise GatewayError(
+                        'the gateway is closed; interrupted operation outcome is unknown')
+        finally:
+            # Check only AFTER releasing the command lock: close() either gets
+            # that lock itself, or an owner that releases it after shutdown
+            # takes this path (including commands rejected above). Checking
+            # before release would leave a gap in the cleanup handoff.
+            if self._closed.is_set() and self._lock.acquire(blocking=False):
+                try:
                     self._close_pipes()
-            if self._closed.is_set():
-                raise GatewayError(
-                    'the gateway is closed; interrupted operation outcome is unknown')
+                finally:
+                    self._lock.release()
         if not answer:
             raise GatewayError('the gateway ended')
         answer = json.loads(answer)
