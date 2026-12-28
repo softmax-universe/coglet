@@ -25,6 +25,33 @@ pub struct AuthorizedPeer {
     pub name: String,
 }
 
+pub(super) fn failure(id: Value, error: Error) -> Value {
+    let code = match &error {
+        Error::Conflict(_) => "conflict",
+        Error::Invalid => "invalid_argument",
+        Error::Unauthenticated => "unauthenticated",
+        Error::DeadlineExceeded => "deadline_exceeded",
+        Error::Unavailable => "unavailable",
+        Error::UnsupportedVersion => "unsupported_version",
+        Error::Full => "resource_exhausted",
+        Error::Denied => "permission_denied",
+        Error::Authority(e) => match e {
+            AuthorityError::Unauthenticated => "unauthenticated",
+            AuthorityError::PermissionDenied => "permission_denied",
+            AuthorityError::ResourceExhausted => "resource_exhausted",
+            AuthorityError::InvalidArgument => "invalid_argument",
+            AuthorityError::Storage => "unavailable",
+        },
+        _ => "unavailable",
+    };
+    let details = if let Error::Conflict(expected) = error {
+        json!({"expected_offset":expected})
+    } else {
+        json!({})
+    };
+    json!({"type":"error","correlation_id":id,"error":{"code":code,"message":code,"retryable":matches!(code,"unavailable"|"resource_exhausted"),"details":details}})
+}
+
 pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static str)> {
     match method {
         "hub.health" => Some(("health_grants", "health")),
