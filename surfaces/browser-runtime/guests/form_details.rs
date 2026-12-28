@@ -22,7 +22,16 @@ struct Settings {
 struct State {
     pending: Vec<Pending>,
     #[serde(default)]
+    /// Faces whose last form expired or was cancelled, newest last.
     expired_faces: Vec<String>,
+}
+impl State {
+    fn close(&mut self, face: &str) {
+        self.expired_faces.retain(|known| known != face);
+        self.expired_faces.push(face.into());
+        let old = self.expired_faces.len().saturating_sub(16);
+        self.expired_faces.drain(..old);
+    }
 }
 #[derive(Deserialize, Serialize)]
 struct Pending {
@@ -120,6 +129,10 @@ fn reply<H: Host>(
     e: &Event,
 ) -> Result<(), HostError> {
     b["number"] = p.number.clone();
+    // Tells Babybear whether this form now waits for a structured answer.
+    if b.get("form_details_waiting").is_none() {
+        b["form_details_waiting"] = json!(false);
+    }
     act(
         ctx,
         m,
@@ -179,6 +192,7 @@ pub fn start<H: Host>(
     if state.pending.len() >= 16 {
         return Ok(json!({"say":"Too many forms are waiting. Please finish one first."}));
     }
+    state.expired_faces.retain(|face| face != to);
     let mut p = Pending {
         id: task["id"].as_str().unwrap_or_default().into(),
         // Keep the destination, form selection and owner constraints across continuations.
@@ -356,6 +370,7 @@ pub fn heard<H: Host>(
         && let Some(at) = state.pending.iter().position(|p| p.to == from)
     {
         let mut p = state.pending.remove(at);
+        state.close(&p.to);
         p.number = b["number"].clone();
         reply(
             ctx,
@@ -403,10 +418,15 @@ pub fn heard<H: Host>(
         save(ctx, &state)?;
         return Ok(false);
     }
+    // An answer to a closed form must not reach the model either.
     let late_answer = !state.pending.iter().any(|p| p.to == from)
         && state.expired_faces.iter().any(|face| face == from)
         && b["ask"]["seen"] != true
-        && b["ask"]["text"].as_str().is_some_and(crate::talk::detail_answer);
+        && b["ask"]["text"].as_str().is_some_and(|s| {
+            let s = s.trim();
+            s.contains("\"values\"")
+                && (s.contains("\"keep\"") || s.starts_with('{') || s.starts_with("```"))
+        });
     if done.get("missing_fields").is_some() || late_answer {
         act(ctx, m, "router.send", json!({"target_path":from,"kind":"cogent.answer",
             "correlation_id":"", "payload_json":json!({"number":b["number"],
@@ -444,7 +464,7 @@ pub fn heard<H: Host>(
             ctx,
             m,
             p,
-            json!({"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent. Say Cancel to stop."}),
+            json!({"form_details_waiting":true,"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent. Say Cancel to stop."}),
             e,
         )?;
         return Ok(true);
@@ -485,11 +505,15 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         };
         reply(ctx, m, p, json!({"say":say}), e)?;
     }
-    for p in state.pending.iter().filter(|p| expired(p)) {
-        if !state.expired_faces.contains(&p.to) { state.expired_faces.push(p.to.clone()); }
+    let closed: Vec<String> = state
+        .pending
+        .iter()
+        .filter(|p| expired(p))
+        .map(|p| p.to.clone())
+        .collect();
+    for face in closed {
+        state.close(&face);
     }
-    let old = state.expired_faces.len().saturating_sub(16);
-    state.expired_faces.drain(..old);
     state.pending.retain(|p| !expired(p));
     if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
         save(ctx, &state)?;

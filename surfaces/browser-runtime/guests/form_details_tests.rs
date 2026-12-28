@@ -677,6 +677,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
             "/code/manifest.json".into(),
             manifest().to_string().into_bytes(),
         );
+        asked_for_details(&mut face);
         let mut submit = event();
         submit.kind = "page.submit".into();
         submit.payload = serde_json::from_value(json!({"target":"babybear","text":json!({"text":text,"cogent":"/cogent","chrome":{"tasks":true}}).to_string()})).unwrap();
@@ -754,5 +755,123 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
                 .unwrap()
                 .contains("not allowed")
         );
+    }
+}
+
+fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
+    let mut body = json!({"text":text,"chrome":{"tasks":true}});
+    if let Some(path) = cogent {
+        body["cogent"] = json!(path);
+    }
+    let mut e = event();
+    e.kind = "page.submit".into();
+    e.payload =
+        serde_json::from_value(json!({"target":"babybear","text":body.to_string()})).unwrap();
+    face.run(|ctx| crate::babybear::wake(ctx, &[e]).unwrap());
+    std::mem::take(&mut face.actions)
+}
+fn answered(face: &mut Fake, number: u64, mut body: Value) {
+    body["number"] = json!(number);
+    let mut e = event();
+    e.payload = serde_json::from_value(
+        json!({"sender_path":"/cogent","kind":"cogent.answer","payload_json":body.to_string()}),
+    )
+    .unwrap();
+    face.run(|ctx| crate::babybear::wake(ctx, &[e]).unwrap());
+    face.actions.clear();
+}
+fn asked_for_details(face: &mut Fake) {
+    submit(face, "Fill the form", Some("/cogent"));
+    answered(face, 1, json!({"say":"Please provide","form_details_waiting":true}));
+}
+fn sent_text(actions: &[Action]) -> String {
+    let args = serde_json::to_value(&actions[0].args).unwrap();
+    let body: Value = serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
+    body["ask"]["text"].as_str().unwrap().into()
+}
+
+#[test]
+fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
+    let large = format!("```\n{}\n```", "x".repeat(9000));
+    let mut face = Fake::default();
+    face.files.insert(
+        "/code/manifest.json".into(),
+        manifest().to_string().into_bytes(),
+    );
+    for text in [
+        "{\"a\":1}",
+        "What does \"keep\" mean here?",
+        large.as_str(),
+    ] {
+        let plain = submit(&mut face, text, None);
+        assert!(plain.iter().any(|a| a.capability == "chat.complete"));
+        let relayed = submit(&mut face, text, Some("/cogent"));
+        assert_eq!(sent_text(&relayed), crate::talk::cut(text));
+    }
+    // The wait survives an unrelated answer and ends when the Cogent says so.
+    asked_for_details(&mut face);
+    submit(&mut face, "What's the weather?", Some("/cogent"));
+    let asked = serde_json::from_slice::<Value>(&face.files["/data/talk.json"]).unwrap()["asked"]
+        .as_u64()
+        .unwrap();
+    answered(&mut face, asked, json!({"say":"Sunny"}));
+    assert!(submit(&mut face, &large, Some("/cogent")).iter().all(|a| a.capability != "router.send"));
+    submit(&mut face, "Cancel", Some("/cogent"));
+    answered(
+        &mut face,
+        asked + 3,
+        json!({"say":"Cancelled","form_details_waiting":false}),
+    );
+    assert_eq!(
+        sent_text(&submit(&mut face, &large, Some("/cogent"))),
+        crate::talk::cut(&large)
+    );
+}
+
+#[test]
+fn late_continuations_and_answers_to_closed_forms_stay_local() {
+    let late = json!({"values":{"birthday":"1990-02-03"},"keep":false}).to_string();
+    for cancel in [false, true] {
+        let mut f = Fake::configured();
+        f.start(form(&["birthday"]));
+        let lookup = f.messages().remove(0).1;
+        f.hear(
+            "/stores/form",
+            "store.details_result",
+            json!({"id":lookup["id"],"values":{}}),
+        );
+        if cancel {
+            f.hear(
+                "/faces/owner",
+                "cogent.ask",
+                json!({"number":2,"ask":{"text":"Cancel"}}),
+            );
+        } else {
+            let mut e = event();
+            e.logical_time = 300_000_001;
+            f.step += 1;
+            let step = f.step;
+            expire(
+                &mut Context::new(&mut f, step, e.logical_time, 7),
+                &manifest(),
+                &e,
+            )
+            .unwrap();
+        }
+        f.messages();
+        for body in [
+            json!({"number":3,"ask":{"text":late}}),
+            json!({"number":4,"chrome_task_result":{"id":"task-1","origin":"https://forms.example","missing_fields":["birthday"]}}),
+        ] {
+            assert!(f.hear("/faces/owner", "cogent.ask", body));
+            let messages = f.messages();
+            assert_eq!(messages.len(), 1);
+            assert!(messages[0].1["say"].as_str().unwrap().contains("expired"));
+        }
+        assert!(!f.hear(
+            "/faces/owner",
+            "cogent.ask",
+            json!({"number":5,"ask":{"text":"What's the weather?"}}),
+        ));
     }
 }

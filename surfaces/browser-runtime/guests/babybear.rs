@@ -40,7 +40,7 @@ struct Talk {
     recalls: Option<String>,
     /// Cogent currently asking for structured form details (not ordinary chat).
     #[serde(default)]
-    details_from: Option<String>,
+    details_from: Option<(String, u64)>,
 }
 
 /// The question that waits for an answer.
@@ -117,7 +117,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let waiting: Talk = read(ctx)?;
                 let details = cogent.is_some()
-                    && waiting.details_from == cogent
+                    && waiting.details_from.as_ref().is_some_and(|(from, until)| {
+                        Some(from) == cogent.as_ref() && ctx.logical_time < *until
+                    })
                     && !turn.seen && crate::talk::detail_answer(&turn.text);
                 if details && turn.text.len() > crate::talk::MAX_DETAILS {
                     let mut talk: Talk = read(ctx)?;
@@ -228,9 +230,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let Some(open) = talk.open.take_if(answers) else {
                         continue;
                     };
-                    talk.details_from = if said["form_details_waiting"] == true {
-                        open.cogent.clone()
-                    } else { None };
+                    // Other answers leave it: the form waits through unrelated questions.
+                    match said["form_details_waiting"].as_bool() {
+                        Some(true) => {
+                            let until = ctx.logical_time.saturating_add(300_000_000);
+                            talk.details_from = open.cogent.clone().map(|path| (path, until));
+                        }
+                        Some(false) => talk.details_from = None,
+                        None => {}
+                    }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
