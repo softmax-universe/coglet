@@ -261,7 +261,7 @@ fn guest_handover_reaches_store_and_persists_consumed_model_request() {
     let mut f = Fake::configured();
     f.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
     f.files.insert("/data/talk.json".into(), json!({"past":[],"tasks":[],"waiting":[{"id":"model-1","said":"Fill a form","from":"/faces/owner","number":1,"chrome":true,"form":form(&["birthday"])}]}).to_string().into_bytes());
-    let row=json!({"id":"row-1","event":{"payload":{"id":"model-1","outcome":{"output":{"text":"CHROME_TASK: Fill the form; do not submit."}}}}});
+    let row=json!({"id":"row-1","event":{"payload":{"id":"model-1","result":{"payload_json":json!({"text":"CHROME_TASK: Fill the form; do not submit."}).to_string()}}}});
     f.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
     let mut e=event(); e.kind="runtime.inbox".into();
     f.run(|ctx| crate::cogent::wake(ctx,&[e]).unwrap());
