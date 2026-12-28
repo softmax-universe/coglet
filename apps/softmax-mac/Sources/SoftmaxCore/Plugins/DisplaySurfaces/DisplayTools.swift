@@ -1,15 +1,17 @@
 import Foundation
 
 extension AgentToolArguments {
-    static let kinds: Set<String> = ["image", "movie", "web"]
+    static let kinds: Set<String> = ["image", "movie", "web", "text", "table"]
 
-    struct Show: Equatable { let kind: String; let url: String; let title: String?; let replaceID: String? }
+    struct Show: Equatable { let kind: String; let url: String?; let text: String?; let title: String?; let replaceID: String? }
 
     static func show(_ args: [String: Any]) throws -> Show {
-        let v = try strings(args, required: ["kind": 16, "url": maxURLBytes],
+        guard let kind = args["kind"] as? String, kinds.contains(kind) else { throw Failure.invalid }
+        let inline = kind == "text" || kind == "table"
+        let field = inline ? "text" : "url"
+        let v = try strings(args, required: ["kind": 16, field: inline ? DisplayTextPolicy.maxBytes : maxURLBytes],
                             optional: ["title": maxTitleBytes, "replace_id": maxIDBytes])
-        guard let kind = v["kind"], kinds.contains(kind), let url = v["url"] else { throw Failure.invalid }
-        return Show(kind: kind, url: url, title: v["title"], replaceID: v["replace_id"])
+        return Show(kind: kind, url: v["url"], text: v["text"], title: v["title"], replaceID: v["replace_id"])
     }
 
     static func close(_ args: [String: Any]) throws -> String? {
@@ -38,12 +40,19 @@ extension AgentToolArguments {
         PluginToolSet(pluginID: DisplaySurfaceManager.pluginID, tools: [
             PluginTool(
                 name: Self.showTool,
-                description: "Show an image, video or web page in a Softmax window. https URLs only (or http loopback).",
-                properties: ["kind": ["type": "string", "enum": ["image", "movie", "web"]] as [String: Any],
+                description: "Show data in a Softmax window: use text for a long answer or plan, table for comparisons or results (TSV with header, 2-200 rows including header, 1-20 columns). Supply text, at most 8192 UTF-8 bytes; literal, no links followed. For image/movie/web supply url (https or http loopback). Optional title and replace_id.",
+                properties: ["kind": ["type": "string", "enum": ["image", "movie", "web", "text", "table"]] as [String: Any],
                              "url": PluginTool.string(AgentToolArguments.maxURLBytes),
+                             "text": PluginTool.string(DisplayTextPolicy.maxBytes),
                              "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
                              "replace_id": PluginTool.string(AgentToolArguments.maxIDBytes)],
-                required: ["kind", "url"],
+                required: ["kind"],
+                argumentVariants: [
+                    ["properties": ["kind": ["enum": ["image", "movie", "web"]]],
+                     "required": ["url"], "not": ["required": ["text"]]],
+                    ["properties": ["kind": ["enum": ["text", "table"]]],
+                     "required": ["text"], "not": ["required": ["url"]]]
+                ],
                 perform: { try self.show(AgentToolArguments.show($0)) }),
             PluginTool(
                 name: Self.closeTool,
@@ -63,23 +72,28 @@ extension AgentToolArguments {
     private func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
 
     private func show(_ request: AgentToolArguments.Show) throws -> [String: Any] {
-        // Validate before replacing anything, so a bad URL never closes the old window.
-        let url: URL
-        switch surfaces.policy.validate(request.url) {
-        case .failure: return ["error": "Denied"]
-        case .success(let valid): url = valid
-        }
+        // All admission checks precede replacement (including plugin enablement and TSV bounds).
+        let content: DisplayContent
+        if let text = request.text {
+            content = request.kind == "table" ? .table(text) : .text(text)
+        } else if let raw = request.url, case .success(let url) = surfaces.policy.validate(raw) {
+            content = DisplaySurfaceManager.content(for: url, kind: request.kind)
+        } else { return ["error": "Denied"] }
+        do { try surfaces.validate(content) }
+        catch DisplaySurfaceError.pluginDisabled { return ["error": "Unavailable"] }
+        catch { return ["error": "Denied"] }
         prune()
         if let replace = request.replaceID {
             guard let id = UUID(uuidString: replace), opened.contains(id) else { return ["error": "Denied"] }
             surfaces.close(id); opened.removeAll { $0 == id }
         }
-        let content = DisplaySurfaceManager.content(for: url, kind: request.kind)
         let base = request.title.flatMap { $0.isEmpty ? nil : $0 } ?? DisplaySurfaceManager.title(nil, for: content)
         do {
             let id = try surfaces.open(content, title: Self.titlePrefix + base)
             prune(); opened.append(id)
-            return ["id": id.uuidString, "kind": content.kindName, "url": url.absoluteString]
+            var result: [String: Any] = ["id": id.uuidString, "kind": content.kindName]
+            if let url = content.url { result["url"] = url.absoluteString }
+            return result
         } catch DisplaySurfaceError.pluginDisabled { return ["error": "Unavailable"] }
         catch { return ["error": "Denied"] }
     }
@@ -101,7 +115,9 @@ extension AgentToolArguments {
         prune()
         let byID = Dictionary(uniqueKeysWithValues: surfaces.list().map { ($0.id, $0) })
         return opened.compactMap { byID[$0] }.map {
-            ["id": $0.id.uuidString, "kind": $0.content.kindName, "title": $0.title, "url": $0.content.url.absoluteString]
+            var row: [String: Any] = ["id": $0.id.uuidString, "kind": $0.content.kindName, "title": $0.title]
+            if let url = $0.content.url { row["url"] = url.absoluteString }
+            return row
         }
     }
 }

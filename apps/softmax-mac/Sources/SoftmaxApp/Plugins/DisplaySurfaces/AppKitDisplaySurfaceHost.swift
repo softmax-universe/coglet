@@ -22,6 +22,10 @@ import SwiftUI
         case .movie(let url):
             let session = MoviePlayerSession(url: url)
             root = AnyView(MovieSurfaceView(session: session)); player = session
+        case .text(let text):
+            root = AnyView(TextSurfaceView(text: text, isTable: false)); player = nil
+        case .table(let text):
+            root = AnyView(TextSurfaceView(text: text, isTable: true)); player = nil
         case .web(let url):
             root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
         }

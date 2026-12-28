@@ -72,7 +72,7 @@ import XCTest
             return "\(entry["name"] as? String ?? "") \(properties.joined(separator: ","));\(required.joined(separator: ","))"
         }
         XCTAssertEqual(offered, [
-            "display.show kind,replace_id,title,url;kind,url", "display.close id;", "display.list ;",
+            "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
