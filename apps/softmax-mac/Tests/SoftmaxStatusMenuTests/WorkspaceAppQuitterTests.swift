@@ -90,9 +90,8 @@ import XCTest
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        throw XCTSkipIsNotAllowed(message: "\(name) did not finish launching")
+        throw ProbeDidNotLaunch(name: name)
     }
 
-    /// A launch failure must fail the test, never skip it.
-    private struct XCTSkipIsNotAllowed: Error { let message: String }
+    private struct ProbeDidNotLaunch: Error { let name: String }
 }
