@@ -72,7 +72,8 @@ import XCTest
     }
     func testArgumentsAreClosedAndNamesAreNotPaths() async throws {
         let fake = FakeQuitter(), core = AppQuitCore(controller: FakeQuitter())
-        for args: [String: Any] in [["name": "Editor", "force": true], [:], ["name": 1]] {
+        let invalid: [[String: Any]] = [["name": "Editor", "force": true], [:], ["name": 1]]
+        for args in invalid {
             do { _ = try await core.quit(args); XCTFail("invalid arguments accepted") } catch {}
         }
         let result = try await answer(fake, "/Applications/Editor.app")
