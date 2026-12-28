@@ -104,6 +104,18 @@ import XCTest
         XCTAssertTrue(names(rig).isEmpty)
     }
 
+    func testQuitIsUnavailableUntilSystemIsEnabled() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(SystemVolumeCore.descriptor.enabledByDefault)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let off = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        XCTAssertTrue(names(rig).contains("apps.quit"))
+        let on = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(on["error"] as? String, "NotRunning")
+    }
+
     func testCatalogSchemasAreClosedObjects() throws {
         let rig = try make(); defer { rig.cleanup() }
         for service in AccountService.allCases { rig.registry.setEnabled(true, id: service.pluginID) }
