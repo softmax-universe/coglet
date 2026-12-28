@@ -374,6 +374,21 @@ fn ready<H: Host>(
     reply(ctx, m, p, body, e)?;
     Ok(Ready::Pending)
 }
+pub fn cancelled(b: &Value) -> bool {
+    b["ask"]["seen"] != true
+        && b["ask"]["text"].as_str().is_some_and(|s| {
+            s.trim()
+                .trim_matches(|c: char| c.is_ascii_punctuation())
+                .trim()
+                .eq_ignore_ascii_case("cancel")
+        })
+}
+/// Cancellation before model handover has no Pending yet, but needs the same late-answer guard.
+pub fn close_face<H: Host>(ctx: &mut Context<'_, H>, from: &str) -> Result<(), HostError> {
+    let mut state: State = json_file(ctx, STATE)?;
+    state.close_face(from, ctx.logical_time);
+    save(ctx, &state)
+}
 pub fn heard<H: Host>(
     ctx: &mut Context<'_, H>,
     m: &Value,
