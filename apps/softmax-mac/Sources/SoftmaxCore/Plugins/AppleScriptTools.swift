@@ -93,6 +93,10 @@ public enum AppleScriptAnswer: Equatable, Sendable {
     public init(controller: AppleScriptControlling) { self.controller = controller }
 
     public nonisolated static func arguments(_ operation: AppleScriptOperation, _ args: [String: Any]) throws -> [String] {
+        guard args.values.allSatisfy({ value in
+            guard let text = value as? String else { return false }
+            return !text.utf8.contains(0)
+        }) else { throw AgentToolArguments.Failure.invalid }
         switch operation {
         case .searchNotes:
             let values = try AgentToolArguments.strings(args, required: ["query": 256])
