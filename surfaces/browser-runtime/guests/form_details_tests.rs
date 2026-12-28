@@ -84,6 +84,9 @@ impl Fake {
             .collect()
     }
 }
+fn large_fields() -> Vec<&'static str> {
+    vec!["legal_name", "preferred_name", "employer", "addresses.home.line1", "addresses.home.line2", "addresses.home.city", "addresses.home.region", "addresses.home.postal_code", "addresses.home.country", "addresses.work.line1", "addresses.work.line2", "addresses.work.city", "addresses.work.region", "addresses.work.postal_code", "addresses.work.country", "addresses.shipping.line1", "addresses.shipping.line2"]
+}
 fn facts(task: &Value) -> Value {
     task["facts"]["form_details"]["values"].clone()
 }
@@ -187,7 +190,7 @@ fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     assert_eq!(messages[0].1["date"], "2026-01-02");
     assert_eq!(messages[0].1["values"], json!({"birthday":"1990-02-03"}));
     f.saved(&messages[0].1["id"]);
-    assert!(f.messages()[0].1["chrome_task"].is_object());
+    assert!(f.task().is_object());
 }
 #[test]
 fn page_prose_spoofed_store_and_out_of_scope_continuation_cannot_expand_fields() {
@@ -292,23 +295,7 @@ fn guest_handover_reaches_store_and_persists_consumed_model_request() {
 #[test]
 fn over_limit_facts_never_leave_the_cogent() {
     let mut f = Fake::configured();
-    let mut fs = vec!["legal_name", "preferred_name", "employer"];
-    fs.extend([
-        "addresses.home.line1",
-        "addresses.home.line2",
-        "addresses.home.city",
-        "addresses.home.region",
-        "addresses.home.postal_code",
-        "addresses.home.country",
-        "addresses.work.line1",
-        "addresses.work.line2",
-        "addresses.work.city",
-        "addresses.work.region",
-        "addresses.work.postal_code",
-        "addresses.work.country",
-        "addresses.shipping.line1",
-        "addresses.shipping.line2",
-    ]);
+    let fs = large_fields();
     f.start(form(&fs));
     let request = f.messages().remove(0).1;
     let values: serde_json::Map<String, Value> = fs
@@ -370,25 +357,7 @@ fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
 fn combined_store_and_owner_values_over_limit_release_the_face() {
     for keep in [false, true] {
         let mut f = Fake::configured();
-        let fs = [
-            "legal_name",
-            "preferred_name",
-            "employer",
-            "addresses.home.line1",
-            "addresses.home.line2",
-            "addresses.home.city",
-            "addresses.home.region",
-            "addresses.home.postal_code",
-            "addresses.home.country",
-            "addresses.work.line1",
-            "addresses.work.line2",
-            "addresses.work.city",
-            "addresses.work.region",
-            "addresses.work.postal_code",
-            "addresses.work.country",
-            "addresses.shipping.line1",
-            "addresses.shipping.line2",
-        ];
+        let fs = large_fields();
         f.start(form(&fs));
         let lookup = f.messages().remove(0).1;
         let values = |fields: &[&str]| -> serde_json::Map<String, Value> {
@@ -542,9 +511,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
         let body: Value =
             serde_json::from_str(routed[0]["payload_json"].as_str().unwrap()).unwrap();
         assert_eq!(body["ask"]["text"], text);
-        let mut received = event();
-        received.payload = serde_json::from_value(json!({"sender_path":"/faces/owner","kind":"cogent.ask","payload_json":body.to_string()})).unwrap();
-        f.run(|ctx| crate::cogent::wake(ctx, &[received]).unwrap());
+        f.wake_owner(body);
         if ordinary {
             assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
         } else {
@@ -755,6 +722,12 @@ impl Fake {
     }
     fn says(body: &Value, expected: &str) {
         assert!(body["say"].as_str().unwrap().contains(expected));
+    }
+    fn task(&mut self) -> Value {
+        let messages = self.messages();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].1["chrome_task"].is_object());
+        messages[0].1["chrome_task"].clone()
     }
     fn closed(&self) {
         let state: State = serde_json::from_slice(&self.files[STATE]).unwrap();
