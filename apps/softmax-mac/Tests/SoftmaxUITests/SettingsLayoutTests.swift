@@ -43,8 +43,8 @@ final class SettingsLayoutTests: XCTestCase {
                     guard [.button, .switch, .checkBox, .radioButton, .textField,
                            .popUpButton, .staticText, .slider, .segmentedControl].contains(kind) else { continue }
                     let frame = element.frame
-                    guard !frame.isEmpty, frame.minY >= viewport.minY,
-                          frame.maxY <= viewport.maxY else { continue }
+                    guard !frame.isEmpty, frame.maxY > viewport.minY,
+                          frame.minY < viewport.maxY else { continue }
                     let description = "\(route): \(element.identifier) \(element.label) \(frame)"
                     XCTAssertGreaterThan(frame.minX, window.frame.minX, description)
                     XCTAssertLessThan(frame.maxX, window.frame.maxX, description)
