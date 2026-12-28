@@ -97,7 +97,7 @@ final class GuidedPermissionsTests: XCTestCase {
                 for id in ["permissions.heading", "permissions.explanation", "permissions.relaunch", "permissions.open_settings"] {
                     let element = try XCTUnwrap(elements.first {
                         accessibilityAttribute(.identifier, of: $0) as? String == id
-                    }, id)
+                    }, "\(id); exposed identifiers: \(identifiers); node types: \(elements.map { String(describing: type(of: $0)) })")
                     let position = try XCTUnwrap(accessibilityAttribute(.position, of: element) as? NSValue, id)
                     let size = try XCTUnwrap(accessibilityAttribute(.size, of: element) as? NSValue, id)
                     let rect = NSRect(origin: position.pointValue, size: size.sizeValue)
