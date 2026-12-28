@@ -70,7 +70,7 @@ public enum AgentToolName {
     /// Runs a call for an enabled owner. Switching that plugin off cancels it, and so does cancelling the caller.
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
         guard let owner = owners[name] else { return ["error": "Unsupported"] }
-        guard plugins.isEnabled(owner.pluginID) else { return ["error": "Unavailable"] }
+        guard plugins.isEnabled(owner.pluginID), isAllowed(name) else { return ["error": "Unavailable"] }
         let tool = owner.tool, input = Values(value: args), id = UUID()
         let call = Task { @MainActor () -> Values in
             // Switched off before the call could start: it must have no effect.
