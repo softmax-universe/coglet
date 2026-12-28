@@ -363,8 +363,11 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                     body["_form"] = json!(form);
                 }
                 let (id, said) = (asked.id, asked.said);
-                let form = private;
-                talk.tasks.push(Task { id, said, form });
+                talk.tasks.push(Task {
+                    id,
+                    said,
+                    form: private,
+                });
                 let old = talk.tasks.len().saturating_sub(MAX_WAITING);
                 talk.tasks.drain(..old);
                 body

@@ -88,38 +88,72 @@ pub fn valid(f: &Form) -> bool {
         && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
 /// The store's shapes, so that it seldom refuses what the person typed.
-#[rustfmt::skip]
 fn canonical(f: &str, v: &Value) -> bool {
-    let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control));
+    let text = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control)
+        })
+    };
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    let phone = |v: &Value| v.as_str().and_then(|s| s.strip_prefix('+')).is_some_and(|d| (7..=15).contains(&d.len()) && !d.starts_with('0') && digits(d));
+    let phone = |v: &Value| {
+        v.as_str()
+            .and_then(|s| s.strip_prefix('+'))
+            .is_some_and(|d| (7..=15).contains(&d.len()) && !d.starts_with('0') && digits(d))
+    };
     // Exactly these keys.
-    let object = |keys: &[&str]| v.as_object().filter(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)));
+    let object = |keys: &[&str]| {
+        v.as_object()
+            .filter(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+    };
     match f {
         "birthday" => v.as_str().is_some_and(|s| {
             let parts: Vec<&str> = s.split('-').collect();
-            parts.iter().map(|p| p.len()).eq([4, 2, 2]) && parts.iter().all(|p| digits(p))
-                && ("01"..="12").contains(&parts[1]) && ("01"..="31").contains(&parts[2])
+            parts.iter().map(|p| p.len()).eq([4, 2, 2])
+                && parts.iter().all(|p| digits(p))
+                && ("01"..="12").contains(&parts[1])
+                && ("01"..="31").contains(&parts[2])
         }),
         "phone.mobile" | "phone.work" => phone(v),
-        "email.personal" | "email.work" => text(v) && v.as_str().is_some_and(|s| !s.contains(char::is_whitespace) && s.split('@').count() == 2 && s.split('@').all(|p| !p.is_empty())),
-        "emergency_contact" => object(&["name", "relation", "phone"]).is_some_and(|o| text(&o["name"]) && text(&o["relation"]) && phone(&o["phone"])),
-        f if f.starts_with("address.") => object(&["line1", "line2", "city", "region", "postal_code", "country"]).is_some_and(|o| {
-            o.iter().all(|(k, v)| (k == "line2" && v.is_null()) || text(v))
-                && o["country"].as_str().is_some_and(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
-        }),
+        "email.personal" | "email.work" => {
+            text(v)
+                && v.as_str().is_some_and(|s| {
+                    !s.contains(char::is_whitespace)
+                        && s.split('@').count() == 2
+                        && s.split('@').all(|p| !p.is_empty())
+                })
+        }
+        "emergency_contact" => object(&["name", "relation", "phone"])
+            .is_some_and(|o| text(&o["name"]) && text(&o["relation"]) && phone(&o["phone"])),
+        f if f.starts_with("address.") => {
+            object(&["line1", "line2", "city", "region", "postal_code", "country"]).is_some_and(
+                |o| {
+                    o.iter()
+                        .all(|(k, v)| (k == "line2" && v.is_null()) || text(v))
+                        && o["country"].as_str().is_some_and(|c| {
+                            c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())
+                        })
+                },
+            )
+        }
         _ => text(v),
     }
 }
 /// Store fields that can answer a browser's autocomplete name, the preferred one first.
-#[rustfmt::skip]
 fn stored(field: &str, part: Option<&str>) -> &'static [&'static str] {
-    const ADDRESSES: [&str; 4] = ["address.home", "address.work", "address.shipping", "address.billing"];
+    const ADDRESSES: [&str; 4] = [
+        "address.home",
+        "address.work",
+        "address.shipping",
+        "address.billing",
+    ];
     match field {
-        "name" | "given-name" | "additional-name" | "family-name" => &["name.legal", "name.preferred"],
+        "name" | "given-name" | "additional-name" | "family-name" => {
+            &["name.legal", "name.preferred"]
+        }
         "email" => &["email.personal", "email.work"],
         "tel" | "tel-national" => &["phone.mobile", "phone.work"],
-        "street-address" | "address-line1" | "address-line2" | "address-level1" | "address-level2" | "postal-code" | "country" | "country-name" => match part {
+        "street-address" | "address-line1" | "address-line2" | "address-level1"
+        | "address-level2" | "postal-code" | "country" | "country-name" => match part {
             Some("shipping") => &ADDRESSES[2..3],
             Some("billing") => &ADDRESSES[3..],
             _ => &ADDRESSES,
