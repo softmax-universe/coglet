@@ -532,11 +532,11 @@ impl Planner {
             // A browser task needs room for long steps and a written-out answer.
             let long = session.used() || skills.used() || writing > 0;
             // Edits hold the text or the parts of a page, written out.
-            let most = match (long, edits) {
+            let most = writing.max(match (long, edits) {
                 (true, true) => LONG_REPLY,
                 (true, false) => 2048,
                 _ => 512,
-            };
+            });
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
                 "max_completion_tokens": most});
             if wrap_up {
