@@ -126,6 +126,50 @@ fn address_and_birthday_disclose_exactly_those_fields_as_data() {
 }
 
 #[test]
+fn authorized_task_context_survives_lookup_and_missing_field_continuation() {
+    let mut f = Fake::configured();
+    let task = json!({"id":"application-7","task":"Open https://forms.example/applications/7/edit and fill only the applicant form, not the household form. Leave marketing unchecked; do not submit."});
+    let mut scope = form(&["birthday"]);
+    scope.allowed_fields.push("addresses.home.city".into());
+    assert!(f.run(|ctx| start(ctx, &manifest(), "/faces/owner", json!(1), &task, scope, &event()).unwrap()).is_null());
+    let lookup = f.messages().remove(0).1;
+    f.hear(
+        "/stores/form",
+        "store.details_result",
+        json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}),
+    );
+    let first = f.messages().remove(0).1;
+    assert_eq!(first["chrome_task"]["id"], task["id"]);
+    assert_eq!(first["chrome_task"]["task"], task["task"]);
+    assert_eq!(first["chrome_task"]["facts"]["form_details"]["values"], json!({"birthday":"1990-02-03"}));
+    assert!(f.hear(
+        "/faces/owner",
+        "cogent.ask",
+        json!({"number":2,"chrome_task_result":{"id":task["id"],"origin":"https://forms.example","missing_fields":["addresses.home.city"]}}),
+    ));
+    let lookup = f.messages().remove(0).1;
+    assert_eq!(lookup["fields"], json!(["addresses.home.city"]));
+    f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+    assert!(f.messages()[0].1["say"].is_string());
+    f.hear(
+        "/faces/owner",
+        "cogent.ask",
+        json!({"number":3,"ask":{"text":json!({"values":{"addresses.home.city":"Exampleville"},"keep":false}).to_string()}}),
+    );
+    let continued = f.messages().remove(0).1;
+    assert_eq!(continued["number"], 3);
+    assert_eq!(continued["chrome_task"]["id"], task["id"]);
+    assert_eq!(continued["chrome_task"]["task"], task["task"]);
+    assert_eq!(continued["chrome_task"]["facts"]["form_details"]["values"], json!({"addresses.home.city":"Exampleville"}));
+    for answer in [first, continued] {
+        let text = answer["chrome_task"]["task"].as_str().unwrap();
+        assert!(!text.contains("1990-02-03"));
+        assert!(!text.contains("Exampleville"));
+        assert!(answer["say"].is_null());
+    }
+}
+
+#[test]
 fn unknown_is_asked_once_and_saved_only_with_consent_and_provenance() {
     let mut f = Fake::configured();
     f.start(form(&["birthday"]));
