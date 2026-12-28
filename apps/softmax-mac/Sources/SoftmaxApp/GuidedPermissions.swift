@@ -176,10 +176,22 @@ import SwiftUI
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        let hosting = SoftmaxHostingView(rootView: SoftmaxWindowRoot {
+            GuidedPermissionBanner(flow: self)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak panel] size in
+                    guard let panel, size.width > 0, size.height > 0 else { return }
+                    panel.setContentSize(NSSize(width: ceil(size.width), height: ceil(size.height)))
+                }
+        })
+        // The banner has a bounded width and its natural, uncompressed height.
+        // Re-measure on both step and text-size changes, not only first display.
+        hosting.sizingOptions = [.intrinsicContentSize]
         panel.contentView = hosting
+        panel.setContentSize(hosting.fittingSize)
+        SoftmaxWindowExclusionRegistry.shared.register(panel)
+        self.panel = panel
         panel.center()
         panel.orderFrontRegardless()
-        self.panel = panel
     }
 }
 
