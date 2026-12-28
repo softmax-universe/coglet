@@ -76,6 +76,7 @@ extension ShellModel {
     }
 
     func cancelHubConversation() {
+        retireLocalScroll()
         browserTurnTools.turnCancelled()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
