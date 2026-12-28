@@ -290,7 +290,7 @@ public final class BrowserTurnTools {
               let nav = page["nav_seq"] as? Int, nav >= 0 else { return "uncertain" }
         milestone("batch_invoked", "pending")
         let result = await perform("browser.batch", ["tab_id": tab, "nav_seq": nav,
-            "steps": [["kind": "scroll", "dy_px": dy]]], turn: turn)
+            "steps": [["kind": "scroll", "dy_px": dy]]], turn: turn, eligible: eligible)
         milestone("batch_returned", result["error"] == nil ? "returned" : "failed")
         if let error = result["error"] as? String { return error }
         // A response is not evidence that any pixels moved (boundaries can be a no-op).
