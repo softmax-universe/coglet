@@ -166,7 +166,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
-                if form_details::heard(ctx, &manifest, from, payload["kind"].as_str().unwrap_or_default(), &body, event)? {
+                if form_details::heard(
+                    ctx,
+                    &manifest,
+                    from,
+                    payload["kind"].as_str().unwrap_or_default(),
+                    &body,
+                    event,
+                )? {
                     continue;
                 }
                 match payload["kind"].as_str().unwrap_or_default() {
@@ -295,12 +302,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 for outcome in inbox::news(ctx, &wanted)? {
                     if !primer::came_back(ctx, &manifest, &outcome, event)? {
                         if let Some((to, number, mut body)) = came_back(&mut talk, &outcome) {
-                            if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form")) {
+                            if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
+                            {
                                 if let Ok(form) = serde_json::from_value(form) {
-                                    body = form_details::start(ctx, &manifest, &to, number.clone(), &body["chrome_task"], form, event)?;
+                                    body = form_details::start(
+                                        ctx,
+                                        &manifest,
+                                        &to,
+                                        number.clone(),
+                                        &body["chrome_task"],
+                                        form,
+                                        event,
+                                    )?;
                                 }
                             }
-                            if !body.is_null() { answers.push((to, number, body)); }
+                            if !body.is_null() {
+                                answers.push((to, number, body));
+                            }
                         }
                     }
                 }

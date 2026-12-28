@@ -9,132 +9,407 @@ const LIMIT: usize = 8192;
 const AWAY: &str = "Your form-details store is unavailable. No details were sent to Chrome.";
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Form { pub origin: String, pub fields: Vec<String>, pub allowed_fields: Vec<String> }
+pub struct Form {
+    pub origin: String,
+    pub fields: Vec<String>,
+    pub allowed_fields: Vec<String>,
+}
 #[derive(Default, Deserialize)]
-struct Settings { form_details_store: Option<String> }
+struct Settings {
+    form_details_store: Option<String>,
+}
 #[derive(Default, Deserialize, Serialize)]
-struct State { pending: Vec<Pending> }
+struct State {
+    pending: Vec<Pending>,
+}
 #[derive(Deserialize, Serialize)]
 struct Pending {
-    id: String, to: String, number: Value, task: String, form: Form, store: String,
-    request: String, at: u64,
-    values: serde_json::Map<String, Value>, asked: Vec<String>, missing: Vec<String>, saving: bool,
+    id: String,
+    to: String,
+    number: Value,
+    task: String,
+    form: Form,
+    store: String,
+    request: String,
+    at: u64,
+    values: serde_json::Map<String, Value>,
+    asked: Vec<String>,
+    missing: Vec<String>,
+    saving: bool,
 }
 fn field(f: &str) -> bool {
-    matches!(f, "legal_name"|"preferred_name"|"birthday"|"emails"|"phones"|"employer"|"emergency_contact") ||
-    f.strip_prefix("addresses.").is_some_and(|rest| rest.split_once('.').is_some_and(|(kind, part)|
-        matches!(kind,"home"|"work"|"shipping"|"billing") && matches!(part,"line1"|"line2"|"city"|"region"|"postal_code"|"country")))
+    matches!(
+        f,
+        "legal_name"
+            | "preferred_name"
+            | "birthday"
+            | "emails"
+            | "phones"
+            | "employer"
+            | "emergency_contact"
+    ) || f.strip_prefix("addresses.").is_some_and(|rest| {
+        rest.split_once('.').is_some_and(|(kind, part)| {
+            matches!(kind, "home" | "work" | "shipping" | "billing")
+                && matches!(
+                    part,
+                    "line1" | "line2" | "city" | "region" | "postal_code" | "country"
+                )
+        })
+    })
 }
-fn fields(fs: &[String]) -> bool { fs.len() <= 32 && fs.iter().enumerate().all(|(i,f)| field(f) && !fs[..i].contains(f)) }
+fn fields(fs: &[String]) -> bool {
+    fs.len() <= 32
+        && fs
+            .iter()
+            .enumerate()
+            .all(|(i, f)| field(f) && !fs[..i].contains(f))
+}
 fn valid(f: &Form) -> bool {
     let host = f.origin.strip_prefix("https://").unwrap_or_default();
-    !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b)) && fields(&f.fields) && fields(&f.allowed_fields) && f.fields.iter().all(|s| f.allowed_fields.contains(s))
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
+        && fields(&f.fields)
+        && fields(&f.allowed_fields)
+        && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
 fn canonical(f: &str, v: &Value) -> bool {
-    let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control));
+    let text = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
+        })
+    };
     match f {
         "birthday" => v.as_str().is_some_and(|s| {
             let b = s.as_bytes();
-            b.len()==10 && b[4]==b'-' && b[7]==b'-' && b.iter().enumerate().all(|(i,b)| i==4 || i==7 || b.is_ascii_digit()) &&
-            s[5..7].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) && s[8..].parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
+            b.len() == 10
+                && b[4] == b'-'
+                && b[7] == b'-'
+                && b.iter()
+                    .enumerate()
+                    .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+                && s[5..7].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n))
+                && s[8..].parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
         }),
-        "emails"|"phones" => v.as_array().is_some_and(|a| !a.is_empty() && a.len()<=8 && a.iter().all(text)),
-        "emergency_contact" => v.as_object().is_some_and(|o| !o.is_empty() && o.keys().all(|k| matches!(k.as_str(),"name"|"relationship"|"email"|"phone")) && o.values().all(text)),
+        "emails" | "phones" => v
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.len() <= 8 && a.iter().all(text)),
+        "emergency_contact" => v.as_object().is_some_and(|o| {
+            !o.is_empty()
+                && o.keys()
+                    .all(|k| matches!(k.as_str(), "name" | "relationship" | "email" | "phone"))
+                && o.values().all(text)
+        }),
         _ => text(v),
     }
 }
-fn save<H: Host>(ctx: &mut Context<'_,H>, s: &State) -> Result<(),HostError> {
-    ctx.write_file(STATE, &serde_json::to_vec(s).map_err(|_| HostError::InvalidArgument)?)
+fn save<H: Host>(ctx: &mut Context<'_, H>, s: &State) -> Result<(), HostError> {
+    ctx.write_file(
+        STATE,
+        &serde_json::to_vec(s).map_err(|_| HostError::InvalidArgument)?,
+    )
 }
-fn reply<H: Host>(ctx: &mut Context<'_,H>, m: &Value, p: &Pending, mut b: Value, e: &Event) -> Result<(),HostError> {
+fn reply<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    p: &Pending,
+    mut b: Value,
+    e: &Event,
+) -> Result<(), HostError> {
     b["number"] = p.number.clone();
-    act(ctx,m,"router.send",json!({"target_path":p.to,"kind":"cogent.answer","correlation_id":"","payload_json":b.to_string()}),e)?; Ok(())
+    act(
+        ctx,
+        m,
+        "router.send",
+        json!({"target_path":p.to,"kind":"cogent.answer","correlation_id":"","payload_json":b.to_string()}),
+        e,
+    )?;
+    Ok(())
 }
-fn request<H: Host>(ctx: &mut Context<'_,H>, m: &Value, p: &mut Pending, kind: &str, mut b: Value, e: &Event) -> Result<(),HostError> {
-    let id=ctx.next_id()?; b["id"]=json!(id); p.request=id.clone(); p.at=ctx.logical_time;
-    act(ctx,m,"router.send",json!({"target_path":p.store,"kind":kind,"correlation_id":id,"payload_json":b.to_string()}),e)?;
-    ctx.timer(&id,ctx.logical_time.saturating_add(30_000_000))
+fn request<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    p: &mut Pending,
+    kind: &str,
+    mut b: Value,
+    e: &Event,
+) -> Result<(), HostError> {
+    let id = ctx.next_id()?;
+    b["id"] = json!(id);
+    p.request = id.clone();
+    p.at = ctx.logical_time;
+    act(
+        ctx,
+        m,
+        "router.send",
+        json!({"target_path":p.store,"kind":kind,"correlation_id":id,"payload_json":b.to_string()}),
+        e,
+    )?;
+    ctx.timer(&id, ctx.logical_time.saturating_add(30_000_000))
 }
 #[allow(clippy::too_many_arguments)]
-pub fn start<H: Host>(ctx: &mut Context<'_,H>, m: &Value, to: &str, number: Value, task: &Value, form: Form, e: &Event) -> Result<Value,HostError> {
-    if !valid(&form) { return Ok(json!({"say":"Those form fields or that destination are not allowed."})) }
-    let settings: Settings=json_file(ctx,SETTINGS)?;
-    let Some(store)=settings.form_details_store.filter(|s| s.starts_with('/') && s.len()<=256) else {
-        return Ok(json!({"say":"No form-details store is configured. Please choose a store in your Cogent settings."}))
+pub fn start<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    to: &str,
+    number: Value,
+    task: &Value,
+    form: Form,
+    e: &Event,
+) -> Result<Value, HostError> {
+    if !valid(&form) {
+        return Ok(json!({"say":"Those form fields or that destination are not allowed."}));
+    }
+    let settings: Settings = json_file(ctx, SETTINGS)?;
+    let Some(store) = settings
+        .form_details_store
+        .filter(|s| s.starts_with('/') && s.len() <= 256)
+    else {
+        return Ok(
+            json!({"say":"No form-details store is configured. Please choose a store in your Cogent settings."}),
+        );
     };
-    let mut state: State=json_file(ctx,STATE)?;
-    if state.pending.len()>=16 { return Ok(json!({"say":"Too many forms are waiting. Please finish one first."})) }
-    let mut p=Pending { id:task["id"].as_str().unwrap_or_default().into(),task:task["task"].as_str().unwrap_or_default().into(),to:to.into(),number,form,store,request:String::new(),at:0,values:Default::default(),asked:vec![],missing:vec![],saving:false };
-    let b=json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
-    request(ctx,m,&mut p,"store.details",b,e)?; state.pending.push(p); save(ctx,&state)?; Ok(Value::Null)
+    let mut state: State = json_file(ctx, STATE)?;
+    if state.pending.len() >= 16 {
+        return Ok(json!({"say":"Too many forms are waiting. Please finish one first."}));
+    }
+    let mut p = Pending {
+        id: task["id"].as_str().unwrap_or_default().into(),
+        task: task["task"].as_str().unwrap_or_default().into(),
+        to: to.into(),
+        number,
+        form,
+        store,
+        request: String::new(),
+        at: 0,
+        values: Default::default(),
+        asked: vec![],
+        missing: vec![],
+        saving: false,
+    };
+    let b = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
+    request(ctx, m, &mut p, "store.details", b, e)?;
+    state.pending.push(p);
+    save(ctx, &state)?;
+    Ok(Value::Null)
 }
-fn ready<H: Host>(ctx: &mut Context<'_,H>, m: &Value, p: &mut Pending, e: &Event) -> Result<(),HostError> {
+fn ready<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    p: &mut Pending,
+    e: &Event,
+) -> Result<(), HostError> {
     p.request.clear();
-    p.missing=p.form.fields.iter().filter(|f| !p.values.contains_key(*f)).cloned().collect();
+    p.missing = p
+        .form
+        .fields
+        .iter()
+        .filter(|f| !p.values.contains_key(*f))
+        .cloned()
+        .collect();
     if !p.missing.is_empty() {
-        if p.missing.iter().any(|f| p.asked.contains(f)) { return reply(ctx,m,p,json!({"say":"Those details are still missing. I will not guess or ask again."}),e) }
+        if p.missing.iter().any(|f| p.asked.contains(f)) {
+            return reply(
+                ctx,
+                m,
+                p,
+                json!({"say":"Those details are still missing. I will not guess or ask again."}),
+                e,
+            );
+        }
         p.asked.extend(p.missing.clone());
-        return reply(ctx,m,p,json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false). Journal copies cannot reliably be removed.",p.missing.join(", "))}),e)
+        return reply(
+            ctx,
+            m,
+            p,
+            json!({"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false). Journal copies cannot reliably be removed.",p.missing.join(", "))}),
+            e,
+        );
     }
-    let values: serde_json::Map<String,Value>=p.values.iter().filter(|(f,_)| p.form.fields.contains(f)).map(|(f,v)|(f.clone(),v.clone())).collect();
-    let facts=json!({"form_details":{"origin":p.form.origin,"values":values}});
-    if facts.to_string().len()>LIMIT { return reply(ctx,m,p,json!({"say":"The form details exceed the 8 KiB limit. Nothing was sent to Chrome."}),e) }
-    reply(ctx,m,p,json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}}),e)
+    let values: serde_json::Map<String, Value> = p
+        .values
+        .iter()
+        .filter(|(f, _)| p.form.fields.contains(f))
+        .map(|(f, v)| (f.clone(), v.clone()))
+        .collect();
+    let facts = json!({"form_details":{"origin":p.form.origin,"values":values}});
+    if facts.to_string().len() > LIMIT {
+        return reply(
+            ctx,
+            m,
+            p,
+            json!({"say":"The form details exceed the 8 KiB limit. Nothing was sent to Chrome."}),
+            e,
+        );
+    }
+    reply(
+        ctx,
+        m,
+        p,
+        json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}}),
+        e,
+    )
 }
-pub fn heard<H: Host>(ctx: &mut Context<'_,H>, m: &Value, from: &str, kind: &str, b: &Value, e: &Event) -> Result<bool,HostError> {
-    let mut state: State=json_file(ctx,STATE)?;
-    if matches!(kind,"store.details_result"|"store.details_save_result") {
-        let Some(at)=state.pending.iter().position(|p| p.store==from && b["id"]==p.request && !p.request.is_empty()) else { return Ok(true) };
-        let p=&mut state.pending[at];
-        if b["refused"]==true || b["unavailable"]==true {
-            reply(ctx,m,p,json!({"say":"Your form-details store refused or could not provide the details. Nothing was sent to Chrome."}),e)?;
+pub fn heard<H: Host>(
+    ctx: &mut Context<'_, H>,
+    m: &Value,
+    from: &str,
+    kind: &str,
+    b: &Value,
+    e: &Event,
+) -> Result<bool, HostError> {
+    let mut state: State = json_file(ctx, STATE)?;
+    if matches!(kind, "store.details_result" | "store.details_save_result") {
+        let Some(at) = state
+            .pending
+            .iter()
+            .position(|p| p.store == from && b["id"] == p.request && !p.request.is_empty())
+        else {
+            return Ok(true);
+        };
+        let p = &mut state.pending[at];
+        if b["refused"] == true || b["unavailable"] == true {
+            reply(
+                ctx,
+                m,
+                p,
+                json!({"say":"Your form-details store refused or could not provide the details. Nothing was sent to Chrome."}),
+                e,
+            )?;
             state.pending.remove(at);
-        } else if p.saving && kind=="store.details_save_result" {
-            if b["saved"]!=true { reply(ctx,m,p,json!({"say":"Your store did not confirm saving the details."}),e)?; state.pending.remove(at); }
-            else { p.saving=false; ready(ctx,m,p,e)?; }
-        } else if !p.saving && kind=="store.details_result" {
-            if let Some(values)=b["values"].as_object().filter(|v| b.to_string().len()<=LIMIT && v.iter().all(|(f,v)| p.form.fields.contains(f) && canonical(f,v))) {
-                p.values.extend(values.clone()); ready(ctx,m,p,e)?;
-            } else { reply(ctx,m,p,json!({"say":"Your store returned invalid form details. Nothing was shared."}),e)?; state.pending.remove(at); }
+        } else if p.saving && kind == "store.details_save_result" {
+            if b["saved"] != true {
+                reply(
+                    ctx,
+                    m,
+                    p,
+                    json!({"say":"Your store did not confirm saving the details."}),
+                    e,
+                )?;
+                state.pending.remove(at);
+            } else {
+                p.saving = false;
+                ready(ctx, m, p, e)?;
+            }
+        } else if !p.saving && kind == "store.details_result" {
+            if let Some(values) = b["values"].as_object().filter(|v| {
+                b.to_string().len() <= LIMIT
+                    && v.iter()
+                        .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
+            }) {
+                p.values.extend(values.clone());
+                ready(ctx, m, p, e)?;
+            } else {
+                reply(
+                    ctx,
+                    m,
+                    p,
+                    json!({"say":"Your store returned invalid form details. Nothing was shared."}),
+                    e,
+                )?;
+                state.pending.remove(at);
+            }
         }
-        save(ctx,&state)?; return Ok(true)
+        save(ctx, &state)?;
+        return Ok(true);
     }
-    if !matches!(kind,"cogent.ask"|"babybear.ask") { return Ok(false) }
-    let done=&b["chrome_task_result"];
-    if let Some(at)=state.pending.iter().position(|p| p.to==from && done["id"]==p.id) {
-        let p=&mut state.pending[at]; p.number=b["number"].clone();
-        if let Some(missing)=done.get("missing_fields") {
-            let fs=serde_json::from_value::<Vec<String>>(missing.clone()).ok();
-            if let Some(fs)=fs.filter(|fs| fields(fs) && done["origin"]==p.form.origin && fs.iter().all(|f| p.form.allowed_fields.contains(f)) && p.request.is_empty()) {
-                p.form.fields=fs;
-                let body=json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
-                request(ctx,m,p,"store.details",body,e)?;
-            } else { reply(ctx,m,p,json!({"say":"The page requested details outside this form's approved scope. Nothing more was shared."}),e)?; }
-            save(ctx,&state)?; return Ok(true)
+    if !matches!(kind, "cogent.ask" | "babybear.ask") {
+        return Ok(false);
+    }
+    let done = &b["chrome_task_result"];
+    if let Some(at) = state
+        .pending
+        .iter()
+        .position(|p| p.to == from && done["id"] == p.id)
+    {
+        let p = &mut state.pending[at];
+        p.number = b["number"].clone();
+        if let Some(missing) = done.get("missing_fields") {
+            let fs = serde_json::from_value::<Vec<String>>(missing.clone()).ok();
+            if let Some(fs) = fs.filter(|fs| {
+                fields(fs)
+                    && done["origin"] == p.form.origin
+                    && fs.iter().all(|f| p.form.allowed_fields.contains(f))
+                    && p.request.is_empty()
+            }) {
+                p.form.fields = fs;
+                let body = json!({"fields":p.form.fields,"purpose":{"kind":"fill_form","origin":p.form.origin}});
+                request(ctx, m, p, "store.details", body, e)?;
+            } else {
+                reply(
+                    ctx,
+                    m,
+                    p,
+                    json!({"say":"The page requested details outside this form's approved scope. Nothing more was shared."}),
+                    e,
+                )?;
+            }
+            save(ctx, &state)?;
+            return Ok(true);
         }
-        state.pending.remove(at); save(ctx,&state)?; return Ok(false)
+        state.pending.remove(at);
+        save(ctx, &state)?;
+        return Ok(false);
     }
-    let Some(p)=state.pending.iter_mut().find(|p| p.to==from && !p.missing.is_empty() && p.request.is_empty()) else { return Ok(false) };
-    if b["ask"]["seen"]==true { return Ok(true) }
-    p.number=b["number"].clone();
-    let answer=b["ask"]["text"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or_default();
-    let Some(values)=answer["values"].as_object().filter(|v| answer.to_string().len()<=LIMIT && answer["keep"].is_boolean() && v.len()==p.missing.len() && v.iter().all(|(f,v)| p.missing.contains(f) && canonical(f,v))) else {
-        reply(ctx,m,p,json!({"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent."}),e)?; return Ok(true)
+    let Some(p) = state
+        .pending
+        .iter_mut()
+        .find(|p| p.to == from && !p.missing.is_empty() && p.request.is_empty())
+    else {
+        return Ok(false);
     };
-    p.values.extend(values.clone()); p.missing.clear();
-    if answer["keep"]==true {
-        p.saving=true;
-        let body=json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
-        request(ctx,m,p,"store.details_save",body,e)?;
-    } else { ready(ctx,m,p,e)?; }
-    save(ctx,&state)?; Ok(true)
+    if b["ask"]["seen"] == true {
+        return Ok(true);
+    }
+    p.number = b["number"].clone();
+    let answer = b["ask"]["text"]
+        .as_str()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_default();
+    let Some(values) = answer["values"].as_object().filter(|v| {
+        answer.to_string().len() <= LIMIT
+            && answer["keep"].is_boolean()
+            && v.len() == p.missing.len()
+            && v.iter()
+                .all(|(f, v)| p.missing.contains(f) && canonical(f, v))
+    }) else {
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"say":"Those details are invalid or outside the requested fields. Nothing was saved or sent."}),
+            e,
+        )?;
+        return Ok(true);
+    };
+    p.values.extend(values.clone());
+    p.missing.clear();
+    if answer["keep"] == true {
+        p.saving = true;
+        let body = json!({"values":values,"source":"owner","date":b["ask"]["time"],"recorded_at_us":ctx.logical_time});
+        request(ctx, m, p, "store.details_save", body, e)?;
+    } else {
+        ready(ctx, m, p, e)?;
+    }
+    save(ctx, &state)?;
+    Ok(true)
 }
-pub fn expire<H: Host>(ctx: &mut Context<'_,H>, m: &Value, e: &Event) -> Result<(),HostError> {
-    let mut state: State=json_file(ctx,STATE)?;
-    for p in &state.pending { if !p.request.is_empty() && ctx.logical_time>=p.at.saturating_add(30_000_000) { reply(ctx,m,p,json!({"say":AWAY}),e)?; } }
-    state.pending.retain(|p| p.request.is_empty() || ctx.logical_time<p.at.saturating_add(30_000_000));
-    if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() { save(ctx,&state)?; } Ok(())
+pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
+    let mut state: State = json_file(ctx, STATE)?;
+    for p in &state.pending {
+        if !p.request.is_empty() && ctx.logical_time >= p.at.saturating_add(30_000_000) {
+            reply(ctx, m, p, json!({"say":AWAY}), e)?;
+        }
+    }
+    state
+        .pending
+        .retain(|p| p.request.is_empty() || ctx.logical_time < p.at.saturating_add(30_000_000));
+    if !state.pending.is_empty() || ctx.read_file(STATE)?.is_some() {
+        save(ctx, &state)?;
+    }
+    Ok(())
 }
 #[cfg(test)]
-#[path="form_details_tests.rs"]
+#[path = "form_details_tests.rs"]
 mod tests;
