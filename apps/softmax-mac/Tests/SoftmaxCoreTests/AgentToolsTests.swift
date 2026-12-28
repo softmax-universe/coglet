@@ -78,7 +78,7 @@ import XCTest
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query"
         ])
-        XCTAssertEqual(names(rig), AgentToolName.all)
+        XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
