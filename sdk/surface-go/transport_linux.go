@@ -3,6 +3,7 @@
 package surface
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
