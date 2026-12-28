@@ -4,15 +4,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Softmax</title>
         <item>
-            <title>0.0.1-rc40</title>
-            <pubDate>Sat, 26 Dec 2026 10:23:16 -0800</pubDate>
-            <sparkle:version>1048</sparkle:version>
-            <sparkle:shortVersionString>0.0.1-rc40</sparkle:shortVersionString>
+            <title>0.0.1-rc41</title>
+            <pubDate>Sun, 27 Dec 2026 22:53:23 -0800</pubDate>
+            <sparkle:version>1070</sparkle:version>
+            <sparkle:shortVersionString>0.0.1-rc41</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/softmax-universe/coglet/releases/download/softmax-mac-v0.0.1-rc40/Softmax-0.0.1-rc40.dmg" length="100217977" type="application/octet-stream" sparkle:edSignature="ly5cNrlQ5qcRFBHze2oP/MiWd3tmYmOb/b26Q63AAOuP59ovJV49CN87WdZ3SeSDjoNlQtXhHnoBhKoF4igqAA=="></enclosure>
+            <enclosure url="https://github.com/softmax-universe/coglet/releases/download/softmax-mac-v0.0.1-rc41/Softmax-0.0.1-rc41.dmg" length="100260794" type="application/octet-stream" sparkle:edSignature="OJT2i/zQycGTm5M9/JzwyMnBmnTEwQ6FMFIu7MQYJwf+u7pR3T/mLMOfIusOw1I4L89zYNGi5HQ9Pdv67Vm6CQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 50pypEO2lrfHjJQcoj3p7oLQU8kVJhjGlIfaouOgsmlqciratjg7CUdt0u+HDb6jC9eHxAurlyOuiT9xzbb3Cw==
+edSignature: 6XW8SB2UBxnZSu5KTjx1On4H3Qzm6+nxr7u1r3GiaHV0jlejMsLsF/tGCZm00R7tupoPCIpEbluzHMTV0ZTBCA==
 length: 1082
 -->
