@@ -148,6 +148,8 @@ async fn operator_peer_revoke_evicts_authenticated_rpc_session() -> Result<(), E
         assert_eq!(allowed["receipt"]["state"], "applied", "{allowed}");
         assert_eq!(allowed["result"], json!({"peer":id}));
     }
+    let changed = operate(&operator_sock, "ab", "peer.allow", allow(now + 3599)).await?;
+    assert_eq!(changed["receipt"]["state"], "failed", "{changed}");
     assert!(!kernel.is_peer_revoked(device.id()));
     assert!(kernel.is_peer_enrolled(device.id()).await?);
     let retired: (i64, i64, i64) = db.query_row(
