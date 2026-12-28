@@ -170,6 +170,19 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
+                let mut cancelled = false;
+                if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
+                    && form_details::cancelled(&body)
+                {
+                    let mut talk: Talk = read(ctx)?;
+                    let before = talk.waiting.len();
+                    talk.waiting.retain(|w| w.from != from || w.form.is_none());
+                    cancelled = before != talk.waiting.len();
+                    if cancelled {
+                        keep(ctx, &talk)?;
+                        form_details::close_face(ctx, from)?;
+                    }
+                }
                 if form_details::heard(
                     ctx,
                     &manifest,
