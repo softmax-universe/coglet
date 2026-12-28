@@ -176,9 +176,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
+                // A cogent's answer is not paired with the words here, so details are not kept.
+                let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
                     id,
-                    said: turn.text,
+                    said: if private { String::new() } else { turn.text },
                     cogent,
                     chrome: tasks,
                 });

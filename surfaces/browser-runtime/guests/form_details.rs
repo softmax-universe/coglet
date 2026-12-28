@@ -62,6 +62,9 @@ struct Pending {
     asked: Vec<String>,
     missing: Vec<String>,
     saving: bool,
+    /// Times the browser asked for more, which it does twice at most.
+    #[serde(default)]
+    rounds: u8,
 }
 /// The fields of the store that `store: details` reads and writes.
 #[rustfmt::skip]
@@ -85,96 +88,42 @@ pub fn valid(f: &Form) -> bool {
         && fields(&f.allowed_fields)
         && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
-fn date(s: &str) -> bool {
-    let shaped = s.len() == 10
-        && s.bytes().enumerate().all(|(i, b)| match i {
-            4 | 7 => b == b'-',
-            _ => b.is_ascii_digit(),
-        });
-    if !shaped {
-        return false;
-    }
-    let number = |at: std::ops::Range<usize>| s[at].parse::<u32>().unwrap_or_default();
-    let (year, month) = (number(0..4), number(5..7));
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let last = match month {
-        2 => 28 + u32::from(leap),
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => 0,
-    };
-    (1..=last).contains(&number(8..10))
-}
 /// The shapes that the store accepts, so that it does not refuse what the person typed.
+#[rustfmt::skip]
 fn canonical(f: &str, v: &Value) -> bool {
-    let text = |v: &Value| {
-        v.as_str().is_some_and(|s| {
-            !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control)
-        })
-    };
-    let phone = |v: &Value| {
-        let digits = v.as_str().and_then(|s| s.strip_prefix('+'));
-        digits.is_some_and(|d| {
-            (7..=15).contains(&d.len())
-                && !d.starts_with('0')
-                && d.bytes().all(|b| b.is_ascii_digit())
-        })
-    };
+    let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let phone = |v: &Value| v.as_str().and_then(|s| s.strip_prefix('+')).is_some_and(|d| (7..=15).contains(&d.len()) && !d.starts_with('0') && digits(d));
     // Exactly these keys.
-    let object = |keys: &[&str]| {
-        v.as_object()
-            .filter(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
-    };
+    let object = |keys: &[&str]| v.as_object().filter(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)));
     match f {
-        "birthday" => v.as_str().is_some_and(date),
+        "birthday" => v.as_str().is_some_and(|s| {
+            let parts: Vec<&str> = s.split('-').collect();
+            parts.iter().map(|p| p.len()).eq([4, 2, 2]) && parts.iter().all(|p| digits(p))
+                && ("01"..="12").contains(&parts[1]) && ("01"..="31").contains(&parts[2])
+        }),
         "phone.mobile" | "phone.work" => phone(v),
-        "email.personal" | "email.work" => {
-            text(v)
-                && v.as_str().is_some_and(|s| {
-                    !s.contains(char::is_whitespace)
-                        && s.split('@').count() == 2
-                        && s.split('@').all(|part| !part.is_empty())
-                })
-        }
-        "emergency_contact" => object(&["name", "relation", "phone"])
-            .is_some_and(|o| text(&o["name"]) && text(&o["relation"]) && phone(&o["phone"])),
-        f if f.starts_with("address.") => object(&[
-            "line1",
-            "line2",
-            "city",
-            "region",
-            "postal_code",
-            "country",
-        ])
-        .is_some_and(|o| {
-            o.iter()
-                .all(|(k, v)| (k == "line2" && v.is_null()) || text(v))
-                && o["country"]
-                    .as_str()
-                    .is_some_and(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
+        "email.personal" | "email.work" => text(v) && v.as_str().is_some_and(|s| !s.contains(char::is_whitespace) && s.split('@').count() == 2 && s.split('@').all(|p| !p.is_empty())),
+        "emergency_contact" => object(&["name", "relation", "phone"]).is_some_and(|o| text(&o["name"]) && text(&o["relation"]) && phone(&o["phone"])),
+        f if f.starts_with("address.") => object(&["line1", "line2", "city", "region", "postal_code", "country"]).is_some_and(|o| {
+            o.iter().all(|(k, v)| (k == "line2" && v.is_null()) || text(v))
+                && o["country"].as_str().is_some_and(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
         }),
         _ => text(v),
     }
 }
 /// Store fields that can answer a browser's autocomplete name, the preferred one first.
+#[rustfmt::skip]
 fn stored(field: &str, part: Option<&str>) -> &'static [&'static str] {
+    const ADDRESSES: [&str; 4] = ["address.home", "address.work", "address.shipping", "address.billing"];
     match field {
-        "name" | "given-name" | "additional-name" | "family-name" => {
-            &["name.legal", "name.preferred"]
-        }
+        "name" | "given-name" | "additional-name" | "family-name" => &["name.legal", "name.preferred"],
         "email" => &["email.personal", "email.work"],
         "tel" | "tel-national" => &["phone.mobile", "phone.work"],
-        "street-address" | "address-line1" | "address-line2" | "address-level1"
-        | "address-level2" | "postal-code" | "country" | "country-name" => match part {
-            Some("shipping") => &["address.shipping"],
-            Some("billing") => &["address.billing"],
-            None => &[
-                "address.home",
-                "address.work",
-                "address.shipping",
-                "address.billing",
-            ],
-            _ => &[],
+        "street-address" | "address-line1" | "address-line2" | "address-level1" | "address-level2" | "postal-code" | "country" | "country-name" => match part {
+            Some("shipping") => &ADDRESSES[2..3],
+            Some("billing") => &ADDRESSES[3..],
+            _ => &ADDRESSES,
         },
         "bday" | "bday-day" | "bday-month" | "bday-year" => &["birthday"],
         "organization" => &["employer"],
@@ -186,16 +135,18 @@ fn stored(field: &str, part: Option<&str>) -> &'static [&'static str] {
 fn wanted(p: &Pending, rows: &[Value]) -> Vec<String> {
     let mut found: Vec<String> = vec![];
     for row in rows {
-        let names = stored(row["field"].as_str().unwrap_or_default(), row["part"].as_str());
-        let approved = || {
-            let all = names.iter().map(|f| f.to_string());
-            all.filter(|f| p.form.allowed_fields.contains(f))
-        };
-        let known = approved().find(|f| p.values.contains_key(f));
-        if let Some(f) = known.or_else(|| approved().find(|f| !p.asked.contains(f)))
-            && !found.contains(&f)
+        let field = row["field"].as_str().unwrap_or_default();
+        let names = stored(field, row["part"].as_str()).iter();
+        let approved: Vec<String> = names
+            .map(|f| f.to_string())
+            .filter(|f| p.form.allowed_fields.contains(f))
+            .collect();
+        let known = approved.iter().find(|f| p.values.contains_key(*f));
+        let unasked = || approved.first().filter(|_| !approved.iter().any(|f| p.asked.contains(f)));
+        if let Some(f) = known.or_else(unasked)
+            && !found.contains(f)
         {
-            found.push(f);
+            found.push(f.clone());
         }
     }
     found
@@ -311,6 +262,7 @@ pub fn start<H: Host>(
         asked: vec![],
         missing: vec![],
         saving: false,
+        rounds: 0,
     };
     lookup(ctx, m, &mut p, e)?;
     state.pending.push(p);
@@ -448,7 +400,7 @@ pub fn heard<H: Host>(
         let p = &mut state.pending[at];
         p.number = b["number"].clone();
         let (browser, legacy) = (done.get("missing"), done.get("missing_fields"));
-        if browser.is_some() || legacy.is_some() {
+        if legacy.is_some() || browser.is_some() && p.rounds < 2 {
             let next = match browser {
                 Some(left) => left["fields"]
                     .as_array()
@@ -467,6 +419,7 @@ pub fn heard<H: Host>(
                 Some(fs) if fs.is_empty() && browser.is_some() => {}
                 Some(fs) => {
                     p.form.fields = fs;
+                    p.rounds = p.rounds.saturating_add(1);
                     lookup(ctx, m, p, e)?;
                     save(ctx, &state)?;
                     return Ok(true);
