@@ -185,7 +185,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
                         .accessibilityIdentifier("settings.detail.title")
-                        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+                        .padding(SoftmaxDesignTokens.spacing[4])
                     Form {
                         Group {
                             switch model.selectedTab {
