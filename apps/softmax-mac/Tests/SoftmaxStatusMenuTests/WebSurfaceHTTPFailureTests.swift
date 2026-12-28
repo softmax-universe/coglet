@@ -170,6 +170,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         let leaf = VirtualAccessibilityNode(identifier: "webFailureMessage")
         let root = VirtualAccessibilityNode(identifier: "root")
         root.children = [leaf, root] // A repeated node must not recurse forever.
+        defer { root.children = [] }
         XCTAssertFalse((leaf as AnyObject) is any NSAccessibilityProtocol)
         let elements = accessibilityElements(root)
         XCTAssertEqual(elements.count, 2)
