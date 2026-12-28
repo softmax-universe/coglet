@@ -62,7 +62,9 @@ public enum AgentToolName {
 
     /// The catalog to offer: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
-        sets.filter { plugins.isEnabled($0.pluginID) }.flatMap { $0.tools.map { $0.entry } }
+        sets.filter { plugins.isEnabled($0.pluginID) }.flatMap {
+            $0.tools.filter { isAllowed($0.name) }.map { $0.entry }
+        }
     }
 
     /// Runs a call for an enabled owner. Switching that plugin off cancels it, and so does cancelling the caller.
