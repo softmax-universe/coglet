@@ -567,6 +567,7 @@ final class ConversationTests: XCTestCase {
         let peer = try await server.acceptRegistration(device: "first")
         defer { Darwin.close(peer) }
         try send("a", "slow", to: peer)
+        try await waitForRegistration { tools.started == ["slow"] }
         try send("b", "next", to: peer)
         try send("c", "context.now", to: peer)
         let early = try await resultID(from: peer)
@@ -590,6 +591,7 @@ final class ConversationTests: XCTestCase {
         let peer = try await server.acceptRegistration(device: "first")
         defer { Darwin.close(peer) }
         try send("a", "slow", to: peer)
+        try await waitForRegistration { tools.started == ["slow"] }
         try send("b", "next", to: peer)
         try send("c", "context.now", to: peer)
         _ = try await resultID(from: peer)
@@ -613,6 +615,7 @@ final class ConversationTests: XCTestCase {
         bridge.start(root: server.root, device: "first")
         let lost = try await server.acceptRegistration(device: "first")
         try send("a", "slow", to: lost)
+        try await waitForRegistration { tools.started == ["slow"] }
         try send("b", "next", to: lost)
         try send("c", "context.now", to: lost)
         _ = try await resultID(from: lost)
@@ -628,12 +631,14 @@ final class ConversationTests: XCTestCase {
 
     private func callID(_ digit: String) -> String { String(repeating: digit, count: 32) }
 
+    @MainActor
     private func send(_ digit: String, _ tool: String, to peer: Int32) throws {
         try ComputerDomainBridge.write(["kind": "tool_call", "id": callID(digit), "capability": tool,
                                         "arguments": [String: Any]()], fd: peer)
     }
 
     /// Reads off the main actor, which the bridge's handler needs.
+    @MainActor
     private func resultID(from peer: Int32) async throws -> String? {
         try await Task.detached {
             try ComputerDomainBridge.read(fd: peer, deadline: Date().addingTimeInterval(2))["id"] as? String
