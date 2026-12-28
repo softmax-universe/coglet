@@ -231,8 +231,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     }
     /// No waiting call starts after this, and a blocked read or write returns.
     private func end(_ fd: Int32, _ ended: Ended) {
-        ended.set()
-        shutdown(fd, SHUT_RDWR)
+        ended.end(fd)
     }
     @MainActor
     private func dispatch(_ call: Payload, ticket: UInt64, ended: Ended) async -> Payload? {
