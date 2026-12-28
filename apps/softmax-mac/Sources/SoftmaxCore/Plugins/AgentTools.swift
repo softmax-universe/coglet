@@ -39,6 +39,9 @@ public enum AgentToolName {
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
         }
+        if let appleScript {
+            do { try register(AppleScriptTools(controller: appleScript).toolSet) } catch { assertionFailure("\(error)") }
+        }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }
 
