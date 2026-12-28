@@ -58,17 +58,19 @@ enum ImageSurfaceLoader {
 /// One admitted URL per presentation; retirement fences even a loader that ignores cancellation.
 @MainActor
 final class ImageSurfaceRecovery: ObservableObject {
-    enum State { case idle, loading, loaded(NSImage), failed }
+    enum Phase { case idle, loading, loaded(NSImage), failed }
     typealias Load = @MainActor (URL, DisplayURLPolicy) async throws -> Data
-    @Published private(set) var state: State = .idle
-    private var task: Task<Void, Never>?
+    @Published private(set) var phase: Phase = .idle
+    private(set) var task: Task<Void, Never>?
     private var attempt = UUID()
     private var source: (URL, DisplayURLPolicy)?
     private let load: Load
 
-    init(load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) }) {
-        self.load = load
+    init(load: Load? = nil) {
+        self.load = load ?? { try await ImageSurfaceLoader.load($0, policy: $1) }
     }
+
+    deinit { task?.cancel() } // A torn-down window need not deliver `onDisappear`.
 
     func open(_ url: URL, policy: DisplayURLPolicy) {
         close()
@@ -77,7 +79,7 @@ final class ImageSurfaceRecovery: ObservableObject {
     }
 
     func retry() {
-        guard case .failed = state else { return }
+        guard case .failed = phase else { return }
         begin() // Changes state synchronously, before another click can be admitted.
     }
 
@@ -86,27 +88,28 @@ final class ImageSurfaceRecovery: ObservableObject {
         task?.cancel()
         task = nil
         source = nil
-        state = .idle
+        phase = .idle
     }
 
     private func begin() {
         guard let (url, policy) = source else { return }
         let token = UUID()
         attempt = token
-        state = .loading
+        phase = .loading
         let load = self.load
         task = Task { [weak self] in
             do {
+                try Task.checkCancellation()
                 let data = try await load(url, policy)
                 try Task.checkCancellation()
                 guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
                 guard let self, self.attempt == token, !Task.isCancelled else { return }
                 self.task = nil
-                self.state = .loaded(decoded)
+                self.phase = .loaded(decoded)
             } catch {
                 guard let self, self.attempt == token, !Task.isCancelled else { return }
                 self.task = nil
-                self.state = .failed
+                self.phase = .failed
             }
         }
     }
@@ -123,7 +126,6 @@ struct ImageSurfaceFailureControls: NSViewRepresentable {
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            wantsLayer = true
             message.textColor = .labelColor
             message.font = .systemFont(ofSize: 13)
             message.alignment = .center
@@ -148,25 +150,37 @@ struct ImageSurfaceFailureControls: NSViewRepresentable {
             ])
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-        override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.windowBackgroundColor.setFill()
+            bounds.fill()
+        }
         @objc private func tryAgain() { retry() }
     }
 
     func makeNSView(context: Context) -> Controls { Controls(frame: .zero) }
     func updateNSView(_ view: Controls, context: Context) { view.retry = retry }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Controls, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 240))
+    }
 }
 
 /// Aspect-fit image surface with pinch/slider zoom. Loads a local file or an https/loopback image.
 struct ImageSurfaceView: View {
     let url: URL
     let policy: DisplayURLPolicy
-    @StateObject private var recovery = ImageSurfaceRecovery()
+    @StateObject private var recovery: ImageSurfaceRecovery
     private var image: NSImage? {
-        if case .loaded(let image) = recovery.state { return image }
+        if case .loaded(let image) = recovery.phase { return image }
         return nil
     }
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
+
+    init(url: URL, policy: DisplayURLPolicy, load: ImageSurfaceRecovery.Load? = nil) {
+        self.url = url
+        self.policy = policy
+        _recovery = StateObject(wrappedValue: ImageSurfaceRecovery(load: load))
+    }
 
     var body: some View {
         ZStack {
@@ -183,7 +197,7 @@ struct ImageSurfaceView: View {
                 }
                 .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
                     .onEnded { zoom = Self.clamp(zoom * $0) })
-            } else if case .failed = recovery.state {
+            } else if case .failed = recovery.phase {
                 ImageSurfaceFailureControls { recovery.retry() }
             } else {
                 ProgressView()
