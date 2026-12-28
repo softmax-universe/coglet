@@ -151,6 +151,12 @@ final class ConversationTests: XCTestCase {
         await voice.task?.value
         XCTAssertEqual(link.turns, 0)
         XCTAssertEqual(model.conversationTurns, ["scroll down", "scroll up"])
+        let submitted = await model.submitText("scroll down")
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(model.conversationTurns.filter { $0 == "scroll down" }.count, 2)
+        XCTAssertEqual(link.turns, 0)
+        try await model.deliverConversation("scroll up", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(link.turns, 0)
         // Fresh later router turns still work, and stale terminal/audio/caption events don't own them.
         try await model.deliverConversation("explain scrolling", source: .text, generation: model.runtime.generation)
         let router = model.faceHost.hubConversation.turn
