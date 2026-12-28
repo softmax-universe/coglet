@@ -47,9 +47,7 @@ public enum VoiceCommandPrefilter {
 
     /// For `<verb> <target...>` utterances returns the target words (filler removed),
     /// or nil when the utterance is too long, has no leading verb, or has no target.
-    public static func target(of utterance: String) -> [String]? {
-        target(of: utterance, verbs: verbWords, filler: filler)
-    }
+    public static func target(of utterance: String) -> [String]? { target(of: utterance, verbs: verbWords, filler: filler) }
 
     /// Shared syntax; each plugin keeps its own ordered verbs and fillers.
     internal static func target(of utterance: String, verbs: [[String]], filler: Set<String>) -> [String]? {
