@@ -218,7 +218,7 @@ fn ready<H: Host>(
         .collect();
     if !p.missing.is_empty() {
         if p.missing.iter().any(|f| p.asked.contains(f)) {
-            return reply(
+            reply(
                 ctx,
                 m,
                 p,
@@ -228,7 +228,7 @@ fn ready<H: Host>(
             return Ok(Ready::Terminal);
         }
         p.asked.extend(p.missing.clone());
-        return reply(
+        reply(
             ctx,
             m,
             p,
@@ -245,7 +245,7 @@ fn ready<H: Host>(
         .collect();
     let facts = json!({"form_details":{"origin":p.form.origin,"values":values}});
     if facts.to_string().len() > LIMIT {
-        return reply(
+        reply(
             ctx,
             m,
             p,

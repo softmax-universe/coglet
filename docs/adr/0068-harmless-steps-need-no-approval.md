@@ -45,6 +45,13 @@ every other submit still need a commit with its own card, or the person's own cl
 
 ## Form details in a private journal (2026-12-28)
 
+Decision maker: the owner. Source: the owner's form-filling request of
+2026-12-28, whose explicit decision was: "address, birthday, phone numbers and
+similar form details may stay in a coglet's private journal. No non-journaled
+path is needed." The same request requires recording that journal copies cannot
+be reliably removed. This is the authority for this privacy-boundary amendment,
+not an implementation inference or a reviewer approval.
+
 The owner permits ordinary form details (including address, birthday and phone
 numbers) in a coglet's private journal. Copies already in that journal cannot be
 reliably removed; a later deletion from current state is not erasure of history.
