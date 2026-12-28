@@ -123,8 +123,12 @@ fn applescript_escape_heavy_results_do_not_abort_the_turn() {
             ],
             move |index, req| {
                 if index == 1 {
-                    let message = req["messages"].as_array().unwrap().iter()
-                        .find(|m| m["role"] == "tool").unwrap();
+                    let message = req["messages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|m| m["role"] == "tool")
+                        .unwrap();
                     let encoded = message["content"].as_str().unwrap();
                     assert!(encoded.len() <= 65_536);
                     assert_eq!(serde_json::from_str::<Value>(encoded).unwrap(), expected);
@@ -132,8 +136,17 @@ fn applescript_escape_heavy_results_do_not_abort_the_turn() {
             },
         );
         let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
-        assert_eq!(planner.run("k", "find notes", &[tool("applescript.search_notes")],
-            |_, _| Ok(result.clone())).unwrap(), "done");
+        assert_eq!(
+            planner
+                .run(
+                    "k",
+                    "find notes",
+                    &[tool("applescript.search_notes")],
+                    |_, _| Ok(result.clone())
+                )
+                .unwrap(),
+            "done"
+        );
         server.join().unwrap();
     }
 }
