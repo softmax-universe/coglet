@@ -33,6 +33,9 @@ final class SettingsAccountLayoutTests: XCTestCase {
                 .onGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .global)
                 } action: { contentFrame = $0 })
+            // A wrapping row's ideal width is one unwrapped line. Do not let
+            // that ideal grow the window past the detail width.
+            host.sizingOptions = []
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width - 197, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
