@@ -14,15 +14,51 @@ import SwiftUI
 /// Owns the `AVPlayer` of one movie surface. `stopAndRelease` pauses, drops the item and the player.
 @MainActor final class MoviePlayerSession: ObservableObject, MoviePlayerHandle {
     @Published private(set) var player: AVPlayer?
+    @Published private(set) var failure: String?
     private(set) var released = false
+    private let url: URL
+    private var statusObservation: NSKeyValueObservation?
 
-    init(url: URL) { player = AVPlayer(url: url) }
+    init(url: URL) {
+        self.url = url
+        player = AVPlayer()
+        install(AVPlayerItem(url: url))
+    }
+
+    /// Observe the actual item; callbacks queued before retry/close cannot affect its replacement.
+    func install(_ item: AVPlayerItem) {
+        guard !released else { return }
+        statusObservation?.invalidate()
+        failure = nil
+        player?.replaceCurrentItem(with: item)
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, !self.released,
+                      self.player?.currentItem === item else { return }
+                self.itemStatusChanged(item.status)
+            }
+        }
+    }
+
+    func itemStatusChanged(_ status: AVPlayerItem.Status) {
+        guard !released else { return }
+        failure = status == .failed ? "Unable to load video from \(displaySourceName(url))" : nil
+    }
+
+    func retry() {
+        guard !released else { return }
+        install(AVPlayerItem(url: url))
+        play()
+    }
 
     func play() { player?.play() }
 
     func stopAndRelease() {
         guard !released else { return }
         released = true
+        statusObservation?.invalidate()
+        statusObservation = nil
+        failure = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
@@ -41,6 +77,17 @@ struct MovieSurfaceView: View {
             }
         }
         .background(Color.black)
+        .overlay {
+            if let failure = session.failure {
+                VStack(spacing: 12) {
+                    Text(verbatim: failure)
+                    Button("Try again") { session.retry() }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+            }
+        }
     }
 }
 
