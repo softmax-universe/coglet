@@ -112,7 +112,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     continue;
                 }
-                turn.text = cut(turn.text.trim()).to_owned();
+                let details = !turn.seen && crate::talk::detail_answer(&turn.text);
+                if details && (turn.text.len() > crate::talk::MAX_DETAILS || cogent.is_none()) {
+                    let mut talk: Talk = read(ctx)?;
+                    talk.asked += 1;
+                    talk.open = None;
+                    keep(ctx, &talk)?;
+                    render(ctx, &manifest, json!({"trouble":"Those details need a cogent and must fit within 8 KiB. Nothing was sent."}), event)?;
+                    continue;
+                }
+                turn.text = if details { turn.text.trim() } else { cut(turn.text.trim()) }.to_owned();
                 if chrome_task_result.is_some() && cogent.is_none() {
                     continue;
                 }
