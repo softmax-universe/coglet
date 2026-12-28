@@ -15,6 +15,9 @@ import SwiftUI
     @Published private(set) var microphoneStatus: PermissionStatus = .unknown
     private var polling: Task<Void, Never>?
     private(set) var panel: NSPanel?
+    /// Laid-out banner elements in banner coordinates, for native clipping tests.
+    /// Deliberately not published: recording a frame must not trigger layout.
+    fileprivate(set) var elementFrames: [String: CGRect] = [:]
     @Published private(set) var requesting = false
     private let openPrivacyOverride: ((String) -> Void)?
     private let microphoneOverride: (() async -> Void)?
@@ -166,6 +169,7 @@ import SwiftUI
             panel.close()
         }
         panel = nil
+        elementFrames = [:]
     }
 
     private func showPanel() {
@@ -206,10 +210,10 @@ struct GuidedPermissionBanner: View {
                 Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus))
                     .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("permissions.heading")
+                    .permissionElement("permissions.heading", in: flow)
                 Text(step.explanation)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("permissions.explanation")
+                    .permissionElement("permissions.explanation", in: flow)
                 if step.supportsDragToSettings {
                     DesignGroup(label: "Add Softmax to System Settings") {
                         HStack(alignment: .top, spacing: 8) {
@@ -226,9 +230,11 @@ struct GuidedPermissionBanner: View {
                         }
                         .contentShape(Rectangle())
                         .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                        .permissionElement("permissions.drag", in: flow)
                         Button("Reveal in Finder") {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
+                        .permissionElement("permissions.reveal", in: flow)
                     }
                 }
                 if step.mayNeedRelaunch {
@@ -236,15 +242,17 @@ struct GuidedPermissionBanner: View {
                         .softmaxFont(SoftmaxDesignTokens.fontCaption)
                         .foregroundStyle(muted)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("permissions.relaunch")
+                        .permissionElement("permissions.relaunch", in: flow)
                 }
                 Button("Open System Settings") { Task { await flow.openCurrentSettings() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(flow.requesting)
-                    .accessibilityIdentifier("permissions.open_settings")
+                    .permissionElement("permissions.open_settings", in: flow)
                 HStack(spacing: 12) {
                     Button("Skip") { flow.skip() }
+                        .permissionElement("permissions.skip", in: flow)
                     Button("Not Now") { flow.decline() }
+                        .permissionElement("permissions.not_now", in: flow)
                 }
             }
         }
@@ -252,8 +260,18 @@ struct GuidedPermissionBanner: View {
         .padding(SoftmaxDesignTokens.spacing[3])
         .frame(width: 460 + 160 * (scale - 1), alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .coordinateSpace(.named("permissions.banner"))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             flow.refreshOnActivation()
         }
+    }
+}
+
+private extension View {
+    func permissionElement(_ id: String, in flow: GuidedPermissions) -> some View {
+        accessibilityIdentifier(id)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("permissions.banner")) } action: {
+                flow.elementFrames[id] = $0
+            }
     }
 }

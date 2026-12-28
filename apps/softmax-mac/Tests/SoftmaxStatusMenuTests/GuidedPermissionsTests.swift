@@ -72,6 +72,7 @@ final class GuidedPermissionsTests: XCTestCase {
         XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared
             .currentExcludedWindowNumbers(includeApplicationWindows: false).contains(panel.windowNumber))
         var standardHeight: CGFloat = 0
+        var standardHeading: CGFloat = 0
         for appearance in ["Light", "Dark"] {
             for scale in [1.0, 1.3, 1.6] {
                 defaults.set(appearance, forKey: "appearance")
@@ -89,21 +90,19 @@ final class GuidedPermissionsTests: XCTestCase {
                 XCTAssertEqual(panel.contentLayoutRect.height, hosted.bounds.height, accuracy: 1)
                 if scale == 1 { standardHeight = hosted.bounds.height }
                 else { XCTAssertGreaterThan(hosted.bounds.height, standardHeight) }
-                // Start at the window: AppKit can expose the SwiftUI AX root
-                // as a window child rather than as a native hosting subview.
-                let elements = accessibilityElements(panel)
-                let identifiers = elements.compactMap { accessibilityAttribute(.identifier, of: $0) as? String }
-                let screenBounds = panel.convertToScreen(hosted.convert(hosted.bounds, to: nil))
-                for id in ["permissions.heading", "permissions.explanation", "permissions.relaunch", "permissions.open_settings"] {
-                    let element = try XCTUnwrap(elements.first {
-                        accessibilityAttribute(.identifier, of: $0) as? String == id
-                    }, "\(id); exposed identifiers: \(identifiers); node types: \(elements.map { String(describing: type(of: $0)) })")
-                    let position = try XCTUnwrap(accessibilityAttribute(.position, of: element) as? NSValue, id)
-                    let size = try XCTUnwrap(accessibilityAttribute(.size, of: element) as? NSValue, id)
-                    let rect = NSRect(origin: position.pointValue, size: size.sizeValue)
+                // SwiftUI builds no accessibility tree in a test process without
+                // an AX client, so read the frames its own layout reported.
+                let bounds = CGRect(origin: .zero, size: hosted.bounds.size).insetBy(dx: -1, dy: -1)
+                for id in ["heading", "explanation", "drag", "reveal", "relaunch", "open_settings", "skip", "not_now"] {
+                    let rect = try XCTUnwrap(flow.elementFrames["permissions.\(id)"], id)
+                    XCTAssertGreaterThan(rect.width, 0, id)
                     XCTAssertGreaterThan(rect.height, 0, id)
-                    XCTAssertTrue(screenBounds.insetBy(dx: -1, dy: -1).contains(rect), "\(id) clipped at \(appearance) \(scale)")
+                    XCTAssertTrue(bounds.contains(rect), "\(id) clipped at \(appearance) \(scale): \(rect) in \(bounds)")
                 }
+                // Frames must follow the text size, not survive from the first layout.
+                let heading = try XCTUnwrap(flow.elementFrames["permissions.heading"]).height
+                if scale == 1 { standardHeading = heading }
+                else { XCTAssertGreaterThan(heading, standardHeading) }
                 // A 1x renderer is intentional: Retina-only raster checks can
                 // hide weak small-text contrast. Verify actual shared token pairs.
                 try assertContrastAtOneX(appearance: appearance)
@@ -114,115 +113,6 @@ final class GuidedPermissionsTests: XCTestCase {
         XCTAssertNil(flow.panel)
         XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared
             .currentExcludedWindowNumbers(includeApplicationWindows: false).contains(number))
-    }
-
-    @MainActor
-    private func accessibilityAttribute(_ attribute: NSAccessibility.Attribute, of object: NSObject) -> Any? {
-        // SwiftUI's internal AX nodes can implement the informal AppKit API
-        // without declaring NSAccessibilityProtocol conformance. Do not prune
-        // those nodes (or the ignored hosting views leading to them).
-        // SwiftUI also exposes modern selectors on objects that do not declare
-        // the protocol. Query those before the legacy attribute API. Inherited
-        // protocol stubs may return nil, so conformance alone is not a result.
-        let modernName: String?
-        switch attribute {
-        case .children: modernName = "accessibilityChildren"
-        case .identifier: modernName = "accessibilityIdentifier"
-        default: modernName = nil
-        }
-        if let modernName {
-            let selector = NSSelectorFromString(modernName)
-            if object.responds(to: selector),
-               let value = object.perform(selector)?.takeUnretainedValue() {
-                if attribute != .children || !(value as? [Any] ?? []).isEmpty { return value }
-            }
-        }
-        if let element = object as? NSAccessibilityProtocol {
-            switch attribute {
-            case .position: return NSValue(point: element.accessibilityFrame().origin)
-            case .size: return NSValue(size: element.accessibilityFrame().size)
-            default: break
-            }
-        }
-        let selector = NSSelectorFromString("accessibilityAttributeValue:")
-        guard object.responds(to: selector) else { return nil }
-        return object.perform(selector, with: attribute.rawValue)?.takeUnretainedValue()
-    }
-
-    @MainActor
-    private func accessibilityElements(_ object: Any) -> [NSObject] {
-        var visited: Set<ObjectIdentifier> = []
-        func visit(_ object: Any) -> [NSObject] {
-            guard let node = object as? NSObject,
-                  visited.insert(ObjectIdentifier(node)).inserted else { return [] }
-            let children = accessibilityAttribute(.children, of: node) as? [Any] ?? []
-            // NSHostingView may itself be ignored by AX. Its native descendants
-            // still lead to SwiftUI's exposed elements.
-            let subviews = (node as? NSView)?.subviews ?? []
-            let content = (node as? NSWindow)?.contentView.map { [$0] } ?? []
-            return [node] + (children + subviews + content).flatMap { visit($0) }
-        }
-        return visit(object)
-    }
-
-    @MainActor
-    func testAccessibilityTraversalIncludesInformalNodesAndIgnoredViewDescendants() {
-        let heading = InformalAccessibilityNode(attributes: [
-            NSAccessibility.Attribute.identifier.rawValue: "permissions.heading"
-        ])
-        let group = InformalAccessibilityNode(attributes: [
-            NSAccessibility.Attribute.children.rawValue: [heading]
-        ])
-        XCTAssertFalse(group is NSAccessibilityProtocol)
-        XCTAssertTrue(accessibilityElements(group).contains { $0 === heading })
-        XCTAssertEqual(accessibilityAttribute(.identifier, of: heading) as? String, "permissions.heading")
-
-        let host = NSView()
-        let child = NSView()
-        host.addSubview(child)
-        let elements = accessibilityElements(host)
-        XCTAssertEqual(elements.filter { $0 === child }.count, 1)
-
-        let modern = ModernAccessibilityNode(children: [heading])
-        XCTAssertFalse(modern is NSAccessibilityProtocol)
-        XCTAssertEqual(accessibilityAttribute(.identifier, of: modern) as? String, "modern.group")
-        XCTAssertTrue(accessibilityElements(modern).contains { $0 === heading })
-
-        // An NSView conforms to the modern protocol but can implement the
-        // legacy bridge instead. Nil modern values must not hide that bridge.
-        let legacyView = LegacyAccessibilityView()
-        legacyView.nodes = [heading]
-        XCTAssertTrue(accessibilityElements(legacyView).contains { $0 === heading })
-        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = legacyView
-        defer { window.close() }
-        XCTAssertTrue(accessibilityElements(window).contains { $0 === heading })
-    }
-
-    private final class ModernAccessibilityNode: NSObject {
-        let nodes: [NSObject]
-        init(children: [NSObject]) { nodes = children }
-        @objc func accessibilityChildren() -> [NSObject] { nodes }
-        @objc func accessibilityIdentifier() -> String { "modern.group" }
-    }
-
-    private final class LegacyAccessibilityView: NSView {
-        var nodes: [NSObject] = []
-        override func accessibilityChildren() -> [Any]? { nil }
-        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
-            attribute == .children ? nodes : super.accessibilityAttributeValue(attribute)
-        }
-    }
-
-    // Deliberately does not conform to NSAccessibilityProtocol: this is the
-    // informal Objective-C interface used by the SwiftUI AX bridge.
-    private final class InformalAccessibilityNode: NSObject {
-        let attributes: [String: Any]
-        init(attributes: [String: Any]) { self.attributes = attributes }
-        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
-            attributes[attribute.rawValue]
-        }
     }
 
     @MainActor
