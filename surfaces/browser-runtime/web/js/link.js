@@ -20,6 +20,11 @@ export function openSocket(cogora, register, { frame, closed }) {
 
 const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 const SILENCE = 45_000; // Cogora pings every 15 s.
+// Include the batch being posted, until Cogora takes it. These are local limits,
+// not wire limits: exhausting one gives up the whole connection, never a result.
+const QUEUED_FRAMES = 1024;
+const QUEUED_BYTES = 4 * 1024 * 1024; // UTF-8 serialized frames.
+const OVERLOAD = 15_000; // Pings must not keep a busy writer alive forever.
 
 /** Whether an answer to `redirect: "manual"` is Cogora's or Cloudflare Access's for nobody. */
 export const signedOut = (response) => response.status === 401 || response.type === "opaqueredirect";
