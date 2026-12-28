@@ -39,11 +39,11 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
     }
 
     private func png() throws -> Data {
-        let bitmap = try bitmap(size: NSSize(width: 4, height: 4))
+        let bitmap = try bitmap1x(size: NSSize(width: 4, height: 4))
         return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
     }
 
-    private func name(_ phase: ImageSurfaceRecovery.Phase) -> String {
+    private func label(_ phase: ImageSurfaceRecovery.Phase) -> String {
         switch phase {
         case .idle: "idle"
         case .loading: "loading"
@@ -56,22 +56,22 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         let file = fixtureURL()
         let recovery = ImageSurfaceRecovery()
         recovery.open(file, policy: policy)
-        XCTAssertEqual(name(recovery.phase), "loading")
+        XCTAssertEqual(label(recovery.phase), "loading")
         await recovery.task?.value
-        XCTAssertEqual(name(recovery.phase), "failed")
+        XCTAssertEqual(label(recovery.phase), "failed")
 
         try Data("not an image".utf8).write(to: file)
         recovery.retry()
-        XCTAssertEqual(name(recovery.phase), "loading")
+        XCTAssertEqual(label(recovery.phase), "loading")
         await recovery.task?.value
-        XCTAssertEqual(name(recovery.phase), "failed")
+        XCTAssertEqual(label(recovery.phase), "failed")
 
         try png().write(to: file)
         recovery.retry()
         await recovery.task?.value
-        XCTAssertEqual(name(recovery.phase), "loaded")
+        XCTAssertEqual(label(recovery.phase), "loaded")
         recovery.retry() // A loaded image is not reloaded.
-        XCTAssertEqual(name(recovery.phase), "loaded")
+        XCTAssertEqual(label(recovery.phase), "loaded")
         XCTAssertNil(recovery.task)
     }
 
@@ -84,7 +84,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         let first = recovery.task
         gate.held.removeFirst().resume(throwing: URLError(.timedOut))
         await first?.value
-        XCTAssertEqual(name(recovery.phase), "failed")
+        XCTAssertEqual(label(recovery.phase), "failed")
 
         recovery.retry()
         recovery.retry()
@@ -95,7 +95,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         let second = recovery.task
         gate.held.removeFirst().resume(returning: try png())
         await second?.value
-        XCTAssertEqual(name(recovery.phase), "loaded")
+        XCTAssertEqual(label(recovery.phase), "loaded")
         XCTAssertEqual(gate.calls, 2)
     }
 
@@ -114,7 +114,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
                 gate.held.removeFirst().resume(throwing: URLError(.timedOut))
             }
             await task.value
-            XCTAssertEqual(name(recovery.phase), "idle", "succeeds: \(succeeds)")
+            XCTAssertEqual(label(recovery.phase), "idle", "succeeds: \(succeeds)")
             recovery.retry()
             XCTAssertNil(recovery.task)
             XCTAssertEqual(gate.calls, 1)
@@ -132,10 +132,10 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         let current = recovery.task
         gate.held.removeFirst().resume(returning: try png())
         await retired?.value
-        XCTAssertEqual(name(recovery.phase), "loading")
+        XCTAssertEqual(label(recovery.phase), "loading")
         gate.held.removeFirst().resume(throwing: URLError(.timedOut))
         await current?.value
-        XCTAssertEqual(name(recovery.phase), "failed")
+        XCTAssertEqual(label(recovery.phase), "failed")
     }
 
     func testTearingDownTheViewCancelsItsLoad() throws {
@@ -151,7 +151,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             return Data()
         }
         autoreleasepool {
-            let window = window(with: NSHostingView(
+            let window = present(NSHostingView(
                 rootView: ImageSurfaceView(url: fixtureURL(), policy: policy, load: load)), scheme: .light)
             XCTAssertTrue(spin { flags.started })
             window.contentView = nil // What the surface window does when it closes.
@@ -164,7 +164,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let file = fixtureURL()
             let host = NSHostingView(rootView: ImageSurfaceView(url: file, policy: policy))
-            let window = window(with: host, scheme: scheme)
+            let window = present(host, scheme: scheme)
             defer { window.contentView = nil; window.close() }
             XCTAssertTrue(spin { self.find(ImageSurfaceFailureControls.Controls.self, in: host) != nil })
             let controls = try XCTUnwrap(find(ImageSurfaceFailureControls.Controls.self, in: host))
@@ -184,7 +184,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             XCTAssertEqual(controls.message.stringValue, "Unable to load image")
             XCTAssertEqual(controls.button.title, "Try again")
 
-            let image = try bitmap(size: controls.bounds.size)
+            let image = try bitmap1x(size: controls.bounds.size)
             controls.cacheDisplay(in: controls.bounds, to: image)
             let window1x = try luminance(image, NSPoint(x: 8, y: 8), height: controls.bounds.height)
             XCTAssertEqual(window1x < 0.5, scheme == .dark)
@@ -199,11 +199,11 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             try png().write(to: file)
             controls.button.performClick(nil)
             XCTAssertTrue(spin { self.find(ImageSurfaceFailureControls.Controls.self, in: host) == nil
-                && self.find(NSSlider.self, in: host) != nil })
+                && self.find(NSScrollView.self, in: host) != nil })
         }
     }
 
-    private func window(with content: NSView, scheme: ColorScheme) -> NSWindow {
+    private func present(_ content: NSView, scheme: ColorScheme) -> NSWindow {
         let size = NSSize(width: 320, height: 240)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -229,7 +229,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
     }
 
     /// One pixel per point, whatever the display of the host.
-    private func bitmap(size: NSSize) throws -> NSBitmapImageRep {
+    private func bitmap1x(size: NSSize) throws -> NSBitmapImageRep {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
