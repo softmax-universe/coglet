@@ -59,6 +59,10 @@ import FoundationNetworking
     /// Read when a socket opens. Nil leaves the language to the provider.
     public var language = VoiceLanguage.preferred()
     public var isReady: Bool { ready }
+    var networkPath: VoiceNetworkPath?
+    var canRetireForNetworkChange: Bool {
+        (ready || connecting != nil || settingUp) && pending == nil && committed == nil && !submitted
+    }
     private var committed: Utterance?
     private var commitDeadline: Task<Void, Never>?
     private var isIdleWarmSocket: Bool { ready && turn == nil && pending == nil && committed == nil && !submitted }

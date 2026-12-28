@@ -134,16 +134,23 @@ import SoftmaxCore
             object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.activity() } }
         let monitor = NWPathMonitor(); pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
-            let reachable = path.status == .satisfied
-            Task { @MainActor in
-                guard let self, self.enabled else { return }
-                self.session.manager.networkReachable = reachable
-                if !reachable { self.shell?.ptt.cancel(); self.warm.networkLost() }
-            }
+            let report = VoiceNetworkPath(satisfied: path.status == .satisfied,
+                interfaces: path.availableInterfaces.map { "\($0.index):\($0.name):\($0.type)" },
+                gateways: path.gateways.map { String(describing: $0) })
+            MainActor.assumeIsolated { self?.pathChanged(report) }
         }
-        monitor.start(queue: DispatchQueue(label: "softmax.voice.network"))
+        // Preserve report ordering with the turn and microphone state changes.
+        monitor.start(queue: .main)
         syncConversationMode()
         activity()
+    }
+    /// Testable report seam; a working-path change never interrupts a live turn.
+    func pathChanged(_ report: VoiceNetworkPath) {
+        guard enabled else { return }
+        session.manager.networkReachable = report.satisfied
+        let retired = session.pathChanged(report, microphoneOpen: isOpen)
+        if !report.satisfied { shell?.ptt.cancel(); warm.networkLost() }
+        else if retired { warm.close(); activity() }
     }
     private var canPrewarmCloudVoice: Bool {
         enabled && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
