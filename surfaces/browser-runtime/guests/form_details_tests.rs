@@ -61,18 +61,8 @@ impl Fake {
         )
     }
     fn start_task(&mut self, form: Form, task: Value) -> Value {
-        self.run(|ctx| {
-            start(
-                ctx,
-                &manifest(),
-                "/faces/owner",
-                json!(1),
-                &task,
-                form,
-                &event(),
-            )
-            .unwrap()
-        })
+        let (m, e, to, n) = (manifest(), event(), "/faces/owner", json!(1));
+        self.run(|ctx| start(ctx, &m, to, n, &task, form, &e).unwrap())
     }
     fn hear(&mut self, from: &str, kind: &str, body: Value) -> bool {
         self.run(|ctx| heard(ctx, &manifest(), from, kind, &body, &event()).unwrap())
@@ -345,12 +335,9 @@ fn combined_store_and_owner_values_over_limit_release_the_face() {
         let (mut f, lookup) = Fake::lookup(&fs);
         let stored = large_values(&fs[..12]);
         let supplied = large_values(&fs[12..]);
-        assert!(
-            stored
-                .iter()
-                .chain(supplied.iter())
-                .all(|(k, v)| canonical(k, v))
-        );
+        for (k, v) in stored.iter().chain(supplied.iter()) {
+            assert!(canonical(k, v));
+        }
         let result = json!({"id":lookup["id"],"values":stored});
         assert!(result.to_string().len() <= LIMIT);
         f.store(result);
