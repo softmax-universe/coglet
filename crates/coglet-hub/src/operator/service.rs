@@ -49,6 +49,12 @@ fn worker_capability_operation(op: &str) -> bool {
     matches!(op, "worker.capability.grant" | "worker.capability.revoke")
 }
 
+/// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
+/// accept it; the other grant operations still refuse it at validation.
+fn grantable_method(method: &Value) -> bool {
+    method == coglet_proto::rpc::METHOD || super::valid_current("hub-method", method)
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrantPolicy {
@@ -93,6 +99,7 @@ impl Provisioning {
                         | "device.list"
                         | "peer.policy.set"
                         | "peer.revoke"
+                        | "peer.allow"
                         | "private_row.get"
                         | "private_row.put"
                         | "coglet.register"
@@ -103,7 +110,7 @@ impl Provisioning {
             })
             || self.grants.iter().any(|g| {
                 g.peer.parse::<iroh::EndpointId>().is_err()
-                    || !super::valid_current("hub-method", &json!(g.method))
+                    || !grantable_method(&json!(g.method))
                     || !super::valid_current("hub-target", &json!(g.target))
             })
         {
@@ -191,6 +198,13 @@ impl Provisioning {
                         .as_array()
                         .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
             }
+            // As for an invite, even an empty list needs a peer the policy names.
+            Some("peer.allow") => {
+                self.grants.iter().any(|g| p["peer"] == g.peer)
+                    && p["grants"]
+                        .as_array()
+                        .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
+            }
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
                 | "private_row.put" | "peer.revoke",
@@ -220,6 +234,10 @@ impl Provisioning {
             Some("enrollment.invite") => p["grants"]
                 .as_array()
                 .is_some_and(|gs| gs.iter().all(|g| self.permits_dynamic_grant(g))),
+            Some("peer.allow") => p["grants"].as_array().is_some_and(|gs| {
+                gs.iter()
+                    .all(|g| self.permits_grant(g) || self.permits_dynamic_grant(g))
+            }),
             _ => false,
         }
     }
@@ -227,7 +245,7 @@ impl Provisioning {
         p["peer"]
             .as_str()
             .is_some_and(|s| s.parse::<iroh::EndpointId>().is_ok())
-            && super::valid_current("hub-method", &p["method"])
+            && grantable_method(&p["method"])
             && super::valid_current("hub-target", &p["target"])
     }
     fn permits_grant(&self, p: &Value) -> bool {
@@ -961,6 +979,9 @@ impl Handler for Service {
             let op = request.value()["op"].clone();
             if op == "peer.revoke" {
                 return self.revoke_peer(request, id, op).await;
+            }
+            if op == "peer.allow" {
+                return self.allow_peer(request, id, op).await;
             }
             if let Some(reply) = self.admit_non_persisted(request.clone(), id.clone(), op.clone()) {
                 return Ok(reply);

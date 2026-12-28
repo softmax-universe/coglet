@@ -1,4 +1,5 @@
 use super::{Reply, Request, Service, common_error};
+use coglet_proto::authority::Grant;
 use serde_json::{Value, json};
 use std::io;
 
@@ -21,6 +22,50 @@ impl Service {
                 self.evict_revoked();
                 Self::non_persisted_applied(&id, &op, json!({"peer": peer.to_string()}))
             }
+            Err(error) => {
+                let typed = common_error(&error);
+                Self::non_persisted_failed(
+                    &id,
+                    &op,
+                    typed["code"].as_str().unwrap_or("permission_denied"),
+                    typed["message"].as_str().unwrap_or("permission_denied"),
+                    false,
+                )
+            }
+        };
+        Ok(Reply::Admitted(tokio::sync::watch::channel(response).1))
+    }
+
+    // Admitted like revocation, so a dropped socket waiter cannot leave the
+    // recovery half done.
+    pub(super) async fn allow_peer(
+        &self,
+        request: Request,
+        id: Value,
+        op: Value,
+    ) -> io::Result<Reply> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid peer.allow");
+        let params = &request.value()["params"];
+        let peer: iroh::EndpointId = params["peer"]
+            .as_str()
+            .and_then(|p| p.parse().ok())
+            .ok_or_else(invalid)?;
+        let grants = params["grants"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .map(|g| {
+                Some(Grant {
+                    method: g["method"].as_str()?.to_owned(),
+                    target: g["target"].as_str().map(str::to_owned),
+                    generation: g["generation"].as_u64()?,
+                    expires: g["expires_unix_s"].as_u64()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(invalid)?;
+        let response = match self.kernel.allow_peer(peer, grants).await {
+            Ok(()) => Self::non_persisted_applied(&id, &op, json!({"peer": peer.to_string()})),
             Err(error) => {
                 let typed = common_error(&error);
                 Self::non_persisted_failed(
@@ -82,5 +127,108 @@ mod tests {
         ));
         policy.operations.clear();
         assert!(!policy.permits(identity, &valid));
+    }
+
+    fn allow(params: Value) -> crate::Result<Request> {
+        Request::parse(
+            &serde_json::to_vec(&json!({
+                "version":"local-1", "operation_id":"01".repeat(16),
+                "op":"peer.allow", "timeout_ms":1000, "params":params
+            }))
+            .unwrap(),
+        )
+    }
+
+    fn grant(peer: &str, method: &str) -> Value {
+        json!({"peer":peer,"method":method,"target":null,"generation":1,"expires_unix_s":100})
+    }
+
+    #[test]
+    fn peer_allow_params_are_closed() {
+        let peer = iroh::SecretKey::generate().public().to_string();
+        let other = iroh::SecretKey::generate().public().to_string();
+        let rpc = grant(&peer, "hub.rpc");
+        for grants in [
+            json!([]),
+            json!([rpc]),
+            json!([rpc, grant(&peer, "hub.status")]),
+        ] {
+            assert!(allow(json!({"peer":peer,"grants":grants})).is_ok());
+        }
+        let with = |key: &str, value: Value| {
+            let mut g = rpc.clone();
+            g[key] = value;
+            json!({"peer":peer,"grants":[g]})
+        };
+        let too_many: Vec<Value> = (0..65)
+            .map(|generation| {
+                let mut g = rpc.clone();
+                g["generation"] = json!(generation);
+                g
+            })
+            .collect();
+        for params in [
+            json!({}),
+            json!({"peer":peer}),
+            json!({"peer":"bad","grants":[]}),
+            json!({"peer":peer,"grants":{}}),
+            json!({"peer":peer,"grants":[],"extra":true}),
+            json!({"peer":peer,"grants":[rpc, rpc]}),
+            json!({"peer":peer,"grants":too_many}),
+            with("peer", json!(other)),
+            with("method", json!("hub.unknown")),
+            with("target", json!(format!("coglet:{}", "22".repeat(32)))),
+            with("generation", json!("1")),
+            with("expires_unix_s", json!(null)),
+            with("extra", json!(true)),
+        ] {
+            assert!(allow(params.clone()).is_err(), "{params}");
+        }
+    }
+
+    #[test]
+    fn peer_allow_requires_the_operation_and_grant_ceilings() {
+        let peer = iroh::SecretKey::generate().public().to_string();
+        let other = iroh::SecretKey::generate().public().to_string();
+        let mut policy: Provisioning = serde_json::from_value(json!({
+            "uid":42,"actor":format!("coglet:{}", "11".repeat(32)),
+            "operations":["peer.allow"],"max_window_ms":0,
+            "grants":[{"peer":peer,"method":"hub.rpc","target":null,"max_expires_unix_s":100}]
+        }))
+        .unwrap();
+        policy.validate(42).unwrap();
+        let identity = PeerIdentity {
+            uid: 42,
+            gid: None,
+            pid: None,
+        };
+        let request =
+            |peer: &str, grants: Value| allow(json!({"peer":peer,"grants":grants})).unwrap();
+        let within = request(&peer, json!([grant(&peer, "hub.rpc")]));
+        let empty = request(&peer, json!([]));
+        let mut late = grant(&peer, "hub.rpc");
+        late["expires_unix_s"] = json!(101);
+        let outside = [
+            request(&peer, json!([late])),
+            request(&peer, json!([grant(&peer, "hub.status")])),
+            request(&other, json!([grant(&other, "hub.rpc")])),
+            request(&other, json!([])),
+        ];
+        for dynamic in [false, true] {
+            assert!(policy.permits_with_dynamic(identity, &within, dynamic));
+            assert!(policy.permits_with_dynamic(identity, &empty, dynamic));
+            for r in &outside {
+                assert_eq!(policy.permits_with_dynamic(identity, r, dynamic), dynamic);
+            }
+            let stranger = PeerIdentity {
+                uid: 43,
+                ..identity
+            };
+            assert!(!policy.permits_with_dynamic(stranger, &within, dynamic));
+        }
+        policy.operations = vec!["peer.revoke".into()];
+        for dynamic in [false, true] {
+            assert!(!policy.permits_with_dynamic(identity, &within, dynamic));
+        }
     }
 }
