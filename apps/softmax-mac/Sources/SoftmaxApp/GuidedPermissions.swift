@@ -14,7 +14,10 @@ import SwiftUI
     private var active = false
     @Published private(set) var microphoneStatus: PermissionStatus = .unknown
     private var polling: Task<Void, Never>?
-    private var panel: NSPanel?
+    private(set) var panel: NSPanel?
+    @Published private(set) var requesting = false
+    private let openPrivacyOverride: ((String) -> Void)?
+    private let microphoneOverride: (() async -> Void)?
     private weak var model: ShellModel?
     private let requestOverride: ((GuidedPermission) -> Void)?
 
