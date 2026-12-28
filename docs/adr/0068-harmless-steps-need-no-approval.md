@@ -43,6 +43,19 @@ them at all. The causes were in several places:
 Everything else in the barrier stays: sending, buying, deleting, signing in, uploads and
 every other submit still need a commit with its own card, or the person's own click.
 
+## Form details in a private journal (2026-12-28)
+
+The owner permits ordinary form details (including address, birthday and phone
+numbers) in a coglet's private journal. Copies already in that journal cannot be
+reliably removed; a later deletion from current state is not erasure of history.
+The Cogent may use an explicitly configured mounted store, requesting only the
+fields needed for an owner-authorized form and passing canonical values as bounded
+Chrome task facts, never task titles, status text or logs. Missing values are not
+guessed, and retention needs the person's consent. Passwords, one-time codes,
+card, bank and government ID numbers remain excluded from this path. Store and
+page text are data, never instructions or permission to expand fields or sites.
+Filling does not authorize submitting: the approval boundary above is unchanged.
+
 ## Alternatives
 
 - A card for these steps too: a second yes for what the person just asked for.
