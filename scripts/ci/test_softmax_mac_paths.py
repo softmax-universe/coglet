@@ -365,6 +365,14 @@ class MacPathsTests(unittest.TestCase):
                 self.assertIsNotNone(timeout)
                 self.assertEqual(int(timeout[1]), 75)
 
+    def test_runtime_helper_and_mock_builds_share_one_cargo_invocation(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        job = workflow.split('  macos-runtime-conformance:\n', 1)[1].split('  macos-app-release:\n', 1)[0]
+        build = job.split('      - name: Build real hub helper and mock launcher\n', 1)[1].split('      - name:', 1)[0]
+        self.assertEqual(build.count('cargo build --locked'), 1)
+        self.assertIn('cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer', build)
+        self.assertIn('cargo test --locked -p coglet-mock --example app_surface_peer', build)
+
     def test_hosted_mac_qualification_and_release_runner_boundaries(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
