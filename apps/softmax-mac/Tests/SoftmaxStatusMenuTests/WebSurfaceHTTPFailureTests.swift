@@ -100,6 +100,14 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         XCTAssertNil(owner.failure)
     }
 
+    func testFailureSourceRedactsCredentialsPathAndQuery() {
+        let owner = WebSurfaceCoordinator(policy: DisplayURLPolicy(allowedFolders: []))
+        owner.load(URL(string: "https://user:password@example.com/private?token=hidden")!)
+        owner.webView(WKWebView(), didFailProvisionalNavigation: nil,
+                      withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost))
+        XCTAssertEqual(owner.failure, "Unable to load page from example.com")
+    }
+
     func testNoticeMinimumGeometryAndOneXContrastInBothAppearances() throws {
         for dark in [false, true] {
             var retries = 0
@@ -136,7 +144,10 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             for element in [label, button] {
                 let screen = window.convertFromScreen(element.accessibilityFrame())
-                let rect = host.convert(screen, from: nil)
+                var rect = host.convert(screen, from: nil)
+                if element.accessibilityIdentifier() == "webFailureRetry" {
+                    rect = rect.insetBy(dx: 10, dy: 5) // Text and fill, not the button border.
+                }
                 // NSHostingView is flipped; bitmap coordinates have the same top-left origin.
                 let region = host.isFlipped ? rect : NSRect(x: rect.minX, y: 240 - rect.maxY,
                                                           width: rect.width, height: rect.height)
@@ -177,7 +188,9 @@ private final class HTTPFixture {
     private(set) var held: NWConnection?
 
     init() async throws {
-        listener = try NWListener(using: .tcp, on: .any)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.accept(connection) }
         }
