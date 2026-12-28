@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import SoftmaxAppSurface
 import SoftmaxCore
+import SoftmaxRuntime
 import SwiftUI
 
 /// Uses the same cancellable, output-bounded process as the other reviewed Apple scripts.
