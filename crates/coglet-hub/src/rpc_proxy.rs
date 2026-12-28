@@ -190,7 +190,7 @@ pub fn decode_backend_response(
                 .filter(|d| coglet_proto::rpc::check_result(d).is_ok())
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            Ok(json!({
+            let frame = json!({
                 "type": "error",
                 "correlation_id": correlation_id,
                 "error": {
@@ -199,7 +199,26 @@ pub fn decode_backend_response(
                     "retryable": retryable,
                     "details": details,
                 }
-            }))
+            });
+            let valid_frame = coglet_proto::wire::encode(&frame).is_ok_and(|encoded| {
+                encoded.len() <= coglet_proto::wire::MAX_FRAME
+                    && coglet_types::decode_profile(&encoded)
+                        .is_ok_and(|v| coglet_types::validate("hub-frame", &v).is_ok())
+            });
+            if valid_frame {
+                Ok(frame)
+            } else {
+                Ok(json!({
+                    "type": "error",
+                    "correlation_id": correlation_id,
+                    "error": {
+                        "code": code,
+                        "message": code,
+                        "retryable": retryable,
+                        "details": {},
+                    }
+                }))
+            }
         }
         None => Err(crate::Error::Unavailable),
     }
@@ -278,5 +297,61 @@ mod tests {
         assert!(decode_backend_response(id.clone(), json!({"ok": true, "result": 42})).is_err());
         // Missing "ok" fails closed.
         assert!(decode_backend_response(id, json!({"result": {}})).is_err());
+    }
+
+    #[test]
+    fn decode_backend_response_sanitizes_oversized_and_over_deep_error_frames() {
+        let id = json!("bb".repeat(16));
+
+        // Oversized message + details exceeding MAX_FRAME falls back to compact error frame.
+        let huge = "x".repeat(coglet_proto::wire::MAX_FRAME);
+        let oversized = decode_backend_response(
+            id.clone(),
+            json!({
+                "ok": false,
+                "error": {
+                    "code": "unavailable",
+                    "message": huge,
+                    "retryable": true,
+                    "details": {"blob": "y".repeat(1024)}
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(oversized["type"], "error");
+        assert_eq!(oversized["correlation_id"], id);
+        assert_eq!(oversized["error"]["code"], "unavailable");
+        assert_eq!(oversized["error"]["message"], "unavailable");
+        assert_eq!(oversized["error"]["retryable"], true);
+        assert_eq!(oversized["error"]["details"], json!({}));
+        let encoded = coglet_proto::wire::encode(&oversized).unwrap();
+        assert!(encoded.len() <= coglet_proto::wire::MAX_FRAME);
+
+        // Over-deep details that pass standalone check_result but exceed MAX_DEPTH once
+        // wrapped under frame["error"]["details"] also fall back cleanly.
+        let mut deep = json!({"leaf": 1});
+        while coglet_proto::rpc::check_result(&json!({"n": deep})).is_ok() {
+            deep = json!({"n": deep});
+        }
+        assert!(coglet_proto::rpc::check_result(&deep).is_ok());
+        let over_deep = decode_backend_response(
+            id.clone(),
+            json!({
+                "ok": false,
+                "error": {
+                    "code": "invalid_argument",
+                    "message": "too deep",
+                    "retryable": false,
+                    "details": deep
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(over_deep["type"], "error");
+        assert_eq!(over_deep["error"]["code"], "invalid_argument");
+        assert_eq!(over_deep["error"]["message"], "invalid_argument");
+        assert_eq!(over_deep["error"]["retryable"], false);
+        assert_eq!(over_deep["error"]["details"], json!({}));
+        assert!(coglet_proto::wire::encode(&over_deep).is_ok());
     }
 }
