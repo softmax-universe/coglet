@@ -1,5 +1,5 @@
 import {parseTopology, presenceOf, MAX_BYTES} from './model.js';
-import {applyActivity, appendTail, presenceLabel} from './live_logic.js';
+import {applyActivity, appendCapturedTail, presenceLabel} from './live_logic.js';
 const $ = s => document.querySelector(s);
 const plane=$('#plane'), viewport=$('#viewport');
 const W=700,H=490;
