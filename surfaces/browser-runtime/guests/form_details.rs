@@ -87,7 +87,7 @@ pub fn valid(f: &Form) -> bool {
         && fields(&f.allowed_fields)
         && f.fields.iter().all(|s| f.allowed_fields.contains(s))
 }
-/// The store's shapes. It also checks the calendar and refuses what looks like a secret.
+/// The store's shapes, so that it seldom refuses what the person typed.
 #[rustfmt::skip]
 fn canonical(f: &str, v: &Value) -> bool {
     let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 300 && !s.chars().any(char::is_control));

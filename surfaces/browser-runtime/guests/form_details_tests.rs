@@ -82,24 +82,39 @@ impl Fake {
             .drain(..)
             .map(|a| {
                 let args = serde_json::to_value(a.args).unwrap();
-                (
-                    args["kind"].as_str().unwrap().into(),
-                    serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap(),
-                )
+                let body: Value =
+                    serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
+                // A store request is named by its `store` word.
+                let kind = match body["store"].as_str() {
+                    Some(op) if args["kind"] == "store" => format!("store.{op}"),
+                    _ => args["kind"].as_str().unwrap().into(),
+                };
+                (kind, body)
             })
             .collect()
     }
 }
+fn address(text: &str) -> Value {
+    json!({"line1":text,"line2":null,"city":text,"region":text,"postal_code":text,"country":"US"})
+}
 fn large_values(fs: &[&str]) -> serde_json::Map<String, Value> {
-    fs.iter()
-        .map(|s| ((*s).into(), json!("x".repeat(512))))
-        .collect()
+    let large = "x".repeat(300);
+    let value = |f: &str| match f.starts_with("address.") {
+        true => address(&large),
+        false => json!(large),
+    };
+    fs.iter().map(|f| ((*f).into(), value(f))).collect()
 }
-fn large_fields() -> Vec<&'static str> {
-    "legal_name preferred_name employer addresses.home.line1 email.work address.home addresses.home.region addresses.home.postal_code addresses.home.country addresses.work.line1 addresses.work.line2 addresses.work.city addresses.work.region addresses.work.postal_code addresses.work.country addresses.shipping.line1 addresses.shipping.line2"
-        .split(' ')
-        .collect()
-}
+const LARGE_FIELDS: [&str; 8] = [
+    "address.home",
+    "address.work",
+    "address.shipping",
+    "address.billing",
+    "name.legal",
+    "name.preferred",
+    "employer",
+    "job_title",
+];
 fn owner_values(keep: bool) -> String {
     json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string()
 }
