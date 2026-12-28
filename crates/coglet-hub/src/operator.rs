@@ -266,6 +266,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         "stop" | "status" | "coglet.provision" => &["device", "target"],
         "grant.provision" => &["peer", "method", "target", "generation", "expires_unix_s"],
         "grant.revoke" => &["peer", "method", "target", "generation"],
+        "peer.revoke" => &["peer"],
         "enrollment.window" => &["duration_ms"],
         "enrollment.invite" => &[
             "window_id",

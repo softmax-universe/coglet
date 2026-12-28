@@ -1,4 +1,6 @@
 #![cfg(unix)]
+#[path = "rpc_proxy/peer_revoke.rs"]
+mod peer_revoke;
 use coglet_hub::{Kernel, operator::service::Service, rpc_proxy::RpcProxyConfig};
 use coglet_proto::{
     authority::Grant,
