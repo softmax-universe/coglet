@@ -25,6 +25,7 @@ use tokio::{
 fn domain_badge_and_store_unread_bounds_and_single_tx_drain() {
     for (domain, expected_sym, expected_label) in [
         ("minecraft", "M", "Minecraft"),
+        ("mindustry", "M", "Mindustry"),
         ("google-docs", "GD", "Google Docs"),
         ("slack", "S", "Slack"),
         ("---", "U", "Update"),

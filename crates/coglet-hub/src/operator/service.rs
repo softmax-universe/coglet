@@ -16,6 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod observe;
+mod peer;
 mod provision;
 pub(crate) mod sender;
 pub use crate::kernel::operator::SpawnPolicy;
@@ -91,6 +92,7 @@ impl Provisioning {
                         | "device.dispatch"
                         | "device.list"
                         | "peer.policy.set"
+                        | "peer.revoke"
                         | "private_row.get"
                         | "private_row.put"
                         | "coglet.register"
@@ -191,7 +193,7 @@ impl Provisioning {
             }
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
-                | "private_row.put",
+                | "private_row.put" | "peer.revoke",
             ) => true,
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
@@ -957,6 +959,9 @@ impl Handler for Service {
             };
             let id = request.value()["operation_id"].clone();
             let op = request.value()["op"].clone();
+            if op == "peer.revoke" {
+                return self.revoke_peer(request, id, op).await;
+            }
             if let Some(reply) = self.admit_non_persisted(request.clone(), id.clone(), op.clone()) {
                 return Ok(reply);
             }

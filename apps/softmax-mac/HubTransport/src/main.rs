@@ -146,8 +146,19 @@ async fn run() -> Result<()> {
             retired.push_back(id);
         };
         let mut eof = false;
+        // Link-scoped tasks never write stdout. Dropping the set cancels all
+        // pending requests, and no old receipt can enter the next link's loop.
+        let mut tokens = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
+                Some(result) = tokens.join_next(), if !tokens.is_empty() => {
+                    if link.as_ref().is_some_and(|l| l.connection.close_reason().is_some()) {
+                        break;
+                    }
+                    if let Ok(reply) = result {
+                        emit(json!({"realtime_token":reply})).await?;
+                    }
+                },
                 _ = async {
                     match &link { Some(link) => { link.connection.closed().await; }, None => std::future::pending().await }
                 } => break,
@@ -257,15 +268,23 @@ async fn run() -> Result<()> {
                         // Same session that enrolled: it carries the negotiated
                         // version. A router that did not select Router 2.2 refuses
                         // the method locally (no frame sent) -> `unavailable`.
+                        // Bound concurrent mints without ever blocking commands.
+                        if tokens.len() >= 16 {
+                            emit(json!({"realtime_token":{"id":id,"error":"unavailable"}})).await?;
+                            continue;
+                        }
+                        let session = link.as_ref().map(|l| l.session.clone());
+                        let (id, route) = (id.to_owned(), route.to_owned());
+                        tokens.spawn(async move {
                         let result = async {
-                            let link = link.as_ref().ok_or("no Router session")?;
-                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(link.session.request(json!({
+                            let session = session.ok_or("no Router session")?;
+                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(session.request(json!({
                             "method":"hub.realtime_token", "target":null, "timeout_ms":10000,
                             "correlation_id": SecretKey::generate().public().to_string()[..32],
                             "params":{"route":route}
                         })).await?)
                         }.await;
-                        let reply = match result {
+                        match result {
                             Ok(reply) if coglet_proto::realtime::valid_result(&reply["result"])
                                 && reply["result"]["route"] == route => {
                                 let mut receipt = reply["result"].clone();
@@ -273,14 +292,15 @@ async fn run() -> Result<()> {
                                 receipt
                             },
                             _ => json!({"id":id,"error":"unavailable"}),
-                        };
-                        emit(json!({"realtime_token":reply})).await?;
+                        }
+                        });
                         continue;
                     }
                     break;
                 }
             }
         }
+        drop(tokens); // abort mints and discard completed receipts before offline
         drop(conversation); // abort reader; no retained text, chunks, or replay
         if let Some(link) = link {
             link.connection.close(0u32.into(), b"local disconnect");

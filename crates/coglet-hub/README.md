@@ -836,6 +836,17 @@ require protected `recipes` and current exact downstream authority. See
 [operator-saga.md](operator-saga.md) for the executed real-iroh mock/runtime matrix,
 explicit binary and privileged proofs, and initial-deploy-only limits.
 
+To allow whole-peer retirement, explicitly include `"peer.revoke"` in
+`operator.operations`. This authorizes the configured service UID to revoke any
+peer, independently of the exact grant ceilings above; existing configurations
+without that operation continue to deny it. A `local-1` request uses
+`"op":"peer.revoke"` and the closed `"params":{"peer":"RUNTIME_NODE_ID"}`.
+An applied receipt returns `"result":{"peer":"RUNTIME_NODE_ID"}` only after
+committing the existing kernel revocation and detaching/closing active sessions.
+Unlike `grant.revoke`, it retires the whole peer and blocks further enrollment.
+This operation is idempotent but does not retain an operator receipt for replay;
+a lost response can be retried to enforce the same revocation.
+
 ### Bounded attach provisioning (ADR-0047)
 
 The independent optional top-level `observation` config enables only `local-2`

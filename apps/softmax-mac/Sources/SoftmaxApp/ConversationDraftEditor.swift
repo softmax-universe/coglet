@@ -11,9 +11,6 @@ struct ConversationDraftEditor: NSViewRepresentable {
     @Environment(\.softmaxTextScale) private var textScale
     @Environment(\.colorScheme) private var colorScheme
 
-    private var minHeight: CGFloat { 28 * textScale }
-    private var maxHeight: CGFloat { 72 * textScale }
-
     /// Focus is read straight from AppKit so SwiftUI `@FocusState` lag can never disagree with it.
     static func draftIsFirstResponder() -> Bool {
         NSApp.keyWindow?.firstResponder is DraftTextView
@@ -21,7 +18,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    static func makeScrollView(textScale: Double) -> NSScrollView {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -36,20 +33,26 @@ struct ConversationDraftEditor: NSViewRepresentable {
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
-        editor.font = .preferredFont(forTextStyle: .body)
         editor.textContainerInset = NSSize(width: 2, height: 4)
+        editor.applyTextScale(textScale)
         editor.setAccessibilityLabel("Message draft")
         // SwiftUI's accessibilityIdentifier on the representable does not reach
         // the native document view exposed to AX and the app-control catalog.
         editor.setAccessibilityIdentifier("chat.draft")
-        editor.delegate = context.coordinator
-        editor.onEscape = { context.coordinator.parent.dismiss() }
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.documentView = editor
+        return scroll
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = Self.makeScrollView(textScale: textScale)
+        let editor = scroll.documentView as? DraftTextView
+        editor?.delegate = context.coordinator
+        editor?.onEscape = { context.coordinator.parent.dismiss() }
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         return scroll
     }
@@ -57,8 +60,8 @@ struct ConversationDraftEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        guard let editor = scroll.documentView as? NSTextView else { return }
-        if editor.string != text { editor.string = text }
+        guard let editor = scroll.documentView as? DraftTextView else { return }
+        editor.updateDraft(text, textScale: textScale)
         if focused, editor.window?.firstResponder !== editor {
             // Transfer focus: no other visible window may keep a competing responder.
             for window in NSApp.windows where window !== editor.window && window.isVisible {
@@ -70,21 +73,82 @@ struct ConversationDraftEditor: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         // Minimum-size probes (width <= 0) must not mutate the frame.
-        guard let width = proposal.width, width.isFinite else { return CGSize(width: 220 * textScale, height: minHeight) }
+        guard let width = proposal.width, width.isFinite else { return CGSize(width: 220 * textScale, height: 28 * textScale) }
         if width <= 0 { return CGSize(width: 0, height: 120) }
-        guard let editor = nsView.documentView as? NSTextView,
-              let layout = editor.layoutManager, let container = editor.textContainer else {
-            return CGSize(width: width, height: minHeight)
+        guard let editor = nsView.documentView as? DraftTextView else {
+            return CGSize(width: width, height: 28 * textScale)
         }
-        container.containerSize = NSSize(width: max(1, width - editor.textContainerInset.width * 2),
-                                         height: CGFloat.greatestFiniteMagnitude)
-        layout.ensureLayout(for: container)
-        let used = layout.usedRect(for: container).height + editor.textContainerInset.height * 2
-        return CGSize(width: width, height: min(max(used, minHeight), maxHeight))
+        return CGSize(width: width, height: editor.fittingHeight(width: width, textScale: textScale))
     }
 
     final class DraftTextView: NSTextView {
         var onEscape: (() -> Void)?
+        private var requestedFont: NSFont?
+
+        static func bodyFont(textScale: Double) -> NSFont {
+            let body = NSFont.preferredFont(forTextStyle: .body)
+            return NSFont(descriptor: body.fontDescriptor, size: body.pointSize * textScale) ?? body
+        }
+
+        func updateDraft(_ text: String, textScale: Double) {
+            // A binding can still contain the pre-composition value. Never replace
+            // the backing string (or its attributes) under the input method.
+            if !hasMarkedText(), string != text { string = text }
+            applyTextScale(textScale)
+        }
+
+        func applyTextScale(_ textScale: Double) {
+            requestedFont = Self.bodyFont(textScale: textScale)
+            applyRequestedFont()
+        }
+
+        private func applyRequestedFont() {
+            // AppKit's whole-document font setter can end marked text. Keep the
+            // current font until commit/cancel, then apply the latest setting.
+            guard !hasMarkedText(), let requestedFont else { return }
+            if font != requestedFont {
+                let selection = selectedRanges
+                font = requestedFont
+                selectedRanges = selection
+                enclosingScrollView?.invalidateIntrinsicContentSize()
+                needsDisplay = true
+            }
+            var attributes = typingAttributes
+            attributes[.font] = requestedFont
+            typingAttributes = attributes
+        }
+
+        override func unmarkText() {
+            super.unmarkText()
+            applyRequestedFont()
+        }
+
+        override func insertText(_ insertString: Any, replacementRange: NSRange) {
+            super.insertText(insertString, replacementRange: replacementRange)
+            applyRequestedFont()
+        }
+
+        override func paste(_ sender: Any?) {
+            // Drafts are plain text: never import the source application's font.
+            pasteAsPlainText(sender)
+            applyRequestedFont()
+        }
+
+        func fittingHeight(width: CGFloat, textScale: Double) -> CGFloat {
+            guard let layout = layoutManager, let container = textContainer else { return 28 * textScale }
+            container.containerSize = NSSize(width: max(1, width - textContainerInset.width * 2),
+                                             height: CGFloat.greatestFiniteMagnitude)
+            layout.ensureLayout(for: container)
+            let line = layout.defaultLineHeight(for: font ?? Self.bodyFont(textScale: textScale))
+            // usedRect alone omits the empty line after a trailing newline.
+            let content = max(line, layout.usedRect(for: container).maxY,
+                              layout.extraLineFragmentRect.maxY)
+            let inset = textContainerInset.height * 2
+            let minimum = max(28 * textScale, ceil(line + inset))
+            let maximum = max(72 * textScale, minimum)
+            return min(max(ceil(content + inset), minimum), maximum)
+        }
+
         override func cancelOperation(_ sender: Any?) { onEscape?() }
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
