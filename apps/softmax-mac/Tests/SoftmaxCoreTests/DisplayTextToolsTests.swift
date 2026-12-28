@@ -87,7 +87,7 @@ import XCTest
         XCTAssertEqual(hosted.list().count, 8)
         XCTAssertTrue(host.windows[0].closed)
         hosted.setEnabled(false)
-        XCTAssertTrue(host.windows.allSatisfy(\.closed))
+        XCTAssertTrue(host.windows.allSatisfy({ $0.closed }))
         let refused = await call(hostedTools, ["kind": "table", "text": "A\nB"])
         XCTAssertEqual(refused["error"] as? String, "Unavailable")
         XCTAssertTrue(hosted.list().isEmpty)
