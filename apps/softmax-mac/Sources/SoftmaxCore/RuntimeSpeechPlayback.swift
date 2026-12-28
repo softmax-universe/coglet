@@ -72,7 +72,7 @@ import FaceMac
             if cancelled {
                 item.complete("cancelled"); stop()
             } else {
-                if item.final { activeStream = nil; idleSince = nil }
+                if item.final { retire(item.stream); activeStream = nil; idleSince = nil }
                 else { idleSince = ProcessInfo.processInfo.systemUptime }
                 item.complete(nil)
                 if item.final { onStreamDrained?(item.stream) }
