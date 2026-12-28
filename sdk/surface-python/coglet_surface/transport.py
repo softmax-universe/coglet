@@ -246,7 +246,9 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                     raise ProtocolError('blocked peer output')
             else:
                 blocked_since = None
-            readable, writable, _ = select.select([read_fd] if len(received) < 4096 else [], [write_fd] if pending else [], [], .01)
+            can_read = (len(received) < 4096
+                        and received_bytes + len(parser.buffer) < max_received_bytes)
+            readable, writable, _ = select.select([read_fd] if can_read else [], [write_fd] if pending else [], [], .01)
             if writable:
                 if ended():
                     return
