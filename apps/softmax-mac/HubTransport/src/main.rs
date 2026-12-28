@@ -268,9 +268,17 @@ async fn run() -> Result<()> {
                         // Same session that enrolled: it carries the negotiated
                         // version. A router that did not select Router 2.2 refuses
                         // the method locally (no frame sent) -> `unavailable`.
+                        // Bound concurrent mints without ever blocking commands.
+                        if tokens.len() >= 16 {
+                            emit(json!({"realtime_token":{"id":id,"error":"unavailable"}})).await?;
+                            continue;
+                        }
+                        let session = link.as_ref().map(|l| l.session.clone());
+                        let (id, route) = (id.to_owned(), route.to_owned());
+                        tokens.spawn(async move {
                         let result = async {
-                            let link = link.as_ref().ok_or("no Router session")?;
-                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(link.session.request(json!({
+                            let session = session.ok_or("no Router session")?;
+                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(session.request(json!({
                             "method":"hub.realtime_token", "target":null, "timeout_ms":10000,
                             "correlation_id": SecretKey::generate().public().to_string()[..32],
                             "params":{"route":route}
