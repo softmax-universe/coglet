@@ -758,6 +758,7 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
     }
 }
 
+#[cfg(feature = "babybear")]
 fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     let mut body = json!({"text":text,"chrome":{"tasks":true}});
     if let Some(path) = cogent {
@@ -770,6 +771,7 @@ fn submit(face: &mut Fake, text: &str, cogent: Option<&str>) -> Vec<Action> {
     face.run(|ctx| crate::babybear::wake(ctx, &[e]).unwrap());
     std::mem::take(&mut face.actions)
 }
+#[cfg(feature = "babybear")]
 fn answered(face: &mut Fake, number: u64, mut body: Value) {
     body["number"] = json!(number);
     let mut e = event();
@@ -780,6 +782,7 @@ fn answered(face: &mut Fake, number: u64, mut body: Value) {
     face.run(|ctx| crate::babybear::wake(ctx, &[e]).unwrap());
     face.actions.clear();
 }
+#[cfg(feature = "babybear")]
 fn asked_for_details(face: &mut Fake) {
     submit(face, "Fill the form", Some("/cogent"));
     let number = asked(face);
@@ -789,17 +792,20 @@ fn asked_for_details(face: &mut Fake) {
         json!({"say":"Please provide","form_details_waiting":true}),
     );
 }
+#[cfg(feature = "babybear")]
 /// Questions Babybear has counted so far.
 fn asked(face: &Fake) -> u64 {
     let talk: Value = serde_json::from_slice(&face.files["/data/talk.json"]).unwrap();
     talk["asked"].as_u64().unwrap()
 }
+#[cfg(feature = "babybear")]
 fn sent_text(actions: &[Action]) -> String {
     let args = serde_json::to_value(&actions[0].args).unwrap();
     let body: Value = serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
     body["ask"]["text"].as_str().unwrap().into()
 }
 
+#[cfg(feature = "babybear")]
 #[test]
 fn babybear_treats_json_and_code_as_ordinary_unless_details_were_asked() {
     let large = format!("```\n{}\n```", "x".repeat(9000));
