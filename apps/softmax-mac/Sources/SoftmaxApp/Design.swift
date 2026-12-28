@@ -2,6 +2,7 @@ import CogletTypes
 import SwiftUI
 import AppKit
 import SoftmaxAppSurface
+import SoftmaxRuntime
 
 /// This app has no Touch Bar controls. Do not expose an empty generated bar.
 final class SoftmaxHostingView<Content: View>: NSHostingView<Content> {
