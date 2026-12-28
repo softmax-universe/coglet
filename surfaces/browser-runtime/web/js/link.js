@@ -35,14 +35,22 @@ export const signedOut = (response) => response.status === 401 || response.type 
 export function openStream(cogora, register, { frame, closed }) {
   const gone = new AbortController();
   const waiting = [];
-  let id, sending = false, silence;
+  let id, sending = false, silence, overload, retry, wakeRetry;
+  let queuedFrames = 0, queuedBytes = 0;
+  const encoder = new TextEncoder();
   const end = (reason = "lost") => {
     if (gone.signal.aborted) return;
     clearTimeout(silence);
+    clearTimeout(overload);
+    clearTimeout(retry);
+    wakeRetry?.();
+    waiting.length = 0;
+    queuedFrames = queuedBytes = 0;
     gone.abort();
     closed(reason);
   };
   const post = async (path, body) => {
+    if (gone.signal.aborted) throw new Error("connection ended");
     const response = await fetch(new URL(path, cogora), {
       method: "POST", headers: { "content-type": "application/json" }, body,
       credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
@@ -53,27 +61,45 @@ export function openStream(cogora, register, { frame, closed }) {
 
   /** Sends what waits, and an empty list if nothing does. */
   async function flush() {
-    if (sending) return; // It takes what was added.
+    if (gone.signal.aborted || sending) return; // It takes what was added.
     sending = true;
     await null; // The frames of one step go together.
+    if (gone.signal.aborted) return;
     do {
       const list = waiting.splice(0, 1);
       for (let size = list[0]?.length; waiting.length && (size += waiting[0].length) < LARGEST_LIST;) {
         list.push(waiting.shift());
       }
       const body = new Blob(["[", list.join(), "]"]);
+      const bytes = list.reduce((sum, text) => sum + encoder.encode(text).byteLength, 0);
+      const count = list.length;
+      list.length = 0; // Only the bounded Blob is retained during the write.
       let taken;
       // Cogora answers 503 when it is busy, before it looks at the list.
-      while ((taken = await post(`/v1/runtimes/${id}/frames`, body)).status === 503) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+      while (true) {
+        taken = await post(`/v1/runtimes/${id}/frames`, body);
+        if (gone.signal.aborted) return;
+        if (taken.status !== 503) break;
+        overload ??= setTimeout(end, OVERLOAD, "lost");
+        await new Promise((resolve) => {
+          wakeRetry = resolve;
+          retry = setTimeout(resolve, 1000);
+        });
+        wakeRetry = undefined;
+        if (gone.signal.aborted) return;
       }
       if (!taken.ok) throw new Error("not taken");
+      clearTimeout(overload);
+      overload = undefined;
+      queuedFrames -= count;
+      queuedBytes -= bytes;
     } while (waiting.length);
     sending = false;
   }
 
   async function listen() {
     const response = await post("/v1/runtimes/stream", JSON.stringify(register));
+    if (gone.signal.aborted) return;
     if (!response.ok) {
       const { error, code } = await response.json().catch(() => ({}));
       if (error && !signedOut(response)) frame({ type: "error", message: error, code });
@@ -84,11 +110,13 @@ export function openStream(cogora, register, { frame, closed }) {
     heard();
     const events = response.body.pipeThrough(new TextDecoderStream()).getReader();
     for (let chunk; { value: chunk } = await events.read(), chunk !== undefined;) {
+      if (gone.signal.aborted) return;
       heard();
       // An event ends with an empty line, which may come in two pieces.
       let from = Math.max(0, text.length - 1), stop;
       text += chunk;
       while ((stop = text.indexOf("\n\n", from)) >= 0) {
+        if (gone.signal.aborted) return;
         const message = JSON.parse(text.slice("data: ".length, stop));
         text = text.slice(stop + 2);
         from = 0;
@@ -99,7 +127,16 @@ export function openStream(cogora, register, { frame, closed }) {
   }
   listen().catch(() => {}).then(() => end());
   const send = (message) => {
-    waiting.push(JSON.stringify(message));
+    if (gone.signal.aborted) return;
+    const text = JSON.stringify(message);
+    const bytes = encoder.encode(text).byteLength;
+    if (queuedFrames + 1 > QUEUED_FRAMES || queuedBytes + bytes > QUEUED_BYTES) {
+      end();
+      return;
+    }
+    waiting.push(text);
+    queuedFrames++;
+    queuedBytes += bytes;
     flush().catch(() => end());
   };
   send.end = () => end();
