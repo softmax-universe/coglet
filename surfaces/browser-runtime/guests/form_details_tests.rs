@@ -315,3 +315,91 @@ fn over_limit_facts_never_leave_the_cogent() {
     );
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
+
+
+#[test]
+fn cancellation_in_every_phase_removes_state_and_ignores_late_store_replies() {
+    for kind in ["cogent.ask", "babybear.ask"] {
+        for phase in ["lookup", "missing", "save", "dispatched"] {
+            let mut f = Fake::configured();
+            f.start(form(&["birthday"]));
+            let lookup = f.messages().remove(0).1;
+            let mut save_id = Value::Null;
+            if phase != "lookup" {
+                let values = if phase == "dispatched" {
+                    json!({"birthday":"1990-02-03"})
+                } else {
+                    json!({})
+                };
+                f.hear("/stores/form", "store.details_result",
+                    json!({"id":lookup["id"],"values":values}));
+                f.messages();
+            }
+            if phase == "save" {
+                f.hear("/faces/owner", kind, json!({"number":2,"ask":{"text":
+                    json!({"values":{"birthday":"1990-02-03"},"keep":true}).to_string()}}));
+                save_id = f.messages().remove(0).1["id"].clone();
+            }
+            // A different face cannot cancel the owner's form.
+            assert!(!f.hear("/faces/other", kind,
+                json!({"number":8,"ask":{"text":"cancel"}})));
+            assert!(f.hear("/faces/owner", kind,
+                json!({"number":9,"ask":{"text":"cancel"}})));
+            let messages = f.messages();
+            assert_eq!(messages.len(), 1, "{phase}");
+            assert_eq!(messages[0].1["number"], 9);
+            assert!(messages[0].1["say"].as_str().unwrap().contains("cancelled"));
+            let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+            assert!(state.pending.is_empty());
+            f.hear("/stores/form", "store.details_result",
+                json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+            f.hear("/stores/form", "store.details_save_result",
+                json!({"id":save_id,"saved":true}));
+            assert!(f.messages().is_empty(), "{phase}: late reply resumed form");
+            assert!(f.start(form(&["birthday"])).is_null());
+            assert_eq!(f.messages()[0].0, "store.details");
+        }
+    }
+}
+
+#[test]
+fn combined_store_and_owner_values_over_limit_release_the_face() {
+    for keep in [false, true] {
+        let mut f = Fake::configured();
+        let fs = ["legal_name", "preferred_name", "employer",
+            "addresses.home.line1", "addresses.home.line2", "addresses.home.city",
+            "addresses.home.region", "addresses.home.postal_code", "addresses.home.country",
+            "addresses.work.line1", "addresses.work.line2", "addresses.work.city",
+            "addresses.work.region", "addresses.work.postal_code", "addresses.work.country",
+            "addresses.shipping.line1", "addresses.shipping.line2"];
+        f.start(form(&fs));
+        let lookup = f.messages().remove(0).1;
+        let values = |fields: &[&str]| -> serde_json::Map<String, Value> {
+            fields.iter().map(|s| ((*s).into(), json!("x".repeat(512)))).collect()
+        };
+        let stored = values(&fs[..12]);
+        let supplied = values(&fs[12..]);
+        assert!(stored.iter().chain(supplied.iter()).all(|(k,v)| canonical(k,v)));
+        let result = json!({"id":lookup["id"],"values":stored});
+        assert!(result.to_string().len() <= LIMIT);
+        f.hear("/stores/form", "store.details_result", result);
+        assert!(f.messages()[0].1["say"].as_str().unwrap().contains("May I keep"));
+        let answer = json!({"values":supplied,"keep":keep});
+        assert!(answer.to_string().len() <= LIMIT);
+        f.hear("/faces/owner", "cogent.ask",
+            json!({"number":2,"ask":{"text":answer.to_string()}}));
+        if keep {
+            let save = f.messages().remove(0).1;
+            f.hear("/stores/form", "store.details_save_result",
+                json!({"id":save["id"],"saved":true}));
+        }
+        let messages = f.messages();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].1["chrome_task"].is_null());
+        assert!(messages[0].1["say"].as_str().unwrap().contains("8 KiB"));
+        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+        assert!(state.pending.is_empty());
+        assert!(f.start(form(&["birthday"])).is_null());
+        assert_eq!(f.messages()[0].0, "store.details");
+    }
+}
