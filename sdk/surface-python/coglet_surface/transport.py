@@ -275,7 +275,9 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
             while received and len(pending.frames) + len(surface.queue) < 64:
                 if ended():
                     return
-                surface.receive(received.popleft())
+                raw = received.popleft()
+                received_bytes -= len(raw)
+                surface.receive(raw)
                 if surface.state == 'ready' and not was_ready:
                     was_ready = True
                     if configured:
