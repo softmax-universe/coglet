@@ -26,7 +26,7 @@ public enum AgentToolName {
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore, volume: VolumeControlling, appleScript: AppleScriptControlling? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
-                resolver: AppNameResolver = AppNameResolver(), plugins: PluginRegistry) {
+                resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
         // The order here is the order of the offered catalog.
         let builtIn: [PluginToolSet] = [
