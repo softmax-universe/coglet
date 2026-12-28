@@ -860,9 +860,14 @@ An applied receipt means the revocation fence is cleared, the peer is enrolled
 again and holds the listed grants. Scopes, delegations, invites, mail routing,
 the device registry entry and purged private attachments are not restored, so the
 peer reconnects and registers its device again. A peer that is neither revoked nor
-enrolled is refused: new peers still need an invite. No operator receipt is
-retained for replay, so a request resent after a later `peer.revoke` allows the
-peer again.
+enrolled is refused: new peers still need an invite. For an already-enrolled
+peer, only an exact retry matching every stored grant's method, target, expiry
+and generation is accepted (order does not matter). Empty or narrower lists,
+additional grants and changed grant versions are refused without changing
+authority; use `grant.revoke` / `grant.provision` or revoke the peer before a new
+recovery. This preserves grant generation and tombstone protections. No operator
+receipt is retained for replay, so a request resent after a later `peer.revoke`
+allows the peer again.
 
 ### Bounded attach provisioning (ADR-0047)
 
