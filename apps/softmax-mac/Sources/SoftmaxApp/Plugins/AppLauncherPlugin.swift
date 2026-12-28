@@ -27,7 +27,7 @@ import SoftmaxCore
     /// (the directory enumeration never runs on the main actor). Only a cold first call, before
     /// the startup warm-up finishes, scans inline so a very early command still resolves.
     func installedApps() -> [InstalledApp] {
-        if nextScan == nil { apply(Self.scan()) }
+        if nextScan == nil { apply(scanApps()) }
         else if let nextScan, ContinuousClock.now >= nextScan { refresh() }
         return cache
     }
