@@ -284,7 +284,7 @@ async fn run() -> Result<()> {
                             "params":{"route":route}
                         })).await?)
                         }.await;
-                        let reply = match result {
+                        match result {
                             Ok(reply) if coglet_proto::realtime::valid_result(&reply["result"])
                                 && reply["result"]["route"] == route => {
                                 let mut receipt = reply["result"].clone();
