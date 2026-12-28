@@ -120,6 +120,24 @@ import XCTest
         XCTAssertTrue(rig.host.opened.isEmpty)
     }
 
+    func testAppleScriptOffMeansNotOfferedAndUnavailable() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for name in AppleScriptTools.toolNames {
+            XCTAssertFalse(names(rig).contains(name))
+            let off = await rig.tools.perform(name, [:])
+            XCTAssertEqual(off["error"] as? String, "Unavailable")
+        }
+        rig.registry.setEnabled(true, id: AppleScriptTools.pluginID)
+        XCTAssertTrue(Set(AppleScriptTools.toolNames).isSubset(of: Set(names(rig))))
+        let on = await rig.tools.perform("applescript.search_notes", ["query": "hello"])
+        XCTAssertEqual(on["untrusted_text"] as? String, "a note")
+        let bad = await rig.tools.perform("applescript.search_notes", ["query": String(repeating: "x", count: 257)])
+        XCTAssertEqual(bad["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: AppleScriptTools.pluginID)
+        let off = await rig.tools.perform("applescript.create_note", ["title": "x", "body": "y"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+    }
+
     // MARK: display.show
 
     func testShowDeniesUnsafeURLsWithoutOpeningAWindow() async throws {
