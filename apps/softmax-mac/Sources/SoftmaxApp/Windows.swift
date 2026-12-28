@@ -179,7 +179,7 @@ struct SettingsView: View {
                             model.keyboardShortcutsOpen = true
                         }
                         .keyboardShortcut("?", modifiers: [])
-                }.padding(16).frame(width: 196)
+                }.padding(16).frame(width: 180)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
