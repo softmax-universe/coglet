@@ -43,6 +43,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
             owner.retry()
             try await waitUntil { web.title == "fixture-ok" && !web.isLoading }
             XCTAssertNil(owner.failure)
+            XCTAssertEqual(web.url, url) // Retry preserves the requested document fragment.
             XCTAssertEqual(server.paths.filter { $0 == "/private-path?token=not-for-the-notice" }.count, 2)
         }
     }
