@@ -642,6 +642,63 @@ fn combined_task_envelope_limit_releases_pending_form() {
     assert!(f.start(form(&["birthday"])).is_null());
 }
 
+#[cfg(feature = "babybear")]
+#[test]
+fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
+    let values = json!({"emails":vec!["a".repeat(512);8]});
+    let valid = json!({"values":values,"keep":false}).to_string();
+    assert!((4097..8192).contains(&valid.len()));
+    for text in [valid.clone(), valid[..4096].into(), format!("```json\n{valid}\n```"),
+        "{\"values\":{\"emails\":[\"invented@example.test\"]}".into(),
+        format!("{{\"values\":\"{}\"}}", "x".repeat(8192)), "What's the weather?".into()] {
+        let ordinary = text == "What's the weather?";
+        let oversized = text.len() > LIMIT;
+        let mut f = Fake::configured();
+        f.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+        f.start(form(&["emails"]));
+        let lookup = f.messages().remove(0).1;
+        f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+        f.messages();
+        // Separate hosts model Babybear and the Cogent, including their saved talks.
+        let mut face = Fake::default();
+        face.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+        let mut submit = event();
+        submit.kind = "page.submit".into();
+        submit.payload = serde_json::from_value(json!({"target":"babybear","text":json!({"text":text,"cogent":"/cogent","chrome":{"tasks":true}}).to_string()})).unwrap();
+        face.run(|ctx| crate::babybear::wake(ctx, &[submit]).unwrap());
+        let actions = std::mem::take(&mut face.actions);
+        let routed: Vec<Value> = actions.iter().filter(|a| a.capability == "router.send")
+            .map(|a| serde_json::to_value(&a.args).unwrap()).collect();
+        if oversized {
+            assert!(routed.is_empty());
+            assert!(actions.iter().all(|a| a.capability != "chat.complete"));
+            continue;
+        }
+        assert_eq!(routed.len(), 1);
+        let body: Value = serde_json::from_str(routed[0]["payload_json"].as_str().unwrap()).unwrap();
+        assert_eq!(body["ask"]["text"], text);
+        let mut received = event();
+        received.payload = serde_json::from_value(json!({"sender_path":"/faces/owner","kind":"cogent.ask","payload_json":body.to_string()})).unwrap();
+        f.run(|ctx| crate::cogent::wake(ctx, &[received]).unwrap());
+        if ordinary {
+            assert!(f.actions.iter().any(|a| a.capability == "chat.complete"));
+        } else {
+            assert!(f.actions.iter().all(|a| a.capability != "chat.complete"));
+            assert!(!String::from_utf8_lossy(f.files.get("/data/talk.json").unwrap_or(&Vec::new())).contains("emails"));
+            let reply = f.messages().remove(0).1;
+            if text == valid {
+                assert_eq!(reply["chrome_task"]["facts"]["form_details"]["values"], values);
+                assert!(reply["chrome_task"]["facts"].to_string().len() <= LIMIT);
+                assert!(!reply["chrome_task"]["task"].as_str().unwrap().contains(&"a".repeat(512)));
+            } else {
+                assert!(reply["say"].as_str().unwrap().contains("invalid"));
+                assert!(reply.to_string().len() < 512);
+                assert!(reply["chrome_task"].is_null());
+            }
+        }
+    }
+}
+
 #[test]
 fn malformed_form_gets_plain_refusal_without_model_or_store() {
     for scope in [
