@@ -51,7 +51,7 @@ import XCTest
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
-                                        calendar: CalendarCore(reader: FakeCalendar()),
+                                        calendar: CalendarCore(reader: FakeCalendar()), appleScript: FakeAppleScripts(),
                                         computers: store, plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
