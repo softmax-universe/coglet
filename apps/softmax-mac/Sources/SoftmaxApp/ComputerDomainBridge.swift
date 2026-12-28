@@ -215,9 +215,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private func answer(_ calls: AsyncStream<Call>, fd: Int32, ticket: UInt64, ended: Ended) async {
         for await call in calls {
             guard let payload = await dispatch(call.request, ticket: ticket, ended: ended),
-                  current(ticket), !Task.isCancelled else { return }
+                  current(ticket), !Task.isCancelled, !ended.isSet else { return }
             do {
                 try await run(on: writeQueue, ticket: ticket) {
+                    guard !ended.isSet else { throw CancellationError() }
                     try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd)
                 }
             } catch { return end(fd, ended) }
