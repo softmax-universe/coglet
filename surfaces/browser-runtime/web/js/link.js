@@ -44,6 +44,7 @@ export function openStream(cogora, register, { frame, closed }) {
     clearTimeout(overload);
     clearTimeout(retry);
     wakeRetry?.();
+    wakeRetry = undefined;
     waiting.length = 0;
     queuedFrames = queuedBytes = 0;
     gone.abort();
