@@ -521,7 +521,7 @@ fn babybear_detail_answers_reach_cogent_intact_or_fail_closed() {
             );
             let reply = f.messages().remove(0).1;
             if text == valid {
-                has_values(&reply["chrome_task"], values);
+                has_values(&reply["chrome_task"], values.clone());
                 assert!(reply["chrome_task"]["facts"].to_string().len() <= LIMIT);
                 assert!(
                     !reply["chrome_task"]["task"]
