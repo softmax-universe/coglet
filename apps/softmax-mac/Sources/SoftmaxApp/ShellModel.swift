@@ -329,6 +329,7 @@ final class ShellModel: ObservableObject {
         calendar: calendar,
         volume: SystemVolumeController(),
         appleScript: appleScript,
+        quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
