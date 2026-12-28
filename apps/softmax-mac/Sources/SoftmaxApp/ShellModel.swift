@@ -158,6 +158,7 @@ final class ShellModel: ObservableObject {
     /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
     func configureHub() {
         guard !testing, !headlessRoomHost, !runtime.isTerminating else { return }
+        warmAppInventory()
         if hubConnection == nil {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
             #if DEBUG

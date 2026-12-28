@@ -83,7 +83,10 @@ extension ShellModel {
         if name == Self.screenContextCapability { return await screenContextFacts() }
         // Plugin tools are not in the frozen CBOR surface contract: they are validated by
         // `AgentToolArguments` (closed objects, types, byte limits) inside the dispatcher.
-        if AgentToolName.handles(name) { return await agentTools.perform(name, args) }
+        if AgentToolName.handles(name) {
+            let launchObserver = realtimeVoice?.routerLaunchObserver()
+            return await AppLaunchDispatch.$observer.withValue(launchObserver) { await agentTools.perform(name, args) }
+        }
         // Browser calls answer with the adapter's own error codes, which the planner explains.
         if BrowserTurnTools.operations[name] != nil {
             return await browserTurnTools.perform(name, args, turn: call["turn_id"] as? String)

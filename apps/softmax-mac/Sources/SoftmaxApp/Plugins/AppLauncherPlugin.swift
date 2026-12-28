@@ -8,11 +8,18 @@ import SoftmaxCore
     private var cache: [InstalledApp] = []
     private var nextScan: ContinuousClock.Instant?
 
-    private var scanning = false
+    private(set) var isScanning = false
+    private let scanApps: @Sendable () -> [InstalledApp]
+    private let opener: (@MainActor (URL) async -> Bool)?
 
     /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
-    init(workspace: NSWorkspace = .shared) {
+    /// `scan` and `opener` are test seams; without an opener NSWorkspace opens the bundle.
+    init(workspace: NSWorkspace = .shared,
+         scan: @escaping @Sendable () -> [InstalledApp] = { WorkspaceAppLauncher.scan() },
+         opener: (@MainActor (URL) async -> Bool)? = nil) {
         self.workspace = workspace
+        self.scanApps = scan
+        self.opener = opener
         refresh()
     }
 
@@ -20,7 +27,7 @@ import SoftmaxCore
     /// (the directory enumeration never runs on the main actor). Only a cold first call, before
     /// the startup warm-up finishes, scans inline so a very early command still resolves.
     func installedApps() -> [InstalledApp] {
-        if nextScan == nil { apply(Self.scan()) }
+        if nextScan == nil { apply(scanApps()) }
         else if let nextScan, ContinuousClock.now >= nextScan { refresh() }
         return cache
     }
@@ -28,16 +35,23 @@ import SoftmaxCore
     private func apply(_ apps: [InstalledApp]) {
         cache = apps
         nextScan = ContinuousClock.now.advanced(by: .seconds(30))
-        scanning = false
     }
 
     private func refresh() {
-        guard !scanning else { return }
-        scanning = true
+        guard !isScanning else { return }
+        isScanning = true
+        let cold = nextScan == nil, scan = scanApps
         Task.detached(priority: .utility) { [weak self] in
-            let apps = Self.scan()
-            await MainActor.run { self?.apply(apps) }
+            let apps = scan()
+            await MainActor.run { self?.finishRefresh(apps, cold: cold) }
         }
+    }
+
+    private func finishRefresh(_ apps: [InstalledApp], cold: Bool) {
+        isScanning = false
+        // An early command scanned inline while the warm-up was under way: its result is newer.
+        if cold, nextScan != nil { return }
+        apply(apps)
     }
 
     /// LaunchServices lookup for apps outside the scanned folders (e.g. a dev build). The URL
@@ -61,12 +75,15 @@ import SoftmaxCore
 
     func activate(bundleID: String) -> Bool {
         guard let app = runningApp(bundleID) else { return false }
+        AppLaunchDispatch.observer?()
         return app.activate()
     }
 
     func launch(_ app: InstalledApp) async -> Bool {
         let url = URL(fileURLWithPath: app.path, isDirectory: true)
         guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        AppLaunchDispatch.observer?()
+        if let opener { return await opener(url) }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
@@ -101,9 +118,12 @@ import SoftmaxCore
 }
 
 extension ShellModel {
+    /// Creating the shared launcher starts its background scan, so the first command need not wait.
+    func warmAppInventory() { _ = appLauncher ?? defaultAppLauncher }
+
     func makeVoiceCommandRouter() -> VoiceCommandRouter {
         let router = VoiceCommandRouter(registry: plugins)
-        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        router.register(AppLauncherCore(launcher: appLauncher ?? defaultAppLauncher))
         // Registered after the launcher: "connect to" / "screen share" verbs never overlap its verbs.
         registerScreenSharing(on: router)
         return router

@@ -1,0 +1,147 @@
+import XCTest
+@testable import SoftmaxCore
+@testable import Softmax
+
+/// Stands in for the folder scan. Scans off the main thread (the warm-up) can be held back.
+private final class FakeScan: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts = (inline: 0, background: 0)
+    private let inline: [InstalledApp]
+    private let background: [InstalledApp]
+    let gate: DispatchSemaphore?
+
+    init(inline: [InstalledApp], background: [InstalledApp], holdBackground: Bool = false) {
+        self.inline = inline; self.background = background
+        gate = holdBackground ? DispatchSemaphore(value: 0) : nil
+    }
+
+    var inlineScans: Int { lock.lock(); defer { lock.unlock() }; return counts.inline }
+    var backgroundScans: Int { lock.lock(); defer { lock.unlock() }; return counts.background }
+
+    func scan() -> [InstalledApp] {
+        let main = Thread.isMainThread
+        lock.lock()
+        if main { counts.inline += 1 } else { counts.background += 1 }
+        lock.unlock()
+        if main { return inline }
+        gate?.wait()
+        return background
+    }
+}
+
+@MainActor private final class Opened {
+    var urls: [URL] = []
+    var events: [String] = []
+}
+
+@MainActor
+final class AppInventoryTests: XCTestCase {
+    /// A minimal bundle on disk, so that the launcher's revalidation runs for real.
+    private func fixtureApp() throws -> InstalledApp {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = root.appendingPathComponent("Quokka.app")
+        let contents = url.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let id = "com.example.quokka.\(UUID().uuidString)"
+        let plist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL"], format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        return InstalledApp(name: "Quokka", bundleID: id, path: url.path)
+    }
+
+    private func launcher(_ scan: FakeScan, _ opened: Opened) -> WorkspaceAppLauncher {
+        WorkspaceAppLauncher(scan: { scan.scan() }, opener: { url in
+            opened.urls.append(url); opened.events.append("open"); return true
+        })
+    }
+
+    private func finishScan(_ launcher: WorkspaceAppLauncher) async throws {
+        for _ in 0..<500 where launcher.isScanning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(launcher.isScanning)
+    }
+
+    func testWarmInventoryIsSharedByVoiceAndToolLaunches() async throws {
+        let app = try fixtureApp(), opened = Opened()
+        let scan = FakeScan(inline: [], background: [app])
+        let model = ShellModel(testing: true)
+        let shared = launcher(scan, opened)
+        model.defaultAppLauncher = shared
+        model.warmAppInventory()
+        try await finishScan(shared)
+
+        try await model.deliverConversation("open Quokka", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(model.localReply, "Opening Quokka")
+        let result = await model.agentTools.perform(AppLauncherCore.launchTool, ["name": "Quokka"])
+        XCTAssertEqual(result["launched"] as? String, "Quokka")
+
+        XCTAssertEqual(opened.urls.count, 2)
+        XCTAssertEqual(scan.backgroundScans, 1)
+        XCTAssertEqual(scan.inlineScans, 0, "neither path pays for a scan of its own")
+    }
+
+    func testEarlyCommandResolvesAndTheDelayedWarmUpDoesNotReplaceItsInventory() async throws {
+        let app = try fixtureApp(), opened = Opened()
+        let scan = FakeScan(inline: [app], background: [], holdBackground: true)
+        defer { scan.gate?.signal() }
+        let model = ShellModel(testing: true)
+        let shared = launcher(scan, opened)
+        model.defaultAppLauncher = shared
+
+        try await model.deliverConversation("open Quokka", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(model.localReply, "Opening Quokka")
+        XCTAssertEqual(opened.urls.count, 1)
+        XCTAssertEqual(scan.inlineScans, 1)
+
+        scan.gate?.signal()
+        try await finishScan(shared)
+        XCTAssertEqual(shared.installedApps(), [app])
+        XCTAssertEqual(scan.inlineScans, 1)
+    }
+
+    func testDispatchIsReportedOnlyForARevalidatedBundleAndBeforeItIsOpened() async throws {
+        let app = try fixtureApp(), opened = Opened()
+        let shared = launcher(FakeScan(inline: [app], background: [app]), opened)
+        let observer: @MainActor @Sendable () -> Void = { opened.events.append("dispatch") }
+        let changed = InstalledApp(name: app.name, bundleID: "com.example.other", path: app.path)
+
+        let refused = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launch(changed) }
+        XCTAssertFalse(refused)
+        XCTAssertEqual(opened.events, [])
+
+        let launched = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launch(app) }
+        XCTAssertTrue(launched)
+        XCTAssertEqual(opened.events, ["dispatch", "open"])
+    }
+
+    func testLaunchTimingBelongsToTheCurrentVoiceTurnOnly() async throws {
+        let app = try fixtureApp(), opened = Opened()
+        let model = ShellModel(testing: true)
+        model.defaultAppLauncher = launcher(FakeScan(inline: [app], background: [app]), opened)
+        let voice = AppRealtimeVoice(shell: model, deliver: { _ in })
+        defer { voice.close() }
+        model.realtimeVoice = voice
+        let generation = model.runtime.generation
+
+        voice.session.mark(.keyDown)
+        try await model.deliverConversation("open Quokka", source: .text, generation: generation)
+        XCTAssertNil(voice.session.timing.marks[.nativeLaunchDispatch], "typed commands are not voice turns")
+        try await model.deliverConversation("open Quokka", source: .voice, generation: generation)
+        XCTAssertNotNil(voice.session.timing.marks[.nativeLaunchDispatch])
+
+        voice.session.mark(.keyDown)
+        XCTAssertNil(voice.routerLaunchObserver(), "no router turn answers this voice turn")
+        model.faceHost.hubConversation.begin("turn-a")
+        voice.routerTurnSent("turn-a")
+        let observer = voice.routerLaunchObserver()
+        let result = await AppLaunchDispatch.$observer.withValue(observer) {
+            await model.agentTools.perform(AppLauncherCore.launchTool, ["name": "Quokka"])
+        }
+        XCTAssertEqual(result["launched"] as? String, "Quokka")
+        XCTAssertNotNil(voice.session.timing.marks[.nativeLaunchDispatch])
+        XCTAssertFalse(voice.session.timing.diagnostics.contains("Quokka"))
+
+        model.faceHost.hubConversation.stop()
+        XCTAssertNil(voice.routerLaunchObserver(), "a stopped turn times nothing")
+    }
+}
