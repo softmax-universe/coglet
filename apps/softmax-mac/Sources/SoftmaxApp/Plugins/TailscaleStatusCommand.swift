@@ -82,7 +82,7 @@ enum TailscaleStatusCommand {
             if groupExists() { kill(-pid, SIGKILL) }
             settle(until: ProcessInfo.processInfo.systemUptime + cleanupGrace)
             reap()
-            return reaped
+            return reaped && !groupExists()
         }
 
         var data = Data()
