@@ -367,7 +367,13 @@ pub fn heard<H: Host>(
     }
     if b["ask"]["text"] == "cancel" {
         let id = p.id.clone();
-        reply(ctx, m, p, json!({"say":"The form was cancelled. No more details will be shared."}), e)?;
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"say":"The form was cancelled. No more details will be shared."}),
+            e,
+        )?;
         state.pending.retain(|p| p.id != id);
         save(ctx, &state)?;
         return Ok(true);
