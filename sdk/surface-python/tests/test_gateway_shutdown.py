@@ -123,6 +123,22 @@ def test_close_kills_child_that_ignores_eof_and_term(child, tmp_path):
         cleanup(gateway)
 
 
+def test_interrupted_reader_reaps_child_and_closes_gateway(child, monkeypatch):
+    gateway = child('normal')
+    try:
+        def interrupted():
+            raise KeyboardInterrupt
+        monkeypatch.setattr(gateway._process.stdout, 'readline', interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            gateway.ledger('account')
+        reaped(gateway)
+        with pytest.raises(GatewayError, match='closed'):
+            gateway.ledger('account')
+        gateway.close()
+    finally:
+        cleanup(gateway)
+
+
 @pytest.mark.parametrize('raises', [False, True])
 def test_context_manager_and_repeated_close(child, raises):
     gateway = child('normal')
