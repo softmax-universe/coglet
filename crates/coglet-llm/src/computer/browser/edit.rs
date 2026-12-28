@@ -75,12 +75,21 @@ pub fn outcome(raw: &Value, out: &mut Value) {
     let stops = ["done", "error", "navigated"];
     out["stopped_because"] = json!(stops.into_iter().find(|stop| raw["stop"] == *stop));
     if let Some(reason) = raw["reason"].as_str() {
-        // A fixed code. Anything else did not come from the extension's own list.
-        let plain = |c: char| c.is_ascii_lowercase() || c == '_';
-        let known = reason.len() <= 64 && reason.chars().all(plain);
-        let reason = if known { reason } else { "unknown" };
+        let reason = reason_code(reason);
         out["reason"] = json!(reason);
         out["note"] = json!(advice(reason));
+    }
+}
+
+/// Fixed codes only: never forward page text as trusted outcome metadata.
+pub fn reason_code(reason: &str) -> &str {
+    if !reason.is_empty()
+        && reason.len() <= 64
+        && reason.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
+    {
+        reason
+    } else {
+        "unknown"
     }
 }
 
@@ -95,7 +104,7 @@ pub fn kept_row(row: &Value) -> Value {
     })
 }
 
-/// What to do about an edit that the extension took back.
+/// What to do about an edit outcome.
 pub fn advice(reason: &str) -> &'static str {
     match reason {
         "hides_control" | "disguises_control" | "changes_control" | "names_control" => {
@@ -103,6 +112,9 @@ pub fn advice(reason: &str) -> &'static str {
         }
         "empties_page" => {
             "That would leave the page blank, so it was taken back. A rule that hides everything also hides what is inside, such as an article. Name the parts that should go, or put the new parts in first."
+        }
+        "hiding_rule_matched_nothing" => {
+            "The thing that should go is still there. Look at how the page is built and name the right part."
         }
         "nothing_matched" => {
             "No part has that name, path or text. Look at how the page is built, then try again."
