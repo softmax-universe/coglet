@@ -38,6 +38,8 @@ class ModelGateway:
     def __init__(self, program: str | os.PathLike, config: Mapping,
                  env: Mapping[str, str] | None = None):
         self._lock = threading.Lock()
+        self._close_lock = threading.Lock()
+        self._closed = threading.Event()
         self._process = subprocess.Popen(
             [os.path.abspath(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             env=None if env is None else dict(env), encoding='utf-8')
