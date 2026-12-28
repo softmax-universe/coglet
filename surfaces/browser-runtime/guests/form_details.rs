@@ -365,6 +365,13 @@ pub fn heard<H: Host>(
     if b["ask"]["seen"] == true {
         return Ok(true);
     }
+    if b["ask"]["text"] == "cancel" {
+        let id = p.id.clone();
+        reply(ctx, m, p, json!({"say":"The form was cancelled. No more details will be shared."}), e)?;
+        state.pending.retain(|p| p.id != id);
+        save(ctx, &state)?;
+        return Ok(true);
+    }
     p.number = b["number"].clone();
     let answer = b["ask"]["text"]
         .as_str()
