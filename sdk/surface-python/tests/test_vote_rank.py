@@ -91,6 +91,35 @@ def test_cross_rank_ambiguous_vote_and_peer_exclusion():
     assert all(r.candidate_ids == ('a', 'b') for r in seen)
 
 
+def test_unique_borda_top_without_first_place_majority_refuses():
+    orders = [('a', 'b', 'c'), ('b', 'a', 'c'), ('c', 'a', 'b')]
+    voters = [Voter(str(i), callback(Ballot(c, 900_000)),
+                    callback(PeerRanking(orders[i], 900_000)))
+              for i, c in enumerate(('a', 'b', 'c'))]
+    result = run(VoteRank(voters, ['a', 'b', 'c'], threshold=800_000, cross_rank=True))
+    assert result.round == 2
+    assert result.outcome is Outcome.AMBIGUOUS
+    assert result.winner is None
+
+
+def test_rank_timeout_refuses_and_cleans_up():
+    cancelled = []
+    async def held(request):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(True)
+    voters = [Voter('one', callback(Ballot('a', 900_000)), held),
+              Voter('two', callback(Ballot('b', 900_000)),
+                    callback(PeerRanking(('a', 'b'), 900_000)))]
+    result = run(VoteRank(voters, ['a', 'b'], threshold=800_000,
+                          cross_rank=True, timeout=0.02))
+    assert result.outcome is Outcome.TIMEOUT
+    assert result.round == 2
+    assert result.rankings[0] is Outcome.TIMEOUT
+    assert cancelled == [True]
+
+
 def test_ranking_tie_abstains():
     result = run(ensemble([Ballot('a', 900_000), Ballot('b', 900_000)],
                           ranks=[PeerRanking(('a', 'b'), 900_000),
