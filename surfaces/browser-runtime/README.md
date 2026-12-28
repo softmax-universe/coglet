@@ -24,6 +24,14 @@ Firefox and WebKit, and nothing is kept when the connection ends.
    out `router.send`, so coglets in several tabs, and those that Cogora runs
    itself, reach each other by path.
 
+While the core is loading, the Worker retains at most 128 page messages and 1 MiB
+of conservatively accounted payload (strings, keys and value slots). It refuses
+whole messages over either limit, with an error reply for commands and a `refused`
+status for other messages; admitted commands run once in FIFO order after startup.
+Only JSON-shaped payloads can wait in this buffer. Failed or signed-out startup
+clears it and answers queued and later commands with an error until reconnect.
+These startup limits do not change commands after the core is ready.
+
 The scope is the connection. Journals are in memory, and when the tab closes or
 the connection drops, the runtime and its coglets are gone. A tab that connects
 again registers as a new, empty runtime.

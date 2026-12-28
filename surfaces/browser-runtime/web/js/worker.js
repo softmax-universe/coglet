@@ -4,6 +4,7 @@
 import { loadCore } from "./core.js";
 import { openSocket, openStream, signedOut } from "./link.js";
 import { hex } from "./wasi.js";
+import { startupBuffer } from "./startup-buffer.js";
 
 const asked = new URL(self.location.href).searchParams;
 const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
@@ -237,14 +238,23 @@ async function compileCore() {
 }
 
 async function start() {
-  const early = [];
-  self.onmessage = ({ data }) => early.push(data);
-  const module = await compileCore();
-  if (!module) return status("signed-out");
-  core = await loadCore(module, (error) => post({ type: "broken", error: String(error) }));
-  if (ELSEWHERE) await onlyPackaged();
-  self.onmessage = ({ data }) => fromPage[data.type]?.(data)?.catch(() => {});
-  early.forEach((data) => fromPage[data.type]?.(data));
+  const early = startupBuffer(post);
+  self.onmessage = early.receive;
+  try {
+    const module = await compileCore();
+    if (!module) {
+      self.onmessage = early.close("runtime startup signed out");
+      return status("signed-out");
+    }
+    core = await loadCore(module, (error) => post({ type: "broken", error: String(error) }));
+    if (ELSEWHERE) await onlyPackaged();
+  } catch (error) {
+    self.onmessage = early.close(`runtime startup failed: ${String(error)}`);
+    throw error;
+  }
+  const deliver = (data) => fromPage[data.type]?.(data)?.catch(() => {});
+  self.onmessage = ({ data }) => deliver(data);
+  early.drain(deliver);
   for (let wait = 1000; ; wait = longer(wait)) {
     const { registered, reason } = await connection();
     if (reason === "signed-out") return status("signed-out");
