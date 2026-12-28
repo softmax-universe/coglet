@@ -624,8 +624,8 @@ fn combined_task_envelope_limit_releases_pending_form() {
             &manifest(),
             "/faces/owner",
             json!(1),
-            &json!({"id":"task-1","task":"é".repeat(8000)}),
-            form(&["birthday"]),
+            &json!({"id":"task-1","task":"x".repeat(8000)}),
+            form(&["emails", "phones"]),
             &event(),
         )
         .unwrap()
@@ -634,7 +634,7 @@ fn combined_task_envelope_limit_releases_pending_form() {
     f.hear(
         "/stores/form",
         "store.details_result",
-        json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}),
+        json!({"id":lookup["id"],"values":{"emails":vec!["a".repeat(490);8],"phones":vec!["1".repeat(490);8]}}),
     );
     let messages = f.messages();
     assert!(messages[0].1["chrome_task"].is_null());
