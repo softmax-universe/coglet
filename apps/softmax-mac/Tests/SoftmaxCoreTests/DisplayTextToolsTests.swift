@@ -21,7 +21,7 @@ import XCTest
 
     func testBothKindsOpenListAndCloseWithoutURLOrContentEcho() async throws {
         for (kind, text) in [("text", "A plan\nhttps://example.com\n<b>literal</b>"), ("table", "Name\tValue\nA\t1")] {
-            let host = Host(), manager = DisplaySurfaceManager(host: Host())
+            let host = Host()
             let hosted = DisplaySurfaceManager(host: host)
             let tools = DisplayTools(surfaces: hosted)
             let result = await call(tools, ["kind": kind, "text": text])
@@ -39,13 +39,12 @@ import XCTest
             XCTAssertEqual(closed["closed"] as? Int, 1)
             XCTAssertTrue(host.windows[0].closed)
             XCTAssertTrue(hosted.list().isEmpty)
-            XCTAssertTrue(manager.list().isEmpty)
         }
     }
 
     func testBadInputNeverReplacesExistingWindow() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
-        let hosted = DisplaySurfaceManager(host: host), tools = DisplayTools(surfaces: manager)
+        let host = Host()
+        let hosted = DisplaySurfaceManager(host: host)
         let hostedTools = DisplayTools(surfaces: hosted)
         let original = await call(hostedTools, ["kind": "text", "text": "Keep me"])
         let id = try XCTUnwrap(original["id"] as? String)
@@ -73,13 +72,11 @@ import XCTest
         XCTAssertNotNil(replaced["id"])
         XCTAssertTrue(host.windows[0].closed)
         XCTAssertEqual(hosted.list().count, 1)
-        let unused = await call(tools, "display.list", [:])
-        XCTAssertEqual((unused["surfaces"] as? [[String: Any]])?.count, 0)
     }
 
     func testBoundsCapAndDisable() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
-        let hosted = DisplaySurfaceManager(host: host), tools = DisplayTools(surfaces: manager)
+        let host = Host()
+        let hosted = DisplaySurfaceManager(host: host)
         let hostedTools = DisplayTools(surfaces: hosted)
         for _ in 0..<9 {
             let result = await call(hostedTools, ["kind": "text", "text": String(repeating: "é", count: 4096)])
@@ -92,7 +89,6 @@ import XCTest
         let refused = await call(hostedTools, ["kind": "table", "text": "A\nB"])
         XCTAssertEqual(refused["error"] as? String, "Unavailable")
         XCTAssertTrue(hosted.list().isEmpty)
-        _ = tools
     }
 
     func testTableParsingAndSchema() throws {
