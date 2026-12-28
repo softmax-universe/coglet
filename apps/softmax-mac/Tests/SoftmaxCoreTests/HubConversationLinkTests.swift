@@ -183,6 +183,61 @@ final class HubConversationLinkTests: XCTestCase {
         XCTAssertThrowsError(try link.conversationTurn(text: "offline", turnID: id, source: .text))
     }
 
+    @MainActor func testRejectedProactiveCancelDropsLateOutputAndAllowsFreshTurn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let proactive = "87654321-4321-4321-4321-cba987654321"
+        let fresh = "12345678-1234-1234-1234-123456789abc"
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        read -r pairing
+        echo '{"state":"connected","conversation_version":5}'
+        echo '{"type":"speech_caption","turn_id":"\(proactive)","text":"proactive","chunk":0}'
+        read -r cancel
+        echo '{"type":"speech_caption","turn_id":"\(proactive)","text":"late","chunk":0}'
+        echo '{"type":"speech_audio","turn_id":"\(proactive)","chunk":0,"seq":0,"pcm":"AAAAQA==","final_audio":true,"final_chunk":true}'
+        echo '{"type":"turn_done","turn_id":"\(proactive)"}'
+        read -r turn
+        echo '{"type":"speech_reply","turn_id":"\(fresh)","text":"fresh","chunk":0,"final_chunk":true}'
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        let ready = expectation(description: "ready"), connected = expectation(description: "connected")
+        let rejected = expectation(description: "rejected"), answered = expectation(description: "fresh")
+        var stale = 0
+        link.onConversation = { event in
+            switch event {
+            case .caption(let id, let text, _) where id == proactive && text == "proactive":
+                try? link.conversationCancel(turnID: id)
+                rejected.fulfill()
+            case .speech(let id, let text, _, _) where id == fresh:
+                XCTAssertEqual(text, "fresh"); answered.fulfill()
+            case .caption, .audio, .turnDone: stale += 1
+            default: break
+            }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { event in
+            switch event {
+            case .ready: ready.fulfill()
+            case .connected: connected.fulfill()
+            default: break
+            }
+        }
+        defer { link.stop() }
+        await fulfillment(of: [ready], timeout: 3)
+        try link.connect(HubPairing(name: "fixture", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:1"]))
+        await fulfillment(of: [connected, rejected], timeout: 3)
+        try link.conversationTurn(text: "fresh request", turnID: fresh, source: .text)
+        await fulfillment(of: [answered], timeout: 3)
+        XCTAssertEqual(stale, 0)
+    }
+
     @MainActor func testV2ProactiveAudioAdoptsTurnDecodesPCMAndRetiresOnTurnDone() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
