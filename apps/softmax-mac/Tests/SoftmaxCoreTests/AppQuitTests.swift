@@ -41,7 +41,8 @@ import XCTest
         XCTAssertTrue(fake.calls.isEmpty)
     }
     func testRefusesSelfAndFinder() async throws {
-        for target in [app("Softmax", "self", protected: true), app("Finder", "com.apple.finder")] {
+        for target in [app("Softmax", "self", protected: true), app("Softmax", "com.softmax.app"),
+                       app("Softmax Proof", "com.softmax.app.proof"), app("Finder", "com.apple.finder")] {
             let fake = FakeQuitter(); fake.apps = [target]
             let result = try await answer(fake, target.app.name)
             XCTAssertEqual(result["error"] as? String, "Denied")
