@@ -117,13 +117,17 @@ import SwiftUI
         // Register each remaining pane before revealing it, not all at once:
         // concurrent native prompts can hide one another and steal focus.
         if let requestOverride { requestOverride(next); return }
+        requesting = true
+        defer { if generation == session { requesting = false } }
         switch next {
         case .microphone:
-            await model.requestMicrophone()
+            if let microphoneOverride { await microphoneOverride() }
+            else { await model.requestMicrophone() }
             guard active, generation == session, step == next else { return }
-            if model.permissions.microphone != .granted { model.openPrivacy(next.privacyPane) }
+            microphoneStatus = model.permissions.microphone
+            if model.permissions.microphone != .granted { openPrivacy(next, model: model) }
         case .accessibility, .inputMonitoring, .screenRecording:
-            model.openPrivacy(next.privacyPane)
+            openPrivacy(next, model: model)
         }
     }
 
