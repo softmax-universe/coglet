@@ -93,7 +93,7 @@ final class BrowserTurnToolsTests: XCTestCase {
                 return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
             case "browser.batch":
-                return ["tab_id": .int(3), "nav_seq": .int(1)]
+                return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1)]
             case "browser.history": return ["visits": .array([]), "truncated": .bool(false)]
             case "browser.cookies": return ["cookies": .array([]), "truncated": .bool(false)]
             default: return nil
