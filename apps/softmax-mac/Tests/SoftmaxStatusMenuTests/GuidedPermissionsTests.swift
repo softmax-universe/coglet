@@ -118,6 +118,15 @@ final class GuidedPermissionsTests: XCTestCase {
         // SwiftUI's internal AX nodes can implement the informal AppKit API
         // without declaring NSAccessibilityProtocol conformance. Do not prune
         // those nodes (or the ignored hosting views leading to them).
+        if let element = object as? NSAccessibilityProtocol {
+            switch attribute {
+            case .children: return element.accessibilityChildren()
+            case .identifier: return element.accessibilityIdentifier()
+            case .position: return NSValue(point: element.accessibilityFrame().origin)
+            case .size: return NSValue(size: element.accessibilityFrame().size)
+            default: break
+            }
+        }
         let selector = NSSelectorFromString("accessibilityAttributeValue:")
         guard object.responds(to: selector) else { return nil }
         return object.perform(selector, with: attribute.rawValue)?.takeUnretainedValue()
