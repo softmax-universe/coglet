@@ -6,10 +6,10 @@ recording and cancellation. Results recommend candidate IDs, never actions.
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
-import math
 
 from .decision import probability_millionths
 

@@ -2,9 +2,13 @@ import asyncio
 from dataclasses import FrozenInstanceError
 
 import pytest
-
 from coglet_surface.vote_rank import (
-    Ballot, EnsembleResult, Outcome, PeerRanking, VoteRank, Voter,
+    Ballot,
+    EnsembleResult,
+    Outcome,
+    PeerRanking,
+    Voter,
+    VoteRank,
 )
 
 
@@ -183,8 +187,8 @@ def test_caller_cancellation_propagates_and_cleans_children():
     {'timeout': True}, {'cross_rank': True}, {'cross_rank': 1},
 ])
 def test_invalid_config_before_callbacks(kwargs):
-    config = dict(voters=[Voter('x', callback(None)), Voter('y', callback(None))],
-                  candidate_ids=['a', 'b'], threshold=800_000)
+    config = {'voters': [Voter('x', callback(None)), Voter('y', callback(None))],
+                  'candidate_ids': ['a', 'b'], 'threshold': 800_000}
     config.update(kwargs)
     with pytest.raises(ValueError):
         VoteRank(**config)
