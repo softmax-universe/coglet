@@ -159,7 +159,8 @@ final class GuidedPermissionsTests: XCTestCase {
             // NSHostingView may itself be ignored by AX. Its native descendants
             // still lead to SwiftUI's exposed elements.
             let subviews = (node as? NSView)?.subviews ?? []
-            return [node] + (children + subviews).flatMap { visit($0) }
+            let content = (node as? NSWindow)?.contentView.map { [$0] } ?? []
+            return [node] + (children + subviews + content).flatMap { visit($0) }
         }
         return visit(object)
     }
