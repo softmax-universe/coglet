@@ -809,7 +809,10 @@ fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
 
 impl Fake {
     fn with_manifest(&mut self) {
-        self.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+        self.files.insert(
+            "/code/manifest.json".into(),
+            manifest().to_string().into_bytes(),
+        );
     }
     fn store(&mut self, body: Value) -> bool {
         self.hear("/stores/form", "store.details_result", body)
