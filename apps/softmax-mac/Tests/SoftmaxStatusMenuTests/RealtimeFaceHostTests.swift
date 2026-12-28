@@ -75,9 +75,15 @@ final class RealtimeFaceHostTests: XCTestCase {
         let host = FaceHost(shell: shell, playbackDevice: device)
         try host.enqueueRealtime(reply())
         // PushToTalk invokes this hook synchronously before opening capture.
-        shell.ptt.stopPlayback?()
+        let stopPlayback = try XCTUnwrap(shell.ptt.stopPlayback, "capture must have a real playback fence")
+        stopPlayback()
         device.onOutputChange?(); host.stepSpeechClock()
         XCTAssertFalse(host.speech.active); XCTAssertEqual(device.samples.count, 240000)
+        XCTAssertNil(shell.stopFacePlayback)
+        // The capture fence must clear the old tail without poisoning a later reply.
+        try host.enqueueRealtime([reply()[24]]); host.finishRealtime()
+        device.render(); host.stepSpeechClock()
+        XCTAssertEqual(device.samples.count, 264000); XCTAssertFalse(host.speech.active)
     }
     @MainActor func testSessionRetirementClearsTailAfterOutputChange() throws {
         let shell = ShellModel(testing: true); let device = RealtimeHostDevice()
