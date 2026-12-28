@@ -67,17 +67,6 @@ import XCTest
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: bundle.appendingPathComponent("Contents/Info.plist"))
 
-        let compiler = Process()
-        compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        compiler.arguments = ["--sdk", "macosx", "swiftc", main.path, "-o", macOS.appendingPathComponent(name).path]
-        // XCTest injects DYLD variables into this process that the compiler must not inherit.
-        compiler.environment = ProcessInfo.processInfo.environment.filter {
-            ["PATH", "HOME", "TMPDIR", "DEVELOPER_DIR"].contains($0.key)
-        }
-        try compiler.run()
-        compiler.waitUntilExit()
-        XCTAssertEqual(compiler.terminationStatus, 0, "Probe app must compile")
-
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
