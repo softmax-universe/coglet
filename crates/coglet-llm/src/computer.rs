@@ -530,7 +530,7 @@ impl Planner {
                 messages.push(json!({"role":"system","content":browser::prompt::FEW_LEFT}));
             }
             // A browser task needs room for long steps and a written-out answer.
-            let long = session.used() || skills.used() || writing;
+            let long = session.used() || skills.used() || writing > 0;
             // Edits hold the text or the parts of a page, written out.
             let most = match (long, edits) {
                 (true, true) => LONG_REPLY,
