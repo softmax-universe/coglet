@@ -187,6 +187,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 )? {
                     continue;
                 }
+                if cancelled {
+                    reply(ctx, &manifest, from, body["number"].clone(), json!({"say":"The form was cancelled. No more details will be shared."}), event)?;
+                    continue;
+                }
                 match payload["kind"].as_str().unwrap_or_default() {
                     primer::ASK => {
                         primer::heard(ctx, &manifest, from, json, event)?;
