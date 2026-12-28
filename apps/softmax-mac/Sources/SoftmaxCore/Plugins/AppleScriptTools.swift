@@ -41,7 +41,7 @@ public enum AppleScriptOperation: String, CaseIterable, Sendable {
         case .createNote: return """
         on run argv
             tell application id "com.apple.Notes"
-                make new note at default folder with properties {name:(item 1 of argv), body:(item 2 of argv)}
+                make new note with properties {name:(item 1 of argv), body:(item 2 of argv)}
             end tell
             return "created"
         end run
