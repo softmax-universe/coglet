@@ -375,10 +375,7 @@ fn waiting_allows_other_turns_partial_answers_and_expires() {
     }
     f.owner(json!({"number":5,"ask":{"text":owner_values(false)}}));
     let task = f.messages().remove(0).1;
-    assert_eq!(
-        task["chrome_task"]["facts"]["form_details"]["values"],
-        json!({"birthday":"1990-02-03"})
-    );
+    has_values(&task["chrome_task"], json!({"birthday":"1990-02-03"}));
     // Both waiting for owner input and waiting for browser completion expire.
     for phase in ["dispatched", "missing"] {
         if phase == "missing" {
