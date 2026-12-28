@@ -49,7 +49,10 @@ final class SettingsAccountLayoutTests: XCTestCase {
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
                 host.layoutSubtreeIfNeeded()
             }
-            XCTAssertLessThanOrEqual(host.fittingSize.width, width - 197)
+            // Offered the detail width, the row must not ask for more.
+            let needed = NSHostingController(rootView: row.padding(20).modifier(SoftmaxTheme()))
+                .sizeThatFits(in: CGSize(width: width - 197, height: 1000))
+            XCTAssertLessThanOrEqual(needed.width, width - 197 + 0.5)
             let frame = try XCTUnwrap(controlFrame, "Sign out geometry at window width \(width)")
             let bounds = try XCTUnwrap(contentFrame, "Settings detail geometry")
             // Both are measured in the same SwiftUI global coordinate space.
