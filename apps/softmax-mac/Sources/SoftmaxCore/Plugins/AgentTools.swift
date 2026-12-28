@@ -87,6 +87,10 @@ public enum AgentToolName {
         return result.value
     }
 
+    private func isAllowed(_ name: String) -> Bool {
+        name != AppQuitCore.quitTool || plugins.isAppQuittingEnabled
+    }
+
     private func cancel(pluginID: String) {
         running.removeValue(forKey: pluginID)?.values.forEach { $0.cancel() }
     }
