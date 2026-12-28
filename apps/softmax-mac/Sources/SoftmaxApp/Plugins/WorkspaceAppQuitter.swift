@@ -6,7 +6,7 @@ import SoftmaxCore
     private func excluded(_ app: NSRunningApplication) -> Bool {
         app.processIdentifier == ProcessInfo.processInfo.processIdentifier
             || app.bundleIdentifier == Bundle.main.bundleIdentifier
-            || app.bundleIdentifier == "com.apple.finder"
+            || ["com.apple.finder", "com.softmax.app", "com.softmax.app.proof"].contains(app.bundleIdentifier ?? "")
             || app.activationPolicy != .regular
             || app.bundleURL == nil
     }
