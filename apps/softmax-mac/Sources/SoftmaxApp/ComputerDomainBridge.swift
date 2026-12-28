@@ -207,6 +207,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
             end(fd, ended)
             queue.finish()
             beside.finish()
+            group.cancelAll()
         }
         return true
     }
