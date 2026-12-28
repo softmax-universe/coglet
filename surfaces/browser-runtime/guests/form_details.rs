@@ -55,8 +55,7 @@ impl State {
         self.expired_faces.drain(..old);
         self.closed_at
             .retain(|face, _| self.expired_faces.contains(face));
-        self.closed_at.insert(p.to.clone(), now);
-        p
+        self.closed_at.insert(to.into(), now);
     }
 }
 #[derive(Deserialize, Serialize)]
