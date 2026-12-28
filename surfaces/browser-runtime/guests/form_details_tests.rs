@@ -525,50 +525,90 @@ fn waiting_allows_other_turns_partial_answers_and_expires() {
     let mut f = Fake::configured();
     f.start(form(&["birthday", "addresses.home.line2"]));
     let lookup = f.messages().remove(0).1;
-    f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
-    assert!(f.messages()[0].1["say"].as_str().unwrap().contains("Cancel"));
-    for body in [json!({"number":2,"ask":{"text":"What's the weather?"}}),
+    f.hear(
+        "/stores/form",
+        "store.details_result",
+        json!({"id":lookup["id"],"values":{}}),
+    );
+    assert!(
+        f.messages()[0].1["say"]
+            .as_str()
+            .unwrap()
+            .contains("Cancel")
+    );
+    for body in [
+        json!({"number":2,"ask":{"text":"What's the weather?"}}),
         json!({"number":3,"chrome_task_result":{"id":"other-task","failed":"interrupted","may_have_acted":true}}),
-        json!({"number":4,"ask":{"seen":true,"text":"cancel"}})] {
+        json!({"number":4,"ask":{"seen":true,"text":"cancel"}}),
+    ] {
         assert!(!f.hear("/faces/owner", "cogent.ask", body));
         assert!(f.messages().is_empty());
     }
     f.hear("/faces/owner", "cogent.ask", json!({"number":5,"ask":{"text":json!({"values":{"birthday":"1990-02-03"},"keep":false}).to_string()}}));
     let task = f.messages().remove(0).1;
-    assert_eq!(task["chrome_task"]["facts"]["form_details"]["values"], json!({"birthday":"1990-02-03"}));
+    assert_eq!(
+        task["chrome_task"]["facts"]["form_details"]["values"],
+        json!({"birthday":"1990-02-03"})
+    );
     // Both waiting for owner input and waiting for browser completion expire.
     for phase in ["dispatched", "missing"] {
         if phase == "missing" {
             f = Fake::configured();
             f.start(form(&["birthday"]));
             let lookup = f.messages().remove(0).1;
-            f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+            f.hear(
+                "/stores/form",
+                "store.details_result",
+                json!({"id":lookup["id"],"values":{}}),
+            );
             f.messages();
         }
-        f.run(|ctx| {ctx.logical_time = 300_000_001; expire(ctx, &manifest(), &event()).unwrap()});
-        assert!(f.messages()[0].1["say"].as_str().unwrap().contains("expired"));
+        f.run(|ctx| {
+            ctx.logical_time = 300_000_001;
+            expire(ctx, &manifest(), &event()).unwrap()
+        });
+        assert!(
+            f.messages()[0].1["say"]
+                .as_str()
+                .unwrap()
+                .contains("expired")
+        );
         assert!(f.start(form(&["birthday"])).is_null());
     }
 }
 
 #[test]
 fn rejected_continuations_are_terminal_even_during_lookup() {
-    for done in [json!({"origin":"https://evil.example","missing_fields":["birthday"]}),
+    for done in [
+        json!({"origin":"https://evil.example","missing_fields":["birthday"]}),
         json!({"origin":"https://forms.example","missing_fields":["emails"]}),
-        json!({"origin":"https://forms.example","missing_fields":"birthday"})] {
+        json!({"origin":"https://forms.example","missing_fields":"birthday"}),
+    ] {
         for outstanding in [false, true] {
             let mut f = Fake::configured();
             f.start(form(&["birthday"]));
             let lookup = f.messages().remove(0).1;
             if !outstanding {
-                f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+                f.hear(
+                    "/stores/form",
+                    "store.details_result",
+                    json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}),
+                );
                 f.messages();
             }
             let mut done = done.clone();
             done["id"] = json!("task-1");
-            assert!(f.hear("/faces/owner", "cogent.ask", json!({"number":2,"chrome_task_result":done})));
+            assert!(f.hear(
+                "/faces/owner",
+                "cogent.ask",
+                json!({"number":2,"chrome_task_result":done})
+            ));
             assert!(f.messages()[0].1["say"].is_string());
-            f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+            f.hear(
+                "/stores/form",
+                "store.details_result",
+                json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}),
+            );
             assert!(f.messages().is_empty());
             assert!(f.start(form(&["birthday"])).is_null());
         }
@@ -578,10 +618,24 @@ fn rejected_continuations_are_terminal_even_during_lookup() {
 #[test]
 fn combined_task_envelope_limit_releases_pending_form() {
     let mut f = Fake::configured();
-    f.run(|ctx| start(ctx, &manifest(), "/faces/owner", json!(1),
-        &json!({"id":"task-1","task":"é".repeat(8000)}), form(&["birthday"]), &event()).unwrap());
+    f.run(|ctx| {
+        start(
+            ctx,
+            &manifest(),
+            "/faces/owner",
+            json!(1),
+            &json!({"id":"task-1","task":"é".repeat(8000)}),
+            form(&["birthday"]),
+            &event(),
+        )
+        .unwrap()
+    });
     let lookup = f.messages().remove(0).1;
-    f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}));
+    f.hear(
+        "/stores/form",
+        "store.details_result",
+        json!({"id":lookup["id"],"values":{"birthday":"1990-02-03"}}),
+    );
     let messages = f.messages();
     assert!(messages[0].1["chrome_task"].is_null());
     assert!(messages[0].1["say"].as_str().unwrap().contains("too large"));
@@ -590,10 +644,16 @@ fn combined_task_envelope_limit_releases_pending_form() {
 
 #[test]
 fn malformed_form_gets_plain_refusal_without_model_or_store() {
-    for scope in [json!({"origin":"https://forms.example","fields":["birthday"]}), json!("wrong"),
-        json!({"origin":"https://forms.example","fields":["birthday"],"allowed_fields":["birthday"],"extra":true})] {
+    for scope in [
+        json!({"origin":"https://forms.example","fields":["birthday"]}),
+        json!("wrong"),
+        json!({"origin":"https://forms.example","fields":["birthday"],"allowed_fields":["birthday"],"extra":true}),
+    ] {
         let mut f = Fake::configured();
-        f.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+        f.files.insert(
+            "/code/manifest.json".into(),
+            manifest().to_string().into_bytes(),
+        );
         let mut e = event();
         e.payload = serde_json::from_value(json!({"sender_path":"/faces/owner","kind":"cogent.ask","payload_json":json!({"number":7,"ask":{"text":"Fill the form","chrome":{"tasks":true,"form":scope}}}).to_string()})).unwrap();
         f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
@@ -601,6 +661,11 @@ fn malformed_form_gets_plain_refusal_without_model_or_store() {
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].0, "cogent.answer");
         assert_eq!(messages[0].1["number"], 7);
-        assert!(messages[0].1["say"].as_str().unwrap().contains("not allowed"));
+        assert!(
+            messages[0].1["say"]
+                .as_str()
+                .unwrap()
+                .contains("not allowed")
+        );
     }
 }

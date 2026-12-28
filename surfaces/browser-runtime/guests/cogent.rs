@@ -266,7 +266,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             match serde_json::from_value::<form_details::Form>(raw) {
                                 Ok(scope) if form_details::valid(&scope) => form = Some(scope),
                                 _ => {
-                                    reply(ctx, &manifest, from, number, json!({"say":"Those form fields or that destination are not allowed."}), event)?;
+                                    reply(
+                                        ctx,
+                                        &manifest,
+                                        from,
+                                        number,
+                                        json!({"say":"Those form fields or that destination are not allowed."}),
+                                        event,
+                                    )?;
                                     continue;
                                 }
                             }

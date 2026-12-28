@@ -261,7 +261,13 @@ fn ready<H: Host>(
     let body = json!({"chrome_task":{"id":p.id,"task":p.task,"facts":facts,"form":{"origin":p.form.origin,"allowed_fields":p.form.allowed_fields}}});
     // Babybear forwards exactly this object to page.render (16,000 bytes).
     if body.to_string().len() > 16_000 {
-        reply(ctx, m, p, json!({"say":"The form task is too large to pass to Chrome. Nothing was sent."}), e)?;
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"say":"The form task is too large to pass to Chrome. Nothing was sent."}),
+            e,
+        )?;
         return Ok(Ready::Terminal);
     }
     reply(ctx, m, p, body, e)?;
@@ -338,8 +344,12 @@ pub fn heard<H: Host>(
         return Ok(false);
     }
     if b["ask"]["seen"] != true
-        && b["ask"]["text"].as_str().is_some_and(|s|
-            s.trim().trim_matches(|c: char| c.is_ascii_punctuation()).trim().eq_ignore_ascii_case("cancel"))
+        && b["ask"]["text"].as_str().is_some_and(|s| {
+            s.trim()
+                .trim_matches(|c: char| c.is_ascii_punctuation())
+                .trim()
+                .eq_ignore_ascii_case("cancel")
+        })
         && let Some(at) = state.pending.iter().position(|p| p.to == from)
     {
         let mut p = state.pending.remove(at);
@@ -425,7 +435,9 @@ pub fn heard<H: Host>(
         return Ok(true);
     };
     // Omitted fields are explicitly skipped, not guessed or asked again.
-    p.form.fields.retain(|f| !p.missing.contains(f) || values.contains_key(f));
+    p.form
+        .fields
+        .retain(|f| !p.missing.contains(f) || values.contains_key(f));
     p.values.extend(values.clone());
     p.missing.clear();
     if answer["keep"] == true && !values.is_empty() {
@@ -443,10 +455,19 @@ pub fn heard<H: Host>(
 pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
     let now = ctx.logical_time;
-    let expired = |p: &Pending| now >= p.at.saturating_add(
-        if p.request.is_empty() { 300_000_000 } else { 30_000_000 });
+    let expired = |p: &Pending| {
+        now >= p.at.saturating_add(if p.request.is_empty() {
+            300_000_000
+        } else {
+            30_000_000
+        })
+    };
     for p in state.pending.iter().filter(|p| expired(p)) {
-        let say = if p.request.is_empty() { "The pending form expired. Please start it again if needed." } else { AWAY };
+        let say = if p.request.is_empty() {
+            "The pending form expired. Please start it again if needed."
+        } else {
+            AWAY
+        };
         reply(ctx, m, p, json!({"say":say}), e)?;
     }
     state.pending.retain(|p| !expired(p));
