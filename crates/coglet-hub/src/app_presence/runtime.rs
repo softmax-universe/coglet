@@ -551,8 +551,8 @@ async fn screen_context(bridge: Arc<Bridge>) -> Value {
             .next_within(COMPUTER_TURN)
             .await
     };
-    // The app answers one call at a time, so an earlier turn's step or card can hold this
-    // up, and then the person may have moved on.
+    // The app answers this beside a step or card it is still working on. If it is late all
+    // the same, the person may have moved on.
     match tokio::time::timeout(LATE, asked)
         .await
         .unwrap_or(Err(String::new()))

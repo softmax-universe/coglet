@@ -557,6 +557,97 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testComputerBridgeAnswersScreenContextWhileAnotherCallRuns() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let tools = SlowTools()
+        let bridge = ComputerDomainBridge { await tools.perform($0) }
+        defer { bridge.stop(); tools.release() }
+        bridge.start(root: server.root, device: "first")
+        let peer = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(peer) }
+        try send("a", "slow", to: peer)
+        try await waitForRegistration { tools.started == ["slow"] }
+        try send("b", "next", to: peer)
+        try send("c", "context.now", to: peer)
+        let early = try await resultID(from: peer)
+        XCTAssertEqual(early, callID("c"), "context.now does not wait")
+        XCTAssertEqual(tools.started, ["slow", "context.now"], "other calls wait their turn")
+        tools.release()
+        let first = try await resultID(from: peer)
+        let second = try await resultID(from: peer)
+        XCTAssertEqual([first, second], [callID("a"), callID("b")])
+        XCTAssertEqual(tools.started, ["slow", "context.now", "next"])
+    }
+
+    @MainActor
+    func testComputerBridgeStopWritesNothingLateAndDropsWaitingCalls() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let tools = SlowTools()
+        let bridge = ComputerDomainBridge { await tools.perform($0) }
+        defer { bridge.stop(); tools.release() }
+        bridge.start(root: server.root, device: "first")
+        let peer = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(peer) }
+        try send("a", "slow", to: peer)
+        try await waitForRegistration { tools.started == ["slow"] }
+        try send("b", "next", to: peer)
+        try send("c", "context.now", to: peer)
+        _ = try await resultID(from: peer)
+        bridge.stop()
+        tools.release()
+        try await waitForRegistration { tools.finished.contains("slow") }
+        var closed = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(Darwin.poll(&closed, 1, 1000), 1)
+        var byte: UInt8 = 0
+        XCTAssertEqual(Darwin.read(peer, &byte, 1), 0, "end of stream, with no late result")
+        XCTAssertEqual(tools.started, ["slow", "context.now"])
+    }
+
+    @MainActor
+    func testComputerBridgeReplacementDoesNotReceiveOldResultsOrCalls() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let tools = SlowTools()
+        let bridge = ComputerDomainBridge { await tools.perform($0) }
+        defer { bridge.stop(); tools.release() }
+        bridge.start(root: server.root, device: "first")
+        let lost = try await server.acceptRegistration(device: "first")
+        try send("a", "slow", to: lost)
+        try await waitForRegistration { tools.started == ["slow"] }
+        try send("b", "next", to: lost)
+        try send("c", "context.now", to: lost)
+        _ = try await resultID(from: lost)
+        defer { Darwin.close(lost) }
+        bridge.start(root: server.root, device: "replacement")
+        let peer = try await server.acceptRegistration(device: "replacement")
+        defer { Darwin.close(peer) }
+        tools.release()
+        try await waitForRegistration { tools.finished.contains("slow") }
+        try send("d", "after", to: peer)
+        let answered = try await resultID(from: peer)
+        XCTAssertEqual(answered, callID("d"))
+        XCTAssertEqual(tools.started, ["slow", "context.now", "after"])
+    }
+
+    private func callID(_ digit: String) -> String { String(repeating: digit, count: 32) }
+
+    @MainActor
+    private func send(_ digit: String, _ tool: String, to peer: Int32) throws {
+        try ComputerDomainBridge.write(["kind": "tool_call", "id": callID(digit), "capability": tool,
+                                        "arguments": [String: Any]()], fd: peer)
+    }
+
+    /// Reads off the main actor, which the bridge's handler needs.
+    @MainActor
+    private func resultID(from peer: Int32) async throws -> String? {
+        try await Task.detached {
+            try ComputerDomainBridge.read(fd: peer, deadline: Date().addingTimeInterval(2))["id"] as? String
+        }.value
+    }
+
+    @MainActor
     private func waitForRegistration(_ ready: () -> Bool) async throws {
         for _ in 0..<200 {
             if ready() { return }
@@ -1006,6 +1097,27 @@ final class ConversationTests: XCTestCase {
         let size = DomainUpdateBubblesLayout.panelSize(icons: bubbles.state.icons, bubblesHeight: 900, visibleHeight: height)
         XCTAssertFalse(OrbGeometry.overheadFrame(anchor: middle, size: size, in: screen, gap: 0).intersects(middle),
                        "bubbles must not cover the head")
+    }
+}
+
+/// A handler whose `slow` call waits until the test releases it.
+@MainActor
+private final class SlowTools {
+    private(set) var started: [String] = []
+    private(set) var finished: [String] = []
+    private var released = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    func perform(_ call: ComputerDomainBridge.Payload) async -> ComputerDomainBridge.Payload {
+        let tool = call.value["capability"] as? String ?? ""
+        started.append(tool)
+        if tool == "slow", !released { await withCheckedContinuation { waiting = $0 } }
+        finished.append(tool)
+        return .init(value: [:])
+    }
+    func release() {
+        released = true
+        waiting?.resume()
+        waiting = nil
     }
 }
 
