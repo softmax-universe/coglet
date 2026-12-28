@@ -226,6 +226,9 @@ public final class BrowserTurnTools {
                 task.generation = generation
                 taskBegan()
             }
+            guard eligible(), turn == currentTurn(), task.fence.isOpen, !Task.isCancelled else {
+                return Self.failure("cancelled")
+            }
             let fence = task.fence
             let result: BrowserJSON
             if joins {
