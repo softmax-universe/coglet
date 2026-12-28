@@ -28,6 +28,7 @@ public enum VoiceCommandPrefilter {
     public static let maxWords = 8
     /// Leading verbs, longest first so "switch to" wins over a bare "switch".
     public static let verbs = ["switch to", "launch", "start", "open", "run"]
+    private static let verbWords = verbs.map { $0.split(separator: " ").map(String.init) }
     /// Politeness words that may trail or lead a command without changing its meaning.
     private static let filler: Set<String> = ["please", "now", "up", "the", "app", "application", "thanks"]
 
