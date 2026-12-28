@@ -643,6 +643,14 @@ fn babybear_delivers_form_results_once_past_unrelated_questions() {
             assert_eq!(shown["chrome_task"], body["chrome_task"]);
             assert!(answered(&mut face, number, body).is_empty());
         }
+        submit(&mut face, "Another question", Some("/cogent"));
+        assert!(answered(&mut face, replay.0, replay.1.clone()).is_empty());
+        let mut next = result;
+        next["form_details_delivery"] = json!("another-delivery");
+        assert_eq!(answered(&mut face, replay.0, next).len(), 1);
+        assert!(answered(&mut face, replay.0, replay.1).is_empty());
+        let number = asked(&face);
+        assert_eq!(answered(&mut face, number, json!({"say":"Still open"})).len(), 1);
         assert!(answered(&mut face, 1, json!({"say":"old"})).is_empty());
     }
 }
