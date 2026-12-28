@@ -94,7 +94,7 @@ enum TailscaleStatusCommand {
             if reaped && status != 0 { failure = .exited; break }
             if eof && reaped { break }
             if ProcessInfo.processInfo.systemUptime - start >= timeout { failure = .timedOut; break }
-            let count = read(reader, &bytes, bytes.count)
+            let count = bytes.withUnsafeMutableBytes { read(reader, $0.baseAddress!, $0.count) }
             if count > 0 {
                 if count > maximumBytes - data.count { failure = .oversized; break }
                 data.append(contentsOf: bytes.prefix(count))
