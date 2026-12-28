@@ -53,7 +53,10 @@ export async function runSkill(artifact, options = {}) {
   let worker, finished = false, count = 0, windowStart = Date.now(), windowActs = 0, notes = 0;
   const delays = new Set();
   return new Promise((resolve, reject) => {
-    let deadline, cancelTimer;
+    let deadline, cancelTimer, pending = 0, guestDone = false, result;
+    const complete = () => {
+      if (guestDone && pending === 0 && !controller.signal.aborted) finish(null, result);
+    };
     const finish = (error, value) => {
       if (finished) return;
       finished = true;
