@@ -158,7 +158,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
-        if event.kind == "timer.fired" {
+        if event.kind == "runtime.timer" {
             form_details::expire(ctx, &manifest, event)?;
         }
         match event.kind.as_str() {

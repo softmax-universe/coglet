@@ -141,7 +141,8 @@ fn ready<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, p: &mut Pending, c
         p.asked.extend(p.missing.clone());
         return reply(ctx, manifest, p, json!({"say": format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false). Journal copies cannot reliably be removed.", p.missing.join(", "))}), cause);
     }
-    let facts = json!({"form_details": {"origin": p.form.origin, "values": p.values}});
+    let values: serde_json::Map<String, Value> = p.values.iter().filter(|(f, _)| p.form.fields.contains(f)).map(|(f, v)| (f.clone(), v.clone())).collect();
+    let facts = json!({"form_details": {"origin": p.form.origin, "values": values}});
     if facts.to_string().len() > LIMIT {
         return reply(ctx, manifest, p, json!({"say": "The form details exceed the 8 KiB limit. No details were sent to Chrome."}), cause);
     }
