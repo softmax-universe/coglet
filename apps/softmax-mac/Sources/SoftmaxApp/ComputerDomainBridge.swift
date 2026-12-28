@@ -18,7 +18,21 @@ final class ComputerDomainBridge: @unchecked Sendable {
     /// Plugin tool catalog entries (plain JSON values) handed to the registration lane.
     struct Payloads: @unchecked Sendable { let value: [[String: Any]] }
     typealias Handler = @MainActor @Sendable (Payload) async -> Payload
+    private struct Call: Sendable { let id: String; let request: Payload }
+    /// Set once a connection is over, so that a call still waiting for it never starts.
+    private final class Ended: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ended = false
+        func set() { lock.lock(); ended = true; lock.unlock() }
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return ended }
+    }
+    /// Only reads, and the router waits just 2 s for it before it plans.
+    private static let unqueuedTool = "context.now"
+    private static let maximumWaitingCalls = 32
+    /// Registration and the blocking reads.
     private let socketQueue = DispatchQueue(label: "com.softmax.app.computer-domain.socket")
+    /// Results, one whole frame at a time, while the next read is blocked.
+    private let writeQueue = DispatchQueue(label: "com.softmax.app.computer-domain.write")
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var epoch: UInt64 = 0
