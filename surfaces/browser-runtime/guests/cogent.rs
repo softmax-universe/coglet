@@ -307,7 +307,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             && let Ok(form) = serde_json::from_value(form)
                         {
                             body = form_details::start(
-                                ctx, &manifest, &to, number.clone(), &body["chrome_task"], form, event,
+                                ctx,
+                                &manifest,
+                                &to,
+                                number.clone(),
+                                &body["chrome_task"],
+                                form,
+                                event,
                             )?;
                         }
                         if !body.is_null() {
