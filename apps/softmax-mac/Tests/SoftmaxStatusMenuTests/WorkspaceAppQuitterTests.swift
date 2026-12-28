@@ -52,6 +52,30 @@ import XCTest
     NSApplication.shared.run()
     """
 
+    private static var compiled: URL?
+
+    /// One compile serves both probes; each bundle's Info.plist picks the behavior.
+    private static func binary() throws -> URL {
+        if let compiled { return compiled }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuitProbeBuild-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let main = directory.appendingPathComponent("main.swift"), output = directory.appendingPathComponent("probe")
+        try source.write(to: main, atomically: true, encoding: .utf8)
+        let compiler = Process()
+        compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        compiler.arguments = ["--sdk", "macosx", "swiftc", main.path, "-o", output.path]
+        // XCTest injects DYLD variables into this process that the compiler must not inherit.
+        compiler.environment = ProcessInfo.processInfo.environment.filter {
+            ["PATH", "HOME", "TMPDIR", "DEVELOPER_DIR"].contains($0.key)
+        }
+        try compiler.run()
+        compiler.waitUntilExit()
+        guard compiler.terminationStatus == 0 else { throw ProbeDidNotCompile() }
+        compiled = output
+        return output
+    }
+
     private func launchProbe(holds: Bool) async throws -> Probe {
         let id = UUID().uuidString.prefix(8).lowercased()
         let name = "QuitProbe\(id)", bundleID = "com.softmax.test.quit-probe.\(id)"
