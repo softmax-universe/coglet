@@ -95,10 +95,17 @@ export async function runSkill(artifact, options = {}) {
           message.kind === 'done' && (!message.error || message.error.name === 'CancelledError')));
         const e = message.error;
         if (e) { const error = new Error(e.message); error.name = e.name; finish(error); }
-        else finish(null, message.value);
+        else {
+          // EventEmitter does not await this listener. Retain completion until
+          // every earlier capability has settled and its receipt was validated.
+          guestDone = true;
+          result = message.value;
+          complete();
+        }
         return;
       }
-      if (controller.signal.aborted) return;
+      if (guestDone || controller.signal.aborted) return;
+      pending++;
       try {
         if (typeof message.payload !== 'string' || message.payload.length > maxBytes)
           throw new Error('Capability message limit exceeded');
