@@ -25,7 +25,9 @@ export function openSocket(cogora, register, { frame, closed }) {
     closed("lost");
   };
   const heard = () => {
+    if (gone.signal.aborted) return;
     clearTimeout(silence);
+    cancelProbe(); // A frame supersedes both the question and its continuation.
     silence = setTimeout(() => quiet().catch(() => {}), SILENCE);
   };
   /** A healthy socket can stay silent, as a script does not see its pings. So ask
