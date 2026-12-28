@@ -60,7 +60,9 @@ import FoundationNetworking
     public var language = VoiceLanguage.preferred()
     public var isReady: Bool { ready }
     var networkPath: VoiceNetworkPath?
-    var canRetireForNetworkChange: Bool { pending == nil && committed == nil && !submitted }
+    var canRetireForNetworkChange: Bool {
+        (ready || connecting != nil || settingUp) && pending == nil && committed == nil && !submitted
+    }
     private var committed: Utterance?
     private var commitDeadline: Task<Void, Never>?
     private var isIdleWarmSocket: Bool { ready && turn == nil && pending == nil && committed == nil && !submitted }
