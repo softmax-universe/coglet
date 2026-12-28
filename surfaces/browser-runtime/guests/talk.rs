@@ -55,8 +55,10 @@ pub fn keep<H: Host, T: Serialize>(ctx: &mut Context<'_, H>, talk: &T) -> Result
 /// or fenced objects must not turn private values into an ordinary model question.
 pub fn detail_answer(text: &str) -> bool {
     let text = text.trim_start();
-    text.starts_with('{') || text.starts_with("```")
-        || text.contains("\"values\"") || text.contains("\"keep\"")
+    text.starts_with('{')
+        || text.starts_with("```")
+        || text.contains("\"values\"")
+        || text.contains("\"keep\"")
 }
 pub const MAX_DETAILS: usize = 8 * 1024;
 
