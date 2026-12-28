@@ -62,21 +62,12 @@ struct SettingsRow<Control: View>: View {
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
-        // Preserve native control sizes, but never force copy and controls to
-        // share a line when their ideal widths exceed the Form's row proposal.
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 16) {
-                label.frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
-                control()
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                label
-                control()
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // The copy wraps beside its control. Do not choose a layout by ideal
+        // width: a long subtitle would push the control under the text.
+        HStack(alignment: .center, spacing: 16) {
+            label.layoutPriority(1)
+            control()
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.vertical, 6)
     }
