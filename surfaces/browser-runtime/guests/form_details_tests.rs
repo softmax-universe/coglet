@@ -908,7 +908,10 @@ fn only_a_consumed_model_outcome_rewrites_the_cogent_talk() {
 
 impl Fake {
     fn wake_owner(&mut self, body: Value) {
-        self.files.insert("/code/manifest.json".into(), manifest().to_string().into_bytes());
+        self.files.insert(
+            "/code/manifest.json".into(),
+            manifest().to_string().into_bytes(),
+        );
         let mut e = event();
         e.payload = serde_json::from_value(json!({"sender_path":"/faces/owner","kind":"cogent.ask","payload_json":body.to_string()})).unwrap();
         self.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
@@ -921,7 +924,10 @@ impl Fake {
         assert_eq!(replies[0].1["number"], 9);
         assert!(replies[0].1["say"].is_string());
         assert!(replies[0].1["chrome_task"].is_null());
-        assert!(!String::from_utf8_lossy(self.files.get("/data/talk.json").unwrap_or(&Vec::new())).contains("1990-02-03"));
+        assert!(
+            !String::from_utf8_lossy(self.files.get("/data/talk.json").unwrap_or(&Vec::new()))
+                .contains("1990-02-03")
+        );
     }
 }
 #[test]
@@ -932,16 +938,34 @@ fn duplicate_owner_answers_stay_local_in_lookup_save_and_dispatched_phases() {
         let lookup = f.messages().remove(0).1;
         let answer = json!({"values":{"birthday":"1990-02-03"},"keep":keep}).to_string();
         f.local_answer(&answer);
-        f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+        f.hear(
+            "/stores/form",
+            "store.details_result",
+            json!({"id":lookup["id"],"values":{}}),
+        );
         f.messages();
         f.wake_owner(json!({"number":2,"ask":{"text":answer}}));
         assert!(f.actions.iter().all(|a| a.capability != "chat.complete"));
         let sent = f.messages().remove(0);
-        assert_eq!(sent.0, if keep { "store.details_save" } else { "cogent.answer" });
+        assert_eq!(
+            sent.0,
+            if keep {
+                "store.details_save"
+            } else {
+                "cogent.answer"
+            }
+        );
         f.local_answer(&answer);
         if keep {
-            f.hear("/stores/form", "store.details_save_result", json!({"id":sent.1["id"],"saved":true}));
-            assert_eq!(f.messages()[0].1["chrome_task"]["facts"]["form_details"]["values"]["birthday"], "1990-02-03");
+            f.hear(
+                "/stores/form",
+                "store.details_save_result",
+                json!({"id":sent.1["id"],"saved":true}),
+            );
+            assert_eq!(
+                f.messages()[0].1["chrome_task"]["facts"]["form_details"]["values"]["birthday"],
+                "1990-02-03"
+            );
             f.local_answer(&answer);
         }
     }
@@ -952,13 +976,19 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         let mut f = Fake::configured();
         f.start(form(&["birthday"]));
         let lookup = f.messages().remove(0).1;
-        f.hear("/stores/form", "store.details_result", json!({"id":lookup["id"],"values":{}}));
+        f.hear(
+            "/stores/form",
+            "store.details_result",
+            json!({"id":lookup["id"],"values":{}}),
+        );
         f.messages();
         let answer = json!({"values":{"birthday":"1990-02-03"},"keep":true}).to_string();
         if terminal == "scope" || terminal == "complete" {
             let done = if terminal == "scope" {
                 json!({"id":"task-1","origin":"https://evil.example","missing_fields":["birthday"]})
-            } else { json!({"id":"task-1","answer":"Finished"}) };
+            } else {
+                json!({"id":"task-1","answer":"Finished"})
+            };
             f.wake_owner(json!({"number":3,"chrome_task_result":done}));
         } else {
             f.wake_owner(json!({"number":2,"ask":{"text":answer}}));
@@ -974,7 +1004,9 @@ fn terminal_outcomes_keep_late_owner_answers_out_of_the_model() {
         let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
         assert!(state.pending.is_empty());
         f.local_answer(&answer);
-        f.wake_owner(json!({"number":10,"chrome_task_result":{"id":"task-1","missing_fields":["birthday"]}}));
+        f.wake_owner(
+            json!({"number":10,"chrome_task_result":{"id":"task-1","missing_fields":["birthday"]}}),
+        );
         assert!(f.actions.iter().all(|a| a.capability != "chat.complete"));
         f.actions.clear();
         f.wake_owner(json!({"number":11,"ask":{"text":"What's the weather?"}}));

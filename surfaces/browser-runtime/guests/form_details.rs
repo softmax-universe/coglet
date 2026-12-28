@@ -446,11 +446,7 @@ pub fn heard<H: Host>(
         )?;
         return Ok(true);
     }
-    let Some(at) = state
-        .pending
-        .iter()
-        .position(|p| p.to == from)
-    else {
+    let Some(at) = state.pending.iter().position(|p| p.to == from) else {
         return Ok(false);
     };
     if b.get("ask").is_none() || b["ask"]["seen"] == true {
@@ -468,7 +464,13 @@ pub fn heard<H: Host>(
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     if p.missing.is_empty() || !p.request.is_empty() {
-        reply(ctx, m, p, json!({"say":"This form is not waiting for details. Nothing more was saved or sent."}), e)?;
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"say":"This form is not waiting for details. Nothing more was saved or sent."}),
+            e,
+        )?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {
