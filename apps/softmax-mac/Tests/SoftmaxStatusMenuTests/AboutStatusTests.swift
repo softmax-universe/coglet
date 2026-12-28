@@ -109,6 +109,7 @@ final class AboutStatusTests: XCTestCase {
 
         await runtime.restart()
         XCTAssertEqual(runtime.state, .error)
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertTrue(view.information.hasSuffix("\nRuntime: error\nRouter offline"), view.information)
         XCTAssertEqual(try copied(view), view.information)
         XCTAssertNotEqual(try pixels(host), shownStopped, "the open view must follow the runtime")
