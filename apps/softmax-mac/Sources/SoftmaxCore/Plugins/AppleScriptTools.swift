@@ -128,6 +128,20 @@ public enum AppleScriptAnswer: Equatable, Sendable {
         }
     }
 
+    /// Budget the complete planner result, not just osascript's stdout. Control characters
+    /// can occupy six JSON bytes each. Count conservatively (even tabs as \u005CuXXXX),
+    /// reserving 1 KiB for keys/envelopes within the planner's 65,536-byte limit.
+    public nonisolated static func textResult(_ text: String) -> [String: Any] {
+        var bytes = 1024
+        for byte in text.utf8 {
+            bytes += byte < 0x20 ? 6 : (byte == 0x22 || byte == 0x5C ? 2 : 1)
+            guard bytes <= 65_536 else {
+                return ["error": "ResultTooLarge", "note": "The complete result exceeds the JSON size limit. Narrow the request."]
+            }
+        }
+        return ["untrusted_text": text]
+    }
+
     private func perform(_ operation: AppleScriptOperation, _ args: [String: Any]) async throws -> [String: Any] {
         let arguments = try Self.arguments(operation, args)
         switch await controller.run(operation, arguments: arguments) {
