@@ -182,6 +182,37 @@ final class GuidedPermissionsTests: XCTestCase {
         host.addSubview(child)
         let elements = accessibilityElements(host)
         XCTAssertEqual(elements.filter { $0 === child }.count, 1)
+
+        let modern = ModernAccessibilityNode(children: [heading])
+        XCTAssertFalse(modern is NSAccessibilityProtocol)
+        XCTAssertEqual(accessibilityAttribute(.identifier, of: modern) as? String, "modern.group")
+        XCTAssertTrue(accessibilityElements(modern).contains { $0 === heading })
+
+        // An NSView conforms to the modern protocol but can implement the
+        // legacy bridge instead. Nil modern values must not hide that bridge.
+        let legacyView = LegacyAccessibilityView()
+        legacyView.nodes = [heading]
+        XCTAssertTrue(accessibilityElements(legacyView).contains { $0 === heading })
+        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = legacyView
+        defer { window.close() }
+        XCTAssertTrue(accessibilityElements(window).contains { $0 === heading })
+    }
+
+    private final class ModernAccessibilityNode: NSObject {
+        let nodes: [NSObject]
+        init(children: [NSObject]) { nodes = children }
+        @objc func accessibilityChildren() -> [NSObject] { nodes }
+        @objc func accessibilityIdentifier() -> String { "modern.group" }
+    }
+
+    private final class LegacyAccessibilityView: NSView {
+        var nodes: [NSObject] = []
+        override func accessibilityChildren() -> [Any]? { nil }
+        override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+            attribute == .children ? nodes : super.accessibilityAttributeValue(attribute)
+        }
     }
 
     // Deliberately does not conform to NSAccessibilityProtocol: this is the
