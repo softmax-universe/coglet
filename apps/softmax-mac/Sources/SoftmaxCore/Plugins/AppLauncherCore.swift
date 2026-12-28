@@ -21,6 +21,13 @@ public extension AppLaunching {
     func lookUpApp(bundleID: String) -> InstalledApp? { nil }
 }
 
+/// Tells the caller of a launch when a validated app is handed to macOS. That is a dispatch, not a
+/// finished launch or a visible window, and it carries no app name or path. It is task-local, so a
+/// launch is only counted for the request it belongs to.
+public enum AppLaunchDispatch {
+    @TaskLocal public static var observer: (@MainActor @Sendable () -> Void)?
+}
+
 /// Voice command plugin `app-launcher`: "run Minecraft", "open Safari", "launch Xcode".
 /// Deterministic and conservative; anything it does not recognise goes to the hub.
 @MainActor public final class AppLauncherCore: VoiceCommandPlugin {
