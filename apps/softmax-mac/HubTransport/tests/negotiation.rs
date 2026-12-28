@@ -25,6 +25,96 @@ use tokio::{
     process::Command,
 };
 
+use softmax_hub_link::conversation::{self, Message};
+
+// The token response is held by a semaphore, not a timing-dependent sleep.
+#[tokio::test]
+async fn held_token_does_not_stall_conversation_or_escape_repairing() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let hub = Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec(), conversation::ALPN.to_vec()])
+            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap()).unwrap()
+            .bind().await.unwrap();
+        let (mut helper, device) = Helper::start("5d").await;
+        let held = Arc::new(tokio::sync::Semaphore::new(0));
+        let (started, mut requests) = tokio::sync::mpsc::channel(4);
+        let (turns, mut received) = tokio::sync::mpsc::channel(4);
+        let server = hub.clone();
+        let gate = held.clone();
+        let serving = tokio::spawn(async move {
+            let mut tasks = tokio::task::JoinSet::new();
+            while let Some(incoming) = server.accept().await {
+                let router_id = server.id();
+                let (gate, started, turns) = (gate.clone(), started.clone(), turns.clone());
+                tasks.spawn(async move {
+                    let Ok(c) = incoming.await else { return; };
+                    if c.alpn() == ALPN {
+                        while let Ok((mut send, mut recv)) = c.accept_bi().await {
+                            let request = read_frame(&mut recv).await.unwrap();
+                            let result = if request["method"] == "hub.enroll" {
+                                json!({"selection":{"version":"2.2"},"device":device.to_string(),"hub":router_id.to_string()})
+                            } else {
+                                assert_eq!(request["method"], "hub.realtime_token");
+                                started.send(()).await.unwrap();
+                                gate.acquire().await.unwrap().forget();
+                                json!({"route":"openai_realtime","token":"ek_held_fixture","expires_at":1060,
+                                    "model":"gpt-realtime","url":"wss://api.openai.com/v1/realtime?model=gpt-realtime"})
+                            };
+                            let reply = json!({"type":"reply","correlation_id":request["correlation_id"],"result":result});
+                            // A disconnected client can have reset the held stream.
+                            let _ = write_frame(&mut send, &reply).await;
+                            let _ = send.finish();
+                        }
+                    } else {
+                        let (mut send, mut recv, _) = conversation::accept_versioned_with(&c, device, &conversation::OFFER_V3).await.unwrap();
+                        while let Ok(message) = conversation::read(&mut recv).await {
+                            if let Message::ConversationTurn { turn_id, .. } = &message {
+                                turns.send(turn_id.clone()).await.unwrap();
+                                conversation::write(&mut send, &Message::SpeechReply {
+                                    turn_id: turn_id.clone(), text: "live reply".into(), chunk: 0, final_chunk: true,
+                                }).await.unwrap();
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let pairing = json!({"hub":hub.id().to_string(),"addresses":addresses(&hub.addr())});
+        helper.send(pairing.clone()).await;
+        assert_eq!(helper.event().await["state"], "connected");
+        helper.send(json!({"realtime_token":{"id":"first","route":"openai_realtime"}})).await;
+        requests.recv().await.unwrap();
+        helper.send(json!({"type":"conversation_turn","turn_id":"before-token","text":"hello","source":"text"})).await;
+        assert_eq!(received.recv().await.unwrap(), "before-token");
+        let frame = helper.event().await;
+        assert_eq!(frame["type"], "speech_reply");
+        assert_eq!(frame["turn_id"], "before-token");
+        // Only release after both the command and router frame have passed.
+        held.add_permits(1);
+        assert_eq!(helper.event().await["realtime_token"]["id"], "first");
+
+        helper.send(json!({"realtime_token":{"id":"stale","route":"openai_realtime"}})).await;
+        requests.recv().await.unwrap();
+        helper.send(json!({})).await;
+        assert_eq!(helper.event().await["state"], "offline");
+        helper.send(pairing).await;
+        assert_eq!(helper.event().await["state"], "connected");
+        held.add_permits(1);
+        helper.send(json!({"type":"conversation_turn","turn_id":"new-link","text":"hello","source":"text"})).await;
+        assert_eq!(received.recv().await.unwrap(), "new-link");
+        assert_eq!(helper.event().await["turn_id"], "new-link");
+        // A new token receipt is a barrier: no old receipt may precede it.
+        helper.send(json!({"realtime_token":{"id":"fresh","route":"openai_realtime"}})).await;
+        requests.recv().await.unwrap();
+        held.add_permits(1);
+        assert_eq!(helper.event().await["realtime_token"]["id"], "fresh");
+        drop(helper.input);
+        assert!(helper.child.wait().await.unwrap().success());
+        serving.abort();
+        hub.close().await;
+    }).await.unwrap();
+}
+
 struct Stub;
 impl RealtimeMinter for Stub {
     fn has_route(&self, route: &str) -> bool {
