@@ -2,6 +2,9 @@
 use super::*;
 use coglet_guest_rust::{Action, Operation};
 
+#[path = "vulcan_tests.rs"]
+mod vulcan_tests;
+
 const HELPER: &str = "/user/alex/cards";
 const FACE: &str = "/user/alex/runtimes/one/babybear";
 
@@ -401,7 +404,7 @@ fn only_configured_helpers_count_and_they_only_answer() {
 
 #[test]
 fn without_the_setting_nothing_changes() {
-    for settings in [None, Some(json!({"form_details_store": "/stores/form"}))] {
+    for settings in [None, Some(json!({"stores": []}))] {
         let mut f = Fake::new(settings);
         f.hears(HELPER, ANSWER, json!({"id": "1", "text": "Hello"}));
         assert!(f.actions.is_empty());
@@ -662,3 +665,6 @@ fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
     let text: Value = serde_json::from_str(shown[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text, json!({"news": "From my helper cards: Done."}));
 }
+
+#[path = "attached_store_helper_tests.rs"]
+mod attached_store_tests;

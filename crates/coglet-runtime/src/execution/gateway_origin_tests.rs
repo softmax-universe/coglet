@@ -253,7 +253,7 @@ fn gateway_origin_empty_segment_disabled_and_historical_schema_controls() {
         .state
         .completed_segments
         .push(trace::CompletedSegment {
-            initial_setup: s.clone(),
+            initial_setup: s.clone().into(),
             trace_id: s["inputs"]["trace_id"].clone(),
             end: 0,
             successor_trace: None,

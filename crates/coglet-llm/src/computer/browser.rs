@@ -18,6 +18,7 @@ mod matches;
 pub mod media;
 pub mod output;
 pub mod prompt;
+pub mod reading;
 pub mod script;
 pub mod tabs;
 mod task;
@@ -146,7 +147,7 @@ pub fn tool(capability: &str) -> Option<(&'static str, &'static str, Value)> {
         "browser.extract" => (
             "chrome_extract",
             "Read a tab's main text, tables or links in full. Returns no refs.",
-            json!({"tab_id": tab, "mode": {"type": "string", "enum": ["article", "tables", "links"]}}),
+            json!({"tab_id": tab, "mode": {"type": "string", "enum": ["article", "tables", "links"]}, "text_offset": {"type":"integer","minimum":0,"maximum":reading::MAX_SOURCE_BYTES}}),
             json!(["tab_id", "mode"]),
         ),
         "browser.query" => (
@@ -261,6 +262,7 @@ pub struct Session {
     /// Pictures that the model has yet to see.
     pub pictures: Vec<media::Picture>,
     hints: hints::Hints,
+    reading: reading::Reading,
 }
 impl Session {
     pub fn new(now: SystemTime) -> Self {
@@ -275,6 +277,7 @@ impl Session {
             queries: false,
             pictures: Vec::new(),
             hints: hints::Hints::default(),
+            reading: reading::Reading::default(),
         }
     }
     /// What the person asked for, so that reminders fit it.
@@ -355,7 +358,9 @@ impl Session {
                 args.insert("max_nodes".into(), json!(256));
             }
             "browser.extract" => {
-                args.insert("max_bytes".into(), json!(MAX_PAGE_BYTES));
+                if !self.reading.request(&mut args)? {
+                    args.insert("max_bytes".into(), json!(MAX_PAGE_BYTES));
+                }
             }
             "browser.media" => media::request(&mut args),
             "browser.watch" => watch::request(&mut args),
@@ -379,6 +384,7 @@ impl Session {
             }
             // If the tab has moved on, the extension answers `conflict`.
             "browser.batch" | "browser.edit" => {
+                edit::scope(&mut args)?;
                 act::request(&mut args);
                 if let Some(edits) = args.get_mut("edits").and_then(Value::as_array_mut) {
                     edit::request(edits);
@@ -491,6 +497,11 @@ impl Session {
             }
             "browser.extract" => {
                 self.read_page = true;
+                if let Some(out) = self.reading.result(raw) {
+                    // Text-only extraction exposes no refs. Keep their navigation
+                    // bound to the last ref-bearing page, so old refs still conflict.
+                    return out;
+                }
                 let text = clip(raw["text"].as_str().unwrap_or(""), MAX_PAGE_BYTES);
                 let mut out = json!({
                     "tab_id": raw["tab_id"].as_u64(),

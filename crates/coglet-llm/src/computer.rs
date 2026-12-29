@@ -42,6 +42,7 @@ pub const CAPABILITIES: &[&str] = &[
     private::GITHUB,
     private::GMAIL,
     CLIPBOARD,
+    private::FILES,
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",
@@ -407,6 +408,11 @@ impl Planner {
                 .filter(|text| !text.trim().is_empty())
                 .map_or(cap, |text| browser::clip(text, 512));
             tools.push(json!({"type":"function","function":{"name":alias,"description":description,"parameters":schema}}));
+        }
+        if names.values().any(|cap| cap == "browser.extract") {
+            names.insert("chrome_look".into(), "browser.extract".into());
+            tools.push(json!({"type":"function","function":{"name":"chrome_look",
+                "description":browser::reading::DESCRIPTION,"parameters":browser::reading::schema()}}));
         }
         let now = (self.clock)();
         let time = local_wall_clock(now)
@@ -789,6 +795,10 @@ impl Planner {
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
                     json!({"error":"refused","note":"Not available in a turn that has read a web page. The person can ask for it next."})
                 } else if is_browser {
+                    let mut args = args;
+                    if name == "chrome_look" && args.get("text_offset").is_none() {
+                        args["text_offset"] = json!(0);
+                    }
                     match session.request(cap, args) {
                         Ok(args) => {
                             dispatched = true;

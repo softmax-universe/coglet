@@ -564,7 +564,7 @@ impl RuntimeService {
             let saved = self.store.state().ok_or("missing WAL state")?.clone();
             let restored = Self::restore(
                 &self.store,
-                &self.configured,
+                &self.configured_setup,
                 &saved,
                 &self.catalog,
                 &self.state.supervisor_reads,
