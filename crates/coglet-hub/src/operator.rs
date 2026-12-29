@@ -235,7 +235,14 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     }
     if matches!(op, "private_row.get" | "private_row.put") {
         let put = op == "private_row.put";
-        closed(p, if put { &["store", "id", "value"] } else { &["store", "id"] })?;
+        closed(
+            p,
+            if put {
+                &["store", "id", "value"]
+            } else {
+                &["store", "id"]
+            },
+        )?;
         let store_ok = matches!(
             p["store"].as_str(),
             Some("mail" | "health" | "location" | "person")
