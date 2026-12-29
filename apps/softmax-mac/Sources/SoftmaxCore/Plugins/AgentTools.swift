@@ -7,7 +7,7 @@ public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool]
-        + AppleScriptTools.toolNames
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
