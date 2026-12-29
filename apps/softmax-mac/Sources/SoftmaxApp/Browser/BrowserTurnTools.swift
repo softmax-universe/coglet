@@ -320,6 +320,35 @@ public final class BrowserTurnTools {
         }
     }
 
+    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0080).
+    /// It starts no task, stores nothing, and a failure ends nothing. The extension refuses
+    /// sensitive sites and password and payment pages before it captures.
+    public func look(_ arguments: [String: Any], turn: String?) async -> [String: Any] {
+        guard checksEdits() else { return Self.failure("turned_off") }
+        guard let turn, turn == currentTurn(), let task = active, task.turn == turn, task.fence.isOpen,
+              !task.isCancelled, let generation = task.generation else { return Self.failure("cancelled") }
+        guard arguments.keys.allSatisfy({ $0 == "tab_id" }), let tab = arguments["tab_id"] as? Int, tab >= 0 else {
+            return Self.failure("invalid_argument")
+        }
+        task.callsInFlight += 1
+        defer { task.callsInFlight -= 1 }
+        let adapter = adapter(), fence = task.fence
+        do {
+            let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab))]),
+                                                    cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
+                                                    unlessStoppedSince: generation, authorized: { fence.isOpen })
+            // The turn, the setting or the site rules may have changed meanwhile.
+            guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
+            guard let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
+                  let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
+            task.hasRead = true
+            task.hasReadPage = true
+            return ["tab_id": tab, "data": data]
+        } catch {
+            return Self.failure(Self.code(error, everySite: await adapter.allowsEverySite, joins: false, opens: false))
+        }
+    }
+
     /// One app-owned page scroll. Admission belongs to ShellModel; every answer here is
     /// terminal, including uncertainty after dispatch. Never retry or route it to a model.
     public func scroll(dy: Int, turn: String, eligible: @MainActor () -> Bool,
