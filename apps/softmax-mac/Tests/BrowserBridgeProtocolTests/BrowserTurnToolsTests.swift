@@ -41,6 +41,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         let editChanged = LockedBox<Int64>(1)
         /// The page that a picture is of.
         let seenURL = LockedBox("https://shop.example/lamps")
+        /// Arms a held policy lookup only after the picture request was dispatched.
+        let onLook = LockedBox<(@Sendable () -> Void)?>(nil)
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
