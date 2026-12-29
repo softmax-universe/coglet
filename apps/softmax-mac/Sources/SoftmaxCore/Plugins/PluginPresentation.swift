@@ -22,6 +22,7 @@ public struct PluginPresentation: Equatable, Sendable {
         (CalendarCore.pluginID, "Mac calendar", "Ask what’s next.", "calendar"),
         (AppLauncherCore.pluginID, "Open apps", "Say “open Safari” to start an app.", "square.grid.2x2"),
         (SystemVolumeCore.pluginID, "Volume and quitting apps", "Set the volume or quit apps.", "speaker.wave.2"),
+        (WindowArrangeCore.pluginID, "Windows", "Halves, fill or centre the front window.", "macwindow.on.rectangle"),
         (ScreenSharingCore.pluginID, "Screen Sharing", "Connect to saved computers by voice.", "display"),
         (AppleScriptTools.pluginID, "Notes, Finder and Mail", "Notes, selected files, unread mail.", "doc.text"),
         (ClipboardCore.pluginID, "Clipboard", "Copy text when you ask.", "doc.on.clipboard"),
