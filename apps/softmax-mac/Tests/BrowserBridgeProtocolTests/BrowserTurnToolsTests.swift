@@ -669,6 +669,48 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(outdated), "extension_outdated")
     }
 
+    /// ADR-0080.
+    func testAPictureOfASensitiveSiteNeverReachesTheRouter() async {
+        let sensitive = LockedBox<[String]>([])
+        let adapter = BrowserBridgeAdapter(
+            policy: { BrowserPolicySnapshot(allSites: true, sensitiveOrigins: sensitive.value) }, consent: Person(false))
+        let chrome = Extension()
+        await chrome.inbox.set(adapter, await adapter.attach(chrome))
+        var checks = true
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                                     checksEdits: { checks })
+        turn = "a"
+        // No task yet, so no picture starts one.
+        let early = await tools.look(["tab_id": 3], turn: "a")
+        XCTAssertEqual(code(early), "cancelled")
+        XCTAssertEqual(chrome.log.value, [])
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        let seen = await tools.look(["tab_id": 3], turn: "a")
+        XCTAssertEqual(seen["data"] as? String, "cGljdHVyZQ")
+        XCTAssertEqual(Set(seen.keys), ["tab_id", "data"], "no address and no frame to keep")
+        sensitive.mutate { $0 = ["https://bank.example"] }
+        for url in ["https://bank.example/a", "https://login.bank.example/", "chrome://settings/"] {
+            chrome.seenURL.mutate { $0 = url }
+            let refused = await tools.look(["tab_id": 3], turn: "a")
+            XCTAssertEqual(code(refused), "permission_denied", url)
+            XCTAssertNil(refused["data"], url)
+        }
+        // The extension is told which sites those are, so that it captures none of them.
+        XCTAssertEqual(chrome.sent.value.last?["context"]?["sensitive_origins"], .array([.string("https://bank.example")]))
+        checks = false
+        let before = chrome.log.value
+        let off = await tools.look(["tab_id": 3], turn: "a")
+        XCTAssertEqual(code(off), "turned_off")
+        XCTAssertEqual(chrome.log.value, before)
+        // An extension from before this is asked, says so, and the task goes on.
+        checks = true
+        chrome.unknown.mutate { $0 = ["task.look"] }
+        let old = await tools.look(["tab_id": 3], turn: "a")
+        XCTAssertEqual(code(old), "extension_outdated")
+        let next = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertNil(code(next))
+    }
+
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
