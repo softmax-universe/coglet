@@ -171,6 +171,13 @@ enum SignedUpdatePolicy {
     }
 }
 
+/// The two Sparkle preferences Settings shows. Sparkle stores them; tests use a fake.
+@MainActor protocol UpdatePreferences: AnyObject {
+    var automaticallyChecksForUpdates: Bool { get set }
+    var automaticallyDownloadsUpdates: Bool { get set }
+}
+extension SPUUpdater: UpdatePreferences {}
+
 /// One updater shared by the menu and Settings. Development/UI-test builds never
 /// start network checks; only a verified Developer ID release enables updating.
 @MainActor
