@@ -296,16 +296,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             }),
             "grants" => {
-                let grants = p[field].as_array().ok_or(Error::Invalid)?;
-                if grants.len() > 64 {
-                    return Err(Error::Invalid);
-                }
-                for (i, grant) in grants.iter().enumerate() {
-                    validate_params("grant.provision", grant)?;
-                    if grant["peer"] != p["expected_device"] || grants[..i].contains(grant) {
-                        return Err(Error::Invalid);
-                    }
-                }
+                validate_grants(&p[field], &p["expected_device"])?;
                 true
             }
             _ => false,
