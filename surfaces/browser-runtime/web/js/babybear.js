@@ -33,6 +33,8 @@
 //
 // For a page that plays along with its cogent:
 //
+// - With the attribute `look` the cogent gets a read-only look at the page with each
+//   question (look.js), so that the page need not describe itself. A `page` function goes first.
 // - With the attribute `early` the bear shows before its coglet runs, for somebody who has
 //   no session yet. What they say then waits, and the element fires `cogent-wanted`, so
 //   that the page can get them one.
