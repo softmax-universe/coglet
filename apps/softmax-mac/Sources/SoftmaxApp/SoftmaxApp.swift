@@ -166,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installPendingDomainUpdatesSubscription()
         model.onTalkWillStart = { [weak self] in
             guard let self else { return }
+            // A live microphone must be seen: Babybear and the talk HUD hide with the app.
+            if NSApp.isHidden { NSApp.unhideWithoutActivation() }
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
             // first-press audio engine start blocks the main thread.
             model.faceHost.primeListening()
