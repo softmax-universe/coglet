@@ -345,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let closing, closing === settingsWindow, model.state == .onboarding { onboardingWindow?.makeKeyAndOrderFront(nil) }
         Task { @MainActor [weak self, weak closing] in
             guard let self, let closing, !closing.isVisible else { return }
-            self.updateActivationPolicy(activating: !NSApp.isHidden) // a close must not unhide Softmax
+            self.updateActivationPolicy()
             self.invalidateAppControlSnapshots()
         }
     }
