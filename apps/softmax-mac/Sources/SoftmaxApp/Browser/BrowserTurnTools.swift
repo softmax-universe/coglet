@@ -212,14 +212,13 @@ public final class BrowserTurnTools {
             let task: ActiveTask
             if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
             guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
-            if !task.launchAttempted {
-                task.launchAttempted = true
-                if launchBrowser() { task.connectBy = ContinuousClock.now.advanced(by: connectionWait) }
-            }
-            guard let deadline = task.connectBy else { return Self.failure("not_connected") }
-            // Only startup is waited for, never a browser operation retried. Calls made meanwhile
-            // share the deadline. The three-second cap is separate from the adapter's reply
-            // timeout and the router's 75-second browser reply limit.
+            guard !task.launchAttempted else { return Self.failure("not_connected") }
+            task.launchAttempted = true
+            guard launchBrowser() else { return Self.failure("not_connected") }
+            // Only startup is waited for, never a browser operation retried. The three-second cap
+            // is separate from the adapter's reply timeout and the router's 75-second browser
+            // reply limit.
+            let deadline = ContinuousClock.now.advanced(by: connectionWait)
             var connected = await adapter.isConnected
             while !connected, !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
                   currentTurn() == turn, ContinuousClock.now < deadline {
