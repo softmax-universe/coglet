@@ -119,7 +119,7 @@ class Babybear extends HTMLElement {
   #reading; // {stop, speech} while an answer is read before it is whole
   #retry = RETRY;
   #preview; #small; #picture; // the pasted picture that goes with the next question
-  #pictured = false; // whether the newest question sent had one, also after nobody waits
+  #pictured = false; // whether the unanswered question had one, also after nobody waits
   #pasting; // the same while it is made ready, resolves to whether it could be
   #down = false; // whether the runtime gave up
   #faulted = false; // whether a step of it failed on this connection, with no answer since
