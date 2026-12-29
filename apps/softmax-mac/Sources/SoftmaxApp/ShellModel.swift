@@ -92,12 +92,10 @@ final class ShellModel: ObservableObject {
         currentTurn: { [unowned self] in faceHost.hubConversation.turn },
         wholeTasks: { [unowned self] in browserService.wholeTasks },
         launchBrowser: { [unowned self] in
-            let entries = browserService.trust.entries.filter { browserService.enabled.contains($0.kind) }
             // A running browser may be missing its extension: do not open another one.
-            guard !entries.isEmpty, entries.allSatisfy({
-                NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleID).isEmpty
-            }), let entry = entries.first(where: { $0.unavailableReason == nil }),
-                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.bundleID) else { return false }
+            guard let entry = browserService.launchCandidate(isRunning: {
+                !NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleID).isEmpty
+            }), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.bundleID) else { return false }
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
