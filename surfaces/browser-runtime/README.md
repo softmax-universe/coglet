@@ -368,7 +368,9 @@ aligned to the live SVG curve. Each placement measures again after acting and ca
 correct once; a failure is returned in `missed`. Verified contact is saved in the optional
 `resting` map with a bounded `placements` relation map. Load and world layout changes
 remeasure targets before restoring contact without floating; invalid, cyclic or unfit
-relations lose contact. Moving, changing a thing's size or wearing it clears its relation.
+relations lose contact. Moving, changing a thing's size or wearing it clears its relation
+and the contact/relations of all things supported by it, including transitive dependents.
+Their coordinates stay where they were; later resizing or loading cannot snap them back.
 Older saved worlds still load; a bare resting flag without a relation is not trusted.
 The den window is described using its visible sky frame, but is not a placement target
 (it has no usable shelf above it). The field sky is not described as a window. `inspect` remeasures the fixed room
