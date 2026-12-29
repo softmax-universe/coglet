@@ -562,6 +562,24 @@ test("an answer that did not see the picture is not taken for one that did", asy
   assert.deepEqual(answers[0].do, []);
 });
 
+test("an answer after the wait ran out is still checked for the picture", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  pass(60_000);
+  it.says("I got no answer. Please ask me again.");
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual([answers.at(-1).say, answers.at(-1).do], [undefined, []]);
+
+  await it.send("Without one");
+  it.told({ say: "Fine.", do: ["hop"] });
+  it.says("Fine.");
+  assert.deepEqual(answers.at(-1).do, ["hop"]);
+});
+
 test("a late form answer leaves the picture question and its timeout pending", async (t) => {
   const it = await pasting(t);
   await paste(it, [file()]);
