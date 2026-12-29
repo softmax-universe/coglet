@@ -2,7 +2,8 @@ import Foundation
 
 /// A transient attachment, never persisted or included in conversation history.
 /// Matches the Cogent question's `image: {type, data}` representation.
-public struct ConversationImage: Equatable, Sendable, Encodable {
+public struct ConversationImage: Equatable, Sendable, Encodable, CustomDebugStringConvertible {
+    public var debugDescription: String { "ConversationImage(\(type), \(data.count) base64 bytes)" }
     public static let maximumBase64Bytes = 160 * 1024
     public let type: String
     public let data: String
