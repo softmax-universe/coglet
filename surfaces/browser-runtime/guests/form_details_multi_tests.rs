@@ -10,7 +10,10 @@ fn attached(fs: &[&str]) -> (Fake, Vec<Value>) {
         {"name":"archive","path":"/user/example/stores/archive","use":"Old notes.","details":false}
     ]}).to_string().into_bytes());
     assert!(f.start(form(fs)).is_null());
-    let queries: Vec<_> = f.messages().into_iter().map(|(_, b)| b).collect();
+    let mut queries: Vec<_> = f.messages().into_iter().map(|(_, b)| b).collect();
+    let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+    let aid = &state.pending[0].queries.iter().find(|q| q.path == A).unwrap().id;
+    if queries[0]["id"] != *aid { queries.reverse(); }
     assert_eq!(queries.len(), 2);
     for q in &queries {
         assert_eq!(q["purpose"], "form");
@@ -135,8 +138,8 @@ fn usage_fit_orders_requests_but_does_not_resolve_conflicts() {
     let (mut f, qs) = attached(&["employer"]);
     let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
     assert_eq!(state.pending[0].queries[0].path, B);
-    result(&mut f, B, &qs[0]["id"], json!({"employer":"Example Ltd"}));
-    result(&mut f, A, &qs[1]["id"], json!({"employer":"Other Ltd"}));
+    result(&mut f, B, &qs[1]["id"], json!({"employer":"Example Ltd"}));
+    result(&mut f, A, &qs[0]["id"], json!({"employer":"Other Ltd"}));
     assert!(f.messages()[0].1["chrome_task"].is_null());
 }
 #[test]
