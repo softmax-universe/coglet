@@ -133,9 +133,9 @@ fn apply_configuration(
                 target,
                 p["generation"].as_u64().ok_or(Error::Invalid)?,
             )?;
-            if method == coglet_proto::rpc::METHOD {
+            if let (Some((table, _)), None) = (super::connection_grant(method), target) {
                 tx.execute(
-                    "DELETE FROM rpc_grants WHERE peer=?1",
+                    &format!("DELETE FROM {table} WHERE peer=?1"),
                     [node(p, "peer")?.to_string()],
                 )?;
             }
