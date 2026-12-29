@@ -143,8 +143,8 @@ struct PluginRow<Control: View>: View {
             control()
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.vertical, 4)
         .frame(minHeight: 46)
+        .padding(.vertical, 4)
     }
 
     private var ink: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink }
