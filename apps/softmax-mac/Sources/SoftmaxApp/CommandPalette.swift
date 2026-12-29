@@ -103,6 +103,19 @@ func highlightedMatch(_ text: String, query: String) -> Text {
         + Text(String(text[range.upperBound...]))
 }
 
+enum CommandPaletteMetrics {
+    static func availableSize(screen: NSScreen? = NSScreen.main) -> CGSize {
+        let visible = screen?.visibleFrame.size ?? CGSize(width: 1024, height: 768)
+        // Leave room for the native title bar and a margin on every edge.
+        return CGSize(width: max(1, visible.width - 40), height: max(1, visible.height - 68))
+    }
+
+    static func size(textScale: Double, available: CGSize) -> CGSize {
+        let scale = min(1.6, max(1, textScale))
+        return CGSize(width: min(460 * scale, available.width), height: min(480 * scale, available.height))
+    }
+}
+
 struct CommandPaletteView: View {
     let commands: [SoftmaxCommand]
     let dismiss: () -> Void
