@@ -177,7 +177,7 @@ struct SpotifyAccountRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SettingsRow(title: "Spotify account", subtitle: Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed, clientID: account.clientID)) {
+            PluginRow(symbol: "music.note", title: "Spotify", summary: "Find music by name.", notes: notes) {
                 if account.signedIn {
                     Button("Sign out") {
                         do { try account.signOut(); signOutFailed = false } catch { signOutFailed = true }
