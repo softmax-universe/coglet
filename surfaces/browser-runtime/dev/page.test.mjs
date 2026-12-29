@@ -16,7 +16,8 @@ after(() => rmSync(js, { recursive: true, force: true }));
 cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
 writeFileSync(`${js}/package.json`, '{"type":"module"}');
 writeFileSync(`${js}/core.js`, "export const loadCore = async () => ({ command: () => ({}) });");
-writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { frame }) => {
+writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { frame, closed }) => {
+    globalThis.serverClose = closed;
     globalThis.serverFrame = frame;
     queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", ...globalThis.cogoraSays }));
     return (message) => globalThis.sent.push(message);
@@ -145,6 +146,10 @@ test("feature advertisement alone never authorizes reporting; start and stop fen
   assert.deepEqual(globalThis.sent, [], "stale interval");
   say(page, "s2");
   assert.equal(globalThis.sent.length, 1);
+  globalThis.serverClose("signed out");
+  globalThis.sent.length = 0;
+  say(page, "s2");
+  assert.deepEqual(globalThis.sent, [], "disconnect invalidates reporting immediately");
 });
 
 for (const features of [undefined, ["page"]]) test(`older Cogora (${features}) is told no new frames`, async () => {
