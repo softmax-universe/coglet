@@ -916,7 +916,8 @@ function createHostTabs(definitions = []) {
     if (!def || destroyed) { stop(); return null; }
     if (active?.key === key) return active.box;
     stop();
-    const run = { key, box: el('div', { class: 'host-inspector-tab', role: 'tabpanel' }), controller: new AbortController(), cleanups: new Set() };
+    const captured = context;
+    const run = { key, revision: revision(def), box: el('div', { class: 'host-inspector-tab', role: 'tabpanel' }), controller: new AbortController(), cleanups: new Set() };
     active = run;
     run.box.textContent = 'Loading…';
     const current = () => active === run && !destroyed;
