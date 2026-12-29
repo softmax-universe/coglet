@@ -98,8 +98,8 @@ def status(root: Path, source: Path) -> list[str]:
     recorded = read(source, commit)
     wrong = differing(root, {path: blob(data) for path, data in copies(recorded).items()})
     problems = [f"{path}: not the copy of chromelet {commit}" for path in wrong]
-    head = read(source, "HEAD")
-    problems += [f"behind: {path} changed in chromelet" for path in SOURCES if head[path] != recorded[path]]
+    old, new = copies(recorded), copies(read(source, "HEAD"))
+    problems += [f"behind: {path} changed in chromelet" for path in sorted(new) if new[path] != old[path]]
     return problems
 
 
