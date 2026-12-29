@@ -196,22 +196,42 @@ fn a_cut_off_edit_and_a_script_call_refusal_are_logged() {
     });
     let traces = Arc::new(Mutex::new(Vec::new()));
     let saved = traces.clone();
-    planner.with_trace(move |kind, value| saved.lock().unwrap().push((kind.to_owned(),value.clone())))
-        .run("k", "remove the ads", &catalog(), |_, _| panic!("refused before Chrome")).unwrap();
+    planner
+        .with_trace(move |kind, value| saved.lock().unwrap().push((kind.to_owned(), value.clone())))
+        .run("k", "remove the ads", &catalog(), |_, _| {
+            panic!("refused before Chrome")
+        })
+        .unwrap();
     server.join().unwrap();
     let traces = traces.lock().unwrap();
     for tool in ["chrome_edit", "browser.snapshot"] {
-        assert!(traces.iter().any(|(kind, value)| kind == "tool_refused" && value["tool"] == tool), "missing {tool}: {traces:?}");
+        assert!(
+            traces
+                .iter()
+                .any(|(kind, value)| kind == "tool_refused" && value["tool"] == tool),
+            "missing {tool}: {traces:?}"
+        );
     }
 }
 
 #[test]
 fn unrelated_requests_and_unavailable_skills_do_not_gain_an_inline_body() {
-    for capabilities in [vec!["browser.open"], coglet_llm::computer::browser::OPERATIONS.to_vec()] {
+    for capabilities in [
+        vec!["browser.open"],
+        coglet_llm::computer::browser::OPERATIONS.to_vec(),
+    ] {
         let mut library = skills::Skills::offered(capabilities.iter().copied());
-        assert!(!library.index("what time is it", None).contains("Skill supplied"));
+        assert!(
+            !library
+                .index("what time is it", None)
+                .contains("Skill supplied")
+        );
         if !capabilities.contains(&"browser.edit") {
-            assert!(!library.index("make this page dark", None).contains("Skill supplied"));
+            assert!(
+                !library
+                    .index("make this page dark", None)
+                    .contains("Skill supplied")
+            );
         }
     }
 }
