@@ -973,7 +973,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: palette.screenshot())
             image.name = "commands-last-selected-\(scale)"; image.lifetime = .keepAlways; add(image)
             palette.typeKey(.upArrow, modifierFlags: [])
-            XCTAssertTrue(scroll.frame.contains(palette.buttons["Show Babybear"].frame))
+            XCTAssertTrue(scroll.frame.contains(palette.buttons["Type to Babybear"].frame))
             palette.typeKey(.downArrow, modifierFlags: [])
             palette.typeKey(.return, modifierFlags: [])
             let about = app.windows["About Softmax"]
