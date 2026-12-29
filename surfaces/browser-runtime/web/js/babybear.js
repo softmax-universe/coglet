@@ -8,7 +8,8 @@
 // the stored coglet, below the user's own path unless it starts with a slash.
 //
 // With `cogent="PATH"`, a coglet that Cogora runs answers and holds the conversation
-// (guests/cogent.rs). PATH is resolved as for `coglet`.
+// (guests/cogent.rs). PATH is resolved as for `coglet`, but `cogent` alone is the person's own
+// Cogent, wherever Cogora says it is (babybear/whose.js).
 //
 // A click opens a field to type in. Holding Option (Alt) listens, and letting go sends
 // what was said, as in the app. Both the voice and the ears are Cogora's (babybear/voice.js).
@@ -59,6 +60,7 @@ import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
+import { whose } from "./babybear/whose.js";
 import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
@@ -93,6 +95,7 @@ class Babybear extends HTMLElement {
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
   #leave; // gives up this window's turn
+  #own; // the path of the person's own Cogent, once asked
   #tab; // {runtime, path} while connected
   #coglet; // {id, url} while it runs here
   #busy = false;
@@ -462,6 +465,7 @@ class Babybear extends HTMLElement {
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
+    if (typeof told?.news === "string") return this.#news(told.news);
     const text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
     const speech = this.#reading?.speech;
@@ -479,6 +483,18 @@ class Babybear extends HTMLElement {
     hush();
     this.#show(told.say === undefined ? "oops" : "idle");
     if (told.say && this.#aloud) this.#speak()?.write(text, true);
+  }
+
+  /** What the cogent tells without a question. A question under way stays one. */
+  #news(text) {
+    if (this.#listening) { // The person has the word.
+      this.#meanwhile = text;
+      return;
+    }
+    this.#bubble.textContent = text;
+    if (this.#asked || !this.#aloud) return;
+    hush();
+    this.#speak()?.write(text, true);
   }
 
   #runtime({ event, runtime, path, coglet }) {
@@ -565,10 +581,15 @@ class Babybear extends HTMLElement {
     return named?.startsWith("/") === false ? `${this.#tab.path.split("/").slice(0, 3).join("/")}/${named}` : named;
   }
 
-  get #cogent() { return this.#resolve(this.getAttribute("cogent") ?? undefined); }
+  get #cogent() {
+    const named = this.getAttribute("cogent") ?? undefined;
+    return named === "cogent" && this.#own ? this.#own : this.#resolve(named);
+  }
 
   async #launch({ runtime }) {
-    const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear"), cogent = this.#cogent;
+    const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear");
+    if (this.getAttribute("cogent") === "cogent") this.#own = await whose(cogora, this.#resolve("cogent"));
+    const cogent = this.#tab && this.#cogent;
     const coglets = new URL(`/v1/runtimes/${runtime}/coglets`, cogora);
     let again = true; // Whether it may go better later, for example after a restart.
     try {
