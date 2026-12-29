@@ -176,7 +176,9 @@ export function reportPage() {
     tell();
   });
   document.addEventListener("visibilitychange", tell);
-  // Wait for the server to authorize a live listening interval.
+  // Recover an early server instruction only after the reply handler is ready.
+  // Initializing without a live instruction never requests parent metadata.
+  if (pageSession) pageReporting(pageSession);
 }
 
 /** Send one page event to every coglet subscribed to it. */
