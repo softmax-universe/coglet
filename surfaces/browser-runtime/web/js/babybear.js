@@ -525,7 +525,9 @@ class Babybear extends HTMLElement {
       this.#faulted = false;
       const asked = this.#settled();
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
+      const untold = [...this.#untold];
       this.#quiet();
+      this.#untold = untold; // What follows replaces what the bubble says.
       if (asked) {
         // The answer would go to the coglet that was here. The next one asks again.
         this.#wait(asked);
