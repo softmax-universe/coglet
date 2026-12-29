@@ -18,6 +18,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var chatSize = CGSize(width: 320, height: 96)
+    /// Set by each `showChat`: true for an explicit open, false for a nonactivating one.
+    private var chatTakesKeyboard = false
     let bubble = BubbleState()
     private var screenObserver: NSObjectProtocol?
     var onChange: (() -> Void)?
