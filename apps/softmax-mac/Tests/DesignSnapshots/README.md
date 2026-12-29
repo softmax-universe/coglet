@@ -45,8 +45,10 @@ other reference.
 The two `settings-plugins` references show the **Accounts** and **On this Mac** groups with one
 row per plugin, followed by the Screen Sharing computers. They are copied byte-for-byte from the
 native design artifact in Actions run
-[52529003122](https://github.com/softmax-universe/coglet/actions/runs/52529003122),
-source commit `10655db5dd73d898fb37d0f44fd4d6394d454052`, artifact `18153180179`.
-That run matched every other reference. These two captures were checked only by text recognition
-and pixel inspection and still require independent visual review; copying native output and
-passing the pixel comparator alone are not visual approval.
+[52591542625](https://github.com/softmax-universe/coglet/actions/runs/52591542625),
+source commit `c8355c9717c82de983874783b38538de1fde701d`, artifact `18177328915`.
+That run matched every other reference. Against the previous captures, the **Find files** row is
+new and moves the content below it down, and the **Volume and quitting apps** description has its
+current text. These two captures were checked only by text recognition and pixel inspection and
+still require independent visual review; copying native output and passing the pixel comparator
+alone are not visual approval.
