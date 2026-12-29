@@ -221,7 +221,7 @@ impl Bridge {
                 return Err("Conflict".into());
             }
             self.backend
-                .connect_domain(
+                .connect_place(
                     reg.domain.clone(),
                     reg.device.parse().map_err(|_| "invalid device")?,
                     reg.match_rules,
