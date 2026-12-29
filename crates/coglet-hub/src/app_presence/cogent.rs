@@ -212,7 +212,10 @@ impl Cogent {
                 // One that has answered before is only busy or away for a while.
                 let long = talk.known.is_none()
                     && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
-                talk.paused = Some((Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                // A sign-in can finish between turns. Never hide that recovery behind
+                // a failure backoff: the next turn must read cloudflared's new token.
+                talk.paused = (why != "signed_out")
+                    .then(|| (Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
                 Err(why)
             }
         }
