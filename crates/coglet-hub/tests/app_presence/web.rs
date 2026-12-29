@@ -353,3 +353,33 @@ async fn detach_forgets_sites_and_never_resumes_without_new_foreground() {
     }
     inspect(root.path());
 }
+
+#[tokio::test]
+async fn detach_closes_stream_and_cancels_reconnect() {
+    let root = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(root.path()).await;
+    backend.set_face_present(true, "test").await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (opened, opening) = tokio::sync::oneshot::channel();
+    let (closed, closing) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut bytes = [0; 4096];
+        assert!(stream.read(&mut bytes).await.unwrap() > 0);
+        stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n").await.unwrap();
+        opened.send(()).unwrap();
+        assert_eq!(stream.read(&mut bytes).await.unwrap(), 0, "detach closes HTTP stream");
+        closed.send(()).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(3), listener.accept()).await.is_err(), "no retry while detached or reattached without foreground");
+    });
+    let watching = tokio::spawn(web::watch(backend.clone(), settings(root.path(), url)));
+    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), opening).await.unwrap().unwrap();
+    backend.set_face_present(false, "detach").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), closing).await.unwrap().unwrap();
+    backend.set_face_present(true, "reattach").await.unwrap();
+    assert_eq!(origin(&backend), None);
+    server.await.unwrap();
+    watching.abort();
+}
