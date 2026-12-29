@@ -183,6 +183,34 @@ test("news survives a checked answer without bypassing its completion gate", asy
   it.says("Placement could not be verified.\n\nA new note arrived.");
 });
 
+for (const replacement of [undefined, "Placement could not be verified."]) {
+  test(`news received during checked actions survives their ${replacement ? "failure" : "success"}`, async () => {
+    const it = await bear();
+    let finish, checks = 0;
+    it.element.beforeAnswer = () => {
+      checks += 1;
+      return new Promise(resolve => { finish = resolve; });
+    };
+    it.element.ask("tidy up");
+    it.told({ say: "Done.", do: ["place star on player"] });
+    assert.ok(it.element.engaged);
+    it.told({ news: "A new note arrived." });
+    it.says("A new note arrived.");
+    it.told({ news: "Another note arrived." });
+    it.says("Another note arrived.");
+    assert.equal(checks, 1, "news does not invoke or finish the action check");
+    assert.ok(it.element.engaged);
+    finish(replacement);
+    await settle();
+    it.says(`${replacement ?? "Done."}\n\nA new note arrived.\n\nAnother note arrived.`);
+    // Once shown with the answer, the news is not pending any more.
+    it.element.beforeAnswer = undefined;
+    it.element.ask("anything else?");
+    it.told({ say: "Nothing else." });
+    it.says("Nothing else.");
+  });
+}
+
 /** A bear whose page is still busy with an answer's actions. `finish` ends that. */
 async function checking() {
   const it = await bear(), held = [];
