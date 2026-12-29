@@ -39,7 +39,7 @@ def main():
             page.evaluate('''() => {
               const body = document.querySelector('.sp-body');
               window.kept = [...body.children];
-              const text = [...body.querySelectorAll('*')].find(e => e.firstChild?.nodeType === 3);
+              const text = [...body.querySelectorAll('h3')].find(e => e.getClientRects().length && e.textContent.trim());
               const range = document.createRange(); range.selectNodeContents(text);
               getSelection().removeAllRanges(); getSelection().addRange(range);
               window.selectedText = getSelection().toString();
