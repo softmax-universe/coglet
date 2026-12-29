@@ -67,7 +67,9 @@ final class ConversationImagePasteTests: XCTestCase {
                 .environment(\.softmaxTextScale, scale)
             let host = NSHostingView(rootView: view)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
             window.contentView = host
+            window.orderBack(nil)
             host.frame.size = host.fittingSize
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -76,7 +78,7 @@ final class ConversationImagePasteTests: XCTestCase {
                 let frame = try XCTUnwrap(frames[key])
                 XCTAssertTrue(bubble.insetBy(dx: -1, dy: -1).contains(frame), "\(key), scale \(scale)")
             }
-            window.close()
+            window.contentView = nil; window.close()
         }
     }
 }

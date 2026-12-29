@@ -130,7 +130,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         let llm_endpoint = format!("http://{}/v1/chat/completions", llm.local_addr().unwrap());
         let tts_endpoint = format!("http://{}/v1/audio/speech", tts.local_addr().unwrap());
         let llm_task = tokio::spawn(async move {
-            for step in 0..7 {
+            for step in 0..9 {
                 let tool = step < 4 && step % 2 == 0;
                 let (stream, req) = request(&llm, "/v1/chat/completions").await;
                 assert_eq!(req["model"], "hermetic-planner");
@@ -152,6 +152,19 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                     assert!(system.contains("user typed this turn on their Mac"));
                     assert!(system.contains("also speak aloud to Babybear via microphone speech transcription"));
                     assert!(!system.contains("user spoke aloud into their Mac microphone"));
+                }
+                if step >= 7 {
+                    let content = &messages.last().unwrap()["content"];
+                    if step == 7 {
+                        assert_eq!(content[0]["text"], "What color is this screenshot?");
+                        assert_eq!(content[2]["image_url"]["url"], "data:image/png;base64,iVBORw0KGgo=");
+                    } else {
+                        assert_eq!(content, "And the picture?");
+                        assert!(!req.to_string().contains("iVBORw0KGgo="));
+                        assert!(req.to_string().contains("I showed you a picture"));
+                    }
+                    response(stream, "application/json", json!({"choices":[{"message":{"role":"assistant","content":"Picture fixture answered."}}]}).to_string().as_bytes()).await;
+                    continue;
                 }
                 if tool || step >= 4 {
                     let utterance = match step {
@@ -399,6 +412,31 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                     Message::TurnDone {turn_id} | Message::ConversationError {turn_id} if turn_id == turn => break,
                     Message::SpeechReply {..} | Message::SpeechAudio {..} | Message::PresenceUpdate {..} => (),
                     other => panic!("unexpected follow-up response {other:?}"),
+                }
+            }
+        }
+        // Negotiate images explicitly: legacy text peers remain covered above.
+        c.connection.close(0u32.into(), b"upgrade");
+        let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
+        let mut c = Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await.unwrap();
+        conversation::write(&mut c.send, &Message::ReplyMode { audio: false }).await.unwrap();
+        conversation::write(&mut c.send, &Message::ConversationImageTurn {
+            text: "What color is this screenshot?".into(), turn_id: "picture-fixture".into(),
+            image: conversation::ConversationImage { mime: "image/png".into(), data: "iVBORw0KGgo=".into() },
+        }).await.unwrap();
+        for turn in ["picture-fixture", "after-picture"] {
+            if turn == "after-picture" {
+                conversation::write(&mut c.send, &Message::ConversationTurn {
+                    text: "And the picture?".into(), turn_id: turn.into(), source: Source::Text, focus_seq: None,
+                }).await.unwrap();
+            }
+            let mut answered = false;
+            loop {
+                match c.next().await.unwrap() {
+                    Message::SpeechCaption { text, .. } => { assert_eq!(text, "Picture fixture answered."); answered = true; },
+                    Message::TurnDone { turn_id } if turn_id == turn => { assert!(answered); break; },
+                    Message::PresenceUpdate { .. } => {},
+                    other => panic!("unexpected image reply {other:?}"),
                 }
             }
         }

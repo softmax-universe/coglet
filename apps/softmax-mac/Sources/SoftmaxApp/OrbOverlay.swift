@@ -489,6 +489,7 @@ struct BabybearComposerView: View {
                         .accessibilityLabel("Attached image")
                     Button("Remove image", action: state.removeImage)
                         .accessibilityIdentifier("chat.image.remove")
+                        .modifier(ComposerFrameReport(id: "chat.image.remove", report: frameChanged))
                 }
                 .modifier(ComposerFrameReport(id: "chat.image", report: frameChanged))
             }

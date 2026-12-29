@@ -108,6 +108,12 @@ final class ComposerLayoutTests: XCTestCase {
         let context = "\(branch) at \(scale), \(appearance.name.rawValue), \(draft.count) characters"
         let state = BubbleState()
         state.draft = draft
+        if draft.contains("First line") {
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            state.attachment = try ConversationImagePaste.decode(XCTUnwrap(bitmap.representation(using: .png, properties: [:])))
+        }
         var frames: [String: CGRect] = [:]
         let composer = BabybearComposerView(model: model, state: state, dismiss: {},
                                             frameChanged: { frames[$0] = $1 })
@@ -130,7 +136,8 @@ final class ComposerLayoutTests: XCTestCase {
         var buttons = [(id: "chat.composer.talk", title: listening ? "Send voice" : "Talk"),
                        (id: "chat.send", title: "Send")]
         if let action = branch.action { buttons.insert(action, at: 0) }
-        let ids = ["bubble", "chat.draft"] + buttons.map(\.id)
+        let attachmentIDs = state.attachment == nil ? [] : ["chat.image", "chat.image.remove"]
+        let ids = ["bubble", "chat.draft"] + attachmentIDs + buttons.map(\.id)
         let deadline = Date(timeIntervalSinceNow: 2)
         repeat {
             host.layoutSubtreeIfNeeded()
@@ -144,7 +151,7 @@ final class ComposerLayoutTests: XCTestCase {
 
         let bubble = try XCTUnwrap(frames["bubble"], context)
         let content = bubble.insetBy(dx: 13.5, dy: 13.5)
-        let parts = try (["chat.draft"] + buttons.map(\.id)).map { (id: $0, frame: try XCTUnwrap(frames[$0], context)) }
+        let parts = try (["chat.draft"] + (state.attachment == nil ? [] : ["chat.image"]) + buttons.map(\.id)).map { (id: $0, frame: try XCTUnwrap(frames[$0], context)) }
         for (index, part) in parts.enumerated() {
             XCTAssertTrue(content.contains(part.frame), "\(part.id) \(part.frame) in \(bubble), \(context)")
             for other in parts.dropFirst(index + 1) {
@@ -189,7 +196,8 @@ final class ComposerLayoutTests: XCTestCase {
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        for button in buttons where button.id != "chat.send" || model.canSendText {
+        let contrastButtons = buttons + (state.attachment == nil ? [] : [(id: "chat.image.remove", title: "Remove image")])
+        for button in contrastButtons where button.id != "chat.send" || model.canSendText {
             let frame = try XCTUnwrap(frames[button.id], context)
             let fill = try luminance(bitmap, x: Int(frame.minX) + 4, y: Int(frame.midY))
             let label = frame.insetBy(dx: 8, dy: 4)
