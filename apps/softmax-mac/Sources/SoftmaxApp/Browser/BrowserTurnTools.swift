@@ -170,7 +170,6 @@ public final class BrowserTurnTools {
     /// `turnChanged`. What was to happen at the end then doesn't.
     public func turnCancelled() {
         active?.isCancelled = true
-        active?.startup?.cancel()
     }
 
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
