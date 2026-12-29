@@ -354,10 +354,92 @@ private struct BabybearHaloView: View {
     }
 }
 
+/// The composer's rows at the bubble's content width, wider only when a single footer
+/// button needs it: a native button truncates its title rather than wrapping it.
+private struct ComposerColumnLayout: Layout {
+    let width: CGFloat
+    private let spacing: CGFloat = 8
+
+    /// The footer is the last row. Its minimum width is that of its widest row of buttons.
+    private func fittingWidth(_ subviews: Subviews) -> CGFloat {
+        max(width, subviews.last?.sizeThatFits(.zero).width ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let fitting = fittingWidth(subviews)
+        let row = ProposedViewSize(width: fitting, height: nil)
+        let height = subviews.reduce(0) { $0 + $1.sizeThatFits(row).height }
+        return CGSize(width: fitting, height: height + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = ProposedViewSize(width: bounds.width, height: nil)
+        var y = bounds.minY
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: row)
+            y += subview.sizeThatFits(row).height + spacing
+        }
+    }
+}
+
+/// The last two subviews are Talk and Send, kept together at the trailing edge. A recovery
+/// action before them shares their row when all fit at full size, else it takes its own row.
+/// Buttons are only moved, never remounted, so their control registrations stay.
+private struct ComposerFooterLayout: Layout {
+    private let spacing: CGFloat = 8
+
+    private func arrange(_ width: CGFloat?, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let actions = sizes.dropLast(2), controls = sizes.suffix(2)
+        let controlsWidth = controls.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, controls.count - 1))
+        let controlsHeight = controls.map(\.height).max() ?? 0
+        let action = actions.first
+        let oneRow = (action.map { $0.width + spacing } ?? 0) + controlsWidth
+        let fitting = max(width ?? oneRow, action?.width ?? 0, controlsWidth)
+        let stacked = action != nil && oneRow > fitting
+        let top = stacked ? (action?.height ?? 0) + spacing : 0
+        let rowHeight = stacked ? controlsHeight : max(controlsHeight, action?.height ?? 0)
+        var frames: [CGRect] = []
+        if let action {
+            frames.append(CGRect(origin: CGPoint(x: 0, y: stacked ? 0 : (rowHeight - action.height) / 2), size: action))
+        }
+        var x = fitting - controlsWidth
+        for size in controls {
+            frames.append(CGRect(origin: CGPoint(x: x, y: top + (rowHeight - size.height) / 2), size: size))
+            x += size.width + spacing
+        }
+        return (CGSize(width: fitting, height: top + rowHeight), frames)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, arrange(bounds.width, subviews).frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
+/// Reports where a composer part is drawn, for the native layout tests.
+private struct ComposerFrameReport: ViewModifier {
+    let id: String
+    let report: ((String, CGRect) -> Void)?
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("babybear.composer")) } action: {
+            report?(id, $0)
+        }
+    }
+}
+
 struct BabybearComposerView: View {
     @ObservedObject var model: ShellModel
     @ObservedObject var state: BubbleState
     let dismiss: () -> Void
+    /// Frames of the bubble, the draft and each button, by control ID.
+    var frameChanged: ((String, CGRect) -> Void)? = nil
     @State private var draftFocused = false
     @Environment(\.softmaxTextScale) private var scale
 
@@ -375,7 +457,7 @@ struct BabybearComposerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ComposerColumnLayout(width: (scale > 1 ? 368 : 320) - 28) {
             if Self.isTooLong(state.draft) {
                 Text("Message is too long to send. Shorten it and try again.")
                     .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
@@ -396,21 +478,24 @@ struct BabybearComposerView: View {
                         }
                         state.draft = text
                     })
-            HStack {
+                .modifier(ComposerFrameReport(id: "chat.draft", report: frameChanged))
+            ComposerFooterLayout {
                 statusAction
-                Spacer(minLength: 0)
                 CogletButton(model.state == .listening ? "Send voice" : "Talk", id: "chat.composer.talk",
                     registry: model.appControls, window: "chat", route: "chat", sensitive: true,
                     adapterSynchronous: false, failure: model.appControlFailure) { model.ptt.toggleUICapture() }
+                    .modifier(ComposerFrameReport(id: "chat.composer.talk", report: frameChanged))
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
                     .disabled(!model.canSendText || state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || Self.isTooLong(state.draft))
+                    .modifier(ComposerFrameReport(id: "chat.send", report: frameChanged))
             }
         }
         .padding(14)
-        .frame(width: scale > 1 ? 368 : 320)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .modifier(ComposerFrameReport(id: "bubble", report: frameChanged))
+        .coordinateSpace(.named("babybear.composer"))
         .fixedSize(horizontal: true, vertical: true)
     }
 
@@ -419,18 +504,22 @@ struct BabybearComposerView: View {
         if !model.routerConnected {
             CogletButton("Pair in Settings…", id: "chat.pair_router", registry: model.appControls,
                 window: "chat", route: "chat", failure: model.appControlFailure) { model.routeConnections?() }
+                .modifier(ComposerFrameReport(id: "chat.pair_router", report: frameChanged))
         } else if model.hubConnection?.conversationDestination != .remote && !model.runtime.canSubmitTranscript {
             CogletButton("Runtime unavailable — Open Settings…", id: "chat.runtime_settings",
                 registry: model.appControls, window: "chat", route: "chat",
                 failure: model.appControlFailure) { model.routeConnections?() }
+                .modifier(ComposerFrameReport(id: "chat.runtime_settings", report: frameChanged))
         } else if model.permissions.microphone == .notDetermined {
             CogletAsyncButton("Allow Microphone", id: "chat.voice.allow_microphone", registry: model.appControls,
                 window: "chat", route: "chat", sensitive: true,
                 failure: model.appControlFailure) { context in try await model.requestMicrophone(context: context) }
+                .modifier(ComposerFrameReport(id: "chat.voice.allow_microphone", report: frameChanged))
         } else if model.permissions.microphone != .granted {
             CogletButton("Microphone Settings", id: "chat.voice.microphone_settings", registry: model.appControls,
                 window: "chat", route: "chat", sensitive: true, adapterSynchronous: false,
                 failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
+                .modifier(ComposerFrameReport(id: "chat.voice.microphone_settings", report: frameChanged))
         }
     }
 }

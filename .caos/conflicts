@@ -1,0 +1,15 @@
+100644 63eff924df997be99977bce6a805261d96b5b9fa 1	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 8c9582af9a321ddf8c5241c7ae35dcccae89c20e 2	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 fc886213b2e2ca1f51702b8f21956c8a14fb94e6 3	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 8d1b0798d429047afba5ca769139be43fb07a62d 1	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+100644 11f828f5eec8c49dbe2f50ceb8bb025d8672f4a0 2	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+100644 4d4774f1d844b212b6c53f8e2caba60f09443152 3	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/README.md
+warning: Cannot merge binary files: apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png (aaa19eda52abb956f55571ca01cb32ab5d91636f vs. 56db0cfa7934d512c26ac2125672796903be417b)
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+warning: Cannot merge binary files: apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png (aaa19eda52abb956f55571ca01cb32ab5d91636f vs. 56db0cfa7934d512c26ac2125672796903be417b)
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png

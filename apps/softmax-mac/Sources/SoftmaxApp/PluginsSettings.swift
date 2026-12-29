@@ -14,7 +14,8 @@ enum BuiltInPlugins {
         SystemVolumeCore.descriptor,
         AppleScriptTools.descriptor,
         RemindersCore.descriptor,
-        CalendarCore.descriptor
+        CalendarCore.descriptor,
+        ClipboardCore.descriptor
     ] + AccountService.allCases.map(\.descriptor)
 }
 
