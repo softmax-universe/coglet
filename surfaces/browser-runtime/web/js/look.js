@@ -125,10 +125,12 @@
   function look(root, skip) {
     const found = [];
     let visited = 0, run = "", at, cut = false;
+    // Each has its own limit, so that what is above the window cannot crowd out what is in it.
+    const room = { true: ENTRIES, false: ENTRIES };
     const add = (kind, label, more, box) => {
-      if (found.length >= ENTRIES) return void (cut = true);
-      const place = [box.left, box.top, box.right, box.bottom].map(Math.round);
       const seen = box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+      if (room[seen]-- <= 0) return void (cut = true);
+      const place = [box.left, box.top, box.right, box.bottom].map(Math.round);
       found.push({ seen, line: [kind, label && JSON.stringify(label), ...more, ...place].filter((part) => part !== "").join(" ") });
     };
     const flush = () => {
