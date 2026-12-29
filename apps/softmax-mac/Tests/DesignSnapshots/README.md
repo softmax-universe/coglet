@@ -43,10 +43,15 @@ side by side, and only that title and the menu width it sets changed. That run m
 other reference.
 
 The two `settings-plugins` references show the **Accounts** and **On this Mac** groups with one
-row per plugin, followed by the Screen Sharing computers. They are copied byte-for-byte from the
-native design artifact in Actions run
-[52529003122](https://github.com/softmax-universe/coglet/actions/runs/52529003122),
-source commit `10655db5dd73d898fb37d0f44fd4d6394d454052`, artifact `18153180179`.
-That run matched every other reference. These two captures were checked only by text recognition
-and pixel inspection and still require independent visual review; copying native output and
-passing the pixel comparator alone are not visual approval.
+row per plugin, including Windows, followed by the Screen Sharing computers. They are copied
+byte-for-byte from the native design artifact in Actions run
+[52588859353](https://github.com/softmax-universe/coglet/actions/runs/52588859353),
+source commit `1238cdb93c4bb900629e5680aafc950e351b3dc1`, artifact `18178068561`.
+That run matched all 133 other references and passed UI smoke. Against the previous references,
+text recognition identifies the Windows row and updated volume/battery/disk summary. Pixel
+inspection establishes identical sidebars and content above y=911; the lower content from
+(200,980) to (745,1645) is byte-identical after a 75px downward shift for the new row.
+The scrolling page consequently shows less of its bottom in the fixed-height capture.
+These captures were inspected programmatically, not opened visually in this worker; independent
+visual review remains required. Copying native output and passing the comparator alone are not
+visual approval.
