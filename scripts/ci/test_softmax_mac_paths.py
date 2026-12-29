@@ -55,7 +55,7 @@ class MacPathsTests(unittest.TestCase):
     def test_bundled_catalogs_select_native_app_without_xcframework(self):
         project = (ROOT / "apps/softmax-mac/project.yml").read_text()
         bundled = set(re.findall(r"spec/catalogs/[\w.]+", project))
-        self.assertEqual(len(bundled), 10)
+        self.assertEqual(len(bundled), 11)
         for path in sorted(bundled):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
