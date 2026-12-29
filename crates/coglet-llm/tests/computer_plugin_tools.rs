@@ -178,7 +178,6 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "gmail.search",
         "clipboard.write",
         "files.find",
-
         "window.arrange",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
