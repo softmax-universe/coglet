@@ -11,8 +11,9 @@
 // (guests/cogent.rs). PATH is resolved as for `coglet`.
 //
 // A click opens a field to type in. A picture pasted there shows next to it, to be removed
-// or sent with the next question, typed or spoken (babybear/picture.js). Holding Option (Alt) listens, and letting go sends
-// what was said, as in the app. Both the voice and the ears are Cogora's (babybear/voice.js).
+// or sent with the next question, typed or spoken (babybear/picture.js). Holding Option
+// (Alt) listens, and letting go sends what was said, as in the app. Both the voice and the
+// ears are Cogora's (babybear/voice.js).
 // Without them the bear's mouth is zipped if it cannot speak, and a line says what is missing.
 // With the attribute `on-device` nothing listens, so that no sound leaves this computer.
 //
