@@ -51,8 +51,12 @@ in the catalog but cannot be invoked through the guest `ControlRegistry`.
 ## Settings
 
 Settings → Plugins (`SettingsTab.plugins`, route `plugins`, symbol
-`puzzlepiece.extension`) lists built-in plugins and external adapters, each with
-a switch. The External Adapters block that previously lived under Connections &
+`puzzlepiece.extension`) lists built-in plugins on one line each, in two groups.
+**Accounts** have one button each (connecting also switches the plugin on).
+**On this Mac** plugins and external adapters have a switch. Errors and setup steps
+show in the row. Google's permission shows next to the button that can open its
+sign-in page. The full descriptions, and the switches that stop using an account on
+this Mac only, are under **Privacy and access**. The External Adapters block that previously lived under Connections &
 Advanced moved here, including the refresh button.
 
 ## Voice commands and the App Launcher
