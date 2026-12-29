@@ -19,7 +19,7 @@ final class DisplayWindowActivationTests: XCTestCase {
             app.mainMenu = menu
             app.setActivationPolicy(policy)
         }
-        try body(model, delegate)
+        try withExtendedLifetime(delegate) { try body(model, delegate) }
     }
 
     private func window(titled title: String) throws -> NSWindow {
