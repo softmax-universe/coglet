@@ -478,6 +478,7 @@ class Babybear extends HTMLElement {
       const timer = setTimeout(() => this.#sorry("I got no answer. Please ask me again."), PATIENCE);
       this.#asked = { text, voice, since, timer, image };
     }
+    this.#pictured = Boolean(image);
     // More than one submit takes, so it goes first, in pieces.
     for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
       const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
