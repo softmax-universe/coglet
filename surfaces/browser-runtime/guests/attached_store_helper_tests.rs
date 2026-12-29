@@ -94,6 +94,38 @@ fn store_answer_survives_new_question_before_or_after_send_outcome() {
 }
 
 #[test]
+fn store_correlation_is_bounded_and_failed_delivery_retires_it() {
+    let mut f = attached();
+    let oldest = search(&mut f);
+    let mut newest = oldest.clone();
+    for _ in 0..MAX_KEPT {
+        newest = search(&mut f);
+    }
+    let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+    assert_eq!(state.pending.len(), MAX_KEPT);
+    f.hears(STORE, ANSWER, json!({"id":oldest,"text":"evicted"}));
+    assert!(f.actions.is_empty());
+    let send = state.errands.last().unwrap().send.clone().unwrap();
+    f.came_back(json!({"id":send,"status":"failed"}));
+    assert!(f.sent()[0].3["say"].as_str().unwrap().contains("could not reach"));
+    f.hears(STORE, ANSWER, json!({"id":newest,"text":"failed request"}));
+    assert!(f.actions.is_empty());
+}
+
+#[test]
+fn store_request_from_previous_state_format_still_accepts_answer() {
+    let mut f = attached();
+    let id = search(&mut f);
+    let mut state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+    state.as_object_mut().unwrap().remove("pending");
+    f.put(STATE, &state);
+    f.hears(STORE, ANSWER, json!({"id":id,"text":"Blue note"}));
+    assert!(f.sent()[0].3["say"].as_str().unwrap().contains("Blue note"));
+    f.hears(STORE, ANSWER, json!({"id":id,"text":"duplicate"}));
+    assert!(f.actions.is_empty());
+}
+
+#[test]
 fn same_store_form_lookup_and_helper_search_cannot_mix() {
     let mut f = attached();
     let search_id = search(&mut f);
