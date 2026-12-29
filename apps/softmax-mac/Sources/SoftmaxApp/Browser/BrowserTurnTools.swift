@@ -142,7 +142,9 @@ public final class BrowserTurnTools {
                 currentTurn: @escaping @MainActor () -> String?,
                 wholeTasks: @escaping @MainActor () -> Bool,
                 launchBrowser: @escaping @MainActor () -> Bool = { false },
-                connectionWait: Duration = .seconds(3)) {
+                connectionWait: Duration = .seconds(3),
+                checksEdits: @escaping @MainActor () -> Bool = { true }) {
+        self.checksEdits = checksEdits
         self.launchBrowser = launchBrowser
         self.connectionWait = min(connectionWait, .seconds(3))
         self.adapter = adapter
