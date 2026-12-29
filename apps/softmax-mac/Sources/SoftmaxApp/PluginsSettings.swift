@@ -53,8 +53,6 @@ struct PluginsSettings: View {
                     MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
                     }
-                    SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
-                                      registry: model.appControls, failure: model.appControlFailure)
                 }
                 if descriptor.id == AppleScriptTools.pluginID, model.plugins.isEnabled(descriptor.id) {
                     AppleScriptAccessRow(scripts: model.appleScript, registry: model.appControls, failure: model.appControlFailure) {
