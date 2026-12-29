@@ -65,7 +65,7 @@ struct WebSurfaceBarControls: NSViewRepresentable {
             func size(_ button: NSButton) -> NSSize {
                 let title = button.cell?.cellSize ?? .zero
                 let line = button.font.map { ceil($0.ascender - $0.descender + $0.leading) } ?? 0
-                return NSSize(width: min(ceil(title.width) + 4, inner), height: max(ceil(title.height), line + 12))
+                return NSSize(width: min(ceil(title.width) + 16, inner), height: max(ceil(title.height), line + 12))
             }
             let backSize = size(backButton)
             let openSize = openButton.isHidden ? .zero : size(openButton)

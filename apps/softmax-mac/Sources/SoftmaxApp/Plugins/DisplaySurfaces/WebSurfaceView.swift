@@ -40,8 +40,9 @@ import WebKit
     /// The address of the page on screen, or of the one the failure notice is about.
     var currentURL: URL? {
         guard failure == nil, let committedURL else { return requestedURL }
-        // `webView.url` follows pushState, but also names a navigation that is still loading.
-        if let live = webView?.url, live.scheme == committedURL.scheme, live.host == committedURL.host,
+        // The history entry follows pushState, unlike `committedURL`, and unlike `webView.url` never
+        // names a navigation that is still loading.
+        if let live = webView?.backForwardList.currentItem?.url, live.scheme == committedURL.scheme, live.host == committedURL.host,
            live.port == committedURL.port { return live }
         return committedURL
     }

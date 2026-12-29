@@ -115,7 +115,8 @@ final class WebSurfaceBarTests: XCTestCase {
                 defer { window.contentView = nil; window.close() }
                 window.orderBack(nil)
                 let deadline = Date(timeIntervalSinceNow: 10)
-                while find(in: host)?.addressLabel.stringValue != "127.0.0.1", Date() < deadline {
+                // The notice shows that the load has started and failed.
+                while !hasNotice(host), Date() < deadline {
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
                 }
                 let bar = try XCTUnwrap(find(in: host))
@@ -200,6 +201,10 @@ final class WebSurfaceBarTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(
                 try contrast(button.frame.insetBy(dx: 10, dy: 6), against: bezel), 4.5, "\(label) \(button.title)")
         }
+    }
+
+    private func hasNotice(_ view: NSView) -> Bool {
+        view is SurfaceFailureControls.Controls || view.subviews.contains { hasNotice($0) }
     }
 
     private func find(in view: NSView) -> Bar? {
