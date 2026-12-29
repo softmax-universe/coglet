@@ -211,7 +211,7 @@ public final class BrowserTurnTools {
             task.launchAttempted = true
             guard launchBrowser() else { return Self.failure("not_connected") }
             // Only startup is retried, never a browser operation. The three-second cap is
-            // separate from the adapter's reply timeout and the router's 60-second limit.
+            // separate from the adapter's reply timeout and the router's 75-second browser reply limit.
             let deadline = ContinuousClock.now.advanced(by: connectionWait)
             let startup = Task { @MainActor [currentTurn] in
                 while !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
