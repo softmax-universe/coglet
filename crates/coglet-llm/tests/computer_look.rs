@@ -34,7 +34,10 @@ struct Run {
 }
 impl Run {
     fn looks(&self) -> usize {
-        self.calls.iter().filter(|cap| *cap == look::CAPABILITY).count()
+        self.calls
+            .iter()
+            .filter(|cap| *cap == look::CAPABILITY)
+            .count()
     }
     fn saw(&self, request: usize) -> bool {
         self.requests[request].to_string().contains(PICTURE)
@@ -65,7 +68,10 @@ fn run(replies: Vec<Value>, nodes: Value, picture: Value) -> Run {
             }
             let mut body = vec![0; length];
             stream.read_exact(&mut body).unwrap();
-            asked.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+            asked
+                .lock()
+                .unwrap()
+                .push(serde_json::from_slice(&body).unwrap());
             let body = json!({"choices":[{"message":message}]}).to_string();
             let head = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length";
             write!(stream.get_mut(), "{head}: {}\r\n\r\n{body}", body.len()).unwrap();
@@ -80,20 +86,30 @@ fn run(replies: Vec<Value>, nodes: Value, picture: Value) -> Run {
         .map(|name| json!({"name":name,"parameters":{"type":"object"}}));
     let mut calls = Vec::new();
     let answer = planner
-        .run("k", "hide the ads on news.example in Chrome", &catalog, |cap, args| {
-            calls.push(cap.to_owned());
-            Ok(match cap {
-                "browser.edit" => json!({"tab_id":7,"nav_seq":3,"completed":1,
+        .run(
+            "k",
+            "hide the ads on news.example in Chrome",
+            &catalog,
+            |cap, args| {
+                calls.push(cap.to_owned());
+                Ok(match cap {
+                    "browser.edit" => json!({"tab_id":7,"nav_seq":3,"completed":1,
                     "changed":u8::from(args["edits"][0]["xpath"] != "//nothing"),"undoable":1,
                     "stop":"done","snapshot":page(nodes.clone())}),
-                look::CAPABILITY => picture.clone(),
-                _ => page(nodes.clone()),
-            })
-        })
+                    look::CAPABILITY => picture.clone(),
+                    _ => page(nodes.clone()),
+                })
+            },
+        )
         .unwrap();
     let requests = requests.lock().unwrap().clone();
     let traced = traced.lock().unwrap().clone();
-    Run { requests, calls, traced, answer }
+    Run {
+        requests,
+        calls,
+        traced,
+        answer,
+    }
 }
 
 fn remove(xpath: &str) -> Value {
@@ -117,11 +133,25 @@ fn a_broken_page_is_seen_and_taken_back() {
     // The change is made before the picture is asked for, and undoing needs no second one.
     assert_eq!(
         done.calls,
-        ["browser.open", "browser.edit", look::CAPABILITY, "browser.edit"]
+        [
+            "browser.open",
+            "browser.edit",
+            look::CAPABILITY,
+            "browser.edit"
+        ]
     );
-    let last = done.requests[2]["messages"].as_array().unwrap().last().unwrap();
+    let last = done.requests[2]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
     assert_eq!(last["content"][1]["image_url"]["detail"], "low");
-    assert!(last["content"][0]["text"].as_str().unwrap().contains("undo it"));
+    assert!(
+        last["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("undo it")
+    );
 }
 
 #[test]
@@ -152,7 +182,12 @@ fn a_refusal_gives_the_model_no_picture() {
         );
         assert_eq!(done.answer, "Done.");
         assert_eq!(done.looks(), 1);
-        assert!(!done.requests.iter().any(|r| r.to_string().contains("image_url")));
+        assert!(
+            !done
+                .requests
+                .iter()
+                .any(|r| r.to_string().contains("image_url"))
+        );
     }
 }
 
@@ -162,7 +197,11 @@ fn a_plain_edit_a_miss_and_a_private_page_are_not_looked_at() {
     let dark = edit(json!([{"kind":"look","look":"dark"}]));
     let words = edit(json!([{"kind":"replace","find":"a","with":"b"}]));
     for plain in [dark, words, remove("//nothing")] {
-        let done = run(vec![open(), plain, say("Done.")], json!([]), picture.clone());
+        let done = run(
+            vec![open(), plain, say("Done.")],
+            json!([]),
+            picture.clone(),
+        );
         assert_eq!(done.looks(), 0);
     }
     for field in [

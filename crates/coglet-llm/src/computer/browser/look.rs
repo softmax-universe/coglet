@@ -33,8 +33,13 @@ impl Check {
                 let plain = edits
                     .iter()
                     .all(|edit| PLAIN.iter().any(|kind| edit["kind"] == *kind));
-                let changed = result["changed"].as_u64().is_some_and(|changed| changed > 0);
-                if !plain && changed && result["stop"] != "navigated" && !private(&result["snapshot"])
+                let changed = result["changed"]
+                    .as_u64()
+                    .is_some_and(|changed| changed > 0);
+                if !plain
+                    && changed
+                    && result["stop"] != "navigated"
+                    && !private(&result["snapshot"])
                 {
                     self.tab = result["tab_id"].as_u64();
                 }
@@ -57,7 +62,12 @@ impl Check {
         });
         let Some(data) = data else {
             // Off, or an app or extension that can't do it: don't ask again in this turn.
-            let off = ["turned_off", "unsupported", "Unsupported", "extension_outdated"];
+            let off = [
+                "turned_off",
+                "unsupported",
+                "Unsupported",
+                "extension_outdated",
+            ];
             if off.iter().any(|code| answer["error"] == *code) {
                 self.looks = LOOKS;
             }
