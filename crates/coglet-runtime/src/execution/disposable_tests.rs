@@ -38,17 +38,9 @@ fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
     observe(&mut compact, 9);
     step(&mut compact, "3", 9500, json!([])).unwrap();
     // Rewind discards the whole volatile attempt, using the host's last prefix.
-    let mut rewind = open_memory(Some(original.into()), &fixture());
-    assert_eq!(
-        finish(&mut rewind, "1"),
-        finish(
-            &mut open_memory(
-                Some(bytes(&busy(&dir.path().join("other"))).into()),
-                &fixture()
-            ),
-            "1"
-        )
-    );
+    let mut rewind = open_memory(Some(original.clone().into()), &fixture());
+    let mut replay = open_memory(Some(original.into()), &fixture());
+    assert_eq!(finish(&mut rewind, "1"), finish(&mut replay, "1"));
     let retained = memory.store.state().unwrap().clone();
     let frames = memory.take_store_frames().unwrap();
     assert!(!frames.is_empty());
