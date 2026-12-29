@@ -18,22 +18,25 @@ export class Geometry {
     const r = box(this.world);
     return [(x - r.left) / r.width * 100, (y - r.top) / r.height * 100];
   }
+  /** `name role left top right bottom [state]` of each, in whole world X Y. It is short,
+   *  because the Cogent reads only so much of a page. `signs` are `[name, element]`: their
+   *  words are elsewhere in the page's description, without the private ones. */
   snapshot(signs = []) {
     const entries = [];
-    const add = (name, element, role, text = "", state = "") => {
+    const add = (name, element, role, state) => {
       if (!visible(element) || entries.length >= 32) return;
-      const r = box(element), a = this.point(r.left, r.top), b = this.point(r.right, r.bottom);
-      entries.push({ name, role, text: text.slice(0, 100), state, box: [...a, ...b].map(n => +n.toFixed(2)) });
+      const r = box(element), at = [...this.point(r.left, r.top), ...this.point(r.right, r.bottom)];
+      entries.push([name, role, ...at.map(Math.round), state].filter((part) => part !== undefined && part !== "").join(" "));
     };
+    const on = (name) => this.world.classList.contains(name);
+    const states = { lamp: on("lit") ? "on" : "off", player: on("music") ? "playing" : "off" };
     for (const name of ["player", "string", "lamp", "window"]) {
       if (name === "window" && this.world.dataset.place !== "den") continue;
-      const e = this.target(name);
-      add(name, e, name === "player" || name === "lamp" ? "button" : "landmark", "", name === "lamp" ? (this.world.classList.contains("lit") ? "on" : "off") : name === "player" ? (this.world.classList.contains("music") ? "playing" : "off") : "");
+      add(name, this.target(name), Object.hasOwn(states, name) ? "button" : "landmark", states[name]);
     }
-    for (const [name, e] of Object.entries(this.things)) add(name, e, "button", "", e.classList.contains("worn") ? "worn" : e.getAttribute("aria-description") ?? "");
-    // Caller supplies privacy-filtered text, not textContent from the live sign.
-    for (const [name, e, text] of signs) add(name, e, "sign", text);
-    return JSON.stringify(entries);
+    for (const [name, e] of Object.entries(this.things)) add(name, e, "button", e.classList.contains("worn") ? "worn" : undefined);
+    for (const [name, e] of signs) add(name, e, "sign");
+    return entries.join("; ");
   }
   // A point on the actual SVG path, transformed through its live screen matrix.
   stringPoint(fraction) {
