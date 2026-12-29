@@ -33,6 +33,9 @@ paying, sending, deleting, and edits on sensitive sites (ADR-0064).
 on the screen first; the picture is added to the next model request. A turn has two at most, and
 none in its last round, which could not undo anything.
 
+**Only the edited page.** A later press, script, navigation or other operation that can change the page
+drops the pending picture. The router keeps it only across reading the page and keeping the tab.
+
 **Only the edited tab.** The tab must be one of this turn's task and in front, and must not change
 while it is captured. A site that Softmax may not use at all (blocked, or not chosen) is not in a
 task, and an answer from one is dropped.
@@ -49,14 +52,15 @@ instruction. The model may then use only the tools it already had, with the same
 
 ## Contract
 
-The router asks the app for `browser.look` `{tab_id}`. It is in no catalog. The app asks the
-extension for the host-only `task.look` `{tab_id}`, with the site rules as for other operations,
+The router asks the app for `browser.look` `{tab_id, nav_seq}`, with the `nav_seq` that the edit answered. It is in no catalog. The app asks the
+extension for the host-only `task.look` `{tab_id, nav_seq}`, with the site rules as for other operations,
 and gives it 3 seconds. A failure ends nothing.
 
 The extension answers `{tab_id, url, data}`: `data` is a base64 JPEG of the visible part of a
 task tab that is in front, at most 768 pixels on the long side and 400000 characters. It MUST NOT
 refuse a page for its password or payment fields, frames, shadow trees or a sensitive site. It
-MUST refuse a tab that is not in front, and a page or tab that changed while it was captured. It
+MUST refuse a tab that is not in front, a tab whose `nav_seq` is no longer the one asked for, and a page
+or tab that changed while it was captured. It
 stores nothing.
 
 ## Consequences

@@ -327,14 +327,15 @@ public final class BrowserTurnTools {
         guard checksEdits() else { return Self.failure("turned_off") }
         guard let turn, turn == currentTurn(), let task = active, task.turn == turn, task.fence.isOpen,
               !task.isCancelled, let generation = task.generation else { return Self.failure("cancelled") }
-        guard arguments.keys.allSatisfy({ $0 == "tab_id" }), let tab = arguments["tab_id"] as? Int, tab >= 0 else {
+        guard arguments.keys.allSatisfy({ $0 == "tab_id" || $0 == "nav_seq" }), let tab = arguments["tab_id"] as? Int, tab >= 0,
+              let nav = arguments["nav_seq"] as? Int, nav >= 0 else {
             return Self.failure("invalid_argument")
         }
         task.callsInFlight += 1
         defer { task.callsInFlight -= 1 }
         let adapter = adapter(), fence = task.fence
         do {
-            let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab))]),
+            let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab)), "nav_seq": .int(Int64(nav))]),
                                                     cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                     unlessStoppedSince: generation, authorized: { fence.isOpen })
             guard result["tab_id"] == .int(Int64(tab)),

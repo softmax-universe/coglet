@@ -684,22 +684,22 @@ final class BrowserTurnToolsTests: XCTestCase {
                                      checksEdits: { checks })
         turn = "a"
         // No task yet, so no picture starts one.
-        let early = await tools.look(["tab_id": 3], turn: "a")
+        let early = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
         XCTAssertEqual(code(early), "cancelled")
         XCTAssertEqual(chrome.log.value, [])
         _ = await tools.perform("browser.open", lamp, turn: "a")
-        let seen = await tools.look(["tab_id": 3], turn: "a")
+        let seen = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
         XCTAssertEqual(seen["data"] as? String, "cGljdHVyZQ")
         XCTAssertEqual(Set(seen.keys), ["tab_id", "data"], "no address and no frame to keep")
         for url in ["https://shop.example/login", "https://shop.example/checkout/payment", "https://bank.example/a"] {
             chrome.seenURL.mutate { $0 = url }
-            let pictured = await tools.look(["tab_id": 3], turn: "a")
+            let pictured = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
             XCTAssertEqual(pictured["data"] as? String, "cGljdHVyZQ", url)
         }
         // Softmax may not use these at all, so the tab has left the task's reach.
         for url in ["https://blocked.example/", "chrome://settings/"] {
             chrome.seenURL.mutate { $0 = url }
-            let refused = await tools.look(["tab_id": 3], turn: "a")
+            let refused = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
             XCTAssertEqual(code(refused), "permission_denied", url)
             XCTAssertNil(refused["data"], url)
         }
@@ -707,13 +707,13 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(chrome.sent.value.last?["context"]?["sensitive_origins"], .array([.string("https://bank.example")]))
         checks = false
         let before = chrome.log.value
-        let off = await tools.look(["tab_id": 3], turn: "a")
+        let off = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
         XCTAssertEqual(code(off), "turned_off")
         XCTAssertEqual(chrome.log.value, before)
         // An extension from before this is asked, says so, and the task goes on.
         checks = true
         chrome.unknown.mutate { $0 = ["task.look"] }
-        let old = await tools.look(["tab_id": 3], turn: "a")
+        let old = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
         XCTAssertEqual(code(old), "extension_outdated")
         let next = await tools.perform("browser.open", lamp, turn: "a")
         XCTAssertNil(code(next))
@@ -742,7 +742,7 @@ final class BrowserTurnToolsTests: XCTestCase {
             _ = await tools.perform("browser.open", lamp, turn: "a")
             chrome.onLook.mutate { $0 = { armed.mutate { $0 = true } } }
             let capture = Task { () -> (String?, String?) in
-                let answer = await tools.look(["tab_id": 3], turn: "a")
+                let answer = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
                 return (self.code(answer), answer["data"] as? String)
             }
             // Hold the real policy closure on the adapter actor, not a delay before capture.

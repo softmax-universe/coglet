@@ -14,8 +14,8 @@ const NOTE: &str = "How the tab looks now, after your edit: one small picture, f
 
 #[derive(Default)]
 pub struct Check {
-    /// The tab with an edit that nothing has looked at yet.
-    tab: Option<u64>,
+    /// The tab and its page (`nav_seq`) with an edit that nothing has looked at yet.
+    tab: Option<(u64, u64)>,
     looks: u8,
 }
 
@@ -23,8 +23,6 @@ impl Check {
     /// Call with each operation that the app answered. `edits` is what `browser.edit` was given.
     pub fn after(&mut self, capability: &str, edits: &Value, result: &Value) {
         match capability {
-            // The tab may show another page now.
-            "browser.open" | "browser.batch" => self.tab = None,
             "browser.edit" => {
                 let edits = edits.as_array().map_or(&[][..], Vec::as_slice);
                 if edits.iter().any(|edit| edit["kind"] == "undo") {
@@ -40,17 +38,28 @@ impl Check {
                 if result["stop"] == "navigated" || result["error"] == "conflict" {
                     self.tab = None;
                 } else if !plain && changed {
-                    self.tab = result["tab_id"].as_u64();
+                    let page = result["nav_seq"].as_u64();
+                    self.tab = result["tab_id"].as_u64().zip(page);
                 }
             }
-            _ => {}
+            // These leave the page as it is. Their answer may still show that it is another one.
+            "browser.snapshot" | "browser.extract" | "browser.query" | "browser.keep" => {
+                if let Some((tab, page)) = self.tab
+                    && result["tab_id"] == tab
+                    && result["nav_seq"].as_u64().is_some_and(|now| now != page)
+                {
+                    self.tab = None;
+                }
+            }
+            // Anything else, such as a press or a script, may change or replace the page.
+            _ => self.tab = None,
         }
     }
 
     /// What to ask the app for before the next model request, if anything.
     pub fn take(&mut self) -> Option<Value> {
-        let tab = self.tab.take()?;
-        (self.looks < LOOKS).then(|| json!({"tab_id": tab}))
+        let (tab, page) = self.tab.take()?;
+        (self.looks < LOOKS).then(|| json!({"tab_id": tab, "nav_seq": page}))
     }
 
     /// The message with the app's picture, to add to one model request and nowhere else.

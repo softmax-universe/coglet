@@ -504,6 +504,46 @@ mod graph {
             assert!(looked.is_some_and(|looked| looked > edited), "{calls:?}");
         }
 
+        #[test]
+        fn a_press_after_an_edit_drops_the_picture() {
+            let edit = json!({"tab_id": 1, "edits": [{"kind": "remove", "xpath": "//aside"}]});
+            let mut both = uses("edit", edit);
+            let press = json!({"tab_id": 1, "ref": "e2", "summary": "Send it"});
+            let mut press = uses("commit", press)["tool_calls"][0].clone();
+            press["id"] = json!("d");
+            both["tool_calls"].as_array_mut().unwrap().push(press);
+            let fine = json!({"role": "assistant", "content": "{\"ok\":true}"});
+            let endpoint = model(vec![
+                both,
+                fine.clone(),
+                json!({"role": "assistant", "content": "I removed it and sent it."}),
+                fine,
+            ]);
+            let offered = [
+                "browser.use_open_tab".to_owned(),
+                "browser.edit".into(),
+                "browser.extract".into(),
+                COMMIT.into(),
+            ];
+            let mut calls = Vec::new();
+            let mut app = |operation: &str, _: Value| {
+                calls.push(operation.to_owned());
+                Ok(match operation {
+                    "browser.use_open_tab" => page(),
+                    "browser.edit" => {
+                        json!({"tab_id": 1, "nav_seq": 4, "completed": 1, "changed": 1,
+                        "undoable": 1, "stop": "done", "snapshot": page()})
+                    }
+                    _ => json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false}),
+                })
+            };
+            let mut task = task(&endpoint, &offered);
+            task.first = Some("use_open_tab");
+            let _ = task.run(Warm::start(&offered), &mut app, &|| true);
+            assert!(calls.iter().any(|call| call == PRESS), "{calls:?}");
+            assert!(!calls.iter().any(|call| call == look::CAPABILITY), "{calls:?}");
+        }
+
         /// The planner knows that it is about the page in front, so no model says so again.
         #[test]
         fn a_task_can_begin_on_the_page_in_front() {

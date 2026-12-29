@@ -82,7 +82,12 @@ fn run(replies: Vec<Value>, nodes: Value, picture: Value) -> Run {
     let planner = Planner::with_endpoint("gpt-5.4".into(), endpoint)
         .unwrap()
         .with_trace(move |step, value| *log.lock().unwrap() += &format!("{step} {value}\n"));
-    let catalog = ["browser.open", "browser.snapshot", "browser.edit"]
+    let catalog = [
+        "browser.open",
+        "browser.snapshot",
+        "browser.edit",
+        "browser.add_script",
+    ]
         .map(|name| json!({"name":name,"parameters":{"type":"object"}}));
     let mut calls = Vec::new();
     let answer = planner
@@ -209,7 +214,7 @@ fn a_plain_edit_and_a_miss_are_not_looked_at() {
 #[test]
 fn a_later_edit_that_leaves_the_page_drops_the_pending_picture() {
     let edits = json!([{"kind":"remove","xpath":"//aside"}]);
-    let done = json!({"tab_id":7,"changed":1,"stop":"done"});
+    let done = json!({"tab_id":7,"nav_seq":3,"changed":1,"stop":"done"});
     for later in [
         json!({"tab_id":7,"changed":1,"stop":"navigated"}),
         json!({"error":"conflict"}),
@@ -219,6 +224,44 @@ fn a_later_edit_that_leaves_the_page_drops_the_pending_picture() {
         check.after("browser.edit", &edits, &later);
         assert_eq!(check.take(), None, "{later}");
     }
+}
+
+#[test]
+fn a_press_a_script_or_another_page_drops_the_pending_picture() {
+    let edits = json!([{"kind":"remove","xpath":"//aside"}]);
+    let done = json!({"tab_id":7,"nav_seq":3,"changed":1,"stop":"done"});
+    let pending = |capability: &str, result: Value| {
+        let mut check = look::Check::default();
+        check.after("browser.edit", &edits, &done);
+        check.after(capability, &Value::Null, &result);
+        check.take()
+    };
+    let same = json!({"tab_id":7,"nav_seq":3});
+    let moved = json!({"tab_id":7,"nav_seq":4});
+    for capability in ["browser.press", "browser.add_script", "browser.batch"] {
+        assert_eq!(pending(capability, same.clone()), None, "{capability}");
+    }
+    assert_eq!(pending("browser.snapshot", moved), None);
+    assert_eq!(pending("browser.snapshot", same.clone()), Some(same));
+}
+
+#[test]
+fn a_script_in_the_same_reply_as_an_edit_is_not_looked_past() {
+    let mut both = remove("//aside");
+    let mut script = call(
+        "chrome_add_script",
+        json!({"tab_id":7,"code":"return 1","summary":"Adds a button"}),
+    )["tool_calls"][0]
+        .clone();
+    script["id"] = json!("d");
+    both["tool_calls"].as_array_mut().unwrap().push(script);
+    let done = run(
+        vec![open(), both, say("Done.")],
+        json!([]),
+        json!({"tab_id":7,"data":PICTURE}),
+    );
+    assert!(done.calls.iter().any(|cap| cap == "browser.add_script"));
+    assert_eq!(done.looks(), 0);
 }
 
 #[test]
