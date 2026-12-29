@@ -51,6 +51,14 @@ struct DisplaySurfacesSettings: View {
         field.placeholderString = "https://example.com"
         alert.accessoryView = field
         alert.addButton(withTitle: "Open"); alert.addButton(withTitle: "Cancel")
+        // Lay out first: a later layout pass would choose the alert's own first responder.
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        return (alert, field)
+    }
+
+    private func promptForURL() {
+        let (alert, field) = Self.urlPrompt()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         open { try model.displaySurfaces.open(urlString: field.stringValue) }
     }
