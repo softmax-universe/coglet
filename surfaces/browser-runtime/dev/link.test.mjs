@@ -317,7 +317,7 @@ async function connection(t, answer = () => new Response(null, { status: 503 }))
   await feed({ type: "registered", runtime_id: "r1" });
   t.after(() => send.end());
   return {
-    send, feed, posts, closed, received, timers,
+    send, feed, raw, posts, closed, received, timers,
     get aborted() { return signal.aborted; },
     async tick(ms) {
       const stop = now + ms;
