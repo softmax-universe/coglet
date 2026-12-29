@@ -48,7 +48,7 @@ try {
       // Privacy: both DOM and state contain the secret; only safe originals may leave.
       w.state.own = 'PRIVATE_SENTINEL'; w.state.text = 'own'; w.state.words['home sign'] = 'PRIVATE_SENTINEL'; w.state.secret = ['home sign']; w.load(w.state);
       const safe = w.describe('', false), full = w.describe('', true);
-      return { missed, star, player, photos, safe, full, guide: w.guide(), invalid: await w.act(['inspect #own', 'place star on #player', 'place star on player extra']) };
+      return { missed, star, player, photos, safe, full, guide: w.guide(), invalid: await w.act(['inspect #own', 'place star on #player', 'place star on player extra', 'place star on window', 'place star beside window']), windowBox: w.snapshot().split('; ').find(s => s.startsWith('window ')) };
     });
     assert.deepEqual(result.missed, []);
     assert.ok(Math.abs(result.star.bottom - result.player.top) < 2, JSON.stringify(result));
@@ -58,7 +58,12 @@ try {
     assert.ok(!result.safe.includes('PRIVATE_SENTINEL'));
     assert.ok(!result.guide.includes('PRIVATE_SENTINEL'));
     assert.ok(result.full.includes('PRIVATE_SENTINEL'));
-    assert.equal(result.invalid.length, 3);
+    assert.equal(result.invalid.length, 5);
+    // The den sky really is its window, not the field's full-world sky layer.
+    const wb = result.windowBox.split(' ').slice(2).map(Number);
+    assert.ok(wb[0] >= 25 && wb[0] <= 27 && wb[1] >= 5 && wb[1] <= 7, result.windowBox);
+    assert.ok(wb[2] - wb[0] < 23 && wb[3] - wb[1] < 48, result.windowBox);
+    assert.ok(!result.guide.includes('lamp|window'));
     assert.ok(Buffer.byteLength(result.safe.split('Text that is open:')[0]) < 12000);
     assert.match(result.safe, /window.*landmark/);
     assert.match(result.safe, /Placement skill/);
@@ -84,6 +89,23 @@ try {
       assert.equal(s.animation, 'none');
       assert.ok(Math.abs(s.svgTop - restored.samples[0].svgTop) < .1);
     }
+    // A desktop save must regain actual contact at narrow width, and vice versa.
+    // Also change height alone: world percentages and vw-sized objects scale differently.
+    for (const viewport of [{ width, height: 650 }, { width: width === 1440 ? 390 : 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.waitForTimeout(100); // ResizeObserver delivery, with normal motion still enabled.
+      const contact = () => page.evaluate(() => {
+        const s = document.querySelector('[data-thing=star]').getBoundingClientRect();
+        const p = document.getElementById('player').getBoundingClientRect();
+        return { gap: s.bottom - p.top, dx: (s.left + s.right - p.left - p.right) / 2, resting: room.state.resting.star };
+      });
+      for (const reload of [false, true]) {
+        if (reload) await page.evaluate(() => room.load(JSON.parse(savedRoom)));
+        const c = await contact();
+        assert.equal(c.resting, true);
+        assert.ok(Math.abs(c.gap) < 2 && Math.abs(c.dx) < 2, JSON.stringify({ viewport, reload, c }));
+      }
+    }
     // Both direct/manual movement and resizing invalidate saved contact; old saves
     // without the optional field still load, and arbitrary entries are ignored.
     const cleared = await page.evaluate(async () => {
@@ -93,11 +115,13 @@ try {
       w.load(JSON.parse(window.savedRoom));
       await w.act(['size star small']);
       const sized = !w.state.resting.star && !star.classList.contains('resting');
-      const old = JSON.parse(window.savedRoom); delete old.resting; w.load(old);
+      const old = JSON.parse(window.savedRoom); delete old.resting; delete old.placements; w.load(old);
       const legacy = !star.classList.contains('resting') && getComputedStyle(star.querySelector('svg')).animationName === 'bob';
       w.load({ ...old, resting: { star: 'true', unknown: true } });
       return { moved, sized, legacy, filtered: Object.keys(w.state.resting).length === 0 };
     });
+    await page.evaluate(() => room.load({ place: 'field' }));
+    assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
     assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true });
     console.log(`ok room placement + restore with motion + snapshot + privacy (${width}px)`);
     await page.close();
