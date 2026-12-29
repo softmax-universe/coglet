@@ -768,7 +768,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         &mut state.projection,
         &mut state.words,
         &projection_events,
-        (conversational, state.room_cfg.is_some(), live_session.as_deref()),
+        (
+            conversational,
+            state.room_cfg.is_some(),
+            live_session.as_deref(),
+        ),
     )?;
     if !projecting && conversational {
         for event in projection_events
