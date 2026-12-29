@@ -74,9 +74,9 @@ final class DisplayWindowActivationTests: XCTestCase {
             let first = try model.displaySurfaces.open(.text("first"), title: "First command display")
             try model.displaySurfaces.open(.text("key"), title: "Key command display")
             let key = try window(titled: "Key command display")
-            key.makeKeyAndOrderFront(nil)
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            XCTAssertTrue(key.isKeyWindow)
+            waitUntilKey(key)
+            XCTAssertTrue(key.isKeyWindow, "active=\(NSApp.isActive) key=\(String(describing: NSApp.keyWindow)) "
+                + "main=\(String(describing: NSApp.mainWindow))")
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: .command, timestamp: 0, windowNumber: key.windowNumber,
                 context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13))
