@@ -258,7 +258,6 @@ public final class OverlayCardStore {
     @discardableResult
     public func removeCard(id: String) -> Bool {
         guard let removed = cardsByID.removeValue(forKey: id) else { return false }
-        cardOrder.removeAll { $0 == id }
         layouts[id] = nil
         images[id] = nil
         unmountCardView(id: id, displayID: removed.displayID)
