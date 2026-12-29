@@ -117,6 +117,10 @@ import SoftmaxCore
             if let owner = self?.browserWork, owner.selected { owner.observe(event) }
             else { shell?.deliverRealtimeEvent(event) }
         }
+        session.onSessionClosed = { [weak shell, weak session = session] id in
+            guard let session else { return }
+            shell?.deliverRealtimeSessionClosed(id, incarnation: session.incarnation)
+        }
         session.onFence = { [weak shell] incarnation in
             shell?.faceHost.retireRealtime()
             shell?.fenceRealtimeGeneration(incarnation)

@@ -499,6 +499,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             }
         }
     }
+    for event in events.iter().filter(|e| e.kind == "interaction.session_closed" && valid_source(&e.source)) {
+        if let Some(dead) = event.payload.get("session").and_then(Value::as_text) {
+            state.sessions.retain(|_, live| live.session != dead);
+        }
+    }
     for event in events
         .iter()
         .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
@@ -617,6 +622,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     .map(|default| requested.unwrap_or(default))
                     .filter(|_| state.room_cfg.is_none())
                 {
+                    if let Some((id, live)) = state.sessions.iter().find(|(_, live)| !live.closing) {
+                        capture.provider = !live.pending;
+                        capture.open_action = live.pending.then(|| id.clone());
+                        continue;
+                    }
                     let id = ctx.next_id()?;
                     let session = ctx.next_id()?;
                     capture.open_action = Some(id.clone());
@@ -722,6 +732,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
+    let live_session = state.sessions.values().find(|s| !s.pending && !s.closing).map(|s| s.session.clone());
     projection::route(
         ctx,
         &own,
@@ -730,6 +741,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         &projection_events,
         conversational,
         state.room_cfg.is_some(),
+        live_session.as_deref(),
     )?;
     if !projecting && conversational {
         for event in projection_events

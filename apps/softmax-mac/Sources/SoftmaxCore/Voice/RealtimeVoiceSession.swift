@@ -460,12 +460,12 @@ import FoundationNetworking
         // Fence physical publication before asynchronous SDK cleanup.
         // Selection retains the pending owner BEFORE startup can suspend.
         nativeRetire?(); nativeMedia?.retire(); nativeMedia = nil
-        onFence?(generation)
         admissionDeadline?.cancel(); admissionDeadline = nil
         commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
         let closed = admittedSession
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         if let closed { onSessionClosed?(closed) }
+        onFence?(generation)
         responseActive = false; injectionPlayback = false; discardingResponse = false
         injections = []; injectionIDs = []
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil

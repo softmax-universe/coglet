@@ -46,6 +46,8 @@ targets:
         buildPhase: resources
       - path: ../../spec/catalogs/mcp.catalog.v1.sha256
         buildPhase: resources
+      - path: ../../spec/catalogs/interaction_session.catalog.v1.json
+        buildPhase: resources
       - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources
       - path: ../../spec/catalogs/screen.catalog.v1.sha256
@@ -185,6 +187,8 @@ targets:
       - path: ../../spec/catalogs/mcp.catalog.v1.json
         buildPhase: resources
       - path: ../../spec/catalogs/mcp.catalog.v1.sha256
+        buildPhase: resources
+      - path: ../../spec/catalogs/interaction_session.catalog.v1.json
         buildPhase: resources
       - path: ../../spec/catalogs/screen.catalog.v1.json
         buildPhase: resources

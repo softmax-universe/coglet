@@ -216,8 +216,8 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     if not trap:
         manifest_value["subscriptions"] = ["speech.start", "speech.partial", "speech.end", "speech.barge_in", "action.outcome"]
     if realtime_route:
-        manifest_value["subscriptions"] += ["speech.position", "speech.work_intent", "speech.work_done"]
-        manifest_value["required_capabilities"] += ["speech.session_open", "speech.session_close", "speech.work_result", "speech.work_state"]
+        manifest_value["subscriptions"] += ["interaction.session_closed", "speech.position", "speech.work_intent", "speech.work_done"]
+        manifest_value["required_capabilities"] += ["interaction.inject_context", "speech.session_open", "speech.session_close", "speech.work_result", "speech.work_state"]
     if work:
         manifest_value["subscriptions"] += ["intent.report"]
         manifest_value["required_capabilities"] += ["intent.request", "intent.cancel"]
@@ -248,6 +248,18 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         setup["contract_profile"] = "surface-0.2"
         setup["initial_files"]["/code/browser-work/config.json"] = browser[0].hex()
         runtime["trusted_extension_catalogs"] = browser[1]
+    if realtime_route:
+        catalog_path = ROOT / "spec/catalogs/interaction_session.catalog.v1.json"
+        catalog_bytes = catalog_path.read_bytes()
+        pin = catalog_path.with_suffix(".sha256").read_text().strip()
+        if digest(catalog_bytes) != pin:
+            raise ValueError("interaction session catalog pin mismatch")
+        catalogs = runtime.pop("trusted_extension_catalogs", [])
+        single = runtime.pop("trusted_extension_catalog", None)
+        if single:
+            catalogs.append(single)
+        catalogs.append({"json": catalog_bytes.decode("utf-8"), "sha256": pin})
+        runtime["trusted_extension_catalogs"] = catalogs
     binding = {"surface": installed_surface, "permitted_coglets": [installed_coglet]}
     for name, value in [("binding.json", binding), ("runtime.json", runtime), ("build.json", provenance)]:
         path = output / name
