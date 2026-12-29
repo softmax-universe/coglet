@@ -333,13 +333,16 @@ pub fn came_back<H: Host>(
     let failed = outcome["status"] == "failed";
     let is = |send: &Option<String>| send.as_ref().is_some_and(|id| outcome["id"] == **id);
     let mut state: State = json_file(ctx, STATE)?;
-    if let Some(at) = state.news.iter().position(|news| is(&news.send)) {
+    if state.news.iter().any(|news| is(&news.send)) {
+        // One answer can carry several.
         if failed {
             // That face is gone.
-            state.news[at].send = None;
+            for news in state.news.iter_mut().filter(|news| is(&news.send)) {
+                news.send = None;
+            }
             state.face = None;
         } else {
-            state.news.remove(at);
+            state.news.retain(|news| !is(&news.send));
         }
     } else if let Some(at) = state.errands.iter().position(|e| is(&e.send)) {
         if failed {
