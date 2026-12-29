@@ -160,6 +160,8 @@
     $("adopt").hidden = $("have").hidden = mine;
     $("leave").hidden = !mine;
     await import("./js/babybear.js");
+    // Only after the import: an element takes no property before it is defined.
+    if (site) bear.page = (unasked) => unasked || bear.hasAttribute("words") ? undefined : look();
     const { watch, reportPage } = await import("./js/coglet-runtime.js");
     // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
     if (mine && !page && parent === top && parent !== window) reportPage?.();
