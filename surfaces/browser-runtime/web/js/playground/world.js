@@ -615,7 +615,9 @@ export class World extends EventTarget {
         await new Promise(requestAnimationFrame);
         const checked = this.#geometry.goal(thing, relation, target);
         if (checked && Math.hypot(...checked.map((n, i) => n - this.state.things[thing][i])) < 0.15) {
+          this.state.resting[thing] = true;
           this.#things[thing].classList.add("resting");
+          this.dispatchEvent(new Event("change")); // Save contact as well as coordinates.
           this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
           return;
         }
