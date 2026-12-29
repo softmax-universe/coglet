@@ -321,8 +321,8 @@ public final class BrowserTurnTools {
     }
 
     /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0080).
-    /// It starts no task, stores nothing, and a failure ends nothing. The extension refuses
-    /// sensitive sites and password and payment pages before it captures.
+    /// It starts no task, stores nothing, and a failure ends nothing. Password, payment and
+    /// sensitive pages are pictured like any other: the person decided that.
     public func look(_ arguments: [String: Any], turn: String?) async -> [String: Any] {
         guard checksEdits() else { return Self.failure("turned_off") }
         guard let turn, turn == currentTurn(), let task = active, task.turn == turn, task.fence.isOpen,
