@@ -31,7 +31,10 @@ import SpeechCallbackFixture
     }
     private func assertUnavailable(_ task: Task<String, any Error>, file: StaticString = #filePath, line: UInt = #line) async {
         do { _ = try await task.value; XCTFail("Unavailable speech must fail", file: file, line: line) }
-        catch { XCTAssertEqual(error as? LocalSpeechInput.Failure, .unavailable, file: file, line: line) }
+        catch {
+            XCTAssertEqual(error as? LocalSpeechInput.Failure, .unavailable, file: file, line: line)
+            XCTAssertTrue(error.localizedDescription.contains("No audio was uploaded"), file: file, line: line)
+        }
     }
 
     func testDeniedAndRestrictedAreDistinctFromUnavailableWithoutRecognition() async throws {
