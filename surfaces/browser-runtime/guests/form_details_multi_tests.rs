@@ -27,12 +27,20 @@ fn result(f: &mut Fake, path: &str, id: &Value, values: Value) {
 fn two_stores_supply_parts_in_either_arrival_order_without_cross_disclosure() {
     for reverse in [false, true] {
         let (mut f, qs) = attached(&["birthday", "email.work"]);
-        let mut replies = [(A, &qs[0]["id"], json!({"birthday":"1990-02-03"})), (B, &qs[1]["id"], json!({"email.work":"test@example.test"}))];
-        if reverse { replies.reverse(); }
+        let mut replies = [
+            (A, &qs[0]["id"], json!({"birthday":"1990-02-03"})),
+            (B, &qs[1]["id"], json!({"email.work":"test@example.test"})),
+        ];
+        if reverse {
+            replies.reverse();
+        }
         result(&mut f, replies[0].0, replies[0].1, replies[0].2.clone());
         assert!(f.messages().is_empty());
         result(&mut f, replies[1].0, replies[1].1, replies[1].2.clone());
-        has_values(&f.task(), json!({"birthday":"1990-02-03","email.work":"test@example.test"}));
+        has_values(
+            &f.task(),
+            json!({"birthday":"1990-02-03","email.work":"test@example.test"}),
+        );
     }
 }
 #[test]
@@ -56,14 +64,28 @@ fn timeout_refusal_and_invalid_store_do_not_discard_good_fields() {
         assert!(f.messages().is_empty());
         match failure {
             "timeout" => f.expire_at(STORE_WAIT + 1),
-            "refusal" => { f.hear(B, "store.result", json!({"id":qs[1]["id"],"error":"refused"})); },
+            "refusal" => {
+                f.hear(
+                    B,
+                    "store.result",
+                    json!({"id":qs[1]["id"],"error":"refused"}),
+                );
+            }
             _ => result(&mut f, B, &qs[1]["id"], json!({"password":"no"})),
         }
         let prompt = f.messages().remove(0).1;
         Fake::says(&prompt, "email.work");
         f.owner(json!({"number":2,"ask":{"text":json!({"values":{"email.work":"test@example.test"},"keep":false}).to_string()}}));
-        has_values(&f.task(), json!({"birthday":"1990-02-03","email.work":"test@example.test"}));
-        result(&mut f, B, &qs[1]["id"], json!({"email.work":"late@example.test"}));
+        has_values(
+            &f.task(),
+            json!({"birthday":"1990-02-03","email.work":"test@example.test"}),
+        );
+        result(
+            &mut f,
+            B,
+            &qs[1]["id"],
+            json!({"email.work":"late@example.test"}),
+        );
         assert!(f.messages().is_empty());
     }
 }
@@ -83,9 +105,17 @@ fn missing_once_retention_needs_one_named_store_and_only_person_values() {
     assert_eq!(args["target_path"], B);
     let save = f.messages().remove(0).1;
     assert_eq!(save["values"], answer["values"]);
-    f.hear(A, "store.result", json!({"id":save["id"],"revision":"r","commit":"c"}));
+    f.hear(
+        A,
+        "store.result",
+        json!({"id":save["id"],"revision":"r","commit":"c"}),
+    );
     assert!(f.messages().is_empty());
-    f.hear(B, "store.result", json!({"id":save["id"],"revision":"r","commit":"c"}));
+    f.hear(
+        B,
+        "store.result",
+        json!({"id":save["id"],"revision":"r","commit":"c"}),
+    );
     f.task();
     result(&mut f, B, &qs[1]["id"], json!({}));
     assert!(f.messages().is_empty());

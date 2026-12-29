@@ -274,7 +274,17 @@ fn lookup<H: Host>(
     p.conflicts.clear();
     let fit = |s: &crate::attached_stores::Store| {
         let usage = s.usage.to_ascii_lowercase();
-        p.form.fields.iter().filter(|field| field.split(['.', '_']).any(|word| usage.split(|c: char| !c.is_alphanumeric()).any(|w| w == word))).count()
+        p.form
+            .fields
+            .iter()
+            .filter(|field| {
+                field.split(['.', '_']).any(|word| {
+                    usage
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|w| w == word)
+                })
+            })
+            .count()
     };
     p.stores.sort_by_key(|s| std::cmp::Reverse(fit(s)));
     // Old pending forms keep their original destination when resumed.
@@ -285,8 +295,20 @@ fn lookup<H: Host>(
     for store in &p.stores {
         let id = ctx.next_id()?;
         let body = json!({"store":"details","id":id,"fields":p.form.fields,"purpose":"form"});
-        act(ctx, m, "router.send", json!({"target_path":store.path,"kind":"store","correlation_id":id,"payload_json":body.to_string()}), e)?;
-        p.queries.push(Query { name: store.name.clone(), path: store.path.clone(), id, done: false, values: Default::default() });
+        act(
+            ctx,
+            m,
+            "router.send",
+            json!({"target_path":store.path,"kind":"store","correlation_id":id,"payload_json":body.to_string()}),
+            e,
+        )?;
+        p.queries.push(Query {
+            name: store.name.clone(),
+            path: store.path.clone(),
+            id,
+            done: false,
+            values: Default::default(),
+        });
     }
     p.at = ctx.logical_time;
     p.request = p.queries[0].id.clone();
@@ -305,9 +327,14 @@ pub fn start<H: Host>(
     if !valid(&form) {
         return Ok(json!({"say":"Those form fields or that destination are not allowed."}));
     }
-    let stores: Vec<_> = crate::attached_stores::configured(ctx)?.into_iter().filter(|s| s.details).collect();
+    let stores: Vec<_> = crate::attached_stores::configured(ctx)?
+        .into_iter()
+        .filter(|s| s.details)
+        .collect();
     let Some(store) = stores.first().map(|s| s.path.clone()) else {
-        return Ok(json!({"say":"No form-details store is configured. Please choose a store in your Cogent settings."}));
+        return Ok(
+            json!({"say":"No form-details store is configured. Please choose a store in your Cogent settings."}),
+        );
     };
     let mut state: State = json_file(ctx, STATE)?;
     if state.pending.iter().any(|p| p.to == to) {
@@ -402,19 +429,30 @@ fn ready<H: Host>(
 }
 fn choices(p: &Pending) -> String {
     let names: Vec<_> = p.stores.iter().map(|s| s.name.as_str()).collect();
-    let conflicts: Vec<_> = p.conflicts.iter().map(|(f, vs)| {
-        (f, vs.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>())
-    }).collect();
+    let conflicts: Vec<_> = p
+        .conflicts
+        .iter()
+        .map(|(f, vs)| {
+            (
+                f,
+                vs.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
     json!({"stores":names,"conflicts":conflicts}).to_string()
 }
 /// Merge only after every store has answered or timed out. Arrival order is irrelevant.
 fn merged(p: &mut Pending) {
     for field in &p.form.fields {
         // Previously selected values (in particular the person's) remain authoritative.
-        if p.values.contains_key(field) { continue; }
-        let candidates: Vec<_> = p.queries.iter().filter_map(|q| {
-            q.values.get(field).map(|v| (q.name.clone(), v.clone()))
-        }).collect();
+        if p.values.contains_key(field) {
+            continue;
+        }
+        let candidates: Vec<_> = p
+            .queries
+            .iter()
+            .filter_map(|q| q.values.get(field).map(|v| (q.name.clone(), v.clone())))
+            .collect();
         if let Some((_, first)) = candidates.first() {
             if candidates.iter().any(|(_, v)| v != first) {
                 p.conflicts.insert(field.clone(), candidates);
@@ -463,23 +501,45 @@ pub fn heard<H: Host>(
 ) -> Result<bool, HostError> {
     let mut state: State = json_file(ctx, STATE)?;
     if kind == "store.result" {
-        if let Some(at) = state.pending.iter().position(|p| p.queries.iter().any(|q| q.path == from && b["id"] == q.id && !q.done)) {
+        if let Some(at) = state.pending.iter().position(|p| {
+            p.queries
+                .iter()
+                .any(|q| q.path == from && b["id"] == q.id && !q.done)
+        }) {
             let p = &mut state.pending[at];
-            let q = p.queries.iter_mut().find(|q| q.path == from && b["id"] == q.id && !q.done).unwrap();
+            let q = p
+                .queries
+                .iter_mut()
+                .find(|q| q.path == from && b["id"] == q.id && !q.done)
+                .unwrap();
             q.done = true;
-            if ctx.logical_time < p.at.saturating_add(STORE_WAIT) && b["error"].is_null() && b.to_string().len() <= LIMIT
-                && let Some(values) = b["values"].as_object().filter(|v| v.iter().all(|(f,v)| p.form.fields.contains(f) && canonical(f,v))) {
+            if ctx.logical_time < p.at.saturating_add(STORE_WAIT)
+                && b["error"].is_null()
+                && b.to_string().len() <= LIMIT
+                && let Some(values) = b["values"].as_object().filter(|v| {
+                    v.iter()
+                        .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
+                })
+            {
                 q.values = values.clone();
             }
             if p.queries.iter().all(|q| q.done) {
                 merged(p);
-                if ready(ctx, m, p, e)? == Ready::Terminal { state.close(at, ctx.logical_time); }
+                if ready(ctx, m, p, e)? == Ready::Terminal {
+                    state.close(at, ctx.logical_time);
+                }
             }
             save(ctx, &state)?;
             return Ok(true);
         }
         // A duplicate or forged reply cannot fall through to the legacy/save path.
-        if state.pending.iter().any(|p| !p.queries.is_empty() && b["id"] == p.request) { return Ok(true); }
+        if state
+            .pending
+            .iter()
+            .any(|p| !p.queries.is_empty() && b["id"] == p.request)
+        {
+            return Ok(true);
+        }
         let Some(at) = state
             .pending
             .iter()
@@ -633,19 +693,46 @@ pub fn heard<H: Host>(
     let supplied = answer["values"].as_object().cloned().unwrap_or_default();
     let mut answer = answer;
     if let Some(selected) = answer["choices"].as_object().cloned() {
-        if !answer["values"].is_object() { answer["values"] = json!({}); }
+        if !answer["values"].is_object() {
+            answer["values"] = json!({});
+        }
         for (field, name) in selected {
-            if let Some(value) = p.conflicts.get(&field).and_then(|vs| vs.iter().find(|(n, _)| name == *n)).map(|(_, v)| v.clone()) {
-                answer["values"].as_object_mut().unwrap().entry(field).or_insert(value);
+            if let Some(value) = p
+                .conflicts
+                .get(&field)
+                .and_then(|vs| vs.iter().find(|(n, _)| name == *n))
+                .map(|(_, v)| v.clone())
+            {
+                answer["values"]
+                    .as_object_mut()
+                    .unwrap()
+                    .entry(field)
+                    .or_insert(value);
             } else {
-                reply(ctx, m, p, json!({"form_details_waiting":true,"say":"Choose a listed store for each conflicting field, or supply values. Nothing was saved or sent."}), e)?;
+                reply(
+                    ctx,
+                    m,
+                    p,
+                    json!({"form_details_waiting":true,"say":"Choose a listed store for each conflicting field, or supply values. Nothing was saved or sent."}),
+                    e,
+                )?;
                 return Ok(true);
             }
         }
     }
     // With several stores, consent alone cannot choose a retention destination.
-    if answer["keep"] == true && !supplied.is_empty() && p.stores.len() > 1 && !p.stores.iter().any(|s| answer["store"] == s.name) {
-        reply(ctx, m, p, json!({"form_details_waiting":true,"say":format!("Name one store for retention, or set keep to false. {}", choices(p))}), e)?;
+    if answer["keep"] == true
+        && !supplied.is_empty()
+        && p.stores.len() > 1
+        && !p.stores.iter().any(|s| answer["store"] == s.name)
+    {
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"form_details_waiting":true,"say":format!("Name one store for retention, or set keep to false. {}", choices(p))}),
+            e,
+        )?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {
@@ -671,7 +758,9 @@ pub fn heard<H: Host>(
     p.missing.clear();
     p.conflicts.clear();
     if answer["keep"] == true && !supplied.is_empty() {
-        if let Some(store) = p.stores.iter().find(|s| answer["store"] == s.name) { p.store = store.path.clone(); }
+        if let Some(store) = p.stores.iter().find(|s| answer["store"] == s.name) {
+            p.store = store.path.clone();
+        }
         p.saving = true;
         let body = json!({"store":"details_save","values":supplied,"source":"person_said"});
         request(ctx, m, p, body, e)?;
@@ -688,7 +777,9 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
         let p = &mut state.pending[at];
         if !p.queries.is_empty() && now >= p.at.saturating_add(STORE_WAIT) {
             merged(p);
-            if ready(ctx, m, p, e)? == Ready::Terminal { state.close(at, now); }
+            if ready(ctx, m, p, e)? == Ready::Terminal {
+                state.close(at, now);
+            }
         }
     }
     let expired = |p: &Pending| {
