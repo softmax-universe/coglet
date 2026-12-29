@@ -189,7 +189,14 @@ struct CommandPaletteView: View {
     private var hosting: NSView?
     private weak var previous: NSWindow?
     func show(commands: [SoftmaxCommand], model: ShellModel) {
-        if let panel, panel.isVisible { NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil); return }
+        if let panel, panel.isVisible {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        // Hidden-on-deactivate is not closed. Retire it before creating a fresh
+        // host (and fresh search state), rather than orphaning a second panel.
+        dismiss(restoringPrevious: false)
         previous = NSApp.keyWindow
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 480),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
