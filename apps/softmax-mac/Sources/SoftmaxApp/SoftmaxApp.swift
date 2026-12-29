@@ -419,7 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConversation(voice: Bool = false) {
-        if NSApp.isHidden { NSApp.unhideWithoutActivation() } // Babybear's panels hide with the app
+        unhideForRequest()
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || model.orbEnabled { orbOverlay.showChat(voice: voice) }
         resumeOnboarding() // last, so that unfinished setup ends up key
