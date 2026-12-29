@@ -239,7 +239,7 @@ pub fn reply_with_news<H: Host>(
                 .chain(std::iter::once(news.text.as_str()))
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            let stale = json!({"say": news_only, "do": null});
+            let stale = json!({"news": news_only});
             if shown.to_string().len() <= crate::talk::MAX_SHOWN
                 && stale.to_string().len() <= crate::talk::MAX_SHOWN
             {
