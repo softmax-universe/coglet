@@ -26,6 +26,20 @@ final class DisplayWindowActivationTests: XCTestCase {
         try XCTUnwrap(NSApp.windows.first { $0.title == title && $0.isVisible })
     }
 
+    /// Activation and key status arrive as AppKit events. A synchronous test must
+    /// dispatch them itself; running the run loop alone leaves them queued.
+    private func waitUntilKey(_ window: NSWindow) {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        while !window.isKeyWindow && Date() < deadline {
+            if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05),
+                                           inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+        }
+    }
+
     func testOpenAndCloseButtonRestoreAccessoryPolicy() throws {
         try withDisplayApp { model, _ in
             try model.displaySurfaces.open(.text("hello"), title: "Display activation button")
