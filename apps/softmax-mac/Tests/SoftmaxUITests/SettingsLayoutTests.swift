@@ -38,7 +38,12 @@ final class SettingsLayoutTests: XCTestCase {
                 let viewport = scroll.frame
                 // One snapshot of the whole tree. Asking for each element's
                 // attributes on its own takes minutes over five routes.
-                var pending: [any XCUIElementSnapshot] = [try window.snapshot()]
+                let windowFrame = window.frame
+                let snapshot = try window.snapshot()
+                var pending: [any XCUIElementSnapshot] = [snapshot]
+                var sidebar: [String: CGRect] = [:]
+                let sidebarIDs = ["settings.tab.general", "settings.tab.permissions", "settings.tab.plugins",
+                                  "settings.shortcuts.open", "settings.search"]
                 var signature = ""
                 while let element = pending.popLast() {
                     pending.append(contentsOf: element.children)
