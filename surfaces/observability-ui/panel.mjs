@@ -902,6 +902,15 @@ function createHostTabs(definitions = []) {
       || !Object.is(active.revision, revision(entries.find(def => def.key === active.key))))) stop();
     return offered;
   }
+  // Default dependencies are selected node data, not normalization/layout object identities.
+  function revision(def) {
+    try {
+      const value = def.revision ? def.revision(context)
+        : JSON.stringify(context.nodes.map(({ x, y, w, h, ...node }) => node));
+      if (value !== null && !['string', 'number', 'boolean', 'undefined'].includes(typeof value)) throw new TypeError('Invalid revision');
+      return value;
+    } catch { return Symbol('uncomparable'); }
+  }
   function show(key, options) {
     const def = entries.find(d => d.key === key);
     if (!def || destroyed) { stop(); return null; }
