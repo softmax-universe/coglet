@@ -7,7 +7,8 @@ import SoftmaxCore
 @MainActor
 final class LocalBrowserScroll {
     let turn = UUID().uuidString.lowercased()
-    let direction: LocalBrowserScrollIntent
+    let direction: LocalBrowserScrollIntent?
+    let pageCommand: LocalPageCommand?
     let source: ConversationSource
     let focus: UInt64
     let started = ContinuousClock.now
