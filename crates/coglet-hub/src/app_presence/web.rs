@@ -1,4 +1,4 @@
-//! The person's web pages that run a runtime, as presence sees them (ADR-0077). Cogora lists
+//! The person's web pages that run a runtime, as presence sees them (ADR-0079). Cogora lists
 //! them on an event stream, which is open only while a browser is in front on this Mac.
 use super::{
     AppPresenceBackend,

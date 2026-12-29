@@ -141,7 +141,7 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** For the frame of js/connect.js: tells Cogora which page is around it (ADR-0077). */
+/** For the frame of js/connect.js: tells Cogora which page is around it (ADR-0079). */
 export function reportPage() {
   reportingEnabled = true;
   const agent = navigator.userAgent;

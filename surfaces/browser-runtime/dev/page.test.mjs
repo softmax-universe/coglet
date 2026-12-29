@@ -1,4 +1,4 @@
-// What Softmax Connect reports of the page around it (ADR-0077), without a browser or a Cogora:
+// What Softmax Connect reports of the page around it (ADR-0079), without a browser or a Cogora:
 //
 //   node --test dev/page.test.mjs
 //

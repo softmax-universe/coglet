@@ -1,4 +1,4 @@
-//! Web pages in presence (ADR-0077), from Cogora's stream to the device, without any
+//! Web pages in presence (ADR-0079), from Cogora's stream to the device, without any
 //! extension. A local server stands in for Cogora.
 use base64::Engine;
 use coglet_hub::{

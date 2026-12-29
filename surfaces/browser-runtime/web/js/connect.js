@@ -8,7 +8,7 @@
 // into the frame, and is only told how much room it needs.
 //
 // The frame is told what the site calls itself, its icon, and whether the person is on the
-// page, so that the cogent's presence knows of it (ADR-0077). Nothing else of the page.
+// page, so that the cogent's presence knows of it (ADR-0079). Nothing else of the page.
 (() => {
   const page = new URL("../connect.html", document.currentScript.src);
   const frame = document.createElement("iframe");

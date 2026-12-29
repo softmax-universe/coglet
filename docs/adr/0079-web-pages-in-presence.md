@@ -1,4 +1,4 @@
-# ADR-0077: A web page with a runtime is part of the cogent's presence
+# ADR-0079: A web page with a runtime is part of the cogent's presence
 
 - Status: Accepted for live-listener-only reporting; no saved visit history
 - Date: 2026-12-29
