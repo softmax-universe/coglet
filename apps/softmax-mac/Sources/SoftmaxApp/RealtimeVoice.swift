@@ -29,6 +29,7 @@ import SoftmaxCore
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
     private var enabled = true
+    private var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
     private var replyTurn: String?
