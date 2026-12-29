@@ -342,7 +342,7 @@ public final class BrowserTurnTools {
                   let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
             // The policy actor hop can overlap Stop, turn replacement or the off-switch.
             // Recheck on MainActor after the final suspension, immediately before release.
-            guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
+            guard fence.isOpen, !task.isCancelled, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
             task.hasRead = true
             task.hasReadPage = true
             return ["tab_id": tab, "data": data]
