@@ -361,9 +361,13 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
 fn a_form_waiting_for_the_model_blocks_helpers_from_the_same_face() {
     let mut f = Fake::configured();
     let form = json!({"origin": "https://forms.example", "fields": ["birthday"], "allowed_fields": ["birthday"]});
-    f.hears(FACE, "cogent.ask", json!({"number": 1, "ask": {
-        "text": "Fill this form", "chrome": {"tasks": true, "form": form}
-    }}));
+    f.hears(
+        FACE,
+        "cogent.ask",
+        json!({"number": 1, "ask": {
+            "text": "Fill this form", "chrome": {"tasks": true, "form": form}
+        }}),
+    );
     f.model(); // The form's model turn is still outstanding.
     let talk: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert!(talk["waiting"][0]["form"].is_object());
