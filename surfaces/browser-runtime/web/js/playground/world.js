@@ -593,7 +593,8 @@ export class World extends EventTarget {
   }
   async #perform(step, pace) {
     if (step.what === "inspect") {
-      this.saw(`inspected the live room: ${this.snapshot(false)}`, "you");
+      this.snapshot(false);
+      this.saw("inspected the live room (fresh boxes appear with the next page description)", "you");
       return;
     }
     if (step.what === "place") {
