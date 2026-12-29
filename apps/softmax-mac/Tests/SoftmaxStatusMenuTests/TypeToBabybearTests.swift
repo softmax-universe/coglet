@@ -21,6 +21,28 @@ final class TypeToBabybearTests: XCTestCase {
         }
     }
 
+    func testDraftFocusRequestSurvivesWindowAttachment() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
+        let editor = try XCTUnwrap(scroll.documentView as? ConversationDraftEditor.DraftTextView)
+        editor.string = "Unsent message"
+        editor.wantsDraftFocus = true
+        editor.focusDraftIfRequested() // no window yet; the request must survive
+        XCTAssertNil(editor.window)
+        window.orderFrontRegardless()
+        window.contentView?.addSubview(scroll)
+        for _ in 0..<100 {
+            if window.firstResponder === editor { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, "Unsent message")
+    }
+
     func testBothEntriesOpenFocusedComposerWithVisibleHiddenAndOrbBabybear() async throws {
         let app = NSApplication.shared
         let policy = app.activationPolicy()
