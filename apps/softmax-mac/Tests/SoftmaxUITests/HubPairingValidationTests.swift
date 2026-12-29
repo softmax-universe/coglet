@@ -53,8 +53,8 @@ final class HubPairingValidationTests: XCTestCase {
         let code = sheet.secureTextFields["settings.hub.pairing.code"]
         replace(code, with: "invalid-envelope")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(feedback.label.contains("JSON"))
-        XCTAssertFalse(feedback.label.contains("invalid-envelope"))
+        XCTAssertTrue(text(feedback).contains("JSON"))
+        XCTAssertFalse(text(feedback).contains("invalid-envelope"))
         XCTAssertFalse(connect.isEnabled)
         try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-code")
         let envelope = "{\"name\":\"Test router\",\"hub\":\"" + String(repeating: "a", count: 64)
@@ -67,16 +67,18 @@ final class HubPairingValidationTests: XCTestCase {
         let identified = sheet.disclosureTriangles[manualID]
         let triangle = identified.exists ? identified
             : sheet.descendants(matching: .any).matching(identifier: manualID).firstMatch.disclosureTriangles.firstMatch
-        triangle.click()
+        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
+        XCTAssertTrue(sheet.textFields["settings.hub.pairing.router_name"].waitForExistence(timeout: 5))
+        revealFeedback(in: sheet)
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(feedback.label.hasPrefix("Router name:"))
+        XCTAssertTrue(text(feedback).hasPrefix("Router name:"))
         replace(sheet.textFields["settings.hub.pairing.router_name"], with: "Test router")
-        XCTAssertTrue(feedback.label.hasPrefix("Pinned router node ID:"))
+        XCTAssertTrue(text(feedback).hasPrefix("Pinned router node ID:"))
         replace(sheet.textFields["settings.hub.pairing.router_node"], with: String(repeating: "a", count: 64))
         let addresses = sheet.textFields["settings.hub.pairing.router_addresses"]
         replace(addresses, with: "invalid-address")
-        XCTAssertTrue(feedback.label.hasPrefix("Router addresses:"))
-        XCTAssertFalse(feedback.label.contains("invalid-address"))
+        XCTAssertTrue(text(feedback).hasPrefix("Router addresses:"))
+        XCTAssertFalse(text(feedback).contains("invalid-address"))
         XCTAssertFalse(connect.isEnabled)
         try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-manual")
         replace(addresses, with: "127.0.0.1:443")
@@ -85,7 +87,7 @@ final class HubPairingValidationTests: XCTestCase {
         let relay = sheet.textFields["settings.hub.pairing.relay_url"]
         replace(relay, with: "http://invalid.example")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(feedback.label.hasPrefix("Relay URL:"))
+        XCTAssertTrue(text(feedback).hasPrefix("Relay URL:"))
         XCTAssertFalse(connect.isEnabled)
         replace(relay, with: "")
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
@@ -93,8 +95,8 @@ final class HubPairingValidationTests: XCTestCase {
         let invitation = sheet.secureTextFields["settings.hub.pairing.invitation"]
         replace(invitation, with: "invalid-invitation")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(feedback.label.hasPrefix("Invitation:"))
-        XCTAssertFalse(feedback.label.contains("invalid-invitation"))
+        XCTAssertTrue(text(feedback).hasPrefix("Invitation:"))
+        XCTAssertFalse(text(feedback).contains("invalid-invitation"))
         XCTAssertFalse(connect.isEnabled)
         replace(invitation, with: "")
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
@@ -106,17 +108,38 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         XCTAssertFalse(feedback.exists, "Reopen must clear transient validation")
         XCTAssertFalse(connect.isEnabled)
-        sheet.buttons["settings.hub.pairing.cancel"].click()
+        // Run the native audit last: macOS auditing can leave AX ancestors
+        // disabled. It must not change the subsequent editing/disclosure proof.
+        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
+        replace(sheet.textFields["settings.hub.pairing.router_name"], with: "Test router")
+        replace(sheet.textFields["settings.hub.pairing.router_node"], with: String(repeating: "a", count: 64))
+        replace(sheet.textFields["settings.hub.pairing.router_addresses"], with: "invalid-address")
+        try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-final-manual", native: true)
     }
 
     @MainActor
-    private func audit(_ app: XCUIApplication, sheet: XCUIElement, feedback: XCUIElement, tag: String) throws {
+    private func text(_ element: XCUIElement) -> String {
+        // AppKit static text exposes its content as AXValue, not necessarily
+        // AXTitle (XCUIElement.label). Never include field values in failures.
+        (element.value as? String) ?? element.label
+    }
+
+    @MainActor
+    private func revealFeedback(in sheet: XCUIElement) {
         let scroll = sheet.scrollViews.firstMatch
-        // Long copy lives in the scrolling body, never over the fixed actions.
+        let feedback = sheet.staticTexts["hub.pairing.validation"]
         for _ in 0..<12 {
-            if scroll.frame.contains(feedback.frame) { break }
+            if feedback.exists && scroll.frame.contains(feedback.frame) { break }
             scroll.scroll(byDeltaX: 0, deltaY: -80)
         }
+    }
+
+    @MainActor
+    private func audit(_ app: XCUIApplication, sheet: XCUIElement, feedback: XCUIElement,
+                       tag: String, native: Bool = false) throws {
+        let scroll = sheet.scrollViews.firstMatch
+        // Long copy lives in the scrolling body, never over the fixed actions.
+        revealFeedback(in: sheet)
         XCTAssertGreaterThan(feedback.frame.height, 0)
         XCTAssertGreaterThan(feedback.frame.width, 0)
         XCTAssertGreaterThanOrEqual(feedback.frame.minX, scroll.frame.minX)
@@ -126,10 +149,20 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(sheet.frame.contains(connect.frame))
         XCTAssertLessThanOrEqual(feedback.frame.maxY, connect.frame.minY)
         try assertOneXContrast(feedback)
-        // Run every audit supported by macOS on the actual rendered sheet.
-        // textClipped is not a macOS audit member; the geometry checks above
-        // independently require the entire validation message to be revealable.
-        try app.performAccessibilityAudit()
+        if native {
+            app.activate()
+            // XCTest audits the whole application, including obscured Settings
+            // and OS window chrome. Scope this new audit to actual sheet
+            // descendants, not a blanket issue-type or disabled-control waiver.
+            let elements = sheet.descendants(matching: .any).allElementsBoundByIndex
+            try app.performAccessibilityAudit { issue in
+                guard let element = issue.element else { return false }
+                return !elements.contains {
+                    $0.elementType == element.elementType && $0.identifier == element.identifier
+                        && $0.frame == element.frame
+                }
+            }
+        }
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
         attachment.name = "pairing-validation-" + tag
         attachment.lifetime = .keepAlways
