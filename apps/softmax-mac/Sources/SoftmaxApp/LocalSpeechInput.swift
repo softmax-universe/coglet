@@ -12,7 +12,7 @@ import SoftmaxCore
     private let names: @MainActor () -> [String]
     /// `names` is read at each utterance and only given to the recognizer on this Mac.
     init(names: @escaping @MainActor () -> [String] = { [] }) { self.names = names }
-    enum Failure: LocalizedError {
+    enum Failure: LocalizedError, Equatable {
         case unavailable, permissionDenied
         var errorDescription: String? {
             switch self {

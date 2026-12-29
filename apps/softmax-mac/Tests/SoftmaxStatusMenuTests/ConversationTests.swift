@@ -279,6 +279,16 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testLocalTranscriptionFailureDoesNotBlameConnectedManagedRouter() async throws {
+        try await assertLocalFailure(NSError(domain: "recognition", code: 1), notice: VoiceNotices.speech)
+    }
+
+    @MainActor
+    func testDeniedSpeechNamesPermissionInsteadOfAskingToRetry() async throws {
+        try await assertLocalFailure(LocalSpeechInput.Failure.permissionDenied, notice: VoiceNotices.speechPermission)
+    }
+
+    @MainActor
+    private func assertLocalFailure(_ error: any Error, notice: String) async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
         let pairing = try HubPairing.parse("""
@@ -294,11 +304,10 @@ final class ConversationTests: XCTestCase {
         let status = model.hubStatus
 
         model.preferredVoiceRoute = .localMac
-        enum RecognitionFailure: Error { case noSpeech }
         var recognitionAttempts = 0
         let voice = AppRealtimeVoice(shell: model, transcribe: { _ in
             recognitionAttempts += 1
-            throw RecognitionFailure.noSpeech
+            throw error
         })
         defer { voice.close() }
         voice.session.manager.localSpeechAvailable = true
@@ -315,7 +324,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.ptt.state, .idle)
         XCTAssertEqual(model.activeVoiceRoute, .text)
         XCTAssertEqual(model.voiceRouteReason, "local_speech_unavailable")
-        XCTAssertEqual([model.voiceTurn.failure, model.replies.presenter.visibleText], [VoiceNotices.speech, VoiceNotices.speech])
+        XCTAssertEqual([model.voiceTurn.failure, model.replies.presenter.visibleText], [notice, notice])
         XCTAssertEqual(link.turns, 0)
         XCTAssertTrue(model.routerConnected)
         XCTAssertEqual(model.hubStatus, status)
