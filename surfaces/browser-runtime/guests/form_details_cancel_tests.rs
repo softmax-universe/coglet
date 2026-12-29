@@ -63,6 +63,33 @@ fn cancel_before_model_handover_blocks_late_disclosure() {
 }
 
 #[test]
+fn pictured_cancel_closes_pending_and_model_handover_forms_without_model_actions() {
+    for handover in [false, true] {
+        let mut f = Fake::setup();
+        if handover {
+            f.wake_owner(json!({"number":1,"ask":{"text":"Fill a form",
+                "chrome":{"tasks":true,"form":form(&["birthday"])}}}));
+        } else {
+            f.start(form(&["birthday"]));
+        }
+        f.actions.clear();
+        f.wake_owner(json!({"number":2,"ask":{"text":"Cancel.",
+            "image":{"type":"image/jpeg","data":"/9j/SECRET00"}}}));
+        f.no_model();
+        let replies = f.messages();
+        assert_eq!(replies.len(), 1);
+        Fake::says(&replies[0].1, "cancelled");
+        assert_eq!(replies[0].1["number"], 2);
+        assert_eq!(replies[0].1["form_details_waiting"], false);
+        f.closed();
+        let talk: Value = f.files.get("/data/talk.json")
+            .map(|b| serde_json::from_slice(b).unwrap()).unwrap_or_default();
+        assert!(talk["waiting"].as_array().is_none_or(|rows| rows.is_empty()));
+        assert!(!f.files.values().any(|b| String::from_utf8_lossy(b).contains("SECRET")));
+    }
+}
+
+#[test]
 fn page_seen_cancel_does_not_cancel_model_handover() {
     let mut f = Fake::setup();
     f.wake_owner(json!({"number":1,"ask":{"text":"Fill a form","chrome":{"tasks":true,"form":form(&["birthday"])}}}));
