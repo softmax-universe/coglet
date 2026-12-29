@@ -179,9 +179,6 @@ public final class OverlayCardStore {
         let state = makeState(frame: CGRect(origin: origin, size: cardSize))
         layouts[id] = (cardStyle, layout.scrollsActions)
 
-        if existing == nil {
-            cardOrder.append(id)
-        }
         cardsByID[id] = state
         images[id] = nil
         canvasByCardIDLookup = windowManager
