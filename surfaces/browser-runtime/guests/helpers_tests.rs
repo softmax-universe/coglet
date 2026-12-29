@@ -401,7 +401,7 @@ fn only_configured_helpers_count_and_they_only_answer() {
 
 #[test]
 fn without_the_setting_nothing_changes() {
-    for settings in [None, Some(json!({"form_details_store": "/stores/form"}))] {
+    for settings in [None, Some(json!({"stores": []}))] {
         let mut f = Fake::new(settings);
         f.hears(HELPER, ANSWER, json!({"id": "1", "text": "Hello"}));
         assert!(f.actions.is_empty());
