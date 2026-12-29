@@ -667,10 +667,10 @@ public actor BrowserBridgeAdapter {
         try checkOriginAllowed(origin, snapshot)
     }
 
-    /// Throws what `browser.open` would be refused for. Needs no connection.
-    func checkOpen(_ args: BrowserJSON) throws {
-        let validated = try BrowserOperationPolicy.validateGuest(operation: "browser.open", args: args)
-        try checkNavigable(url: validated["url"]?.stringValue ?? "", policy())
+    /// False when `browser.open` with these arguments would be refused. Needs no connection.
+    func mayOpen(_ args: BrowserJSON) -> Bool {
+        guard let validated = try? BrowserOperationPolicy.validateGuest(operation: "browser.open", args: args) else { return false }
+        return (try? checkNavigable(url: validated["url"]?.stringValue ?? "", policy())) != nil
     }
 
     func checkUploadPath(_ path: String, roots: [String]) throws {

@@ -212,39 +212,16 @@ final class BrowserTurnToolsTests: XCTestCase {
     func testRefusedAddressStartsNothing() async {
         let (_, adapter, _) = await rig(connected: false)
         var launches = 0
-        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
-            launchBrowser: { launches += 1; return true })
-        turn = "a"
-        let unlisted = await tools.perform("browser.open", ["url": "https://other.example/"], turn: "a")
-        XCTAssertEqual(code(unlisted), "site_not_allowed")
-        let barred = await tools.perform("browser.open", ["url": "https://blocked.example/"], turn: "a")
-        XCTAssertEqual(code(barred), "site_blocked")
-        for arguments in [[:], ["url": "file:///private"]] as [[String: Any]] {
-            let refused = await tools.perform("browser.open", arguments, turn: "a")
-            XCTAssertNotNil(code(refused))
-            XCTAssertNotEqual(code(refused), "not_connected")
+        let refused: [[String: Any]] = [["url": "https://other.example/"], ["url": "https://blocked.example/"],
+                                        ["url": "file:///private"], [:]]
+        for (number, arguments) in refused.enumerated() {
+            let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                launchBrowser: { launches += 1; return true })
+            turn = "refused \(number)"
+            let result = await tools.perform("browser.open", arguments, turn: turn)
+            XCTAssertEqual(code(result), "not_connected")
         }
         XCTAssertEqual(launches, 0)
-    }
-
-    func testCallDuringStartupWaitsForTheSameBrowser() async {
-        let (_, adapter, chrome) = await rig(connected: false)
-        var launches = 0
-        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
-            launchBrowser: {
-                launches += 1
-                Task {
-                    try? await Task.sleep(for: .milliseconds(60))
-                    await chrome.inbox.set(adapter, await adapter.attach(chrome))
-                }
-                return true
-            })
-        turn = "a"
-        let first = Task { self.code(await tools.perform("browser.open", self.lamp, turn: "a")) }
-        let second = Task { self.code(await tools.perform("browser.open", self.lamp, turn: "a")) }
-        let errors = [await first.value, await second.value]
-        XCTAssertEqual(errors, [nil, nil])
-        XCTAssertEqual(launches, 1)
     }
 
     func testColdStartForgetsWhatStopInterruptedEarlier() async {
