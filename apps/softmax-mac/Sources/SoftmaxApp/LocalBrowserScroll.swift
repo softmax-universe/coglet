@@ -82,7 +82,8 @@ extension ShellModel {
             guard localBrowserScroll === operation, faceHost.hubConversation.turn == operation.turn else { return }
             // Retire before stop invokes callbacks or starts asynchronous task.end.
             localBrowserScroll = nil
-            operation.mark("lifecycle_retired", outcome == "returned" ? "returned" : "not_confirmed")
+            let confirmed = ["returned", "changed", "unchanged"].contains(outcome)
+            operation.mark("lifecycle_retired", confirmed ? "returned" : "not_confirmed")
             faceHost.hubConversation.stop()
             if operation.pageCommand != nil {
                 let reply: String
