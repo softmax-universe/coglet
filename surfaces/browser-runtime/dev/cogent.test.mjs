@@ -113,6 +113,15 @@ try {
   const noticed = await ask({ ask: { ...onPage.ask, text: "They touched the sky.", seen: true } });
   assert.equal(noticed.chrome_task, undefined, "a page can't ask for a task");
   assert.deepEqual((await ask({ catch_up: {} })).past.at(-2), ["Make it evening", "Evening it is."], "and no action lines");
+  // A picture goes to the model with the words, and the conversation keeps only a note.
+  const image = { type: "image/jpeg", data: `/9j/${"Ab+/".repeat(40_000)}` };
+  answers.push("A red square.");
+  const seen = await ask({ ask: { ...turn("What is this?").ask, image } });
+  assert.deepEqual([seen.say, seen.saw], ["A red square.", true], JSON.stringify(seen));
+  const [words, picture] = asked.at(-1).at(-1).content;
+  assert.deepEqual([words.text, picture.image_url.url], ["What is this?", `data:image/jpeg;base64,${image.data}`]);
+  const kept = (await ask({ catch_up: {} })).past.at(-1);
+  assert.deepEqual(kept, ["(I showed you a picture.) What is this?", "A red square."]);
   console.log("cogent: ok");
 } finally {
   await cogora.close();

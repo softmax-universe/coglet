@@ -10,6 +10,7 @@ type Wake = fn(&mut Context<'_, Fake>, &[Event]) -> Result<(), HostError>;
 struct Fake {
     files: BTreeMap<String, Vec<u8>>,
     asked: Vec<Action>,
+    #[cfg(feature = "cogent")]
     rows: u64,
     steps: u64,
 }
@@ -68,6 +69,7 @@ impl Fake {
     }
 
     /// The outcome of the action `id`.
+    #[cfg(feature = "cogent")]
     fn came_back(
         &mut self,
         wake: Wake,
