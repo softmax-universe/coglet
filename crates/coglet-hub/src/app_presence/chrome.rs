@@ -133,6 +133,8 @@ mod graph {
                 may_have_acted,
                 lost: &lost,
                 replies: channel(),
+                check: look::Check::default(),
+                editor: String::new(),
             };
             let mut graph = warm.ready()?;
             let mut text = self.task.to_owned();
