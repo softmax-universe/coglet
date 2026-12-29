@@ -65,6 +65,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         guard let editor = scroll.documentView as? DraftTextView else { return }
         editor.updateDraft(text, textScale: textScale)
+        editor.allowsDraftFocus = allowsDraftFocus
         editor.wantsDraftFocus = focused
         if focused {
             // SwiftUI can update before the representable joins its window. Retry
