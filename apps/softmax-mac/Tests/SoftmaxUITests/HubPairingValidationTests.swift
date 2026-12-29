@@ -152,12 +152,33 @@ final class HubPairingValidationTests: XCTestCase {
 
     @MainActor
     private func revealFeedback(in sheet: XCUIElement) {
-        let scroll = sheet.scrollViews.firstMatch
-        let feedback = sheet.staticTexts["hub.pairing.validation"]
+        reveal(sheet.staticTexts["hub.pairing.validation"], in: sheet.scrollViews.firstMatch)
+    }
+
+    /// Scrolling is vertical only. Native fields and disclosure headers have AX
+    /// frames a few points wider than the scroll view, so full containment never
+    /// holds for them and would keep scrolling a visible control away.
+    @MainActor
+    private func isVerticallyVisible(_ element: XCUIElement, in scroll: XCUIElement) -> Bool {
+        element.exists && element.frame.minY >= scroll.frame.minY && element.frame.maxY <= scroll.frame.maxY
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
         for _ in 0..<12 {
-            if feedback.exists && scroll.frame.contains(feedback.frame) { break }
-            scroll.scroll(byDeltaX: 0, deltaY: -80)
+            if isVerticallyVisible(element, in: scroll) { break }
+            let above = element.exists && element.frame.minY < scroll.frame.minY
+            scroll.scroll(byDeltaX: 0, deltaY: above ? 80 : -80)
         }
+    }
+
+    /// Identity of an element without its value, so entered text is never read.
+    private func key(_ node: any XCUIElementSnapshot) -> String {
+        "\(node.elementType.rawValue)|\(node.identifier)|\(node.label)|\(NSStringFromRect(node.frame))"
+    }
+
+    private func keys(_ node: any XCUIElementSnapshot) -> [String] {
+        [key(node)] + node.children.flatMap { keys($0) }
     }
 
     @MainActor
