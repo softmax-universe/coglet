@@ -95,14 +95,21 @@ final class TalkHUDModeTests: XCTestCase {
                             XCTAssertTrue(host.bounds.insetBy(dx: 11, dy: 11).contains(frame), "\(id) \(scale): \(frame)")
                             XCTAssertGreaterThan(frame.width, 0)
                             XCTAssertGreaterThanOrEqual(frame.height + 1,
-                                NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: (id == "instruction" ? 12 : 13) * scale)))
+                                NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: (id == "instruction" ? SoftmaxDesignTokens.fontCaption : SoftmaxDesignTokens.fontBody) * scale)))
                             try assertContrast(bitmap, frame: frame, scheme: scheme)
                         }
+                        let titleSize = (state.title as NSString).size(withAttributes: [.font:
+                            NSFont.systemFont(ofSize: SoftmaxDesignTokens.fontBody * scale, weight: .semibold)])
+                        XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames["title"]).width + 1, titleSize.width)
+                        XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames["title"]).height + 1, titleSize.height)
                         if state == .listening {
+                            let timerSize = ("59:59" as NSString).size(withAttributes: [.font:
+                                NSFont.monospacedDigitSystemFont(ofSize: SoftmaxDesignTokens.fontBody * scale, weight: .regular)])
+                            XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames["timer"]).width + 1, timerSize.width)
+                            XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames["timer"]).height + 1, timerSize.height)
                             XCTAssertLessThanOrEqual(try XCTUnwrap(frames["title"]).maxX,
                                                      try XCTUnwrap(frames["timer"]).minX)
                         }
-                        let image = NSImage(size: size); image.addRepresentation(bitmap)
                         let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
                                                        uniformTypeIdentifier: "public.png")
                         attachment.name = "hud-\(state)-\(toggle)-\(scheme)-\(scale)-1x"
