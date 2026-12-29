@@ -12,7 +12,7 @@ Existing identifiers keep their older words, and the rename that
 | In identifiers | In prose |
 |---|---|
 | `surface` | adapter |
-| `hub` (as in `hub.*`, `coglet-hub`) | router |
+| `hub` (as in `hub.*`, `coglet-hub`) | host router (delivery) |
 | `device` (as a protocol peer) | runtime |
 
 ## Parts
@@ -41,8 +41,8 @@ do there. See [Adapter](cogent-design/README.md#adapter).
 
 ### router
 
-The coglet that carries messages and patches between coglets, in its own runtime
-and to other hubs' routers. See [Router](cogent-design/README.md#router).
+In the protocols, the host router enforces delivery. A **router coglet**
+chooses recipients as application policy. See [Router](cogent-design/README.md#router).
 
 ### event router
 
@@ -51,8 +51,8 @@ router. See [ADR-0020](adr/0020-vocabulary.md#stage-1-words-this-adrs-pr).
 
 ### hub
 
-In prose, a router plus the optimizers that improve it. In identifiers such as
-`hub.*`, only the router protocol. See [Hub](cogent-design/README.md#hub).
+The host delivery and control service. Older diagrams group the service,
+router coglet and optimizers under one label. See [Hub](cogent-design/README.md#hub).
 
 ### optimizer
 

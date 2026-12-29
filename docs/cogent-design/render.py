@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the nine Markdown pages in this folder to HTML.
+"""Render the Markdown pages in this folder to HTML.
 
 Needs the `markdown` and `pygments` packages:
     python3 docs/cogent-design/render.py
@@ -161,6 +161,7 @@ def badge(match: re.Match[str]) -> str:
 
 PAGES = [
     ("README.md", "index.html", "Cogent"),
+    ("implementation-plan.md", "implementation-plan.html", "Implementation plan"),
     ("coglets-and-runtime.md", "coglets-and-runtime.html", "Coglets and runtime"),
     ("app-integration.md", "app-integration.html", "App integration"),
     ("softmax-app.md", "softmax-app.html", "The Softmax app"),

@@ -6,7 +6,7 @@ Decision: [ADR-0013](../../docs/adr/0013-factory-db-capability.md),
 [PR #41](https://github.com/softmax-universe/coglet/pull/41).
 Imports [common conventions](../conventions.md) and [ABI 1.0](../abi.md) unchanged
 except for the explicitly versioned additions here. MUST/SHOULD are normative.
-This extension is not part of tag `spec-v0`. No implementation is supplied.
+This extension is not part of tag `spec-v0`. The [runtime database service](../../crates/coglet-runtime/src/execution/database_service.rs) implements the private database profile.
 
 ## Admission and operation binding
 

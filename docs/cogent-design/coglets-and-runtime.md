@@ -3,9 +3,25 @@
 What a coglet is made of, what a runtime does for it, and the types they share.
 Part of the [cogent design](README.md).
 
-For the engine-agnostic Level 0–4 typed Rust composition calculus (`crates/coglet-actors`: `Actor`, `ManagedCell<A>`, `Adapter`, `Worker` with 3-stage `ContextCompactor`, `MemoryCoglet`, `Router`, `CogletGroup`, `EconomicsLedger`, `ValueEvaluator`, and `SelfOptimizing<G, Grad>`) — usable pure-Rust in-process or wrapping `Surface02`/WAMR leaf guests without altering `coglet-types` wire contracts — see [Actor & Coglet Composition Architecture](../design/actor-composition/README.md).
+The examples below use design pseudocode. For executable boundaries see the
+[contract map](implementation-plan.md). The [Rust composition library](../design/actor-composition/README.md)
+models actors in process. Embedding a Wasm guest in it requires a host bridge.
 
 ## Anatomy of a coglet
+
+The boundary is the independent program reached through the messaging layer.
+Internal units of work (“cogs”) can share the program's private state. A thread
+does not acquire its own address. In the Wasm profile one installed guest has
+one coglet identity. A separately managed worker has its own identity even if
+it loads identical bytes. A supervisor is a relationship between principals.
+The host supplies the control plane even when the worker is stuck.
+
+Work messages and adapter events can both wake a guest. Logs are telemetry.
+A supervisor can inspect granted views without becoming a recipient of work.
+Changing log detail requires a supported control or policy update. Feedback
+such as “go faster” may start a factory job. Only an authorized concrete patch
+can change the installed code.
+
 
 A coglet is a **policy**, a **memory**, an **event loop** and **capabilities**.
 It handles events, and it has a **manage port** for receiving patches and
@@ -59,14 +75,10 @@ manifest naming the capabilities it wants. They are plain files (`/code`,
 history and Git sync can come later as a separate Gitlet
 ([ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)).
 
-A capability is anything a coglet is allowed to use. Some come
-from adapters and some from the runtime itself. A coglet names the ones it
-wants when it registers, and can use only those. Together with adapter
-`Hello`/`Capabilities`/`Grants` and SHA-256-pinned extension catalogs
-(`spec/catalogs/`), `Manifest` registration acts as a **MIME-style negotiation
-meta-protocol**: endpoints advertise and negotiate versioned media/schema
-profiles (`spec/capabilities/*` are initial well-known profiles, not a closed
-set), and `Interface` coglets can transcode between mismatched profiles.
+The ABI supplies local primitives. For a granted operation the host must
+support the requested profile, the manifest must declare it and the grant
+must allow it. Adapter catalogs describe supported operations. Connecting
+an adapter does not give every guest access. See the [capability matrix](implementation-plan.md#what-a-runtime-can-offer).
 
 | Capability | What it gives the coglet | Provided by |
 |---|---|---|
@@ -147,16 +159,16 @@ InboxMessage
 
 | Inbox event | Carries | Meaning |
 |---|---|---|
-| A message name, for example `intent.request` | `MessageDelivery` | Another coglet sent this. |
+| A local message such as `task.submit` | Action arguments without `to` | Another coglet sent this. |
 | `llm.reply` | `LlmReply` | The answer to a model call. |
-| `action.outcome` | `Outcome` | Something it asked for has finished. |
+| `action.outcome` | `Outcome` | The operation reached its defined completion point. For local messages this means durable delivery. |
 | `runtime.action_rejected` | `Accept` with `accepted` false | Something it asked for was refused. |
-| `message.undelivered` | `MessageUndelivered` | A message it sent could not be delivered. |
 
 ### Asking for things
 
-What a coglet can ask for while handling an event. Each request is held until
-the run succeeds, so the answer never comes back in the same run.
+The host releases staged effects after a successful step. The
+[private database ABI](../../spec/capabilities/database.md) returns a typed
+reply during the step. Durability depends on commit.
 
 ```idl
 Requests
@@ -169,8 +181,8 @@ Requests
       Be woken once at a later time.
   log(LogEntry) -> Staged
       Write one log line.
-  db(DbRequest) -> Staged
-      Query or update the coglet's database. The request shape is not written down yet.
+  db(DbRequest) -> DbReply
+      Query or update the coglet's database. See spec/capabilities/database.md.
 
 Staged
   STAGED              0
@@ -204,14 +216,10 @@ LogEntry
 ## Manage port
 
 The manage port is how a coglet's manager changes it and watches it. The
-manager can be a person, or another coglet such as a router or an
-optimizer applying a patch. Conceptually, `ManagePort` (`patch` in,
-`tail_log` out) is the runtime-enforced realization of the `fd 3 : stdpatch` /
-`stderr` learning boundary: high-level patch intents (prose recommendations,
-wireframes, watchlists) go to an **Optimizer** (which compiles them via a
-**Factory** or **Journalist**), while the leaf runtime applies only signed,
-atomic `/code` patches between steps so deterministic replay, isolation, and
-rollback cannot be bypassed by guest code.
+manager can be a person or a separately authorized coglet. The optimizer
+can ask a factory to turn feedback into a candidate. The host applies a
+signed, atomic `/code` patch between steps. References to standard streams
+in architecture diagrams illustrate roles. The wire uses `manage.*`.
 
 The coglet's own policy does nothing to serve the manage port. The runtime
 does it, between events, and keeps a record of every change. Each operation
@@ -300,7 +308,7 @@ stand in for one, and they nest:
 These contracts are narrower than the [kinds of coglet](README.md#kinds-of-coglet),
 which describe roles in a cogent. A factory's jobs make code, so it fits the
 Worker contract; Memory and Database fit Store. A Router here only picks a
-target, while the hub's router also carries the messages. An Optimizer here
+target, while the host carries the messages. An Optimizer here
 stands in front of the coglet it improves, instead of patching it from the side.
 
 **The owner decides, the host carries out.** When to restart, back off, roll
@@ -347,8 +355,7 @@ Runtime
       Open a link to an adapter, learn its capabilities and grants, and expose
       it to granted coglets.
   join(cogent)
-      Start this runtime's hub, a router and an optimizer, and peer it with the
-      cogent's other hubs.
+      Bind the configured members and routes.
 ```
 
 Any app can host a runtime: it can be its own process next to an app, or be
@@ -364,112 +371,45 @@ whoever provides it.
 | The coglet asked for | The runtime sends it to | The coglet later sees |
 |---|---|---|
 | An action on an adapter | That adapter | The adapter's outcome |
-| A message to a coglet in the same runtime | Its hub's router, in process, which puts it in that coglet's inbox | The outcome, as soon as it is delivered |
-| A message to a coglet in another runtime | Its hub's router, which passes it to the router of the other runtime's hub | The outcome, as soon as the router accepts it |
+| A local member message | Host delivery service | Success after durable inbox append |
+| A foreign cogent address | No route in the local namespace | `unavailable` |
 | A model call | The LLM capability | An `llm.reply` |
-| A timer, a log line, a database query | Itself | A timer wake; nothing; the query's rows |
+| A timer or log line | Runtime | A timer wake or no reply for a log |
 
 A refusal from any of them becomes a `runtime.action_rejected` in the inbox.
 
 ### Messages between coglets
 
-A message is an `Action` whose `capability` is a message name such as
-`intent.request`. The coglet does not need to know where the other coglet runs.
+Use the [namespace contract](../../spec/cogent-namespace.md) for the exact
+address grammar, admission, ordering, retries and failures. With
+`cogletd --router-service` and `cogent_namespace`, the operator pins members
+and their children on one runtime. Editing this file requires a host restart to take effect.
+[Dynamic provisioning](../../spec/hub-protocol.md#dynamic-coglet-provisioning-23-only)
+can admit a device target under explicit ceilings. Admission alone does
+not add a named member to this file.
+Granted owners can revise their route tables within those bounds.
 
-- **Same runtime.** The runtime checks the grant and hands the message to its
-  hub's router, in process, which puts it into the other coglet's inbox.
-- **Different runtimes.** The runtime hands the message to the router, which
-  checks the grant and delivers it to the other runtime.
+For example, a speaker emits `task.submit` with `args.to = "/factory"`.
+The sender needs the message grant and the recipient needs a granted
+subscription. The host selects one receiver, records that choice, strips
+`to` and appends an event with the authenticated sender. Retries reuse the
+choice. Success proves durable delivery. The receiver reports completion
+separately, using the same correlation ID for a reply to the sender ID.
 
-![A message between runtimes goes from the sender's runtime to the router, which accepts it and delivers it to the receiver's inbox.](diagrams/service-call.svg)
-
-*Between runtimes. The sender gets its outcome as soon as the router accepts.
-Delivery to the receiver is a separate step.*
-
-Either way:
-
-1. The sender's outcome means the message was accepted for delivery, not that
-   the receiver has acted on it.
-2. The receiver finds a `MessageDelivery` in its inbox.
-3. An answer is a new message back to the sender, carrying the same
-   `correlation_id`.
-
-A message reaches its receiver in one of two ways:
-
-| Route | Who picks the receiver |
-|---|---|
-| `bound` | Configuration: for this sender and this message, there is one receiver. |
-| `addressed` | The message itself, in its `to` field (a `CogletId`, or logically a hierarchical `cog://<name>/...` address resolved by the router to its `CogletId` and peer hub). |
-
-```idl
-MessageDelivery
-  # What the receiver finds in its inbox. The inbox event's name is the message name.
-  caller  CogletId    Who sent it. Checked, never just claimed.
-  id      Id          The sender's action id. `(caller, id)` identifies the message for good.
-  args    ProfileMap  What the sender sent.
-
-MessageUndelivered
-  # Sent back to the sender if an accepted message could not be delivered after all.
-  id     Id
-  error  Error
-
-MessageGrants
-  # Which messages a coglet may send.
-  epoch     u64       Rises with every replacement.
-  messages  [OpName]
-  expires   u64
-```
+This path involves neither an adapter round trip nor a guest connection.
+The [hub protocol](../../spec/hub-protocol.md) forbids direct guest links.
+Its restrictions on relayed adapter events still apply. A guest cannot forge
+an adapter event or use reserved domains such as `intent` as local messages.
+A route table selects one recipient. Fanout requires additional sends.
 
 ### Runtime and router
 
-What passes between a runtime and a router. Since every runtime runs its own
-hub, this is mostly the runtime and its own hub's router; peered routers pass
-the same operations to each other for coglets on their runtimes. The wire names
-are today's; the router protocol changes for peering come with their own ADR.
-
-```idl
-RuntimeToRouter
-  join(JoinParams) -> JoinResult
-      Join a cogent with a one-time invite.
-  send(coglet, Action) -> Accept
-      Hand over a message for a coglet in another runtime.
-  relay_events(coglet, [Event])
-      Pass adapter events upward for coglets that subscribed from elsewhere.
-  report_health(RuntimeHealth)
-      Say how the runtime and each of its coglets are doing.
-
-RouterToRuntime
-  install(coglet, Patch) -> ChangeReceipt
-      Put a new coglet on this runtime, with its first policy.
-  start(coglet) -> ChangeReceipt
-  stop(coglet) -> ChangeReceipt
-  deliver(coglet, InboxMessage) -> ChangeReceipt
-      Put a message, or a model's reply, into a coglet's inbox.
-  act(coglet, Action) -> Accept
-      Ask the runtime to carry out one action on a coglet's behalf.
-  set_message_grants(coglet, MessageGrants) -> ChangeReceipt
-  -- plus every ManagePort operation, each with OnBehalfOf
-
-JoinParams
-  versions  [SpecVersion]
-  invite    str?           Single use. Absent once the runtime has joined.
-
-JoinResult
-  version  SpecVersion
-  runtime  NodeId
-  router   RouterId
-
-RuntimeHealth
-  runtime          NodeId
-  uptime_ms        u64
-  waiting          u64             Events waiting across all coglets.
-  available_bytes  u64
-  coglets          [CogletHealth]
-
-CogletHealth
-  coglet  CogletId
-  status  CogletStatus
-```
+The [host protocol](../../spec/hub-protocol.md) owns session negotiation,
+installation, lifecycle, event relay and management. For example, an
+authorized manager uses `manage.tail_log` to inspect a log and separately
+authorized `manage.patch` to change code. A grant for one gives no authority
+for the other. [Peer ingress](../peering-ingress.md) covers a narrower path
+than arbitrary remote member delivery.
 
 ## Shared types
 
@@ -488,9 +428,9 @@ NodeId = str /^[0-9a-f]{64}$/
 
 CogletId = str /^coglet:[0-9a-f]{64}$/
 
-AdapterId = str /^adapter:[0-9a-f]{64}$/
+AdapterId = str /^surface:[0-9a-f]{64}$/
 
-RouterId = str /^router:[0-9a-f]{64}$/
+RouterId = str /^hub:[0-9a-f]{64}$/
 
 SourceId = CogletId | AdapterId | RouterId
   # Who produced an event. Always authenticated, never just claimed.
@@ -526,7 +466,7 @@ Action
   # A request for an effect. A coglet stages one with `emit`.
   id              Id          Unique for the life of the coglet. The key for deduplication.
   coglet          CogletId    The coglet asking. Must match the running coglet's identity.
-  capability      OpName      The operation, for example `speech.speak_chunk` or `intent.request`.
+  capability      OpName      The operation, for example `speech.speak_chunk` or `task.submit`.
   args            ProfileMap  The typed arguments. Their shape is fixed by `capability`.
   deadline        u64         Runtime-clock microseconds after which the action must not start.
   correlation_id  Id          Copied onto the accept, the outcome and any reply.
@@ -593,7 +533,7 @@ older names for the same things:
 | Here | In `spec/` |
 |---|---|
 | adapter | surface |
-| router | hub (the `hub.*` protocol; in prose a hub is now a router plus an optimizer) |
+| router | host router (`hub.*`) |
 | runtime | device, runtime |
-| message between coglets | not defined yet |
+| message between coglets | [local namespace](../../spec/cogent-namespace.md) |
 | manage port | the `manage.*` methods ([ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)), which replace the old management methods and the Git control plane |
