@@ -198,7 +198,11 @@ struct CommandPaletteView: View {
         // host (and fresh search state), rather than orphaning a second panel.
         dismiss(restoringPrevious: false)
         previous = NSApp.keyWindow
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 480),
+        let screen = previous?.screen ?? NSScreen.main
+        let storedScale = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1
+        let size = CommandPaletteMetrics.size(textScale: storedScale,
+                                             available: CommandPaletteMetrics.availableSize(screen: screen))
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Softmax Commands"; panel.isReleasedWhenClosed = false
         panel.identifier = NSUserInterfaceItemIdentifier("softmax.command_palette")
