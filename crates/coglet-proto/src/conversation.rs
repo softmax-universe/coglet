@@ -12,6 +12,9 @@
 //! the audio chunk that follows, and `ReplyMode` says whether audio is wanted.
 //! v6 lets the device show unread updates themselves: `pending_updates` entries
 //! carry `items`, and `DismissDomainUpdates` clears single ones without speech.
+//! v7 adds `ConversationImageTurn`. Its frame length sets bit 31; the remaining
+//! bits hold the JSON length (at most 192 KiB). Ordinary frames retain 16 KiB.
+//! Send image turns only after negotiating v7. Images live for one model turn.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
