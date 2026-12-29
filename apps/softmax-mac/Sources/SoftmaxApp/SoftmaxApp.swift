@@ -45,16 +45,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // Shared by native reopen and the menu item; replaceable in delegate tests
     // so routing can be exercised without presenting windows or starting audio.
     lazy var summonCoglet: () -> Void = { [weak self] in self?.showConversation() }
-
     override init() {
         model = ShellModel()
         super.init()
+        observeDisplayWindows()
     }
-
     init(model: ShellModel) {
         self.model = model
         super.init()
+        observeDisplayWindows()
     }
+    private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy(activating: false) } } // the host activates on open; a close must not take focus
+    var activatesWindowsDuringTesting = false // opt in without starting production services
+    lazy var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) } // replaceable in tests
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var aboutWindow: NSWindow?
@@ -88,7 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var didLaunch = false
     private var openConnectionsAfterLaunch = false
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         defer {
             didLaunch = true
@@ -471,16 +473,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func updateActivationPolicy() {
-        guard !model.testing else { return }
-        let hasProductWindow = [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
+    private func updateActivationPolicy(activating: Bool = true) {
+        guard !model.testing || activatesWindowsDuringTesting else { return }
+        let hasProductWindow = model.displaySurfaceHost.hasOpenWindows ||
+            [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
         let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)
         }
         if policy == .regular {
             installMainMenu()
-            NSApp.activate(ignoringOtherApps: true)
+            if activating { activateApp() }
         }
     }
 
