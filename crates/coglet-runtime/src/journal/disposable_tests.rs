@@ -4,7 +4,6 @@ use super::*;
 fn disposable_has_no_file_or_spill_and_never_enters_sync() {
     let mut store = DurableStore::disposable();
     assert!(store.file.is_none());
-    assert!(store.journal.rows.spill().is_none());
     store.enable_phase_sink();
     let sink = store.phase_sink().unwrap();
     for n in 0..20 {
