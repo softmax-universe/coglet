@@ -172,11 +172,19 @@ fn settings_and_old_pending_state_remain_readable() {
     }
     let old: State = serde_json::from_value(state).unwrap();
     assert!(old.pending[0].stores.is_empty());
-    for stores in [json!([]), json!([
-        {"name":"same","path":A,"use":"Notes.","details":true},
-        {"name":"same","path":B,"use":"Work.","details":true}
-    ])] {
-        f.files.insert("/code/settings.json".into(), json!({"stores":stores,"form_details_store":A}).to_string().into_bytes());
+    for stores in [
+        json!([]),
+        json!([
+            {"name":"same","path":A,"use":"Notes.","details":true},
+            {"name":"same","path":B,"use":"Work.","details":true}
+        ]),
+    ] {
+        f.files.insert(
+            "/code/settings.json".into(),
+            json!({"stores":stores,"form_details_store":A})
+                .to_string()
+                .into_bytes(),
+        );
         f.run(|ctx| assert!(crate::attached_stores::configured(ctx).unwrap().is_empty()));
     }
 }
