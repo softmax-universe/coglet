@@ -199,6 +199,7 @@ struct SpotifyAccountRow: View {
             if !account.signedIn, flow.state != .waiting, hasID {
                 Button("Change ID") { flow.cancel(); account.clientID = "" }
                     .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
+                    .padding(.leading, 42)
             }
             if !account.signedIn, flow.state != .waiting, !hasID {
                 // A form draws a plain field with no edge, so an empty one can't be seen.
