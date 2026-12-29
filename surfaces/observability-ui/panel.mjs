@@ -601,6 +601,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function update(model, selectedIds) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
     // Availability and host dependencies are checked even when built-in content is unchanged.
+    const retiredFocus = within(body.getRootNode?.().activeElement, body.querySelector('.host-inspector-tab'));
     const prior = hostTabs.run();
     const offered = hostTabs.offer(model, model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [], JSON.stringify([model?.scope, ...selectedIds]));
     const hostState = JSON.stringify(offered.map(d => d.key));
@@ -612,12 +613,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
       return;
     }
     state.content = content;
-    render(model, selectedIds);
+    render(model, selectedIds, retiredFocus);
   }
 
   // Drawing replaces the elements of the panel. A reader of the same node keeps the patches they
   // opened, the log filter they are typing in, their event draft and their memory query.
-  function render(model, selectedIds) {
+  function render(model, selectedIds, retiredFocus = false) {
     const key = JSON.stringify([model?.scope, ...selectedIds]);
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
@@ -631,7 +632,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
-    const inside = within(active, aside);
+    const inside = retiredFocus || within(active, aside);
     draw(model, selectedIds, key);
     if (!same || aside.hidden) return;
     // The update took away the chosen tab, or the tab that has the focus.
@@ -640,7 +641,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const again = focusKey ? [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey) : null;
     again?.focus({ preventScroll: true });
     // What had the focus may have gone with the tab: it must not fall to the page.
-    if ((gone || hostHeld) && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
+    if ((gone || hostHeld || retiredFocus) && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
     if (held && shown(active)) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
