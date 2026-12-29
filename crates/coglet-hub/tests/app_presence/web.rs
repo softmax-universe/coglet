@@ -6,7 +6,7 @@ use coglet_hub::{
     app_presence::{AppPresenceBackend, clock, cogent::Settings, web},
     face_presence::{FacePairing, FacePresenceService, PresenceBackend},
 };
-use coglet_proto::conversation::{self, Conversation, Message, OFFER_V6, OFFER_V8, PresenceSite};
+use coglet_proto::conversation::{self, Conversation, Message, OFFER_V7, OFFER_V8, PresenceSite};
 use iroh::{Endpoint, RelayMode, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, sync::Arc, time::Duration};
@@ -300,7 +300,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     })
     .await
     .unwrap();
-    let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
+    let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V7)
         .await
         .unwrap();
     assert_eq!(old.version, conversation::VERSION_V6);
