@@ -68,7 +68,12 @@ impl Fake {
     }
 
     /// The outcome of the action `id`.
-    fn came_back(&mut self, wake: Wake, mut outcome: Value, id: &str) -> Vec<(String, String, Value)> {
+    fn came_back(
+        &mut self,
+        wake: Wake,
+        mut outcome: Value,
+        id: &str,
+    ) -> Vec<(String, String, Value)> {
         outcome["id"] = id.into();
         let (index, row) = (self.rows, format!("row{}", self.rows));
         self.rows += 1;
@@ -79,7 +84,10 @@ impl Fake {
     }
 
     fn kept(&self) -> String {
-        let files = self.files.iter().filter(|(path, _)| *path != "/data/inbox.jsonl");
+        let files = self
+            .files
+            .iter()
+            .filter(|(path, _)| *path != "/data/inbox.jsonl");
         files
             .map(|(_, bytes)| String::from_utf8_lossy(bytes))
             .collect()
@@ -97,7 +105,8 @@ fn jpeg() -> String {
 #[cfg(feature = "cogent")]
 fn ask(fake: &mut Fake, ask: Value) -> Vec<(String, String, Value)> {
     let body = json!({"ask": ask, "number": 1}).to_string();
-    let payload = json!({"sender_path": "/user/a/face", "kind": "cogent.ask", "payload_json": body});
+    let payload =
+        json!({"sender_path": "/user/a/face", "kind": "cogent.ask", "payload_json": body});
     fake.step(crate::cogent::wake::<Fake>, "router.message", payload)
 }
 
@@ -107,8 +116,11 @@ fn the_cogent_shows_the_model_a_picture_and_keeps_only_a_note() {
     let wake: Wake = crate::cogent::wake::<Fake>;
     let mut fake = Fake::new(&["chat.complete", "chat.step", "router.send"]);
     let image = json!({"type": "image/jpeg", "data": jpeg()});
-    let asked = ask(&mut fake, json!({"text": "", "image": image,
-        "chrome": {"tasks": true}}));
+    let asked = ask(
+        &mut fake,
+        json!({"text": "", "image": image,
+        "chrome": {"tasks": true}}),
+    );
     let (id, capability, args) = &asked[0];
     assert_eq!(capability, "chat.step");
     let messages = inner(args, "request")["messages"].clone();
@@ -116,7 +128,12 @@ fn the_cogent_shows_the_model_a_picture_and_keeps_only_a_note() {
     assert_eq!(content[0]["text"], "What is in this picture?");
     let url = format!("data:image/jpeg;base64,{}", jpeg());
     assert_eq!(content[1]["image_url"]["url"], url);
-    assert!(!messages[0]["content"].as_str().unwrap().contains("CHROME_TASK"));
+    assert!(
+        !messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("CHROME_TASK")
+    );
     assert!(!fake.kept().contains("SECRET"));
 
     let reply = json!({"choices": [{"message": {"content": "CHROME_TASK: no. A cat."}}]});
@@ -124,8 +141,14 @@ fn the_cogent_shows_the_model_a_picture_and_keeps_only_a_note() {
     let done = json!({"status": "succeeded", "result": {"payload_json": made}});
     let sent = fake.came_back(wake, done, id);
     let said = inner(&sent[0].2, "payload_json");
-    assert_eq!((&said["say"], &said["saw"]), (&json!("CHROME_TASK: no. A cat."), &json!(true)));
-    assert!(fake.kept().contains("(I showed you a picture.) What is in this picture?"));
+    assert_eq!(
+        (&said["say"], &said["saw"]),
+        (&json!("CHROME_TASK: no. A cat."), &json!(true))
+    );
+    assert!(
+        fake.kept()
+            .contains("(I showed you a picture.) What is in this picture?")
+    );
     assert!(!fake.kept().contains("SECRET"));
 
     // What comes next is text, as ever.
@@ -191,7 +214,10 @@ fn babybear_puts_the_pieces_of_a_picture_to_its_question() {
     assert!(submit(&mut fake, part(1, &data[300..])).is_empty());
     let asked = submit(&mut fake, question.clone());
     let ask = inner(&asked[0].2, "payload_json");
-    assert_eq!(ask["ask"]["image"], json!({"type": "image/jpeg", "data": data}));
+    assert_eq!(
+        ask["ask"]["image"],
+        json!({"type": "image/jpeg", "data": data})
+    );
     assert!(!fake.kept().contains("SECRET"));
 
     let body = json!({"say": "A cat.", "saw": true, "number": 1}).to_string();
@@ -202,7 +228,10 @@ fn babybear_puts_the_pieces_of_a_picture_to_its_question() {
     let trouble = |shown: Vec<(String, String, Value)>| {
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].1, "page.render");
-        inner(&shown[0].2, "text")["trouble"].as_str().unwrap().to_owned()
+        inner(&shown[0].2, "text")["trouble"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
     // The pieces went with the question. A lost one, or too many, leave no picture.
     assert_eq!(trouble(submit(&mut fake, question.clone())), NOT_A_PICTURE);

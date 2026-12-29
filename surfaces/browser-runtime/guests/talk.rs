@@ -139,7 +139,13 @@ pub fn ask_model<H: Host>(
             ("chat.complete", request.to_string())
         }
     };
-    act(ctx, manifest, capability, json!({"request": request}), cause)
+    act(
+        ctx,
+        manifest,
+        capability,
+        json!({"request": request}),
+        cause,
+    )
 }
 
 /// The request with a picture. The oldest exchanges give way if it would be too long.

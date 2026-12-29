@@ -57,7 +57,7 @@ fn act<H: Host>(
 mod form_details;
 #[cfg(all(test, any(feature = "babybear", feature = "chat")))]
 mod long_inbox_tests;
-#[cfg(feature = "cogent")]
-mod primer;
 #[cfg(all(test, any(feature = "babybear", feature = "cogent")))]
 mod picture_tests;
+#[cfg(feature = "cogent")]
+mod primer;
