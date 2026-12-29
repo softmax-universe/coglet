@@ -1,0 +1,9 @@
+# Try on the Mac
+
+- Say **Launch Mindustry** with the game installed by Steam. Check that Steam starts the game, including when its library is on another volume listed in `libraryfolders.vdf`.
+- Repeat through the `apps.launch` tool and check that the Computer app inventory includes the same game.
+- Ask for a nonexistent app. The reply should say it was not found, offer nearby installed names, and not blame macOS; nothing should launch.
+- Ask for an ambiguous installed name. Confirm the reply asks which app, without launching either.
+- Try an app that macOS refuses to open. A known permission denial should say macOS blocked it; an ordinary start failure should say the app was found but failed to start.
+
+A successful request confirms dispatch, not that a game window is visible. Steam may show its own update, login or launch dialog. Verify the visible game separately when qualifying a release candidate.

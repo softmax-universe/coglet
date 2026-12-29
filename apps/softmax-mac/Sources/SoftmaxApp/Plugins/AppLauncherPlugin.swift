@@ -5,36 +5,82 @@ import SoftmaxCore
 /// the scan are ever opened; spoken text never becomes a path.
 @MainActor final class WorkspaceAppLauncher: AppLaunching {
     private let workspace: NSWorkspace
+    /// The application folders and Steam are cached apart: a slow or unmounted Steam library
+    /// must never hold up the main actor or an ordinary app. `inventory` is their merge.
     private var cache: [InstalledApp] = []
+    private var steamCache: [InstalledApp] = []
+    private var inventory: [InstalledApp] = []
     private var nextScan: ContinuousClock.Instant?
+    private var nextSteamScan: ContinuousClock.Instant?
+    private(set) var isScanningSteam = false
 
     private(set) var isScanning = false
     private let scanApps: @Sendable () -> [InstalledApp]
     private let opener: (@MainActor (URL) async -> Bool)?
+    private let scanSteamApps: @Sendable () -> [InstalledApp]
 
     /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
     /// `scan` and `opener` are test seams; without an opener NSWorkspace opens the bundle.
     init(workspace: NSWorkspace = .shared,
          scan: @escaping @Sendable () -> [InstalledApp] = { WorkspaceAppLauncher.scan() },
-         opener: (@MainActor (URL) async -> Bool)? = nil) {
+         opener: (@MainActor (URL) async -> Bool)? = nil,
+         scanSteam: @escaping @Sendable () -> [InstalledApp] = { SteamAppInventory.scan() }) {
         self.workspace = workspace
         self.scanApps = scan
         self.opener = opener
+        self.scanSteamApps = scanSteam
         refresh()
+        refreshSteam()
     }
 
     /// Returns the cached inventory immediately; a stale cache is refreshed in the background
     /// (the directory enumeration never runs on the main actor). Only a cold first call, before
-    /// the startup warm-up finishes, scans inline so a very early command still resolves.
+    /// the startup warm-up finishes, scans the application folders inline so a very early command
+    /// still resolves. Steam is only ever read in the background.
     func installedApps() -> [InstalledApp] {
         if nextScan == nil { apply(scanApps()) }
         else if let nextScan, ContinuousClock.now >= nextScan { refresh() }
-        return cache
+        if let nextSteamScan, ContinuousClock.now >= nextSteamScan { refreshSteam() }
+        return inventory
+    }
+
+    /// Waits, without blocking the main actor, for the first Steam scan. False when it is still
+    /// running after two seconds.
+    func completeInventory() async -> Bool {
+        for _ in 0..<200 where nextSteamScan == nil {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+        }
+        return nextSteamScan != nil
+    }
+
+    private func refreshSteam() {
+        guard !isScanningSteam else { return }
+        isScanningSteam = true
+        let scan = scanSteamApps
+        Task.detached(priority: .utility) { [weak self] in
+            let apps = scan()
+            await MainActor.run { self?.finishSteamRefresh(apps) }
+        }
+    }
+
+    private func finishSteamRefresh(_ apps: [InstalledApp]) {
+        isScanningSteam = false
+        steamCache = apps
+        nextSteamScan = ContinuousClock.now.advanced(by: .seconds(30))
+        merge()
+    }
+
+    private func merge() {
+        guard !steamCache.isEmpty else { inventory = cache; return }
+        var found = Dictionary(cache.map { ($0.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
+        for app in steamCache { found[app.bundleID] = app }
+        inventory = found.values.sorted { ($0.name.lowercased(), $0.bundleID) < ($1.name.lowercased(), $1.bundleID) }
     }
 
     private func apply(_ apps: [InstalledApp]) {
         cache = apps
         nextScan = ContinuousClock.now.advanced(by: .seconds(30))
+        merge()
     }
 
     private func refresh() {
@@ -80,22 +126,44 @@ import SoftmaxCore
     }
 
     func launch(_ app: InstalledApp) async -> Bool {
+        await launchOutcome(app) == .launched
+    }
+
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome {
         let url = URL(fileURLWithPath: app.path, isDirectory: true)
-        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return .notFound }
+        if let id = app.steamAppID {
+            // Re-read Steam metadata before using a stored ID. Never form a URL from a name,
+            // arbitrary path, or unvalidated caller-supplied Steam identifier.
+            let scanSteam = scanSteamApps
+            let inventory = await Task.detached(priority: .utility) { scanSteam() }.value
+            guard !id.isEmpty, id.count <= 10, id.utf8.allSatisfy({ (48...57).contains($0) }),
+                  inventory.contains(app),
+                  let steamURL = URL(string: "steam://rungameid/\(id)") else { return .notFound }
+            if let opener {
+                AppLaunchDispatch.observer?()
+                return await opener(steamURL) ? .launched : .failed
+            }
+            guard let steam = workspace.urlForApplication(withBundleIdentifier: "com.valvesoftware.steam") else { return .failed }
+            AppLaunchDispatch.observer?()
+            do {
+                _ = try await workspace.open([steamURL], withApplicationAt: steam, configuration: NSWorkspace.OpenConfiguration())
+                return .launched
+            } catch { return AppLaunchOutcome.failure(error as NSError) }
+        }
         AppLaunchDispatch.observer?()
-        if let opener { return await opener(url) }
+        if let opener { return await opener(url) ? .launched : .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
-        catch { return false }
+        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return .launched }
+        catch { return AppLaunchOutcome.failure(error as NSError) }
     }
 
     private func runningApp(_ bundleID: String) -> NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
     }
 
-    /// Same roots as `MacOSAppDiscovery`; kept separate because discovery returns CBOR for the
-    /// Computer domain while this needs name + path. Softmax itself is never offered.
+    /// The application roots. Steam libraries are scanned apart, see `refreshSteam`.
     nonisolated static func scan() -> [InstalledApp] {
         let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                      URL(fileURLWithPath: "/System/Library/CoreServices"),
@@ -152,4 +220,3 @@ extension ShellModel {
         cues.play(succeeded ? .submit : .error)
     }
 }
-

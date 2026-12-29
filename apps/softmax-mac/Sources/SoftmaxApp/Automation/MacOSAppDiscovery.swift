@@ -1,5 +1,6 @@
 import AppKit
 import CogletTypes
+import SoftmaxCore
 
 @MainActor
 final class MacOSAppDiscovery {
@@ -7,13 +8,35 @@ final class MacOSAppDiscovery {
     private let hasAdapter: (String) -> Bool
     private var nextScan: ContinuousClock.Instant?
     private var installed: [String: URL] = [:]
+    private let scanSteam: @Sendable () -> [InstalledApp]
+    private var steamApps: [InstalledApp] = []
+    private var nextSteamScan: ContinuousClock.Instant?
+    private(set) var isScanningSteam = false
 
-    init(workspace: NSWorkspace = .shared, hasAdapter: @escaping (String) -> Bool = { _ in false }) {
+    init(workspace: NSWorkspace = .shared, hasAdapter: @escaping (String) -> Bool = { _ in false },
+         scanSteam: @escaping @Sendable () -> [InstalledApp] = { SteamAppInventory.scan() }) {
         self.workspace = workspace
         self.hasAdapter = hasAdapter
+        self.scanSteam = scanSteam
+    }
+
+    private func refreshSteamIfNeeded() {
+        let now = ContinuousClock.now
+        guard !isScanningSteam, nextSteamScan.map({ now >= $0 }) ?? true else { return }
+        isScanningSteam = true
+        let scan = scanSteam
+        Task { [weak self] in
+            let apps = await Task.detached(priority: .utility) { scan() }.value
+            guard let self else { return }
+            self.steamApps = apps
+            self.nextSteamScan = ContinuousClock.now.advanced(by: .seconds(30))
+            self.isScanningSteam = false
+        }
     }
 
     func snapshot() -> CBORValue {
+        // Return cached Steam entries while slow/unavailable library disks refresh off-main.
+        refreshSteamIfNeeded()
         let now = ContinuousClock.now
         if nextScan.map({ now >= $0 }) ?? true {
             let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
@@ -33,6 +56,11 @@ final class MacOSAppDiscovery {
             nextScan = now.advanced(by: .seconds(30))
         }
         var apps = installed
+        var steamNames: [String: String] = [:]
+        for app in steamApps {
+            apps[app.bundleID] = URL(fileURLWithPath: app.path)
+            steamNames[app.bundleID] = app.name
+        }
         var running: [String: String] = [:]
         for app in workspace.runningApplications where !app.isTerminated {
             guard let id = app.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256, let url = app.bundleURL else { continue }
@@ -45,8 +73,9 @@ final class MacOSAppDiscovery {
         }
         return .map([.init("apps", .array(ids.prefix(512).compactMap { id -> CBORValue? in
             guard let url = apps[id] else { return nil }
-            let bundle = Bundle(url: url)
-            let name = running[id] ?? bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            // A Steam bundle may sit on a slow disk: unless it runs, do not read it here.
+            let bundle = steamNames[id] == nil || running[id] != nil ? Bundle(url: url) : nil
+            let name = running[id] ?? steamNames[id] ?? bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
             let scriptable = bundle?.object(forInfoDictionaryKey: "NSAppleScriptEnabled") as? Bool == true
