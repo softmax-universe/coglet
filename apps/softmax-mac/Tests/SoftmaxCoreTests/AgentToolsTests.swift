@@ -94,7 +94,7 @@ import XCTest
             "system.volume level,muted;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-            "clipboard.write text;text"
+            "clipboard.write text;text", "window.arrange placement;placement"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
