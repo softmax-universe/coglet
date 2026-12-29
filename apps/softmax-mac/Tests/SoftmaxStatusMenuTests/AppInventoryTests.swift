@@ -124,8 +124,8 @@ final class AppInventoryTests: XCTestCase {
         model.defaultAppLauncher = WorkspaceAppLauncher(scan: { [] }, opener: { url in
             opened.urls.append(url); return true
         }, scanSteam: { steam.scan() })
-        Task.detached {
-            try? await Task.sleep(for: .milliseconds(100))
+        // Off the cooperative pool: the held scan already occupies one of its threads.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
             steam.gate?.signal(); steam.gate?.signal()
         }
 
