@@ -92,8 +92,10 @@ import SoftmaxCore
         if let id = app.steamAppID {
             // Re-read Steam metadata before using a stored ID. Never form a URL from a name,
             // arbitrary path, or unvalidated caller-supplied Steam identifier.
-            let inventory = await Task.detached(priority: .utility) { SteamAppInventory.scan() }.value
-            guard inventory.contains(app),
+            let scanSteam = scanSteamApps
+            let inventory = await Task.detached(priority: .utility) { scanSteam() }.value
+            guard !id.isEmpty, id.count <= 10, id.utf8.allSatisfy({ (48...57).contains($0) }),
+                  inventory.contains(app),
                   let steamURL = URL(string: "steam://rungameid/\(id)") else { return .notFound }
             if let opener {
                 AppLaunchDispatch.observer?()
