@@ -198,24 +198,27 @@ final class HubPairingValidationTests: XCTestCase {
         try assertOneXContrast(feedback)
         if native {
             app.activate()
-            // XCTest audits obscured Settings and system chrome too. Capture
-            // the sheet viewport before auditing: audit traversal can invalidate
-            // live descendant handles. Re-resolving that retained array inside
-            // the callback caused Parent/Child mismatch / missing-description
-            // XCTest failures, independent of any product audit finding.
-            let sheetFrame = sheet.frame
+            // XCTest can only audit the whole app, including the Settings
+            // window behind the sheet and system chrome. Those overlap the
+            // sheet's rectangle, so scope by membership in the sheet's tree,
+            // captured before the audit disturbs live handles.
+            let members = Set(keys(try sheet.snapshot()))
             try app.performAccessibilityAudit { issue in
-                guard let element = issue.element,
-                      let snapshot = try? element.snapshot() else { return false }
-                // Keep every issue on sheet pixels, plus offscreen pairing
-                // controls. Unknown or empty geometry fails closed. No audit
-                // type, disabled control or in-sheet issue is exempted.
-                if snapshot.identifier.hasPrefix("settings.hub.pairing.")
-                    || snapshot.identifier == "hub.pairing.validation"
-                    || snapshot.frame.isEmpty || snapshot.frame.intersects(sheetFrame) {
-                    return false
+                guard let element = issue.element else { return false }
+                guard let node = try? element.snapshot() else {
+                    // macOS reports a parent/child mismatch for an element it
+                    // cannot then resolve. Nothing else unresolved is exempt.
+                    return issue.auditType == .parentChild
                 }
-                return true
+                let ours = node.identifier.hasPrefix("settings.hub.pairing.")
+                    || node.identifier == "hub.pairing.validation"
+                    || node.frame.isEmpty || members.contains(self.key(node))
+                if ours {
+                    // Type, identifier and geometry only; never entered values.
+                    print("Pairing audit issue: \(issue.compactDescription); type \(node.elementType.rawValue); "
+                        + "id \(node.identifier); frame \(node.frame)")
+                }
+                return !ours
             }
         }
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
