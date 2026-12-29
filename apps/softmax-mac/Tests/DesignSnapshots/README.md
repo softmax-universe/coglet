@@ -25,6 +25,16 @@ superseded SwiftUI menu renders. The strict comparator and accessibility gates
 are unchanged; subsequent CI must compare a fresh native capture against all
 368 reviewed references.
 
+The two `settings-plugins` references come from Actions run
+[52442074106](https://github.com/softmax-universe/coglet/actions/runs/52442074106),
+source commit `eb88552b51e0ec9175c3be276255d975bfda8969`, artifact
+`Softmax-native-design-and-comparisons` (ID `18116095603`). They are byte-for-byte
+native captures of the scaled help text and stacked computer editor update.
+The artifact matched the other 133 references. Both images retain their 760 × 1720
+canvas; changed pixels are confined to the detail content at x=210…730,
+y=1279…1708. This is raster/provenance verification, not a claim of visual review;
+independent visual inspection and a fresh native comparison remain required.
+
 The two `app-icons` references, with the computer icon in front, come from Actions run
 [51235788048](https://github.com/softmax-universe/coglet/actions/runs/51235788048),
 source commit `81d080863d71047b33ac31c9d7c6cb164956335f`. That run matched all 131
