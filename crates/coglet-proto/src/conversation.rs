@@ -29,7 +29,7 @@ pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
-/// v7 adds `SitePresence`: the web page the person is on (ADR-0077).
+/// v7 adds `SitePresence`: the web page the person is on (ADR-0079).
 pub const VERSION_V7: u32 = 7;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
