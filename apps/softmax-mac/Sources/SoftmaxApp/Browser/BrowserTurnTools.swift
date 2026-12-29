@@ -100,6 +100,8 @@ public final class BrowserTurnTools {
         var generation: UInt64?
         var callsInFlight = 0
         var launchAttempted = false
+        /// Until when calls wait for the extension of a browser that this turn started.
+        var connectBy: ContinuousClock.Instant?
         /// What the person said no to. Asking again would only wear them down.
         var declined: Set<String> = []
         /// Set once Chrome has answered with anything a page or site could have written.
@@ -210,13 +212,14 @@ public final class BrowserTurnTools {
             let task: ActiveTask
             if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
             guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
-            guard !task.launchAttempted else { return Self.failure("not_connected") }
-            task.launchAttempted = true
-            guard launchBrowser() else { return Self.failure("not_connected") }
-            // Only startup is waited for, never a browser operation retried. The three-second cap
-            // is separate from the adapter's reply timeout and the router's 75-second browser
-            // reply limit.
-            let deadline = ContinuousClock.now.advanced(by: connectionWait)
+            if !task.launchAttempted {
+                task.launchAttempted = true
+                if launchBrowser() { task.connectBy = ContinuousClock.now.advanced(by: connectionWait) }
+            }
+            guard let deadline = task.connectBy else { return Self.failure("not_connected") }
+            // Only startup is waited for, never a browser operation retried. Calls made meanwhile
+            // share the deadline. The three-second cap is separate from the adapter's reply
+            // timeout and the router's 75-second browser reply limit.
             var connected = await adapter.isConnected
             while !connected, !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
                   currentTurn() == turn, ContinuousClock.now < deadline {
