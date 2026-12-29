@@ -107,6 +107,9 @@ struct Waiting {
     chrome: bool,
     #[serde(default)]
     form: Option<form_details::Form>,
+    /// Whether it showed a picture.
+    #[serde(default)]
+    picture: bool,
 }
 
 #[derive(Deserialize)]
