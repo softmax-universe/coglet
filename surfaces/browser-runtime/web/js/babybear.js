@@ -86,7 +86,7 @@ const CLICK_FOR_SOUND = "Click the page to turn the sound on.";
 /** What goes with a picture without words. An older coglet drops a question without them. */
 const WHAT_IS_IT = "What is in this picture?";
 /** For an answer that does not say that the picture was seen. */
-const NOT_SEEN = "My Cogent cannot look at pictures yet, so it did not see yours.";
+const NOT_SEEN = "I cannot look at pictures yet, so I did not see yours.";
 /** Characters of a picture in one submit. */
 const PIECE = 15_000;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -113,7 +113,7 @@ class Babybear extends HTMLElement {
   #asked; // the same of the question whose answer may still come
   #reading; // {stop, speech} while an answer is read before it is whole
   #retry = RETRY;
-  #preview; #picture; // the pasted picture that goes with the next question
+  #preview; #small; #picture; // the pasted picture that goes with the next question
   #pasting; // the same while it is made ready, resolves to whether it could be
   #down = false; // whether the runtime gave up
   #faulted = false; // whether a step of it failed on this connection, with no answer since
@@ -175,7 +175,7 @@ class Babybear extends HTMLElement {
     [this.#button, this.#canvas, this.#bubble] = [find("#bear"), find("canvas"), find("#bubble")];
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
     this.#notice = find("#voice");
-    this.#preview = find("#picture");
+    [this.#preview, this.#small] = [find("#picture"), find("#picture canvas")];
     this.#form.addEventListener("paste", (event) => this.#paste(event));
     find("#remove").addEventListener("click", () => { this.#hold(); this.#field.focus(); });
     this.#converse();
@@ -315,7 +315,7 @@ class Babybear extends HTMLElement {
     this.#preview.hidden = !picture;
     if (!picture) return;
     // A canvas, not an image of a data: address, which a page may forbid.
-    const small = this.#preview.querySelector("canvas");
+    const small = this.#small;
     small.width = picture.canvas.width;
     small.height = picture.canvas.height;
     small.getContext("2d").drawImage(picture.canvas, 0, 0);

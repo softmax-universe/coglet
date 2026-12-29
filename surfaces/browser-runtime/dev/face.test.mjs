@@ -31,7 +31,8 @@ stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => 
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
   utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
-stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid", emit = () => {},
+stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
+  emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = () => {};");
 
@@ -327,4 +328,128 @@ test("a bear for the device only does not listen, and sends nothing to Cogora", 
   await it.open();
   it.voice(false, NO_HEARING, { mic: false });
   assert.deepEqual(browsers, []);
+});
+
+// Pasted pictures. What decodes and encodes them is a stand-in: `encoded` says how many
+// characters of base64 a canvas of some width gives.
+let encoded = () => 100;
+let pixels = { width: 800, height: 600 };
+const drawn = [];
+globalThis.createImageBitmap = async () => ({ ...pixels, close() {} });
+globalThis.document = {
+  createElement: () => ({
+    getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toDataURL(type, quality) { drawn.push([this.width, this.height, quality]); return `data:${type};base64,${"A".repeat(encoded(this.width))}`; },
+  }),
+};
+const file = (type = "image/png", size = 1000) => ({ type, size, name: "shot.png" });
+
+/** Pastes into the field, and returns whether the browser was kept from pasting by itself. */
+async function paste(it, files, data = {}) {
+  const event = new Event("paste", { cancelable: true });
+  event.clipboardData = { files, getData: (type) => data[type] ?? "" };
+  it.part("form").dispatchEvent(event);
+  await settle();
+  return event.defaultPrevented;
+}
+async function pasting(t) {
+  [encoded, pixels, drawn.length] = [() => 100, { width: 800, height: 600 }, 0];
+  globalThis.emitted = [];
+  t.after(() => { globalThis.emitted = undefined; });
+  const it = await bear();
+  it.part("#picture canvas").getContext = () => ({ drawImage() {} });
+  it.part("#picture").hidden = true; // As in its template.
+  await it.open();
+  it.shows = () => !it.part("#picture").hidden;
+  it.send = async (text = "") => {
+    it.part("input").value = text;
+    it.part("form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+  };
+  return it;
+}
+
+test("a pasted picture shows, can be removed, and goes before its question in pieces", async (t) => {
+  const it = await pasting(t);
+  encoded = () => 40_000;
+  assert.ok(await paste(it, [file()]));
+  assert.ok(it.shows());
+  assert.ok(it.element.engaged);
+  it.part("#remove").dispatchEvent(new Event("click"));
+  assert.ok(!it.shows());
+  await it.send("Without it");
+  assert.deepEqual(globalThis.emitted.map((sent) => [sent.text, sent.image]), [["Without it", undefined]]);
+  it.told({ say: "Fine." });
+  it.says("Fine.");
+
+  globalThis.emitted.length = 0;
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  assert.ok(!it.shows(), "it went");
+  const question = globalThis.emitted.pop();
+  assert.deepEqual([question.text, question.image], ["What is this?", { type: "image/jpeg" }]);
+  assert.deepEqual(globalThis.emitted.map(({ image_part }) => [image_part.at, image_part.data.length]), [[0, 15_000], [1, 15_000], [2, 10_000]]);
+  it.told({ say: "A cat.", saw: true });
+  it.says("A cat.");
+
+  globalThis.emitted.length = 0;
+  await it.send("And now?");
+  assert.equal(globalThis.emitted.length, 1, "a picture goes once");
+});
+
+test("a picture can go without words, also right after it was pasted", async (t) => {
+  const it = await pasting(t);
+  const event = new Event("paste", { cancelable: true });
+  event.clipboardData = { files: [file("image/gif")], getData: () => "" };
+  it.part("form").dispatchEvent(event);
+  await it.send(); // It is still being made ready.
+  assert.equal(globalThis.emitted.at(-1).text, "What is in this picture?");
+  assert.equal(globalThis.emitted.length, 2);
+});
+
+test("an answer that did not see the picture is not taken for one that did", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual(answers[0].do, []);
+});
+
+test("text is pasted as ever", async (t) => {
+  const it = await pasting(t);
+  assert.ok(!await paste(it, [], { "text/plain": "words" }));
+  assert.ok(!await paste(it, [file()], { "text/plain": "a\tb", "text/html": "<table>" }), "cells of a table");
+  assert.ok(!it.shows());
+  assert.ok(!await paste(it, [file()], { "text/plain": "see this" }), "both");
+  assert.ok(it.shows());
+  assert.ok(await paste(it, [file()], { "text/plain": "shot.png" }), "a copied file, not its name");
+});
+
+test("a picture of another kind, or too large, is refused with words", async (t) => {
+  const it = await pasting(t);
+  const kinds = "I can only look at PNG, JPEG, WebP and GIF pictures.";
+  const large = "That picture is too large for me. Please paste a smaller one, or a part of it.";
+  await paste(it, [file("image/svg+xml")]);
+  it.says(kinds);
+  await paste(it, [file("image/png", 21 * 1024 * 1024)]);
+  it.says(large);
+  pixels = { width: 10_000, height: 10_000 };
+  await paste(it, [file()]);
+  it.says(large);
+  pixels = { width: 4000, height: 3000 };
+  encoded = () => 200_000;
+  drawn.length = 0;
+  await paste(it, [file()]);
+  it.says(large);
+  assert.equal(drawn.length, 15);
+  assert.ok(!it.shows());
+  // It is made smaller until it fits.
+  encoded = (width) => (width > 1280 ? 200_000 : 100);
+  drawn.length = 0;
+  await paste(it, [file()]);
+  assert.ok(it.shows());
+  assert.deepEqual(drawn.at(-1), [1280, 960, 0.85]);
 });
