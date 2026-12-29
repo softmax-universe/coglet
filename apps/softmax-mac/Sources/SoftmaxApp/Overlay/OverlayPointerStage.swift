@@ -602,9 +602,11 @@ public final class OverlayPointerStage {
         }
 
         if let label, !label.isEmpty {
-            let badge = makeLabelLayer(text: label, tone: tone, highContrast: plan.highContrastOutline)
-            let width = min(280, max(60, CGFloat(label.count) * 7.5 + 16))
-            badge.frame = CGRect(x: 0, y: -28, width: width, height: 24)
+            let badge = makeLabelLayer(
+                text: label, tone: tone, highContrast: plan.highContrastOutline,
+                minimumWidth: 60, maximumWidth: 280
+            )
+            badge.frame.origin = CGPoint(x: 0, y: -28)
             container.addSublayer(badge)
         }
 
