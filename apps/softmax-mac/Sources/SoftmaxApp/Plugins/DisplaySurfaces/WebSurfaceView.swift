@@ -1,3 +1,4 @@
+import AppKit
 import SoftmaxCore
 import SwiftUI
 import WebKit
@@ -6,15 +7,75 @@ import WebKit
 /// (`ConsoleWindowController.navigationPolicy`) but admits user-visible https/loopback/file URLs
 /// through `DisplayURLPolicy`. `javascript:`, `data:`, `blob:` and custom schemes are cancelled.
 @MainActor final class WebSurfaceCoordinator: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    @Published private(set) var failure: String?
+    @Published private(set) var failure: String? { didSet { refreshBack() } }
+    /// Whether the bar's Back button has somewhere to go.
+    @Published private(set) var canGoBack = false
+    /// The URL of the last committed page. A navigation that has not committed never changes it, so
+    /// the bar cannot name a site whose content is not on screen.
+    @Published private(set) var committedURL: URL?
+    /// A failed load left the previous page under the notice, so Back only has to uncover it.
+    private var pageBehindFailure = false
+    private var contentLost = false
+    private var historyObservation: NSKeyValueObservation?
+    private let openPage: @MainActor (URL) -> Void
     private var requestedURL: URL?
     private var activeNavigation: WKNavigation?
     private var rejectedHTTPResponse = false
     private let retiredNavigations = NSHashTable<WKNavigation>.weakObjects()
     let policy: DisplayURLPolicy
-    weak var webView: WKWebView?
+    weak var webView: WKWebView? {
+        didSet {
+            // Same-document history (pushState, fragments) reaches no delegate method.
+            historyObservation = webView?.observe(\.canGoBack) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.refreshBack() }
+            }
+        }
+    }
 
-    init(policy: DisplayURLPolicy) { self.policy = policy }
+    init(policy: DisplayURLPolicy, openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        self.policy = policy
+        self.openPage = openPage
+    }
+
+    /// The address of the page on screen, or of the one the failure notice is about.
+    var currentURL: URL? {
+        guard failure == nil, let committedURL else { return requestedURL }
+        // `webView.url` follows pushState, but also names a navigation that is still loading.
+        if let live = webView?.url, live.scheme == committedURL.scheme, live.host == committedURL.host,
+           live.port == committedURL.port { return live }
+        return committedURL
+    }
+
+    /// What Open in Browser would hand over: an admitted http(s) URL, never a file.
+    static func browserURL(for url: URL?, policy: DisplayURLPolicy) -> URL? {
+        guard let url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              policy.allowsNavigation(to: url) else { return nil }
+        return url
+    }
+
+    /// Only the bar's button calls this.
+    func openInBrowser() {
+        if let url = Self.browserURL(for: currentURL, policy: policy) { openPage(url) }
+    }
+
+    /// Only the bar's button calls this.
+    func goBack() {
+        guard canGoBack, let webView else { return }
+        let uncover = failure != nil && pageBehindFailure
+        rejectedHTTPResponse = false
+        if uncover { requestedURL = committedURL }
+        failure = nil
+        if !uncover { webView.goBack() }
+    }
+
+    private func refreshBack() {
+        var back = failure != nil && pageBehindFailure
+        // A history entry the navigation policy would refuse (a file behind a web page) is no Back.
+        if !back, let webView, webView.canGoBack, let item = webView.backForwardList.backItem {
+            back = Self.navigationPolicy(for: item.url, policy: policy, from: committedURL) == .allow
+        }
+        if canGoBack != back { canGoBack = back }
+    }
 
     func load(_ url: URL) {
         requestedURL = url
@@ -34,12 +95,19 @@ import WebKit
         if let requestedURL { load(requestedURL) }
     }
 
-    private func navigationFailed(_ error: Error) {
+    private func navigationFailed(_ error: Error, beforeCommit: Bool) {
         let error = error as NSError
         // WebKit reports policy refusals (including downloads) as interrupted frame loads.
         guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled),
               !(error.domain == "WebKitErrorDomain" && error.code == 102) else { return }
+        pageBehindFailure = beforeCommit && committedURL != nil && !contentLost
         failure = "Unable to load page from \(displaySourceName(requestedURL))"
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        contentLost = false
+        committedURL = webView.url
+        refreshBack()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -59,19 +127,22 @@ import WebKit
         guard navigation === activeNavigation, !rejectedHTTPResponse else { return }
         requestedURL = webView.url ?? requestedURL
         failure = nil
+        refreshBack()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard navigation === activeNavigation else { return }
-        navigationFailed(error)
+        navigationFailed(error, beforeCommit: true)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard navigation === activeNavigation else { return }
-        navigationFailed(error)
+        navigationFailed(error, beforeCommit: false)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        contentLost = true
+        pageBehindFailure = false
         failure = "Unable to load page from \(displaySourceName(requestedURL))"
     }
 
@@ -100,7 +171,9 @@ import WebKit
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         // Downloads are refused: a navigation that would become one is cancelled below.
         if navigationAction.shouldPerformDownload { decisionHandler(.cancel); return }
-        let decision = Self.navigationPolicy(for: navigationAction.request.url, policy: policy, from: webView.url)
+        // For a history move `webView.url` can already name the target, so judge it from the page shown.
+        let current = navigationAction.navigationType == .backForward ? committedURL ?? webView.url : webView.url
+        let decision = Self.navigationPolicy(for: navigationAction.request.url, policy: policy, from: current)
         if decision == .allow, navigationAction.targetFrame?.isMainFrame == true {
             requestedURL = navigationAction.request.url
         }
@@ -124,6 +197,7 @@ import WebKit
             requestedResource?.fragment = nil
             if let responseResource, responseResource == requestedResource {
                 rejectedHTTPResponse = true
+                pageBehindFailure = committedURL != nil && !contentLost
                 failure = "Unable to load page from \(displaySourceName(requestedURL)) (HTTP \(response.statusCode))"
             }
             decisionHandler(.cancel)
@@ -171,16 +245,28 @@ struct WebSurfaceView: View {
     let url: URL
     @StateObject private var coordinator: WebSurfaceCoordinator
 
-    init(url: URL, policy: DisplayURLPolicy) {
+    @AppStorage("appearance") private var appearance = "System"
+    @AppStorage("textScale") private var textScale = 1.0
+
+    init(url: URL, policy: DisplayURLPolicy,
+         openPage: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.url = url
-        _coordinator = StateObject(wrappedValue: WebSurfaceCoordinator(policy: policy))
+        _coordinator = StateObject(wrappedValue: WebSurfaceCoordinator(policy: policy, openPage: openPage))
     }
 
     var body: some View {
-        ZStack {
-            WebSurfaceContent(url: url, coordinator: coordinator)
-            if let failure = coordinator.failure {
-                SurfaceFailureView(source: "web", message: failure) { coordinator.retry() }
+        let current = coordinator.currentURL ?? url
+        VStack(spacing: 0) {
+            WebSurfaceBarControls(
+                address: displaySourceName(current), canGoBack: coordinator.canGoBack,
+                canOpen: WebSurfaceCoordinator.browserURL(for: current, policy: coordinator.policy) != nil,
+                textScale: textScale, appearance: appearance,
+                back: { coordinator.goBack() }, openInBrowser: { coordinator.openInBrowser() })
+            ZStack {
+                WebSurfaceContent(url: url, coordinator: coordinator)
+                if let failure = coordinator.failure {
+                    SurfaceFailureView(source: "web", message: failure) { coordinator.retry() }
+                }
             }
         }
     }
@@ -200,6 +286,7 @@ private struct WebSurfaceContent: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: WebSurfaceCoordinator.makeConfiguration())
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = true
         context.coordinator.webView = view
         context.coordinator.load(url)
         return view
