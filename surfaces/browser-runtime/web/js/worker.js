@@ -117,8 +117,9 @@ const calls = {
 const fromCogora = {
   registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
-    takesPages = features?.includes("page") ?? false; // An older one ends the connection.
+    takesPages = features?.includes("page-listener-v1") ?? false; // An older one ends the connection.
     pageSession = around = undefined;
+    if (takesPages) send({ type: "page_reporting_ready" });
     status("connected", { runtime, path, owner });
   },
   page_reporting({ session }) {

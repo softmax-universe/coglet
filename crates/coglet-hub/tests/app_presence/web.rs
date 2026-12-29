@@ -75,7 +75,7 @@ async fn only_the_page_on_this_screen_is_present() {
         .await
         .unwrap();
     assert_eq!(set(&backend, &[page(a)]).await.as_deref(), Some(a));
-    assert_eq!(backend.get_snapshot().present.len(), computer.len() + 1);
+    assert_eq!(backend.get_snapshot().present.len(), computer.len());
     assert_eq!(backend.focus().active_app, "computer");
 
     // An ordinary tab, a closed or signed-out page, or an older page that reports nothing.
@@ -264,6 +264,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     })
     .await
     .unwrap();
+    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
     assert!(set(&backend, &[page("https://a.example")]).await.is_some());
     while let Ok(message) = tokio::time::timeout(Duration::from_millis(500), old.next()).await {
         let message = message.expect("a connection");
@@ -278,6 +279,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
 async fn an_older_cogora_changes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let (backend, _) = backend(root.path()).await;
+    backend.set_face_present(true, "test").await.unwrap();
     let (url, mut requests, _send) = cogora("404 Not Found").await;
     let watching = tokio::spawn(web::watch(backend.clone(), settings(root.path(), url)));
     backend
@@ -290,4 +292,38 @@ async fn an_older_cogora_changes_nothing() {
         .unwrap();
     assert_eq!(origin(&backend), None);
     watching.abort();
+}
+
+#[tokio::test]
+async fn detach_forgets_sites_and_never_resumes_without_new_foreground() {
+    let root = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(root.path()).await;
+    backend.set_face_present(true, "test").await.unwrap();
+    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
+    assert!(set(&backend, &[page("https://ephemeral.example")]).await.is_some());
+    backend.set_face_present(false, "detach").await.unwrap();
+    assert_eq!(set(&backend, &[page("https://late.example")]).await, None);
+    backend.foreground(2, "com.google.Chrome".into()).await.unwrap();
+    backend.set_face_present(true, "reattach").await.unwrap();
+    assert_eq!(origin(&backend), None);
+    assert_eq!(set(&backend, &[page("https://late.example")]).await, None);
+    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
+    assert!(set(&backend, &[page("https://fresh.example")]).await.is_some());
+    backend.set_face_present(false, "done").await.unwrap();
+    // Including SQLite WAL and CAS: neither the site nor its would-be member hash is saved.
+    fn inspect(path: &std::path::Path) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() { inspect(&entry.unwrap().path()); }
+        } else {
+            let bytes = std::fs::read(path).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            for host in ["ephemeral", "late", "fresh"] {
+                let origin = format!("https://{host}.example");
+                let hash = AppPresenceBackend::domain_id(&format!("web:{origin}"));
+                assert!(!text.contains(&origin), "{}", path.display());
+                assert!(!text.contains(hash.trim_start_matches("coglet:")), "{}", path.display());
+            }
+        }
+    }
+    inspect(root.path());
 }

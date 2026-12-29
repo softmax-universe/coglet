@@ -17,6 +17,7 @@ cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
 writeFileSync(`${js}/package.json`, '{"type":"module"}');
 writeFileSync(`${js}/core.js`, "export const loadCore = async () => ({ command: () => ({}) });");
 writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { frame }) => {
+    globalThis.serverFrame = frame;
     queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", ...globalThis.cogoraSays }));
     return (message) => globalThis.sent.push(message);
   }, openStream = openSocket, signedOut = () => false;`);
@@ -43,7 +44,7 @@ test("the script on a site tells its frame what it is and whether the person is 
     addEventListener: (type, run) => { listeners[type] = run; },
   });
   assert.equal(told.length, 0, "nothing before the frame asks");
-  const ask = (origin) => listeners.message({ source: frame.contentWindow, origin, data: { cogent: "page?" } });
+  const ask = (origin) => listeners.message({ source: frame.contentWindow, origin, data: { cogent: "page?", session: "s1" } });
   ask("https://elsewhere.test");
   assert.equal(told.length, 0);
   ask("https://cogora.test");
@@ -51,7 +52,7 @@ test("the script on a site tells its frame what it is and whether the person is 
   const last = () => ({ ...told.at(-1).data });
   assert.equal(told.at(-1).to, "https://cogora.test");
   assert.deepEqual(last(), {
-    cogent: "page", visible: true, focused: true, focused_ms: 0, icon: "aWNvbg==", name: "Shop",
+    cogent: "page", session: "s1", visible: true, focused: true, focused_ms: 0, icon: "aWNvbg==", name: "Shop",
   });
   assert.ok(!JSON.stringify(told).includes("secret"), "the site only");
   const count = told.length;
@@ -64,6 +65,10 @@ test("the script on a site tells its frame what it is and whether the person is 
   focused = true;
   listeners.focus();
   assert.equal(last().focused_ms, 0, "it has the focus anew");
+  listeners.message({ source: frame.contentWindow, origin: "https://cogora.test", data: { cogent: "page?" } });
+  const stopped = told.length;
+  listeners.blur(); ticks[0]();
+  assert.equal(told.length, stopped, "last listener loss stops reports");
 });
 
 const parent = { asked: [], postMessage(data) { this.asked.push(data); } };
@@ -82,8 +87,10 @@ test("the frame takes the site from the browser and hears only the page around i
   } });
   const runtime = await import(pathToFileURL(`${js}/coglet-runtime.js`));
   runtime.reportPage();
-  assert.deepEqual(parent.asked, [{ cogent: "page?" }]);
-  const data = { cogent: "page", site: "https://bank.test", visible: true, focused: true, focused_ms: 10 };
+  assert.deepEqual(parent.asked, [], "no listener, no request to the parent");
+  workers[0].onmessage({ data: { type: "page-reporting", session: "s1" } });
+  assert.deepEqual(parent.asked, [{ cogent: "page?", session: "s1" }]);
+  const data = { cogent: "page", session: "s1", site: "https://bank.test", visible: true, focused: true, focused_ms: 10 };
   messages[0]({ source: {}, origin: "https://other.test", data });
   assert.equal(workers[0].sent.length, 0);
   messages[0]({ source: parent, origin: "https://shop.test", data });
@@ -95,7 +102,10 @@ test("the frame takes the site from the browser and hears only the page around i
   messages[0]({ source: parent, origin: "https://shop.test", data });
   assert.equal(workers[0].sent.at(-1).page.visible, false, "a hidden tab is not seen");
   runtime.reconnect();
-  assert.equal(workers[1].sent[0].page.site, "https://shop.test", "a new Worker hears it too");
+  assert.equal(workers[1].sent.length, 0, "reconnect never replays site data");
+  workers[1].onmessage({ data: { type: "page-reporting", session: "s2" } });
+  messages[0]({ source: parent, origin: "https://shop.test", data });
+  assert.equal(workers[1].sent.length, 0, "old interval is fenced");
 });
 
 let count = 0;
@@ -110,21 +120,36 @@ async function worker(says) {
   };
   await import(`${pathToFileURL(`${js}/worker.js`)}?${count++}`);
   while (!posted.some(({ event }) => event === "connected")) await new Promise((resolve) => setImmediate(resolve));
-  return (page) => globalThis.self.onmessage({ data: { type: "page", page } });
+  return (page, session = "s1") => globalThis.self.onmessage({ data: { type: "page", page, session } });
 }
 
 const page = { site: "https://shop.test", visible: true, focused: true, focused_at: Date.now() - 5000 };
 
-test("the Worker reports to a Cogora that takes pages, and says how long ago the focus came", async () => {
-  const say = await worker({ features: ["page"] });
+test("feature advertisement alone never authorizes reporting; start and stop fence stale facts", async () => {
+  const say = await worker({ features: ["page-listener-v1"] });
+  assert.deepEqual(globalThis.sent, [{ type: "page_reporting_ready" }]);
+  globalThis.sent.length = 0;
   say(page);
-  const [{ type, site, focused_ms, focused_at }] = globalThis.sent;
-  assert.deepEqual([type, site, focused_at], ["page", "https://shop.test", undefined]);
+  assert.deepEqual(globalThis.sent, []);
+  globalThis.serverFrame({ type: "page_reporting", session: "s1" });
+  say(page);
+  const [{ type, site, focused_ms, focused_at, session }] = globalThis.sent;
+  assert.deepEqual([type, site, focused_at, session], ["page", "https://shop.test", undefined, "s1"]);
   assert.ok(focused_ms >= 5000);
+  globalThis.sent.length = 0;
+  globalThis.serverFrame({ type: "page_reporting" });
+  say(page);
+  assert.deepEqual(globalThis.sent, [], "last listener lost");
+  globalThis.serverFrame({ type: "page_reporting", session: "s2" });
+  say(page);
+  assert.deepEqual(globalThis.sent, [], "stale interval");
+  say(page, "s2");
+  assert.equal(globalThis.sent.length, 1);
 });
 
-test("an older Cogora is told nothing that would end the connection", async () => {
-  const say = await worker({});
+for (const features of [undefined, ["page"]]) test(`older Cogora (${features}) is told no new frames`, async () => {
+  const say = await worker({ features });
+  globalThis.serverFrame({ type: "page_reporting", session: "s1" });
   say(page);
   assert.deepEqual(globalThis.sent, []);
 });
