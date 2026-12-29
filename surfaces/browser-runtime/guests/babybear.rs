@@ -336,6 +336,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
+                        Some(text) if said["saw"] == true => {
+                            json!({"say": text, "do": said["do"], "saw": true})
+                        }
                         Some(text) => json!({"say": text, "do": said["do"]}),
                         None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
