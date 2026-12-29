@@ -87,6 +87,24 @@ struct ConversationDraftEditor: NSViewRepresentable {
         var onPasteImage: ((NSPasteboard) -> Bool)?
         var onEscape: (() -> Void)?
         private var requestedFont: NSFont?
+        var wantsDraftFocus = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Attachment can precede the containing panel becoming key.
+            DispatchQueue.main.async { [weak self] in self?.focusDraftIfRequested() }
+        }
+
+        func focusDraftIfRequested() {
+            guard wantsDraftFocus, let window, window.isVisible,
+                  window.firstResponder !== self else { return }
+            // Transfer focus only once the editor has a real window. A nil
+            // window must not clear the responder in some unrelated window.
+            for other in NSApp.windows where other !== window && other.isVisible {
+                _ = other.makeFirstResponder(nil)
+            }
+            window.makeFirstResponder(self)
+        }
 
         static func bodyFont(textScale: Double) -> NSFont {
             let body = NSFont.preferredFont(forTextStyle: .body)
