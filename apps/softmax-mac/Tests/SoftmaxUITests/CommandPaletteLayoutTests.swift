@@ -4,6 +4,7 @@ import XCTest
 final class CommandPaletteLayoutTests: XCTestCase {
     /// Measure full, untruncated text against the exposed content region. This
     /// complements containment/hittability, which can pass for clipped glyphs.
+    @MainActor
     private func assertTextFits(_ text: String, in frame: CGRect, fontSize: CGFloat,
                                 file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(text.isEmpty, file: file, line: line)
