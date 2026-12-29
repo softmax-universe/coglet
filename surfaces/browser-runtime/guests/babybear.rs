@@ -301,15 +301,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     let open = talk.open.take_if(answers);
                     let waits = said["form_details_waiting"].as_bool();
-                    // A cogent that did not see the picture answered the words alone.
-                    if open.as_ref().is_some_and(|open| open.picture)
-                        && said["saw"] != true
-                        && said["trouble"].is_null()
-                    {
-                        keep(ctx, &talk)?;
-                        render(ctx, &manifest, json!({"trouble": BLIND_COGENT}), event)?;
-                        continue;
-                    }
                     // A form's answer comes once, also after later questions, which stay open.
                     let chrome = match open {
                         Some(open) => open.chrome,
