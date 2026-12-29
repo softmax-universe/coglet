@@ -493,7 +493,8 @@ class Babybear extends HTMLElement {
       if (seen) return;
       check(); // Else nobody would know that it went nowhere.
       // An answer about a picture is not read early: an older cogent's is not to be heard.
-      if (!image && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
+      // Nor if something else was asked while the page was looked at.
+      if (!image && asked === this.#asked && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
     };
     const page = this.page ? this.page(seen, voice) : this.#see(seen);
     if (!page?.then) return send(page);
