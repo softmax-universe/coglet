@@ -19,7 +19,11 @@ fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
     let mut durable = busy(&path);
     let original = std::fs::read(&path).unwrap();
     let mut memory = open_memory(Some(original.clone().into()), &fixture());
-    assert_eq!(bytes(&memory), original, "adoption must not bootstrap again");
+    assert_eq!(
+        bytes(&memory),
+        original,
+        "adoption must not bootstrap again"
+    );
     assert_eq!(memory.records(), durable.records());
     assert_eq!(memory.queued(), durable.queued());
     assert!(memory.take_dispatches(3000).unwrap().is_empty());
@@ -35,7 +39,16 @@ fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
     step(&mut compact, "3", 9500, json!([])).unwrap();
     // Rewind discards the whole volatile attempt, using the host's last prefix.
     let mut rewind = open_memory(Some(original.into()), &fixture());
-    assert_eq!(finish(&mut rewind, "1"), finish(&mut open_memory(Some(bytes(&busy(&dir.path().join("other"))).into()), &fixture()), "1"));
+    assert_eq!(
+        finish(&mut rewind, "1"),
+        finish(
+            &mut open_memory(
+                Some(bytes(&busy(&dir.path().join("other"))).into()),
+                &fixture()
+            ),
+            "1"
+        )
+    );
     let retained = memory.store.state().unwrap().clone();
     let frames = memory.take_store_frames().unwrap();
     assert!(!frames.is_empty());
@@ -62,7 +75,9 @@ fn disposable_bootstrap_matches_durable_and_refuses_torn_forged_or_wrong_setup()
     assert!(DurableStore::adopt_disposable(forged.into()).is_err());
     let mut wrong = setup.clone();
     wrong["initial_files"]["/data/wrong"] = json!("ab");
-    assert!(RuntimeService::open_disposable(Some(bootstrap.into()), &wrong, 128, catalog()).is_err());
+    assert!(
+        RuntimeService::open_disposable(Some(bootstrap.into()), &wrong, 128, catalog()).is_err()
+    );
     // Abort an attempt and retain/export it just like a durable runtime.
     observe(&mut memory, 0);
     let mut script = setup["guest_script"].clone();

@@ -62,7 +62,12 @@ fn timer(id: &str, at: u64) -> Value {
 }
 
 /// One step that makes `calls` and appends to a log and a data file.
-pub(super) fn step(service: &mut RuntimeService, trace: &str, now: u64, calls: Value) -> Result<Value> {
+pub(super) fn step(
+    service: &mut RuntimeService,
+    trace: &str,
+    now: u64,
+    calls: Value,
+) -> Result<Value> {
     let fixture = fixture();
     let mut script = fixture["guest_script"].clone();
     script["calls"] = calls;
