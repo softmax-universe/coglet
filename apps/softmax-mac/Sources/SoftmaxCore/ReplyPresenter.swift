@@ -34,6 +34,10 @@ public struct ReplyModes: Equatable, Sendable {
     public var onRemindersDismissed: (([Int]) -> Void)?
     private var finished = false
     private var expires: TimeInterval?
+    /// The words and turn of the latest real reply, never a notice or a reminder. Memory only.
+    private var last: (turn: String, text: String)?
+    /// The person asked for this reply, so it shows even with text replies off.
+    private var asked = false
     private let now: () -> TimeInterval
     public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
 
@@ -80,6 +84,23 @@ public struct ReplyModes: Equatable, Sendable {
         clear(); onRemindersDismissed?(closed)
     }
     public func clear() { reset(); publish() }
+    /// Whether `showLast` has something to show. A reminder on screen and a reply that is coming in
+    /// are never replaced.
+    public var canShowLast: Bool {
+        guard let last, reminders.isEmpty else { return false }
+        return turn == nil || turn == last.turn || finished
+    }
+    /// Shows the latest real reply again, for its reading time.
+    public func showLast() {
+        guard canShowLast, let last else { return }
+        if turn != last.turn {
+            reset(); turn = "last"; chunks[0] = last.text; finished = true
+            self.last = ("last", last.text)
+        }
+        asked = true; dismissed = false
+        if finished { expires = now() + Self.readingTime(joined) }
+        publish()
+    }
     public func tick() {
         guard finished, let expires else { return }
         if held?() == true { self.expires = max(expires, now() + 2); return }
@@ -89,18 +110,21 @@ public struct ReplyModes: Equatable, Sendable {
     public nonisolated static func readingTime(_ text: String) -> TimeInterval {
         min(120, max(6, Double(text.split(whereSeparator: \.isWhitespace).count) / 3 + 2))
     }
-    private var joined: String {
+    private var joined: String { Self.join(chunks) }
+    private static func join(_ chunks: [UInt64: String]) -> String {
         chunks.sorted { $0.key < $1.key }.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
     private func touched() {
+        let words = Self.join(chunks.filter { $0.value != Self.audioOnlyNotice })
+        if let turn, !words.isEmpty { last = (turn, words) }
         if finished { expires = now() + Self.readingTime(joined) }
         publish()
     }
-    private func reset() { turn = nil; chunks = [:]; dismissed = false; isNotice = false; reminders = []; finished = false; expires = nil }
+    private func reset() { turn = nil; chunks = [:]; dismissed = false; isNotice = false; reminders = []; finished = false; expires = nil; asked = false }
     private func publish() {
         let text = joined
-        let next = (modes.showsText || isNotice || !reminders.isEmpty) && !dismissed && !text.isEmpty ? text : nil
+        let next = (modes.showsText || asked || isNotice || !reminders.isEmpty) && !dismissed && !text.isEmpty ? text : nil
         guard next != visibleText else { return }
         visibleText = next; onChange?()
     }
