@@ -591,6 +591,9 @@ class Babybear extends HTMLElement {
     if (typeof told?.news === "string") return this.#news(told.news);
     let text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
+    // Until this question is sent, any answer belongs to an earlier submission.
+    // It must not clear the pending look, its timeout, or its picture tracking.
+    if (this.#asked && !this.#asked.sent) return;
     // A late form notification does not answer the current question or stop its tracking.
     const speech = told.late ? undefined : this.#reading?.speech;
     const pictured = !told.late && this.#pictured;
