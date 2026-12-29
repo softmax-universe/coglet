@@ -460,9 +460,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     Ok(())
 }
 
-/// The faces that wait for the model.
+/// The faces whose latest question waits for the model.
 fn busy(talk: &Talk) -> Vec<String> {
-    talk.waiting.iter().map(|w| w.from.clone()).collect()
+    let latest = talk.waiting.iter().filter(|w| !w.older);
+    latest.map(|w| w.from.clone()).collect()
 }
 
 /// What became of an action, if the conversation waits for it: whom to answer, and what.
