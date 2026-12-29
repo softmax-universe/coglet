@@ -200,7 +200,7 @@ test("an old completion does not stop the speech of a newer answer", async () =>
   it.told({ say: "New.", do: [] });
   await it.finish(1);
   it.says("New.");
-  globalThis.uttered(true);
+  globalThis.uttered.heard(true);
   globalThis.stopped = undefined;
   await it.finish(0);
   it.says("New.");
