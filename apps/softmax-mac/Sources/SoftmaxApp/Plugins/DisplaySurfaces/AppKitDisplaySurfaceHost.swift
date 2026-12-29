@@ -75,6 +75,7 @@ import SwiftUI
             win.contentView = nil
         }
         onClosed(id) // the manager drops its record; its follow-up close() is a no-op
+        onWindowClosed?()
     }
 }
 
