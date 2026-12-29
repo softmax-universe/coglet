@@ -1,3 +1,6 @@
+import AppKit
+import CogletTypes
+import SoftmaxAppSurface
 import Foundation
 import SwiftUI
 import XCTest
@@ -30,6 +33,25 @@ final class CogentConnectionTests: XCTestCase {
         connection.configure(enabled: true)
         try await until { connection.offersSignIn }
         XCTAssertTrue(connection.notice?.contains("signed out") == true)
+        let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "connectedapps" }
+        let row = CogentSharingRow(connection: connection, availability: .ready, registry: registry,
+            failure: { XCTFail("Registration failed: \($0)") }, changed: {})
+        let host = NSHostingView(rootView: row.padding(20).frame(width: 420))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.contentView = nil; window.close() }
+        try await until { registry.registrationInventory().contains { $0.id == "settings.connections.cogent_sign_in" } }
+        host.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(host.fittingSize.width, 421)
+        XCTAssertLessThan(host.fittingSize.height, 500)
+        let press: CBORValue = .map([.init("control", .text("settings.connections.cogent_sign_in")),
+            .init("verb", .text("press")), .init("window", .text("settings"))])
+        XCTAssertThrowsError(try registry.perform(registry.prepare(press, sensitive: true), authorized: { true })) {
+            XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
+        }
         connection.signIn()
         try await until { FileManager.default.fileExists(atPath: folder.appendingPathComponent("clicked").path) }
         XCTAssertFalse(connection.offersSignIn)
