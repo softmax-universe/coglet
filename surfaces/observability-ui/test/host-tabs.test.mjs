@@ -125,7 +125,7 @@ test('host selection, literal label/data, keyboard navigation, multi-selection a
 });
 
 test('each retirement refuses pending results and late cleanup, even if abort is ignored', async () => {
-  for (const reason of ['selection', 'scope', 'model', 'destroy', 'reset', 'answers', 'tab', 'vanish', 'clear']) {
+  for (const outcome of ['resolve', 'reject']) for (const reason of ['selection', 'scope', 'model', 'destroy', 'reset', 'answers', 'tab', 'vanish', 'clear']) {
     let resolve, reject, context, cleaned = 0, visible = true;
     const h = setup([makeNode(1), makeNode(2)], { inspectorTabs: [tabDef({
       available: () => visible,
@@ -147,10 +147,10 @@ test('each retirement refuses pending results and late cleanup, even if abort is
     assert.equal(prior.signal.aborted, true, reason);
     assert.equal(cleaned, 1, reason);
     prior.onCleanup(() => cleaned++); assert.equal(cleaned, 2, reason);
-    finish(sections('STALE')); await tick();
+    if (outcome === 'resolve') finish(sections('STALE')); else fail(Error('private stale failure'));
+    await tick();
     assert.equal(old.textContent, '', reason);
     assert.ok(!h.body.textContent.includes('STALE'), reason);
-    fail(Error('ignored'));
     const beforeDestroy = cleaned;
     h.panel.destroy(); assert.equal(cleaned, beforeDestroy + (reason === 'model' || reason === 'answers' ? 1 : 0), reason);
   }
@@ -179,4 +179,27 @@ test('same-model redraw keeps host content and focus, leaving a host tab cleans 
   h.select(); assert.equal(focused(), button); assert.equal(count, 1);
   h.tab('overview').click(); assert.equal(clean, 1);
   h.panel.destroy(); assert.equal(clean, 1);
+});
+
+
+test('definition snapshots and same-model availability do not depend on telemetry comparison', async () => {
+  const definition = tabDef({ key: 'constructor', available: ({ model }) => model.offer === true });
+  const definitions = [definition];
+  const h = setup([makeNode(1)], { inspectorTabs: definitions });
+  definition.label = 'mutated'; definitions.length = 0;
+  h.select(); assert.deepEqual(h.offered(), []);
+  h.model.offer = true; h.select();
+  assert.deepEqual(h.offered(), ['overview', 'constructor']);
+  assert.equal(h.tab('constructor').textContent, '<img src=x>');
+  h.tab('constructor').click(); await tick();
+  h.tab('constructor').focus(); h.model.offer = false; h.select();
+  assert.deepEqual(h.chosen(), ['overview']); assert.equal(focused(), h.title);
+});
+
+test('non-array render results fail without exposing host data', async () => {
+  for (const result of [undefined, '<script>not HTML</script>', { private: 'secret' }]) {
+    const h = setup([makeNode(1)], { inspectorTabs: [tabDef({ render: () => result })] });
+    h.select(); h.tab('host').click(); await tick();
+    assert.equal(h.body.textContent, 'Host tab failed');
+  }
 });
