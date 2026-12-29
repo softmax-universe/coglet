@@ -437,7 +437,7 @@ import FoundationNetworking
     /// Abandons the current transcription turn. A warm socket survives short taps that
     /// never uploaded audio; anything dirty (submitted, Gemini activity open) is retired.
     public func cancelTurn() {
-        if turn == nil && pending == nil && committed == nil && !began && !submitted && gemini?.activityOpen != true { return }
+        if turn == nil && pending == nil && committed == nil && !began && !submitted && !responseActive && gemini?.activityOpen != true { return }
         let hadSubmitted = submitted
         let geminiDirty = gemini?.activityOpen == true
         admissionDeadline?.cancel(); admissionDeadline = nil

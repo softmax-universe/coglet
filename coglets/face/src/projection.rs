@@ -71,6 +71,8 @@ pub struct FeatureUpdate {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Projection {
     config: Option<Config>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    injections: std::collections::BTreeMap<String, String>,
     router_seq: Option<u64>,
     mission_seq: Option<u64>,
     focus: Option<Focus>,
@@ -97,6 +99,21 @@ struct SpeechReply {
     deadline: u64,
 }
 impl Projection {
+    pub(crate) fn dead_sessions(&mut self, events: &[Event]) -> Vec<String> {
+        let mut dead = Vec::new();
+        for event in events {
+            if event.kind != "action.outcome" || !self.config.as_ref().is_some_and(|c| c.speech_source == event.source) { continue; }
+            let Some(id) = event.payload.get("id").and_then(|v| v.as_text()) else { continue; };
+            if let Some(session) = self.injections.remove(id) {
+                if event.payload.get("error").and_then(|v| v.as_text()) == Some("not_found")
+                    || event.payload.get("error").and_then(|v| v.as_map()).is_some_and(|m| m.iter().any(|(k,v)| k.as_text() == Some("code") && v.as_text() == Some("not_found"))) {
+                    dead.push(session);
+                }
+            }
+        }
+        dead
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.config.is_none()
     }
@@ -476,16 +493,18 @@ pub(crate) fn route<H: Host>(
                     })
             });
             if let Some(summary) = summary {
-                let event_id = ctx.next_id()?;
-                emit(
-                    ctx,
-                    own,
-                    "interaction.inject_context",
-                    json!({"session":session, "event_id":event_id,
-                    "urgency": if chat.is_some() { "when_idle" } else { "passive" },
-                    "summary":summary, "source_kind":if e.kind == "intent.report" { "intent_report" } else { "feature_update" }}),
-                    &e.correlation_id,
-                )?;
+                if s.injections.len() < 16 {
+                    let event_id = ctx.next_id()?;
+                    let action_id = ctx.next_id()?;
+                    let args = serde_json::from_value(json!({"session":session, "event_id":event_id,
+                        "urgency": if chat.is_some() { "when_idle" } else { "passive" },
+                        "summary":summary, "source_kind":if e.kind == "intent.report" { "intent_report" } else { "feature_update" }})).map_err(|_| bad())?;
+                    ctx.emit(&coglet_guest_rust::Action { id: action_id.clone(), coglet: own.into(),
+                        capability: "interaction.inject_context".into(), args,
+                        deadline: ctx.logical_time.checked_add(30_000_000).ok_or_else(bad)?,
+                        correlation_id: e.correlation_id.clone() })?;
+                    s.injections.insert(action_id, session.into());
+                }
             }
         }
         if let Some(text) = &chat {
