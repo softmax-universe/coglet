@@ -126,6 +126,19 @@ try {
   assert.doesNotMatch(long, /Babybear|Talk to me/);
   console.log("ok the look is bounded");
 
+  await plain.evaluate(() => { document.designMode = "on"; });
+  assert.doesNotMatch(await plain.evaluate(() => softmaxLook(document.body)), /honey|Line/);
+  console.log("ok nothing of a document that can be edited");
+
+  // Another face is on the computer: it has tools of its own.
+  const beside = await visit(`${host.url}/plain`);
+  await beside.evaluate(() => document.querySelector("coglet-babybear").setAttribute("words", ""));
+  await beside.locator("coglet-babybear input").fill("What does honey cost?");
+  await beside.locator("coglet-babybear input").press("Enter");
+  await beside.waitForFunction(() => window.submitted.length);
+  assert.equal(await beside.evaluate(() => window.submitted[0].page), undefined);
+  console.log("ok nothing is read while another face is there");
+
   for (const [path, on] of [["/on", true], ["/off", false]]) {
     const page = await visit(`${site.url}${path}`);
     await page.evaluate(() => {
