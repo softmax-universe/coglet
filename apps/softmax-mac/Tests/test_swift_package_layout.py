@@ -94,6 +94,17 @@ class SwiftPackageLayoutTests(unittest.TestCase):
         for product in ("SoftmaxRuntime", "SoftmaxAppSurface", "MCPHostCore"):
             self.assertIn("package: SoftmaxCore\n        product: " + product, project)
 
+    def test_browser_tests_support_the_xcode_source_compiled_target(self):
+        # Xcode compiles these sources into the test bundle, whereas SwiftPM
+        # supplies separate modules. Guard imports, never the test classes.
+        for path in (APP / "Tests/BrowserBridgeProtocolTests").glob("*.swift"):
+            lines = path.read_text().splitlines()
+            for index, line in enumerate(lines):
+                match = re.fullmatch(r'(?:@testable )?import (SoftmaxBrowser(?:Kit)?)', line)
+                if match:
+                    self.assertEqual(lines[index - 1], f"#if canImport({match[1]})", str(path))
+                    self.assertEqual(lines[index + 1], "#endif", str(path))
+
     def test_ci_and_helper_do_not_resolve_removed_packages(self):
         workflow = "\n".join(
             (REPO / ".github/workflows" / name).read_text()
