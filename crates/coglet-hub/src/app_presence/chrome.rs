@@ -540,7 +540,9 @@ mod graph {
             let mut task = task(&endpoint, &offered);
             task.first = Some("use_open_tab");
             let _ = task.run(Warm::start(&offered), &mut app, &|| true);
-            assert!(calls.iter().any(|call| call == PRESS), "{calls:?}");
+            let at = |op: &str| calls.iter().position(|call| call == op);
+            assert!(at("browser.edit") < at(PRESS), "{calls:?}");
+            assert!(at("browser.edit").is_some(), "{calls:?}");
             assert!(
                 !calls.iter().any(|call| call == look::CAPABILITY),
                 "{calls:?}"
