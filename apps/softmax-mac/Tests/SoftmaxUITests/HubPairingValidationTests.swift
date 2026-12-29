@@ -208,14 +208,23 @@ final class HubPairingValidationTests: XCTestCase {
             // sheet's rectangle, so scope by membership in the sheet's tree,
             // captured before the audit disturbs live handles.
             let members = Set(keys(try sheet.snapshot()))
+            let sheetFrame = sheet.frame
             try app.performAccessibilityAudit { issue in
-                guard let element = issue.element else { return false }
-                // snapshot() on a stale issue handle records an XCTest failure
-                // before throwing; try? cannot undo that recorded failure.
-                // Probe existence first, preserving the existing policy for
-                // unresolved parent/child issues, not hiding resolvable ones.
-                guard element.exists else { return issue.auditType == .parentChild }
+                // An unresolved element is either nil or a stale handle. Only
+                // parent/child issues are ignored then. Probe existence first:
+                // snapshot() on a stale handle records an XCTest failure that
+                // try? cannot undo.
+                guard let element = issue.element, element.exists else {
+                    return issue.auditType == .parentChild
+                }
                 guard let node = try? element.snapshot() else { return false }
+                // AppKit/SwiftUI wrap the sheet's content in an anonymous group
+                // of exactly the sheet's size, outside our labelled group (whose
+                // label is asserted above). It is not a product control.
+                if issue.auditType == .sufficientElementDescription, node.elementType == .group,
+                   node.identifier.isEmpty, node.label.isEmpty, node.frame == sheetFrame {
+                    return true
+                }
                 let ours = node.identifier.hasPrefix("settings.hub.pairing.")
                     || node.identifier == "hub.pairing.validation"
                     || node.frame.isEmpty || members.contains(self.key(node))
