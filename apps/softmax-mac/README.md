@@ -505,6 +505,11 @@ It asks no other app and captures no audio, so it needs no new macOS
 permission or entitlement. A turn that has read a web page, the calendar or an account
 can use neither tool.
 
+The **Windows** plugin (off by default) gives Babybear `window.arrange`: the focused window of the
+frontmost app other than Softmax goes to the left, right, top or bottom half of its screen, fills it,
+or is centred. It uses the existing Accessibility permission
+([details](../../docs/design/softmax-mac-plugins.md#windows-window-arrange-kind-adapter)).
+
 The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
 paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the
 standalone loopback host. While the app's conversation stream is live the Face

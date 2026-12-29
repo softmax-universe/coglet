@@ -358,6 +358,49 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('--design-snapshots', snapshots)
         self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
 
+    def test_prebuilt_rust_binaries_are_keyed_on_every_non_swift_input(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        commands = set(re.findall(r'hash="\$\((git ls-files [^|]+)\|', workflow))
+        self.assertEqual(len(commands), 1)
+        command = commands.pop()
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=tmp, check=True, capture_output=True)
+            def inputs(path, text):
+                file = pathlib.Path(tmp, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
+                git('add', '-A')
+                return subprocess.check_output(command, shell=True, cwd=tmp)
+            git('init', '-q')
+            base = inputs('crates/a/src/lib.rs', 'one')
+            for path in ('apps/softmax-mac/Sources/App.swift', 'docs/note.md'):
+                self.assertEqual(inputs(path, 'x'), base, path)
+            for path in ('crates/a/src/lib.rs', 'Cargo.lock', 'rust-toolchain.toml', 'spec/catalogs/a.json',
+                         'apps/softmax-mac/Surface/catalog.v1.json', 'apps/softmax-mac/scripts/build-helper.sh',
+                         '.github/workflows/softmax-mac-deep.yml'):
+                changed = inputs(path, 'two')
+                self.assertNotEqual(changed, base, path)
+                base = changed
+
+    def test_prebuilt_rust_binaries_use_exact_keys_and_never_skip_a_step(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        restores = workflow.split('      - name: Restore prebuilt Rust binaries\n')[1:]
+        self.assertEqual(len(restores), 2)
+        for restore in restores:
+            step = restore.split('      - name:', 1)[0]
+            self.assertNotIn('restore-keys', step)
+            self.assertIn('steps.rust-inputs.outputs.hash', step)
+            self.assertIn('steps.toolchain.outputs.swift_xcode_hash', step)
+        # A file that survived another cache must not pass for an exact hit.
+        for before, after in zip(workflow.split('      - name: Restore prebuilt Rust binaries\n'), restores):
+            removed = before.rsplit('          rm -rf ', 1)[1].split('\n', 1)[0]
+            paths = after.split('          path: |\n', 1)[1].split('          key: ', 1)[0].split('\n')
+            for path in filter(None, (p.strip() for p in paths)):
+                self.assertIn('"' + path.replace('${{ runner.temp }}', '$RUNNER_TEMP') + '"', removed)
+        # Reuse is decided inside build steps only, never as a step condition.
+        self.assertNotRegex(workflow, r'(?m)^        if: .*steps\.rust-bins\.outputs\.cache-hit')
+
     def test_cold_mac_deep_jobs_keep_grandfathered_timeouts(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         expected = {

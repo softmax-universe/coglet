@@ -12,6 +12,7 @@ enum BuiltInPlugins {
         ScreenSharingCore.descriptor,
         MusicControlCore.descriptor,
         SystemVolumeCore.descriptor,
+        WindowArrangeCore.descriptor,
         AppleScriptTools.descriptor,
         RemindersCore.descriptor,
         CalendarCore.descriptor,

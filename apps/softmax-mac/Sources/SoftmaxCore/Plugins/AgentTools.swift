@@ -6,8 +6,13 @@ import Foundation
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
         + [ClipboardCore.writeTool, FileFindCore.findTool]
         + AppleScriptTools.toolNames
+=======
+        + [ClipboardCore.writeTool]
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -25,7 +30,12 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
+=======
+                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
+                windows: WindowArranging? = nil,
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -45,6 +55,9 @@ public enum AgentToolName {
         }
         if let appleScript {
             do { try register(AppleScriptTools(controller: appleScript).toolSet) } catch { assertionFailure("\(error)") }
+        }
+        if let windows {
+            do { try register(WindowArrangeCore(controller: windows).toolSet) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }

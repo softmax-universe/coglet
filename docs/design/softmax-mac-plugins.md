@@ -298,7 +298,11 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
 | `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
+=======
+| `window.arrange` | `placement` (`left`\|`right`\|`top`\|`bottom`\|`fill`\|`centre`) | `{arranged, app}`; `{error: "NoAccessibility" \| "NoWindow" \| "NoAnswer" \| "Denied" \| "FullScreen" \| "NotMovable" \| "NotResizable" \| "NotMoved" \| "NotExact" \| "Unavailable"}` |
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
@@ -471,6 +475,7 @@ A built-in plugin, **off by default**, so that "copy that" works. It needs no ma
   what the person said and what was answered, as for any turn.
 - The clipboard is the usual one, so Universal Clipboard and clipboard history apps see the text.
 
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
 ## Find files (`files`, kind `adapter`)
 
 A built-in plugin, **off by default**, that answers "where is the invoice I downloaded". It only reads names and dates.
@@ -495,6 +500,23 @@ A built-in plugin, **off by default**, that answers "where is the invoice I down
 - **The conversation log** keeps only the size of the query, the results and what follows from them.
 - **Shared conversations.** If the person shares conversations with their cogent, an answer after a search is not sent
   there.
+=======
+## Windows (`window-arrange`, kind `adapter`)
+
+A built-in plugin, **off by default**, for "put this on the left". It gives the existing Accessibility
+permission a new use: moving and resizing another app's window. No new entitlement or permission is asked.
+
+- **One window, found by the Mac.** The focused window of the frontmost app, or of the app just behind
+  Softmax when Softmax is in front. The model gives only one of six placements: no coordinates, app
+  or window names, scripts or keystrokes.
+- **Its own screen.** The frame comes from the visible area (without menu bar and Dock) of the screen that
+  shows most of the window. `centre` keeps the size, shrinking a resizable window that is too large.
+- **Refused.** Softmax's own windows, full-screen windows, windows that cannot be moved and, for all but
+  `centre`, windows that cannot be resized. Without the Accessibility grant the answer says so, and the
+  tool never prompts for it.
+- **After strangers' words.** Once a turn has read a web page, private app data, the calendar or an
+  account, the hub refuses the call, as it does for every tool that changes the Mac.
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
 
 ## Non-goals
 

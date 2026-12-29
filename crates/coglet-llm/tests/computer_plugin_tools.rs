@@ -177,7 +177,11 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "github.notifications",
         "gmail.search",
         "clipboard.write",
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
         "files.find",
+=======
+        "window.arrange",
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -199,6 +203,63 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
+    // Nor move the person's windows.
+    assert!(!browser::allowed_after_page("window.arrange"));
+    assert!(!private::allowed_after("window.arrange"));
+}
+
+#[test]
+fn a_window_is_arranged_when_offered_and_refused_after_a_page_or_private_read() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str, args: &Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+    let left = json!({"placement":"left"});
+    for read in [
+        None,
+        Some((
+            "browser.open",
+            "chrome_open",
+            json!({"url":"https://example.com/"}),
+        )),
+        Some(("calendar.events", "calendar_events", json!({}))),
+    ] {
+        let mut replies = Vec::new();
+        let mut offered = vec![tool("window.arrange")];
+        if let Some((capability, alias, args)) = &read {
+            replies.push(json!({"role":"assistant","tool_calls":[call("1", alias, args)]}));
+            offered.push(tool(capability));
+        }
+        replies.push(json!({"role":"assistant","tool_calls":[call("2", "window_arrange", &left)]}));
+        replies.push(json!({"role":"assistant","content":"done"}));
+        let last = replies.len() - 1;
+        let refused = read.is_some();
+        let (endpoint, server) = fixture(replies, move |index, req| {
+            let tools = req["tools"].as_array().unwrap();
+            assert!(
+                tools
+                    .iter()
+                    .any(|t| t["function"]["name"] == "window_arrange")
+            );
+            if index == last {
+                let messages = req["messages"].as_array().unwrap();
+                let message = messages.iter().rfind(|m| m["role"] == "tool").unwrap();
+                let result: Value =
+                    serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
+                assert_eq!(result["error"] == "refused", refused);
+            }
+        });
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut moved = Vec::new();
+        planner
+            .run("k", "put it on the left", &offered, |capability, args| {
+                if capability == "window.arrange" {
+                    moved.push(args);
+                }
+                Ok(json!({"untrusted_text":"words"}))
+            })
+            .unwrap();
+        assert_eq!(moved.len(), usize::from(!refused));
+        server.join().unwrap();
+    }
 }
 
 #[test]

@@ -331,7 +331,11 @@ final class ShellModel: ObservableObject {
             return await HubAccounts.ask(service, action, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
+<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find), gated per plugin.
+=======
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, window.arrange), gated per plugin.
+>>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
@@ -345,6 +349,7 @@ final class ShellModel: ObservableObject {
         clipboard: PasteboardClipboard(),
         files: SpotlightFileSearch(),
         appleScript: appleScript,
+        windows: AXWindowArranger(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.

@@ -1,0 +1,61 @@
+100644 c6bc80575149aac9e661d5198d21558c4c4f110e 1	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 bd198db390b2c7f8ca14dd867025340cee6f0b53 2	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 7c40e9059b8e7186d87e99f6fa510ac7fa1fedea 3	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 9e78d4c6a51f6b4a2898c2a96f656c512c350806 1	apps/softmax-mac/Sources/SoftmaxApp/Windows.swift
+100644 3953a891f92e12f754e39139d687cb9b0db47b03 2	apps/softmax-mac/Sources/SoftmaxApp/Windows.swift
+100644 591067ada08091fe8058618658761118b345ab51 3	apps/softmax-mac/Sources/SoftmaxApp/Windows.swift
+100644 a6cd6fc20f71c88977d0f8e90fafc298703a01b4 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 1690682559d6c08b1b1837c365d7c519ba9f14e2 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 96a884b4e778df7e1b51ef825e0e66a5b4c6c55e 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 2fe9fa0f7aa63ea25c42f7723ba2aa2b9a48236f 1	apps/softmax-mac/Tests/DesignSnapshots/README.md
+100644 5675b34cb327a4dd7b4bfaf237086ebaf3886ca5 2	apps/softmax-mac/Tests/DesignSnapshots/README.md
+100644 103b860aa7a059a557d2158a8aa126258638d503 3	apps/softmax-mac/Tests/DesignSnapshots/README.md
+100644 fbb8cf48485c48ab5a5e88c3c72b198f904ef2eb 1	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 94d8f5b4dc7d6cb9568fabbef23791f93ef810bf 2	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 1225574022bd9811ca09f598cc02c85fb834146d 3	apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+100644 47cd4ff90f77aee286c827cca9f40c77bb260e85 1	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+100644 e6f4ecfc507d627c5205d7b96a8a38689fc2e7f6 2	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+100644 2cbf6fae91a4dde804651977062739cb320c3950 3	apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+100644 ae3e629c7448ce43a7aed9114ec85138e99a7a1c 1	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 4be4d5066c9416fb4db45868b96929375a8687e3 2	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 d35eb875cc9c4fab50665c0e43a888d8a387e63e 3	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 6a3d6de45b2c8f0d591438bee59f80a5c05efd48 1	apps/softmax-mac/Tests/SoftmaxCoreTests/PluginPresentationTests.swift
+100644 780e28ad771e9019986ffcef55f78200e32bbba5 2	apps/softmax-mac/Tests/SoftmaxCoreTests/PluginPresentationTests.swift
+100644 d0e69c3cd5a503b7e22e9f685dc4a6af6f2fa30c 3	apps/softmax-mac/Tests/SoftmaxCoreTests/PluginPresentationTests.swift
+100644 ad8903c60aba35a1171dd29c15b8fefad2f714f5 1	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+100644 90f8b932afcd0bf2305c03ce11c46b3cface02e3 2	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+100644 2c03720a90840cc2489bbd36b82170ac8139ef42 3	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+100644 b441feb67b4d9e07c807b2ee816b5bc9d818b2ba 1	crates/coglet-llm/tests/computer_plugin_tools.rs
+100644 5811903f19fcbf11a9351eecc05f1ec3156349a7 2	crates/coglet-llm/tests/computer_plugin_tools.rs
+100644 cf9f63f1e90d0c6e83c0f6fc22ff415c508aacba 3	crates/coglet-llm/tests/computer_plugin_tools.rs
+100644 b36e9c8747b0278e393b90ca97a908039a49ae9f 1	docs/design/softmax-mac-plugins.md
+100644 a1f037dfe7bf3cd68673a0d1e7a10793b6b1dae9 2	docs/design/softmax-mac-plugins.md
+100644 04494f51114f7c10faa904e53138828b91555657 3	docs/design/softmax-mac-plugins.md
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Windows.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/Windows.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/PluginPresentation.swift
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/README.md
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/DesignSnapshots/README.md
+warning: Cannot merge binary files: apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png (5e4fd8ef464daa044974a4b3223f0005860e6411 vs. 64dd4af94536931b02e90bc4210c1d2a308de697)
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/DesignSnapshots/dark-settings-plugins.png
+warning: Cannot merge binary files: apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png (5e4fd8ef464daa044974a4b3223f0005860e6411 vs. 64dd4af94536931b02e90bc4210c1d2a308de697)
+Auto-merging apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/DesignSnapshots/light-settings-plugins.png
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/PluginPresentationTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/PluginPresentationTests.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+Auto-merging crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs
+CONFLICT (content): Merge conflict in crates/coglet-llm/tests/computer_plugin_tools.rs
+Auto-merging docs/design/softmax-mac-plugins.md
+CONFLICT (content): Merge conflict in docs/design/softmax-mac-plugins.md

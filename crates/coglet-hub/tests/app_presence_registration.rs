@@ -118,6 +118,25 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
             "coglet":coglet_hub::app_presence::AppPresenceBackend::domain_id("minecraft"),
             "device":hub_id,"in_front":false,"pid":std::process::id()}])
     );
+    // A peer that describes its place is listed under that name.
+    let mut editor = UnixStream::connect(root_path.join("domains.sock"))
+        .await
+        .unwrap();
+    socket::write(
+        &mut editor,
+        &json!({"kind":"register","domain":"editor","device":hub_id,
+            "match_rules":[{"app_bundle_id":"com.example.editor"}],
+            "place":{"name":"Picture Editor","icon":null}}),
+    )
+    .await
+    .unwrap();
+    timeout(Duration::from_secs(5), socket::read(&mut editor))
+        .await
+        .unwrap()
+        .unwrap();
+    let listed = cohort(root_path).await;
+    assert_eq!(listed["domains"][0]["label"], "Picture Editor");
+    drop(editor);
     drop(game);
     timeout(Duration::from_secs(5), async {
         while cohort(root_path).await["domains"] != json!([]) {
