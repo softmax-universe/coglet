@@ -81,7 +81,8 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn(".softmaxFont(SoftmaxDesignTokens.fontBody)", source)
         self.assertNotIn(".foregroundStyle(.primary)", source)
         body = (APP / "SettingsRowText.swift").read_text().split("struct SettingsBodyText", 1)[1]
-        self.assertIn(".font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))", body)
+        self.assertIn("var weight: Font.Weight = .medium", body)
+        self.assertIn(".font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: weight))", body)
         self.assertNotIn(".semibold", body)
         self.assertNotIn(".background(", body)
         # One live-state switch replaces the paired enable/disable buttons.
