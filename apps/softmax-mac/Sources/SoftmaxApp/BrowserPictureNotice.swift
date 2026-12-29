@@ -5,8 +5,7 @@ import SwiftUI
 struct BrowserPictureNotice: View {
     var body: some View {
         Text("After some changes to a page, Softmax sends a small picture of the tab to its AI model provider. This includes password pages, payment pages and sensitive sites.")
-            // Medium multiline strokes failed the hosted native contrast audit
-            // in both appearances. Keep opaque ink and strengthen the strokes.
+            // Opaque ink and stronger strokes for a multiline privacy notice.
             .modifier(SettingsBodyText(weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
     }
