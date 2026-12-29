@@ -79,7 +79,8 @@
       if (!budget.take()) break;
       if (node.nodeType === Node.TEXT_NODE) text += words(node, style)?.text ?? "";
       else if (node.nodeType === Node.ELEMENT_NODE && !FIELDS.includes(role(node)) && role(node) !== "" && role(node) !== "frame") {
-        text += ` ${inside(node, budget, depth + 1)} `;
+        const part = inside(node, budget, depth + 1);
+        if (part.trim()) text += ` ${part} `;
       }
       if (text.length > TEXT) break;
     }
