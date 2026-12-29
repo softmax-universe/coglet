@@ -11,6 +11,7 @@ import SoftmaxCore
     private(set) var isScanning = false
     private let scanApps: @Sendable () -> [InstalledApp]
     private let opener: (@MainActor (URL) async -> Bool)?
+    private let scanSteamApps: @Sendable () -> [InstalledApp]
 
     /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
     /// `scan` and `opener` are test seams; without an opener NSWorkspace opens the bundle.
