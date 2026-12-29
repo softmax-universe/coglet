@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private let player: (any MoviePlayerHandle)?
+    var onWindowClosed: (() -> Void)?
     private var closing = false
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
