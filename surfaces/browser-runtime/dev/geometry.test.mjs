@@ -38,7 +38,7 @@ try {
         const angle = parseFloat(p.style.getPropertyValue('--tilt')) * Math.PI / 180;
         const r = e.getBoundingClientRect(), h = p.offsetHeight;
         const tape = [r.left + r.width / 2 - Math.sin(angle) * h * .075, r.top + Math.cos(angle) * h * .075 - h * .06];
-        const q = path.getPointAtLength(path.getTotalLength() * (i + .5) / ids.length);
+        const q = path.getPointAtLength(path.getTotalLength() * (.1 + .8 * i / (ids.length - 1)));
         const target = new DOMPoint(q.x, q.y).matrixTransform(path.getScreenCTM());
         return { rect: rect(p), error: Math.hypot(tape[0] - target.x, tape[1] - target.y) };
       });
