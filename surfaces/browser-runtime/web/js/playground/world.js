@@ -696,6 +696,12 @@ export class World extends EventTarget {
    *  does not get the text that the person pasted, nor what was made of it. The texts come last, because the Cogent
    *  reads only the beginning of a very long page. It gets them all, so that it can open
    *  one and mark something in it in the same answer. */
+  snapshot(own = true) {
+    const { words } = own ? this.state : this.#written(false);
+    return this.#geometry.snapshot([...this.#shown].map(([name, sign]) =>
+      [name, sign, words[sign.dataset.words] ?? this.#signs.get(sign)]));
+  }
+
   describe(more = "", own = true) {
     const { state } = this, { notes, words } = own ? state : this.#written(false);
     const text = this.#paragraphs(state.text, words).join("\n\n"), marks = state.marks.filter((mark) => own || text.includes(mark));
