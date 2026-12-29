@@ -36,10 +36,6 @@ final class TextUndoMenuTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(field))
         XCTAssertTrue(NSApp.keyWindow === window)
         XCTAssertTrue(window.firstResponder === field.currentEditor())
-=======
-        XCTAssertTrue(window.makeFirstResponder(field))
-        XCTAssertTrue(window.isKeyWindow)
->>>>>>> 3568915f0b7032bd2427f10e7ea5c6a40621b439
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         // Use the actual field editor's input path, not a pre-seeded undo action.
         editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
