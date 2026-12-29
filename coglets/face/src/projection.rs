@@ -459,14 +459,33 @@ pub(crate) fn route<H: Host>(
         if !awake || (chat.is_some() && !words.say()) {
             chat = None;
         }
-        if let Some(session) = live_session.filter(|_| awake && matches!(e.kind.as_str(), "intent.report" | "feature.update")) {
-            let summary = chat.clone().or_else(|| s.report.as_ref().filter(|_| e.kind == "intent.report")
-                .map(|r| format!("{}: {} ({})", r.intent, r.status, progress_text(&r.progress))));
+        if let Some(session) = live_session
+            .filter(|_| awake && matches!(e.kind.as_str(), "intent.report" | "feature.update"))
+        {
+            let summary = chat.clone().or_else(|| {
+                s.report
+                    .as_ref()
+                    .filter(|_| e.kind == "intent.report")
+                    .map(|r| {
+                        format!(
+                            "{}: {} ({})",
+                            r.intent,
+                            r.status,
+                            progress_text(&r.progress)
+                        )
+                    })
+            });
             if let Some(summary) = summary {
                 let event_id = ctx.next_id()?;
-                emit(ctx, own, "interaction.inject_context", json!({"session":session, "event_id":event_id,
+                emit(
+                    ctx,
+                    own,
+                    "interaction.inject_context",
+                    json!({"session":session, "event_id":event_id,
                     "urgency": if chat.is_some() { "when_idle" } else { "passive" },
-                    "summary":summary, "source_kind":if e.kind == "intent.report" { "intent_report" } else { "feature_update" }}), &e.correlation_id)?;
+                    "summary":summary, "source_kind":if e.kind == "intent.report" { "intent_report" } else { "feature_update" }}),
+                    &e.correlation_id,
+                )?;
             }
         }
         if let Some(text) = &chat {
@@ -480,7 +499,9 @@ pub(crate) fn route<H: Host>(
     }
     // Coalesce a batch to the latest reply, and never open a second stream until
     // the previous action's terminal outcome (not mere synthesis/admission).
-    if live_session.is_some() { s.waiting = None; }
+    if live_session.is_some() {
+        s.waiting = None;
+    }
     if live_session.is_none() && c.voice != Voice::Off && !s.muted && !interrupted && awake {
         if spoken.is_some() {
             s.waiting = spoken;
