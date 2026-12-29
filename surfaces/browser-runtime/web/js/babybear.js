@@ -510,6 +510,7 @@ class Babybear extends HTMLElement {
 
   #runtime({ event, runtime, path, coglet }) {
     if (event === "signed-out" || event === "failed") {
+      this.#drop();
       this.#down = true;
       if (this.#waiting && !this.hasAttribute("early")) this.#sorry("I cannot reach my Cogent any more. Please reload this page.");
       return void this.dispatchEvent(new CustomEvent("cogent-lost"));
