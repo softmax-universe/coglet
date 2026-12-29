@@ -719,6 +719,56 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertNil(code(next))
     }
 
+    func testPictureRevocationDuringFinalPolicyLookup() async {
+        for revoke in ["stop", "replace", "off", "none"] {
+            let armed = LockedBox(false), timedOut = LockedBox(false)
+            let entered = expectation(description: "final policy lookup: \(revoke)")
+            let release = DispatchSemaphore(value: 0)
+            let adapter = BrowserBridgeAdapter(policy: {
+                let hold = armed.mutate { value -> Bool in
+                    let wasArmed = value
+                    value = false
+                    return wasArmed
+                }
+                if hold {
+                    entered.fulfill()
+                    if release.wait(timeout: .now() + 5) != .success { timedOut.mutate { $0 = true } }
+                }
+                return BrowserPolicySnapshot(allSites: true)
+            }, consent: Person(false))
+            let chrome = Extension()
+            await chrome.inbox.set(adapter, await adapter.attach(chrome))
+            var checks = true
+            let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                                         checksEdits: { checks })
+            turn = "a"
+            _ = await tools.perform("browser.open", lamp, turn: "a")
+            chrome.onLook.mutate { $0 = { armed.mutate { $0 = true } } }
+            let capture = Task { () -> (String?, String?) in
+                let answer = await tools.look(["tab_id": 3], turn: "a")
+                return (self.code(answer), answer["data"] as? String)
+            }
+            // Hold the real policy closure on the adapter actor, not a delay before capture.
+            await fulfillment(of: [entered], timeout: 3)
+            switch revoke {
+            case "stop": tools.turnCancelled()
+            case "replace": turn = "b"; tools.turnChanged()
+            case "off": checks = false
+            default: break
+            }
+            release.signal()
+            let (error, data) = await capture.value
+            XCTAssertFalse(timedOut.value, revoke)
+            if revoke == "none" {
+                XCTAssertNil(error)
+                XCTAssertEqual(data, "cGljdHVyZQ")
+            } else {
+                XCTAssertEqual(error, "cancelled", revoke)
+                XCTAssertNil(data, revoke)
+            }
+        }
+    }
+
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
