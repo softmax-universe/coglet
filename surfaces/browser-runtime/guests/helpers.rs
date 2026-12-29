@@ -154,6 +154,8 @@ fn name(path: &str) -> &str {
 fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), HostError> {
     let old = state.errands.len().saturating_sub(MAX_KEPT);
     state.errands.drain(..old);
+    let old = state.pending.len().saturating_sub(MAX_KEPT);
+    state.pending.drain(..old);
     let old = state.news.len().saturating_sub(MAX_KEPT);
     state.news.drain(..old);
     let bytes = serde_json::to_vec(state).map_err(|_| HostError::InvalidArgument)?;
@@ -188,6 +190,10 @@ pub fn ask<H: Host>(
         None => None,
     };
     let mut state: State = json_file(ctx, STATE)?;
+    state.pending.push(Pending {
+        id: id.clone(),
+        helper: path.into(),
+    });
     state.errands.push(Errand {
         id,
         helper: path.into(),
@@ -321,9 +327,11 @@ pub fn requested<H: Host>(
 ) -> Result<bool, HostError> {
     let state: State = json_file(ctx, STATE)?;
     Ok(state
-        .errands
+        .pending
         .iter()
-        .any(|e| e.helper == from && body["id"] == e.id))
+        .any(|e| e.helper == from && body["id"] == e.id)
+        // Accept still-active requests persisted by the previous version too.
+        || state.errands.iter().any(|e| e.helper == from && body["id"] == e.id))
 }
 
 /// An answer from the helper at `from`, which is a configured one. `busy` are the faces that
@@ -348,6 +356,7 @@ pub fn heard<H: Host>(
     ));
     let text = format!("From my helper {name}: {text}");
     let mut state: State = json_file(ctx, STATE)?;
+    state.pending.retain(|e| !(e.helper == from && body["id"] == e.id));
     let errands = &mut state.errands;
     let at = errands
         .iter()
@@ -404,6 +413,7 @@ pub fn came_back<H: Host>(
     } else if let Some(at) = state.errands.iter().position(|e| is(&e.send)) {
         if failed {
             let errand = state.errands.remove(at);
+            state.pending.retain(|e| e.helper != errand.helper || e.id != errand.id);
             let why = format!(
                 "I could not reach my helper {}, so it did not get my request.",
                 name(&errand.helper)
