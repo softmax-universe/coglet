@@ -63,7 +63,9 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
-        return bear
+        return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
+                              mouth: state.mouth, mode: state.mode, level: state.level,
+                              still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {
