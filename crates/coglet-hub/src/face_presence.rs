@@ -463,7 +463,14 @@ impl FaceHandle {
         backend: &crate::app_presence::AppPresenceBackend,
         event: FaceInbound,
     ) -> Result<()> {
-        let FaceInbound::ForegroundChanged { generation, seq, app_bundle_id, app_name, .. } = event else {
+        let FaceInbound::ForegroundChanged {
+            generation,
+            seq,
+            app_bundle_id,
+            app_name,
+            ..
+        } = event
+        else {
             return Ok(());
         };
         let _transition = self.shared.transition.lock().await;
@@ -474,7 +481,9 @@ impl FaceHandle {
             .ok()
             .is_some_and(|s| s.as_ref().is_some_and(|s| s.generation == generation));
         if current {
-            backend.foreground_with_name(seq, app_bundle_id, app_name).await?;
+            backend
+                .foreground_with_name(seq, app_bundle_id, app_name)
+                .await?;
         }
         Ok(())
     }
