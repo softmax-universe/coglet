@@ -25,7 +25,10 @@ struct DisplaySurfacesSettings: View {
                         subtitle: manager.isEnabled
                             ? "\(manager.surfaces.count) open (max \(DisplaySurfaceManager.maxSurfaces))."
                             : "Turn on the Display surfaces plugin in Settings → Plugins.") {
-                HStack(spacing: 8) {
+                // Side by side, the larger buttons would leave the title no width.
+                let buttons = textScale > 1 ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                buttons {
                     Button("Open URL in Surface…") { promptForURL() }
                         .disabled(!manager.isEnabled)
                         .localOnlySetting(id: "settings.connections.display_surface_open_url", registry: model.appControls,
