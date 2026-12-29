@@ -359,6 +359,64 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
 
 #[cfg(feature = "babybear")]
 #[test]
+fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
+    const COGENT: &str = "/user/alex/cogent/babybear";
+    // Ordinary answer, held helper answer, and failed-helper notice all carry news.
+    for mode in ["ordinary", "held", "failed"] {
+        let mut cogent = Fake::configured();
+        let mut face = Fake::new(None);
+        let submit = |face: &mut Fake| {
+            let page = json!({"text": "Hello", "news": true, "cogent": COGENT});
+            face.face_wakes("page.submit", json!({"target": "babybear", "text": page.to_string()}))
+        };
+        let deliver = |face: &mut Fake, from: &str, body: &Value| {
+            face.face_wakes("router.message", json!({"sender_path": from, "payload_json": body.to_string()}))
+        };
+        let first = submit(&mut face);
+        let args = serde_json::to_value(&first[0].args).unwrap();
+        cogent.hears(FACE, "cogent.ask", serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap());
+        let (model, _) = cogent.model();
+        if mode == "ordinary" {
+            cogent.hears(HELPER, ANSWER, json!({"id": "late", "text": "The card is done."}));
+            cogent.model_says(&model, "Old answer.\nDO: hop");
+        } else {
+            cogent.model_says(&model, "Old answer.\nASK_HELPER: /user/alex/cards List lanes.");
+            let request = cogent.sent();
+            if mode == "held" {
+                cogent.hears(HELPER, ANSWER, json!({"id": request[0].3["id"], "text": "The card is done."}));
+            } else {
+                cogent.came_back(json!({"id": request[0].0, "status": "failed"}));
+            }
+        }
+        let old = cogent.sent();
+        let news = old[0].3["helper_news"].as_str().unwrap();
+        assert!(!news.is_empty());
+        // The newer question exists at Babybear before Cogent even hears it.
+        let second = submit(&mut face);
+        assert!(deliver(&mut face, HELPER, &old[0].3).is_empty());
+        let shown = deliver(&mut face, COGENT, &old[0].3);
+        assert_eq!(shown.len(), 1);
+        let args = serde_json::to_value(&shown[0].args).unwrap();
+        let rendered: Value = serde_json::from_str(args["text"].as_str().unwrap()).unwrap();
+        assert_eq!(rendered, json!({"say": news, "do": null}));
+        assert!(!news.contains("Old answer."));
+        cogent.came_back(json!({"id": old[0].0, "status": "ok"}));
+        let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
+        assert!(state.news.is_empty(), "only now is it safe to forget the news");
+        let args = serde_json::to_value(&second[0].args).unwrap();
+        cogent.hears(FACE, "cogent.ask", serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap());
+        let (model, _) = cogent.model();
+        cogent.model_says(&model, "New answer.");
+        let answer = cogent.sent();
+        let shown = deliver(&mut face, COGENT, &answer[0].3);
+        let args = serde_json::to_value(&shown[0].args).unwrap();
+        let rendered: Value = serde_json::from_str(args["text"].as_str().unwrap()).unwrap();
+        assert_eq!(rendered["say"], "New answer.", "the new question stays open");
+    }
+}
+
+#[cfg(feature = "babybear")]
+#[test]
 fn only_news_that_survives_babybears_render_budget_is_delivered() {
     const COGENT: &str = "/user/alex/cogent/babybear";
     let mut cogent = Fake::configured();
