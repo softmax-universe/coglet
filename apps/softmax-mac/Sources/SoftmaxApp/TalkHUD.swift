@@ -6,8 +6,8 @@ enum HUDPresentation: String, CaseIterable {
     case idle, listening, thinking, speaking, cancelled, microphoneDenied = "microphone-denied", offline, error
     var title: String {
         switch self {
-        case .idle: "Hold to talk"
-        case .listening: "Listening · release to send"
+        case .idle: "Ready to talk"
+        case .listening: "Listening"
         case .thinking: "Thinking"
         case .speaking: "Speaking · Esc to stop"
         case .cancelled: "Cancelled · nothing sent"
@@ -19,7 +19,7 @@ enum HUDPresentation: String, CaseIterable {
     var hint: String {
         switch self {
         case .idle: ""
-        case .listening: "Release to send"
+        case .listening: ""
         case .thinking: "Esc to cancel"
         case .speaking: "Esc to stop"
         case .cancelled: "Audio discarded"
@@ -32,16 +32,23 @@ enum HUDPresentation: String, CaseIterable {
 
 @MainActor final class TalkHUD {
     var onChange: (() -> Void)?
+    var announce: (String) -> Void = { text in
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
     private var panel: NSPanel?
     private var last: AppState = .idle
     private var hideTask: Task<Void, Never>?
     private var cancelledUntil = 0.0
-    private let presentation = HUDModel()
+    let presentation = HUDModel()
     var surfaceVisible: Bool { panel?.isVisible == true }
     var surfaceState: String { presentation.state.rawValue }
     var surfaceElapsed: TimeInterval { presentation.elapsed }
     var surfaceLevel: Float { presentation.level }
     func update(model: ShellModel, faceVisible: Bool = false) {
+        let copyChanged = presentation.toggleMode != model.toggleMode || presentation.hotkey != model.hotkeyName
+        presentation.toggleMode = model.toggleMode
+        presentation.hotkey = model.hotkeyName
         if faceVisible {
             // Retire any previous cancellation timer/panel as soon as Babybear
             // takes over, and keep passive snapshots current without a window.
@@ -105,22 +112,21 @@ enum HUDPresentation: String, CaseIterable {
                 self?.onChange?()
             }
         }
-        if changed {
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                userInfo: [.announcement: state.title, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-        }
+        if changed || copyChanged { announce(presentation.announcement) }
     }
 }
 
-@MainActor private final class HUDModel: ObservableObject {
+@MainActor final class HUDModel: ObservableObject {
     @Published var state: HUDPresentation = .idle
     @Published var level: Float = 0
     @Published var elapsed: TimeInterval = 0
     @Published var hotkey = "Right Option"
+    @Published var toggleMode = false
+    var announcement: String { state.announcement(toggleMode: toggleMode, hotkey: hotkey) }
 }
 private struct LiveTalkHUDView: View {
     @ObservedObject var model: HUDModel
-    var body: some View { TalkHUDView(state: model.state, level: model.level, elapsed: model.elapsed, hotkey: model.hotkey) }
+    var body: some View { TalkHUDView(state: model.state, level: model.level, elapsed: model.elapsed, hotkey: model.hotkey, toggleMode: model.toggleMode) }
 }
 
 struct TalkHUDView: View {
@@ -128,20 +134,53 @@ struct TalkHUDView: View {
     var level: Float
     var elapsed: TimeInterval
     var hotkey: String
+    var toggleMode = false
+    // Native geometry tests observe the actual laid-out text, not estimates.
+    var frameChanged: ((String, CGRect) -> Void)? = nil
     @Environment(\.softmaxTextScale) private var scale
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[1]) {
             HStack {
                 Text(state.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                    .background(measure("title"))
                 Spacer(minLength: 4)
                 if state == .listening {
-                    Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60)).monospacedDigit()
+                    Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60)).monospacedDigit().fixedSize().background(measure("timer"))
                 }
+            }
+            if state == .idle || state == .listening {
+                Text(state.instruction(toggleMode: toggleMode, hotkey: hotkey))
+                    .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                    .fixedSize(horizontal: false, vertical: true).background(measure("instruction"))
             }
             if state == .listening {
                 ProgressView(value: Double(min(1, max(0, level))), total: 1).accessibilityLabel("Microphone level")
-            } else { Text(state == .idle ? hotkey : state.hint).softmaxFont(SoftmaxDesignTokens.fontCaption) }
+            } else if state != .idle { Text(state.hint).softmaxFont(SoftmaxDesignTokens.fontCaption) }
         }.padding(SoftmaxDesignTokens.spacing[3]).frame(width: 320, height: ceil(88 * scale))
+            .coordinateSpace(name: "talkHUD")
             .modifier(SoftmaxTheme()).clipShape(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusWindow))
+    }
+}
+
+private extension TalkHUDView {
+    func measure(_ id: String) -> some View {
+        GeometryReader { proxy in
+            Color.clear.onAppear { frameChanged?(id, proxy.frame(in: .named("talkHUD"))) }
+                .onChange(of: proxy.frame(in: .named("talkHUD"))) { _, frame in frameChanged?(id, frame) }
+        }
+    }
+}
+
+extension HUDPresentation {
+    func instruction(toggleMode: Bool, hotkey: String) -> String {
+        switch self {
+        case .idle: toggleMode ? "Press \(hotkey) to talk" : "Hold \(hotkey) to talk"
+        case .listening: toggleMode ? "Press \(hotkey) again to send" : "Release \(hotkey) to send"
+        default: hint
+        }
+    }
+    func announcement(toggleMode: Bool, hotkey: String) -> String {
+        let detail = instruction(toggleMode: toggleMode, hotkey: hotkey)
+        return detail.isEmpty ? title : "\(title). \(detail)"
     }
 }
