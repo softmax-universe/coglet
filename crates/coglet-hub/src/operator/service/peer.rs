@@ -259,21 +259,26 @@ mod tests {
             request(&other, json!([grant(&other, "hub.rpc")])),
             request(&other, json!([])),
         ];
-        for dynamic in [false, true] {
-            assert!(policy.permits_with_dynamic(identity, &within, dynamic));
-            assert!(policy.permits_with_dynamic(identity, &empty, dynamic));
+        let mode = |allowed| DynamicEnrollment {
+            allowed,
+            grants: None,
+        };
+        for allowed in [false, true] {
+            let dynamic = mode(allowed);
+            assert!(policy.permits_with_dynamic(identity, &within, &dynamic));
+            assert!(policy.permits_with_dynamic(identity, &empty, &dynamic));
             for r in &outside {
-                assert_eq!(policy.permits_with_dynamic(identity, r, dynamic), dynamic);
+                assert_eq!(policy.permits_with_dynamic(identity, r, &dynamic), allowed);
             }
             let stranger = PeerIdentity {
                 uid: 43,
                 ..identity
             };
-            assert!(!policy.permits_with_dynamic(stranger, &within, dynamic));
+            assert!(!policy.permits_with_dynamic(stranger, &within, &dynamic));
         }
         policy.operations = vec!["peer.revoke".into()];
-        for dynamic in [false, true] {
-            assert!(!policy.permits_with_dynamic(identity, &within, dynamic));
+        for allowed in [false, true] {
+            assert!(!policy.permits_with_dynamic(identity, &within, &mode(allowed)));
         }
     }
 
