@@ -34,7 +34,7 @@ final class CogentConnectionTests: XCTestCase {
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "connectedapps" }
         let row = CogentSharingRow(connection: connection, availability: .ready, registry: registry,
             failure: { XCTFail("Registration failed: \($0)") }, changed: {})
-        let host = NSHostingView(rootView: row.padding(20).frame(width: 420))
+        let host = NSHostingView(rootView: row.padding(20).modifier(SoftmaxTheme()).frame(width: 420))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 500),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -60,6 +60,28 @@ final class CogentConnectionTests: XCTestCase {
         connection.configure(enabled: false)
         XCTAssertFalse(connection.offersSignIn)
         XCTAssertNil(connection.notice)
+    }
+
+    func testNoticeThemeContrastAtOneX() throws {
+        for dark in [false, true] {
+            let ink = dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink
+            let background = dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background
+            let renderer = ImageRenderer(content: HStack(spacing: 0) {
+                Rectangle().fill(ink).frame(width: 1, height: 1)
+                Rectangle().fill(background).frame(width: 1, height: 1)
+            })
+            renderer.scale = 1
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            func luminance(_ x: Int) throws -> Double {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: 0)?.usingColorSpace(.sRGB))
+                let c = [color.redComponent, color.greenComponent, color.blueComponent].map {
+                    $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            }
+            let (a, b) = try (luminance(0), luminance(1))
+            XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5)
+        }
     }
 
     private func until(_ condition: () -> Bool) async throws {
