@@ -28,8 +28,6 @@ final class CogentConnectionTests: XCTestCase {
         let reader = ConsoleCohortReader(toolPath: tool.path, signInIsMissing: { true }, listCoglets: { _ in ([], false) })
         let connection = CogentConnection(reader: reader)
         defer { connection.configure(enabled: false) }
-        var recoveries = 0
-        connection.recovered = { recoveries += 1 }
         connection.configure(enabled: true)
         try await until { connection.offersSignIn }
         XCTAssertTrue(connection.notice?.contains("signed out") == true)
@@ -59,7 +57,6 @@ final class CogentConnectionTests: XCTestCase {
         try Data().write(to: folder.appendingPathComponent("signed-in"))
         try await until { connection.state == .loaded }
         XCTAssertNil(connection.notice)
-        XCTAssertEqual(recoveries, 1)
         connection.configure(enabled: false)
         XCTAssertFalse(connection.offersSignIn)
         XCTAssertNil(connection.notice)

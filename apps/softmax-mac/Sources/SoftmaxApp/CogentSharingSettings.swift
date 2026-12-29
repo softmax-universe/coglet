@@ -15,24 +15,24 @@ struct CogentSharingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-        SettingsRow(title: "Share conversations with my cogent", subtitle: Self.subtitle(availability)) {
-            LocalSettingsSwitch("Share conversations with my cogent", isOn: Binding(
-                get: { shares }, set: { shares = $0; changed() }))
-                .labelsHidden().toggleStyle(.switch)
-                // Turning it off always works.
-                .disabled(availability != .ready && !shares)
-                .localOnlySetting(id: "settings.connections.share_conversation", registry: registry,
-                    route: "connectedapps", role: "toggle", label: "Share conversations with my cogent",
-                    verbs: ["toggle"], failure: failure)
-        }
-        if let notice = connection.notice {
-            Text(notice).fixedSize(horizontal: false, vertical: true)
-            if connection.offersSignIn {
-                Button("Sign in to my cogent", action: connection.signIn)
-                    .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
-                        route: "connectedapps", label: "Sign in to my cogent", failure: failure)
+            SettingsRow(title: "Share conversations with my cogent", subtitle: Self.subtitle(availability)) {
+                LocalSettingsSwitch("Share conversations with my cogent", isOn: Binding(
+                    get: { shares }, set: { shares = $0; changed() }))
+                    .labelsHidden().toggleStyle(.switch)
+                    // Turning it off always works.
+                    .disabled(availability != .ready && !shares)
+                    .localOnlySetting(id: "settings.connections.share_conversation", registry: registry,
+                        route: "connectedapps", role: "toggle", label: "Share conversations with my cogent",
+                        verbs: ["toggle"], failure: failure)
             }
-        }
+            if let notice = connection.notice {
+                Text(notice).fixedSize(horizontal: false, vertical: true)
+                if connection.offersSignIn {
+                    Button("Sign in to my cogent", action: connection.signIn)
+                        .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
+                            route: "connectedapps", label: "Sign in to my cogent", failure: failure)
+                }
+            }
         }
     }
 

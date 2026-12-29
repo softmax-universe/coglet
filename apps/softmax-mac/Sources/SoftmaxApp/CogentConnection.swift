@@ -8,8 +8,6 @@ final class CogentConnection: ObservableObject {
     @Published private(set) var state: ConsoleCohort.Cloud = .loading
     private let reader: ConsoleCohortReader
     private var watching = false
-    private var needsRecovery = false
-    var recovered: (() -> Void)?
 
     init(reader: ConsoleCohortReader = ConsoleCohortReader()) { self.reader = reader }
 
@@ -19,7 +17,6 @@ final class CogentConnection: ObservableObject {
         if !enabled {
             reader.stop()
             state = .loading
-            needsRecovery = false
             return
         }
         reader.changed = { [weak self] in self?.readChanged() }
@@ -28,11 +25,6 @@ final class CogentConnection: ObservableObject {
 
     private func readChanged() {
         state = reader.cohort.cloud
-        if state == .signedOut { needsRecovery = true }
-        if state == .loaded, needsRecovery {
-            needsRecovery = false
-            recovered?()
-        }
     }
 
     var offersSignIn: Bool { watching && state == .signedOut }
