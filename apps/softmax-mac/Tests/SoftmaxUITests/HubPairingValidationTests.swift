@@ -71,13 +71,13 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(sheet.textFields["settings.hub.pairing.router_name"].waitForExistence(timeout: 5))
         revealFeedback(in: sheet)
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(text(feedback).hasPrefix("Router name:"))
+        assertFeedback("Router name:", in: sheet)
         replace(sheet.textFields["settings.hub.pairing.router_name"], with: "Test router")
-        XCTAssertTrue(text(feedback).hasPrefix("Pinned router node ID:"))
+        assertFeedback("Pinned router node ID:", in: sheet)
         replace(sheet.textFields["settings.hub.pairing.router_node"], with: String(repeating: "a", count: 64))
         let addresses = sheet.textFields["settings.hub.pairing.router_addresses"]
         replace(addresses, with: "invalid-address")
-        XCTAssertTrue(text(feedback).hasPrefix("Router addresses:"))
+        assertFeedback("Router addresses:", in: sheet)
         XCTAssertFalse(text(feedback).contains("invalid-address"))
         XCTAssertFalse(connect.isEnabled)
         try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-manual")
@@ -87,7 +87,7 @@ final class HubPairingValidationTests: XCTestCase {
         let relay = sheet.textFields["settings.hub.pairing.relay_url"]
         replace(relay, with: "http://invalid.example")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(text(feedback).hasPrefix("Relay URL:"))
+        assertFeedback("Relay URL:", in: sheet)
         XCTAssertFalse(connect.isEnabled)
         replace(relay, with: "")
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
@@ -95,7 +95,7 @@ final class HubPairingValidationTests: XCTestCase {
         let invitation = sheet.secureTextFields["settings.hub.pairing.invitation"]
         replace(invitation, with: "invalid-invitation")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
-        XCTAssertTrue(text(feedback).hasPrefix("Invitation:"))
+        assertFeedback("Invitation:", in: sheet)
         XCTAssertFalse(text(feedback).contains("invalid-invitation"))
         XCTAssertFalse(connect.isEnabled)
         replace(invitation, with: "")
@@ -122,6 +122,17 @@ final class HubPairingValidationTests: XCTestCase {
         // AppKit static text exposes its content as AXValue, not necessarily
         // AXTitle (XCUIElement.label). Never include field values in failures.
         (element.value as? String) ?? element.label
+    }
+
+    @MainActor
+    private func assertFeedback(_ prefix: String, in sheet: XCUIElement) {
+        revealFeedback(in: sheet)
+        let feedback = sheet.staticTexts["hub.pairing.validation"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            feedback.exists && self.text(feedback).hasPrefix(prefix)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed,
+            "Expected fixed field-specific validation after editing")
     }
 
     @MainActor
