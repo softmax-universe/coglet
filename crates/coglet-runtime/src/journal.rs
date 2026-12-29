@@ -492,6 +492,7 @@ impl DurableStore {
             frame.extend_from_slice(raw);
             frames.push(frame.into());
         } else {
+            mark(&self.phase, Phase::WalWriteEnter);
             let file = self.file.as_mut().ok_or("WAL commit in progress")?;
             file.write_all(&(raw.len() as u32).to_be_bytes())
                 .and_then(|_| file.write_all(raw))
