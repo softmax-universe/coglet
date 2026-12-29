@@ -73,7 +73,10 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('var weight: Font.Weight = .medium', body)
         self.assertIn('weight: weight', body)
         self.assertIn('SettingsTextPixelAlignment()', body)
-        self.assertIn('BrowserPictureNotice()', (APP / 'BrowserSettingsView.swift').read_text())
+        settings = (APP / 'BrowserSettingsView.swift').read_text()
+        # Lower down, the native audit's scrolled viewport cuts the notice in half.
+        self.assertLess(settings.index('BrowserPictureNotice()'),
+                        settings.index('Let Softmax finish tasks in Chrome'))
         calibration = (APP / 'ContrastCalibration.swift').read_text()
         self.assertIn('BrowserPictureNotice()', calibration)
         self.assertIn('calibration-browser-picture', calibration)
