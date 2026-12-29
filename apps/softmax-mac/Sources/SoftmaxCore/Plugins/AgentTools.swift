@@ -25,7 +25,7 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
-                calendar: CalendarCore, volume: VolumeControlling, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
+                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
