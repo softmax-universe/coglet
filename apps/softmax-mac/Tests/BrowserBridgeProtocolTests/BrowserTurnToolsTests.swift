@@ -189,7 +189,10 @@ final class BrowserTurnToolsTests: XCTestCase {
             let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
                 launchBrowser: { launched = true; return true })
             turn = "a"
-            let call = Task { await tools.perform("browser.open", self.lamp, turn: "a") }
+            // Only the error code crosses the Task boundary; the JSON reply contains Any.
+            let call = Task {
+                self.code(await tools.perform("browser.open", self.lamp, turn: "a"))
+            }
             for _ in 0..<100 where !launched { try await Task.sleep(for: .milliseconds(5)) }
             XCTAssertTrue(launched)
             let start = ContinuousClock.now
