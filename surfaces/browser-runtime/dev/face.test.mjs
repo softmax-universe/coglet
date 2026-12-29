@@ -164,6 +164,25 @@ test("checked page actions finish before completion words, and failures replace 
   it.says('Placement could not be verified.');
 });
 
+test("news survives a checked answer without bypassing its completion gate", async () => {
+  const it = await bear();
+  let finish, checks = 0;
+  it.element.beforeAnswer = () => {
+    checks += 1;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.element.ask("tidy up");
+  it.told({ news: "A new note arrived." });
+  it.says("A new note arrived.");
+  assert.equal(checks, 0, "news is not an action-bearing answer");
+  it.told({ say: "Done.", do: ["place star on player"] });
+  it.says("A new note arrived.");
+  assert.equal(checks, 1);
+  finish("Placement could not be verified.");
+  await settle();
+  it.says("Placement could not be verified.\n\nA new note arrived.");
+});
+
 /** A bear whose page is still busy with an answer's actions. `finish` ends that. */
 async function checking() {
   const it = await bear(), held = [];
