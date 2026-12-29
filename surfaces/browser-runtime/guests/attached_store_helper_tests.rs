@@ -44,6 +44,56 @@ fn attached_store_search_reaches_person_as_untrusted_information() {
     assert!(!prompt.contains("unasked") && !prompt.contains("duplicate"));
 }
 #[test]
+fn store_answer_survives_successful_send_then_hold_expiry() {
+    let mut f = attached();
+    let id = search(&mut f);
+    let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+    let send = state.errands[0].send.clone().unwrap();
+    f.came_back(json!({"id":send,"status":"ok"}));
+    assert!(f.actions.is_empty());
+    f.timer(WAIT);
+    assert_eq!(f.sent()[0].3["number"], 1);
+    assert!(serde_json::from_slice::<State>(&f.files[STATE]).unwrap().errands.is_empty());
+    f.hears(STORE, ANSWER, json!({"id":"unsolicited","text":"unasked"}));
+    assert!(f.actions.is_empty());
+    f.hears(STORE, ANSWER, json!({"id":id,"text":"Blue note after hold"}));
+    let sent = f.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, FACE);
+    assert_eq!(sent[0].3["news"], "From my helper notes: Blue note after hold");
+    f.hears(STORE, ANSWER, json!({"id":id,"text":"duplicate"}));
+    assert!(f.actions.is_empty());
+}
+
+#[test]
+fn store_answer_survives_new_question_before_or_after_send_outcome() {
+    for outcome_first in [false, true] {
+        let mut f = attached();
+        let id = search(&mut f);
+        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+        let send = state.errands[0].send.clone().unwrap();
+        if outcome_first {
+            f.came_back(json!({"id":send,"status":"ok"}));
+        }
+        f.owner_asks(2, "Hello");
+        let (model, _) = f.model();
+        if !outcome_first {
+            f.came_back(json!({"id":send,"status":"ok"}));
+        }
+        assert!(serde_json::from_slice::<State>(&f.files[STATE]).unwrap().errands.is_empty());
+        f.hears("/user/example/other", ANSWER, json!({"id":id,"text":"wrong sender"}));
+        f.hears(STORE, ANSWER, json!({"id":id,"text":"Blue note after question"}));
+        f.hears(STORE, ANSWER, json!({"id":id,"text":"duplicate"}));
+        assert!(f.actions.is_empty());
+        f.model_says(&model, "Hello.");
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].3["number"], 2);
+        assert_eq!(sent[0].3["say"], "Hello.\n\nFrom my helper notes: Blue note after question");
+    }
+}
+
+#[test]
 fn same_store_form_lookup_and_helper_search_cannot_mix() {
     let mut f = attached();
     let search_id = search(&mut f);
