@@ -18,6 +18,17 @@
 //! "number": N}` adds what was said there to the conversation, each id once, and is answered
 //! with the latest exchanges, wherever they happened: `{"past": [[SAID, ANSWER], ...], "number": N}`.
 //!
+//! A question can show a picture: `{"ask": {..TURN, "image": {"type": MIME, "data": BASE64}},
+//! "number": N}`. MIME is `image/png`, `image/jpeg`, `image/webp` or `image/gif`, and `data`
+//! has at most 160 * 1024 characters, so a face scales a picture down first, which also drops
+//! its metadata. An answer to it holds `"saw": true`. An older cogent ignores `image` and
+//! answers the words, so a face takes an answer without `saw` to be from one that did not see
+//! the picture, and says that. For the same reason it sends words with every picture, such as
+//! "What is in this picture?": an older one drops a question without words. A picture that
+//! can't be looked at is answered with `trouble`. It needs `chat.step`. It is not handed on as
+//! a task in Chrome or taken as details of a form, and the conversation keeps only a note that
+//! one was shown. Cogora's own record of the messages and calls of a coglet does hold it.
+//!
 //! It also looks after the Primer of its owner, if they have one: see `primer`.
 //!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
