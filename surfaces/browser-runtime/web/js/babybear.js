@@ -539,7 +539,7 @@ class Babybear extends HTMLElement {
     if (typeof text !== "string") return;
     const speech = this.#reading?.speech;
     // It answered the words alone, so what it says and does is not about the picture.
-    if (this.#settled()?.image && told.say !== undefined && told.saw !== true) told = { trouble: text = NOT_SEEN };
+    if (this.#settled()?.image && told.say !== undefined && !told.saw && !told.late) told = { trouble: text = NOT_SEEN };
     this.#faulted = false; // It works, so the next failed step is the first again.
     this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];

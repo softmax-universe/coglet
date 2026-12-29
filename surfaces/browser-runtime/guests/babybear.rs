@@ -297,6 +297,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     let open = talk.open.take_if(answers);
                     let waits = said["form_details_waiting"].as_bool();
+                    // One that answers no open question says nothing about a picture in it.
+                    let late = open.is_none();
                     // A form's answer comes once, also after later questions, which stay open.
                     let chrome = match open {
                         Some(open) => open.chrome,
@@ -323,8 +325,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
-                        Some(text) if said["saw"] == true => {
-                            json!({"say": text, "do": said["do"], "saw": true})
+                        Some(text) if late || said["saw"] == true => {
+                            let saw = if late { "late" } else { "saw" };
+                            json!({"say": text, "do": said["do"], saw: true})
                         }
                         Some(text) => json!({"say": text, "do": said["do"]}),
                         None if chrome && said["chrome_task"].is_object() => {
