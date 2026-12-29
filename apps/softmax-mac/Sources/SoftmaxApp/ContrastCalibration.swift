@@ -21,6 +21,8 @@ struct ContrastCalibrationView: View {
                         Toggle("Launch at login", isOn: .constant(false))
                             .labelsHidden().toggleStyle(.switch)
                     }
+                    BrowserPictureNotice()
+                        .accessibilityIdentifier("calibration-browser-picture")
                     Text("Version 0.1.0").modifier(SettingsRowText())
                     Text("Allow on-demand screen capture until the runtime session ends.")
                         .modifier(SettingsBodyText())
