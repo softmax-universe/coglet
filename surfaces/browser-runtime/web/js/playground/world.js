@@ -9,6 +9,7 @@ import { play, tunes } from "./music.js";
 import { Paw } from "./paw.js";
 import { backdrop, dayPart, paint, Weather, WEATHERS } from "./sky.js";
 import { TEXTS } from "./texts.js";
+import { Geometry } from "./geometry.js";
 
 export const FEELINGS = ["happy", "laughing", "love", "surprised", "sad", "sleepy", "confused", "wink", "starstruck",
   "shy", "dizzy", "scared", "singing", "yes", "no", "hello", "wiggle", "bop", "yawn", "sneeze"];
