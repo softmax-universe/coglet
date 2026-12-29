@@ -600,9 +600,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
   /** An update that changes nothing here leaves the panel alone, with its focus, its selected text and what is typed in it. */
   function update(model, selectedIds) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
-    // Host availability may depend on model fields not present in built-in telemetry.
-    if (hostTabs.entries.length) { state.content = content; render(model, selectedIds); return; }
-    if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
+    // Availability and host dependencies are checked even when built-in content is unchanged.
+    const offered = hostTabs.offer(model, model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [], JSON.stringify([model?.scope, ...selectedIds]));
+    const hostState = JSON.stringify([offered.map(d => d.key), hostTabs.version()]);
+    const hostSame = hostState === state.hostState;
+    state.hostState = hostState;
+    if (hostSame && content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
       if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).filter(Boolean));
       return;
