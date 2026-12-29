@@ -725,11 +725,8 @@ final class BrowserTurnToolsTests: XCTestCase {
             let entered = expectation(description: "final policy lookup: \(revoke)")
             let release = DispatchSemaphore(value: 0)
             let adapter = BrowserBridgeAdapter(policy: {
-                let hold = armed.mutate { value -> Bool in
-                    let wasArmed = value
-                    value = false
-                    return wasArmed
-                }
+                var hold = false
+                armed.mutate { value in hold = value; value = false }
                 if hold {
                     entered.fulfill()
                     if release.wait(timeout: .now() + 5) != .success { timedOut.mutate { $0 = true } }
