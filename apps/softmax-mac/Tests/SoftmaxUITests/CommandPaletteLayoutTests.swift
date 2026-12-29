@@ -10,8 +10,9 @@ final class CommandPaletteLayoutTests: XCTestCase {
         XCTAssertFalse(text.isEmpty, file: file, line: line)
         XCTAssertGreaterThan(frame.width, 0, file: file, line: line)
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize)]
+        // Accessibility frames are whole points: allow one before wrapping.
         let required = (text as NSString).boundingRect(
-            with: CGSize(width: max(1, frame.width), height: .greatestFiniteMagnitude),
+            with: CGSize(width: max(1, frame.width + 1), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
         XCTAssertLessThanOrEqual(ceil(required.width), frame.width + 1,
                                  "Text overflows horizontally: \(text)", file: file, line: line)
