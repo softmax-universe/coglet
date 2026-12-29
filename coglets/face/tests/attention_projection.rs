@@ -49,14 +49,6 @@ fn run(host: &mut Memory, step: u64, events: &[Event]) -> Result<(), HostError> 
     *host = overlay;
     Ok(())
 }
-#[allow(dead_code)]
-fn turn(n: u32, seq: u64, text: &str) -> Vec<Event> {
-    vec![
-        event("speech.start", seq, n, 0, ""),
-        event("speech.end", seq + 1, n, 1, text),
-    ]
-}
-
 const ROUTER: &str = "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 fn installed(enabled: bool) -> Memory {
     let mut h = Memory::default();
