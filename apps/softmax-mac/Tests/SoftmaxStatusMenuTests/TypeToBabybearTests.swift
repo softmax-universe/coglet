@@ -22,7 +22,10 @@ final class TypeToBabybearTests: XCTestCase {
     }
 
     func testBothEntriesOpenFocusedComposerWithVisibleHiddenAndOrbBabybear() async throws {
-        _ = NSApplication.shared
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        app.setActivationPolicy(.accessory)
+        defer { app.setActivationPolicy(policy) }
         for entry in ["palette", "menu"] {
             for presence in ["visible", "hidden", "orb"] {
                 let before = NSApp.windows
