@@ -86,6 +86,10 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     public private(set) var awaitingReply = false { didSet { if awaitingReply != oldValue { onAwaitingReplyChanged?() } } }
     /// Like `onTurnChanged`, may run in the middle of a turn change: read, but don't change anything here.
     public var onAwaitingReplyChanged: (() -> Void)?
+    /// The turn has had words or audio and its end has not arrived, so the router may still be working.
+    public var replyUnfinished: Bool { turn != nil && !final && (next > 0 || !worded.isEmpty) }
+    /// More words or audio arrived, or the reply ended. Read only, as in `onTurnChanged`.
+    public var onReplyProgress: (() -> Void)?
     private var next: UInt64 = 0
     private var final = false
     private var openAudioChunk: UInt64?
@@ -119,6 +123,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     public func stop() {
         if let turn { retire(turn) }
         turn = nil; resetTurn(); speech.stop(); driver.reset()
+        onReplyProgress?()
     }
     private func resetTurn() {
         next = 0; final = false; openAudioChunk = nil; expectedSeq = 0; silent = nil; worded = []; awaitingReply = false
@@ -141,6 +146,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
         awaitingReply = false
         worded.insert(chunk); onText?(id, text, chunk)
         onMilestone?(id, .firstWords)
+        onReplyProgress?()
     }
     private func retire(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
@@ -150,6 +156,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     private func retireCurrentTurn() {
         if let turn { retire(turn) }
         turn = nil; resetTurn()
+        onReplyProgress?()
     }
     /// A frame for another id may only open a proactive turn, and only when idle.
     private func admit(_ id: String, opening: Bool) -> Bool {
@@ -192,6 +199,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             awaitingReply = false
             if finalAudio { openAudioChunk = nil }
             if end { final = true }
+            onReplyProgress?()
             guard !isSilent() else {
                 if seq == 0, !worded.contains(chunk) { onAudioOnly?(id) }
                 if end { retireCurrentTurn() }
@@ -209,6 +217,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             guard id == turn else { return }
             if next == 0 || silent == true { speech.closeStream(id); retireCurrentTurn(); return }
             final = true
+            onReplyProgress?()
             speech.closeStream(id) // may drain immediately -> onStreamDrained
         case .failed(let id): if id == turn { fail() }
         }
