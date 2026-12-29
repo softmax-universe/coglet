@@ -71,6 +71,16 @@ struct Open {
     /// Whether the page can do tasks in Chrome.
     #[serde(default)]
     chrome: bool,
+    /// Whether it showed a picture.
+    #[serde(default)]
+    picture: bool,
+}
+
+/// A piece of a picture.
+#[derive(Deserialize)]
+struct Part {
+    at: u32,
+    data: String,
 }
 
 /// What the page submits as JSON.
