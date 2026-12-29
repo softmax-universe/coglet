@@ -159,7 +159,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     })
                     && !turn.seen
                     && crate::talk::detail_answer(&turn.text);
-                if details && turn.text.len() > crate::talk::MAX_DETAILS {
+                if pictured_details || (details && turn.text.len() > crate::talk::MAX_DETAILS) {
+                    let why = if pictured_details {
+                        collected(ctx)?;
+                        "Please send form details without a picture. Nothing was sent."
+                    } else {
+                        "Those details must fit within 8 KiB. Nothing was sent."
+                    };
                     let mut talk: Talk = read(ctx)?;
                     talk.asked += 1;
                     talk.open = None;
