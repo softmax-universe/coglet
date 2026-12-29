@@ -75,9 +75,13 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 XCTAssertTrue(scroll.frame.contains(palette.buttons["About Softmax"].frame))
                 // macOS exposes contrast auditing, but not the iOS/Catalyst
                 // textClipped audit. Check text geometry with AppKit below.
+                // The audit covers the whole app. Welcome is inactive and partly
+                // covered here, and has its own audit, so judge the palette only.
                 try app.performAccessibilityAudit(for: .contrast) { issue in
-                    XCTFail("\(appearance) / \(scale): \(issue.detailedDescription)")
-                    return false
+                    if let element = issue.element, element.exists,
+                       !palette.frame.contains(element.frame) { return true }
+                    XCTFail("\(appearance) / \(scale): \(issue.detailedDescription); \(String(describing: issue.element))")
+                    return true
                 }
                 let image = XCTAttachment(screenshot: palette.screenshot())
                 image.name = "palette-1x-\(appearance)-\(scale)"
