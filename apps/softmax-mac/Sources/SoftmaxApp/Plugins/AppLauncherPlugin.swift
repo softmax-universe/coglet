@@ -89,7 +89,8 @@ import SoftmaxCore
         if let id = app.steamAppID {
             // Re-read Steam metadata before using a stored ID. Never form a URL from a name,
             // arbitrary path, or unvalidated caller-supplied Steam identifier.
-            guard SteamAppInventory.scan().contains(app),
+            let inventory = await Task.detached(priority: .utility) { SteamAppInventory.scan() }.value
+            guard inventory.contains(app),
                   let steamURL = URL(string: "steam://rungameid/\(id)") else { return .notFound }
             AppLaunchDispatch.observer?()
             if let opener { return await opener(steamURL) ? .launched : .failed }
@@ -111,8 +112,7 @@ import SoftmaxCore
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
     }
 
-    /// Same roots as `MacOSAppDiscovery`; kept separate because discovery returns CBOR for the
-    /// Computer domain while this needs name + path. Softmax itself is never offered.
+    /// Shared by the launcher and Computer-domain discovery. Softmax itself is never offered.
     nonisolated static func scan() -> [InstalledApp] {
         let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                      URL(fileURLWithPath: "/System/Library/CoreServices"),

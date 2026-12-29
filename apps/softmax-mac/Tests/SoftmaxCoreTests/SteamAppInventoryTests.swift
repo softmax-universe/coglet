@@ -40,7 +40,7 @@ final class SteamAppInventoryTests: XCTestCase {
         XCTAssertTrue(fields.contains(where: { $0.0 == "path" }))
     }
 
-    @MainActor func testErrorsAndExplanations() async {
+    @MainActor func testErrorsAndExplanations() async throws {
         final class Launcher: AppLaunching {
             var outcome: AppLaunchOutcome = .failed
             var calls = 0
@@ -56,15 +56,22 @@ final class SteamAppInventoryTests: XCTestCase {
         }
         let launcher = Launcher()
         let tools = AppLauncherCore.toolSet(launcher: { launcher }, resolver: AppNameResolver())
-        // Exercise through the public registry just as the model does.
-        let registry = PluginRegistry(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        let agent = AgentTools(registry: registry)
-        _ = tools // Tool invocation coverage below uses the same core voice path too.
-        _ = agent
+        let tool = tools.tools[0]
+        let missing = try await tool.perform(["name": "Mindustri"])
+        XCTAssertEqual(missing["error"] as? String, "NotFound")
+        XCTAssertEqual(missing["message"] as? String, AppLaunchOutcome.notFound.explanation)
+        XCTAssertEqual((missing["candidates"] as? [String])?.first, "Mindustry")
+        let multiple = try await tool.perform(["name": "Editor"])
+        XCTAssertEqual(multiple["error"] as? String, "Ambiguous")
+        XCTAssertTrue((multiple["message"] as? String)?.contains("nothing was launched") == true)
+        XCTAssertEqual(launcher.calls, 0)
         let core = AppLauncherCore(launcher: launcher)
         let match = core.match("launch Mindustry")!
         for outcome in [AppLaunchOutcome.blocked, .failed, .notFound] {
             launcher.outcome = outcome
+            let answer = try await tool.perform(["name": "Mindustry"])
+            XCTAssertEqual(answer["error"] as? String, outcome.error)
+            XCTAssertEqual(answer["message"] as? String, outcome.explanation)
             let result = await core.perform(match)
             XCTAssertFalse(result.succeeded)
             XCTAssertEqual(result.reply, outcome.explanation)
