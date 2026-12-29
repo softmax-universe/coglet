@@ -57,6 +57,12 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         }
     }
 
+    // macOS writes its linguistic-asset bookkeeping to the global domain at any time.
+    private func comparableDefaults(_ defaults: UserDefaults) -> NSDictionary {
+        defaults.dictionaryRepresentation()
+            .filter { !$0.key.hasPrefix("NSLinguisticDataAssets") } as NSDictionary
+    }
+
     @MainActor
     private func makeStatusMenu(testing: Bool, defaults: UserDefaults) -> SoftmaxStatusMenu {
         SoftmaxStatusMenu(model: ShellModel(testing: testing), summonCoglet: {},
