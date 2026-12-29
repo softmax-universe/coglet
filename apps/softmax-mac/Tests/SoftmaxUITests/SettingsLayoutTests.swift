@@ -38,8 +38,8 @@ final class SettingsLayoutTests: XCTestCase {
                 let viewport = scroll.frame
                 // One snapshot of the whole tree. Asking for each element's
                 // attributes on its own takes minutes over five routes.
-                let windowFrame = window.frame
                 let snapshot = try window.snapshot()
+                let windowFrame = snapshot.frame
                 var pending: [any XCUIElementSnapshot] = [snapshot]
                 var sidebar: [String: CGRect] = [:]
                 let sidebarIDs = ["settings.tab.general", "settings.tab.permissions", "settings.tab.plugins",
@@ -47,6 +47,9 @@ final class SettingsLayoutTests: XCTestCase {
                 var signature = ""
                 while let element = pending.popLast() {
                     pending.append(contentsOf: element.children)
+                    if sidebarIDs.contains(element.identifier) {
+                        sidebar[element.identifier] = element.frame
+                    }
                     let kind = element.elementType
                     guard [.button, .switch, .checkBox, .radioButton, .textField,
                            .popUpButton, .staticText, .slider, .segmentedControl].contains(kind) else { continue }
@@ -54,8 +57,8 @@ final class SettingsLayoutTests: XCTestCase {
                     guard !frame.isEmpty, frame.maxY > viewport.minY,
                           frame.minY < viewport.maxY else { continue }
                     let description = "\(route): \(element.identifier) \(element.label) \(frame)"
-                    XCTAssertGreaterThan(frame.minX, window.frame.minX, description)
-                    XCTAssertLessThan(frame.maxX, window.frame.maxX, description)
+                    XCTAssertGreaterThan(frame.minX, windowFrame.minX, description)
+                    XCTAssertLessThan(frame.maxX, windowFrame.maxX, description)
                     signature += description
                     seen.insert(element.identifier)
                 }
@@ -64,7 +67,7 @@ final class SettingsLayoutTests: XCTestCase {
                            "settings.shortcuts.open", "settings.search"] {
                     let element = window.descendants(matching: .any)[id].firstMatch
                     XCTAssertTrue(element.exists, id)
-                    XCTAssertGreaterThan(element.frame.minX, window.frame.minX, id)
+                    XCTAssertGreaterThan(element.frame.minX, windowFrame.minX, id)
                     XCTAssertLessThan(element.frame.maxX, scroll.frame.minX, id)
                 }
                 if signature == previous { reachedEnd = true; break }
