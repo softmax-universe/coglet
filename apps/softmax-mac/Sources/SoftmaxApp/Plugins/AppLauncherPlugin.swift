@@ -17,10 +17,12 @@ import SoftmaxCore
     /// `scan` and `opener` are test seams; without an opener NSWorkspace opens the bundle.
     init(workspace: NSWorkspace = .shared,
          scan: @escaping @Sendable () -> [InstalledApp] = { WorkspaceAppLauncher.scan() },
-         opener: (@MainActor (URL) async -> Bool)? = nil) {
+         opener: (@MainActor (URL) async -> Bool)? = nil,
+         scanSteam: @escaping @Sendable () -> [InstalledApp] = { SteamAppInventory.scan() }) {
         self.workspace = workspace
         self.scanApps = scan
         self.opener = opener
+        self.scanSteamApps = scanSteam
         refresh()
     }
 
