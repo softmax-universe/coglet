@@ -288,7 +288,22 @@ It puts a frame with `web/connect.html` in the corner.
   once when it gets the focus or is online again. A stranger whom it could not take in can
   click again.
 - **The site around it** learns how high the frame is, which depends on what it shows,
-  and nothing else about the visitor.
+  and nothing else about the visitor. A site that lets the Cogent read it also learns when
+  somebody asks something, but not what.
+- **Reading the site is off** unless the site turns it on with `data-look`:
+
+  ```html
+  <script src="https://HOST/runtime/js/connect.js" data-look async></script>
+  ```
+
+  Then, when the visitor asks something, and only then, the frame asks the script for a
+  [look at the page](#what-a-look-at-a-page-reads), and the script adds `js/look.js` from
+  the public host. The look goes into the frame and from there to Cogora and the model, with
+  the question. Without `data-look` the script reads and sends nothing of the page. The frame
+  takes a look only from the parent window at the origin that the script named, and the
+  script answers only its own frame. While the app or the extension shows the bear, no look
+  is asked for. A site with a `Content-Security-Policy` has to allow scripts from the public
+  host, as for `connect.js`.
 - **One bear on a computer**: while the Softmax app or its extension shows one, the frame
   has only the words, the text field and the buttons, and neither listens nor speaks. The
   extension tells, so it has to accept pages of the public host. Without it the frame's
