@@ -1,8 +1,8 @@
 //! Active-app presence and the unread updates shown with it.
 use super::{FaceHandle, FacePresenceError, Result, send};
 use coglet_proto::conversation::{
-    Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4,
-    VERSION_V6, VERSION_V7,
+    Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4, VERSION_V6,
+    VERSION_V7,
 };
 
 impl FaceHandle {

@@ -45,6 +45,7 @@ path = "src/bin/router_receiver.rs"
 required-features = ["browser-installed-host"]
 
 [dependencies]
+base64 = "=0.22.1"
 coglet-common = { path = "../coglet-common", features = ["sqlite", "ed25519", "http-tls"] }
 coglet-proto = { path = "../coglet-proto" }
 # All live router validation uses the current generated contract.
@@ -85,7 +86,6 @@ mach2 = "0.6"
 [dev-dependencies]
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
 coglet-fs = { path = "../coglet-fs" }
-base64 = "=0.22.1"
 sha1 = "0.10"
 # R3 build tests include factory guest source through runtime test support.
 coglet-fast-loop = { path = "../../sdk/fast-loop" }

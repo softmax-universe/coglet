@@ -65,9 +65,15 @@ async fn only_the_page_on_this_screen_is_present() {
     backend.set_face_present(true, "test").await.unwrap();
     let computer = backend.get_snapshot().present;
     let a = "https://a.example";
-    backend.foreground(1, "com.apple.finder".into()).await.unwrap();
+    backend
+        .foreground(1, "com.apple.finder".into())
+        .await
+        .unwrap();
     assert_eq!(set(&backend, &[page(a)]).await, None, "no browser in front");
-    backend.foreground(2, "com.google.Chrome".into()).await.unwrap();
+    backend
+        .foreground(2, "com.google.Chrome".into())
+        .await
+        .unwrap();
     assert_eq!(set(&backend, &[page(a)]).await.as_deref(), Some(a));
     assert_eq!(backend.get_snapshot().present.len(), computer.len() + 1);
     assert_eq!(backend.focus().active_app, "computer");
@@ -86,7 +92,11 @@ async fn only_the_page_on_this_screen_is_present() {
         ("focused_ms", json!(60_000)),
         ("site", json!("http://a.example")),
     ] {
-        assert_eq!(set(&backend, &[with(page(a), key, value)]).await, None, "{key}");
+        assert_eq!(
+            set(&backend, &[with(page(a), key, value)]).await,
+            None,
+            "{key}"
+        );
     }
 
     // Two integrated pages: the focused one counts, and two that claim it count as none.
@@ -99,16 +109,26 @@ async fn only_the_page_on_this_screen_is_present() {
     assert_eq!(set(&backend, &[page(a), b]).await, None);
 
     // What is not a small PNG is not passed on.
-    for icon in [png(4096), "PHN2Zz4=".into(), "https://a.example/i.png".into()] {
+    for icon in [
+        png(4096),
+        "PHN2Zz4=".into(),
+        "https://a.example/i.png".into(),
+    ] {
         set(&backend, &[with(page(a), "icon", json!(icon))]).await;
         assert_eq!(backend.focus().site.unwrap().icon, None);
     }
 
     // The person switches away, and back to the browser.
-    backend.foreground(3, "com.apple.finder".into()).await.unwrap();
+    backend
+        .foreground(3, "com.apple.finder".into())
+        .await
+        .unwrap();
     assert_eq!(origin(&backend), None);
     assert_eq!(backend.get_snapshot().present, computer);
-    backend.foreground(4, "com.google.Chrome".into()).await.unwrap();
+    backend
+        .foreground(4, "com.google.Chrome".into())
+        .await
+        .unwrap();
     assert_eq!(origin(&backend), None, "the old list is forgotten");
 }
 
@@ -204,9 +224,15 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     })
     .await
     .unwrap();
-    assert!(requests.try_recv().is_err(), "nothing is asked without a browser");
+    assert!(
+        requests.try_recv().is_err(),
+        "nothing is asked without a browser"
+    );
 
-    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
+    backend
+        .foreground(1, "com.google.Chrome".into())
+        .await
+        .unwrap();
     let request = requests.recv().await.unwrap();
     assert!(request.starts_with("GET /v1/runtimes/pages "), "{request}");
     assert!(request.contains("cf-access-token: aa.bb.cc"), "{request}");
@@ -238,7 +264,10 @@ async fn an_older_cogora_changes_nothing() {
     let (backend, _) = backend(root.path()).await;
     let (url, mut requests, _send) = cogora("404 Not Found").await;
     let watching = tokio::spawn(web::watch(backend.clone(), settings(root.path(), url)));
-    backend.foreground(1, "com.apple.Safari".into()).await.unwrap();
+    backend
+        .foreground(1, "com.apple.Safari".into())
+        .await
+        .unwrap();
     tokio::time::timeout(Duration::from_secs(10), requests.recv())
         .await
         .unwrap()

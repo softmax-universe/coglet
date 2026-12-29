@@ -175,8 +175,8 @@ impl PresenceSite {
         let Some((scheme, host)) = self.origin.split_once("://") else {
             return false;
         };
-        let local = scheme == "http"
-            && matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"));
+        let local =
+            scheme == "http" && matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"));
         (scheme == "https" || local)
             && (1..=253).contains(&host.len())
             && host
@@ -701,7 +701,12 @@ mod tests {
         };
         assert!(site("https://example.com", Some("Example"), Some("aGk=".into())).valid());
         assert!(site("http://127.0.0.1:8080", None, None).valid());
-        for bad in ["http://example.com", "https://example.com/path", "https://a@b", "null"] {
+        for bad in [
+            "http://example.com",
+            "https://example.com/path",
+            "https://a@b",
+            "null",
+        ] {
             assert!(!site(bad, None, None).valid(), "{bad}");
         }
         assert!(!site("https://a.test", Some("a\nb"), None).valid());

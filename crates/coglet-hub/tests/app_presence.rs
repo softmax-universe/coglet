@@ -11,6 +11,8 @@ mod chrome;
 mod hermetic;
 #[path = "app_presence/retention.rs"]
 mod retention;
+#[path = "app_presence/web.rs"]
+mod web;
 use iroh::SecretKey;
 use std::sync::Arc;
 
@@ -657,6 +659,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
             cogent: None,
+            web_presence: None,
             language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
