@@ -187,15 +187,36 @@ final class UpdateController: ObservableObject {
     @Published private(set) var updateAvailable = false
     let enabled: Bool
     var installationToken: UUID? { availability.installationToken }
-    @Published var automaticallyChecks: Bool {
-        didSet { if enabled { controller.updater.automaticallyChecksForUpdates = automaticallyChecks } }
-    }
+    private let preferences: any UpdatePreferences
 
-    init() {
-        enabled = Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String == "developer-id"
-            && !ProcessInfo.processInfo.arguments.contains("--ui-testing")
+    // Read through to Sparkle, so a switch never shows a value Sparkle did not keep.
+    var automaticallyChecks: Bool {
+        get { preferences.automaticallyChecksForUpdates }
+        set {
+            guard enabled else { return }
+            objectWillChange.send()
+            preferences.automaticallyChecksForUpdates = newValue
+        }
+    }
+    var automaticallyInstalls: Bool {
+        get { preferences.automaticallyDownloadsUpdates }
+        set {
+            guard canChooseAutomaticInstall else { return }
+            objectWillChange.send()
+            preferences.automaticallyDownloadsUpdates = newValue
+        }
+    }
+    var canChooseAutomaticInstall: Bool { enabled && automaticallyChecks }
+
+    /// Sparkle's own update dialog can change these too.
+    func refreshPreferences() { objectWillChange.send() }
+
+    init(preferences: (any UpdatePreferences)? = nil, enabled: Bool? = nil) {
+        self.enabled = enabled
+            ?? (Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String == "developer-id"
+                && !ProcessInfo.processInfo.arguments.contains("--ui-testing"))
         controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
-        automaticallyChecks = controller.updater.automaticallyChecksForUpdates
+        self.preferences = preferences ?? controller.updater
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
     }
 
