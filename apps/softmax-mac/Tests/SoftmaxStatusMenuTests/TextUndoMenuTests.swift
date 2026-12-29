@@ -36,6 +36,9 @@ final class TextUndoMenuTests: XCTestCase {
         XCTAssertEqual(editor.string, "")
         XCTAssertTrue(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
         XCTAssertEqual(editor.string, "hello")
+        // The app's key monitor sends this action itself, without the menu.
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(EditMenu.action("z")), to: nil, from: nil))
+        XCTAssertEqual(editor.string, "")
         XCTAssertTrue(window.makeFirstResponder(nil))
         XCTAssertNil(EditMenu.action("z"))
         XCTAssertFalse(try menu.performKeyEquivalent(with: key(window: window)))
