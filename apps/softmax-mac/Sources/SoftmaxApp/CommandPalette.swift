@@ -207,7 +207,6 @@ struct CommandPaletteView: View {
         panel.title = "Softmax Commands"; panel.isReleasedWhenClosed = false
         panel.identifier = NSUserInterfaceItemIdentifier("softmax.command_palette")
         panel.delegate = self
-        let screen = previous?.screen ?? NSScreen.main
         let hosting = NSHostingView(rootView: SoftmaxWindowRoot {
             CommandPaletteView(commands: commands, dismiss: { [weak self] in self?.close() }, model: model,
                 availableSize: CommandPaletteMetrics.availableSize(screen: screen),
