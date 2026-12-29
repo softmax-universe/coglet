@@ -333,7 +333,9 @@ impl Message {
                     && places.iter().filter(|p| p.in_front).count() <= 1
                     && places.iter().all(|p| p.valid() && ids.insert(&p.id))
                     && pending_updates.len() <= 32
-                    && pending_updates.iter().all(|p| p.valid() && domains.insert(&p.domain))
+                    && pending_updates
+                        .iter()
+                        .all(|p| p.valid() && domains.insert(&p.domain))
             }
             Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
