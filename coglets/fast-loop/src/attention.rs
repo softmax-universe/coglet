@@ -97,8 +97,12 @@ pub struct Attention {
     notes: Vec<Note>,
     flight: Option<Flight>,
     pending: Option<Note>,
-    #[serde(default)]
+    /// Generations of notes marked heard. Absent until used.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     heard: Vec<u64>,
+    /// A `presence` input replaced the configured presence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    presence_updated: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -143,6 +147,7 @@ pub enum Output {
         generation: u64,
     },
     Ignored,
+    PresenceSet,
     Prompt {
         text: String,
         tokens: u64,
@@ -166,6 +171,7 @@ impl Attention {
             flight: None,
             pending: None,
             heard: vec![],
+            presence_updated: false,
         })
     }
     /// Heard-only data projection. System, raw events and private Note inputs
@@ -235,7 +241,8 @@ impl Attention {
             Input::Presence { fragment } => {
                 fragment.validate()?;
                 self.presence = fragment;
-                Ok(Output::Ignored)
+                self.presence_updated = true;
+                Ok(Output::PresenceSet)
             }
             Input::HeardNote {
                 generation,
@@ -375,6 +382,7 @@ impl Attention {
     fn validate(&self, config: &Config) -> Result<()> {
         if self.limits != config.limits
             || self.system != config.system
+            || !self.presence_updated && self.presence != config.presence
             || self.recent.len() > self.limits.recent_max
             || self.notes.len() > self.limits.notes_max
             || self.next_seq == 0
@@ -480,7 +488,7 @@ struct Checkpoint {
     cursor: u64,
     offset: u64,
     transfer: Option<Transfer>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     projected: Option<String>,
 }
 fn bounded_decode<T: serde::de::DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
@@ -654,7 +662,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
         let summary = cp.attention.heard_summary();
         if cp.projected.as_ref() != Some(&summary) {
             let id = ctx.next_id()?;
-            ctx.emit(&Action {
+            let action = Action {
                 id: id.clone(),
                 coglet: crate::COGLET.into(),
                 capability: "face.attention_summary".into(),
@@ -665,8 +673,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                     .checked_add(1_000_000)
                     .ok_or(InvalidArgument)?,
                 correlation_id: id,
-            })?;
-            cp.projected = Some(summary);
+            };
+            // Refusal retries on a later wake and never aborts the reflex path.
+            if ctx.emit(&action).is_ok() {
+                cp.projected = Some(summary);
+            }
         }
     } else {
         cp.projected = None;
