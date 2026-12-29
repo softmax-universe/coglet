@@ -90,6 +90,7 @@ struct AccountRow: View {
         }
     }
     static let googlePermission = "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
+    static let disconnectReach = "Disconnect also signs out your other Macs that have the same login name."
 
     /// What the row says without being opened. Google's permission is on show whenever the
     /// button can open its sign-in page.
