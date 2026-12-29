@@ -321,6 +321,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
                         // Nothing near a form's details goes to a helper.
+                        // Nor after a page's words, which could ask for what the person did not.
                         may_ask = !turn.seen
                             && turn.page.is_empty()
                             && chrome.form.is_none()
@@ -420,9 +421,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let text = |key: &str| asks[key].as_str().unwrap_or_default();
                         let (path, request) = (text("path"), text("request"));
                         if helpers.contains_key(path) {
-                            let asks = (path, request);
+                            // A face that asked again shows only the answer to that.
+                            let newer = busy(&talk).contains(&to);
                             let words = text("words");
-                            helpers::ask(ctx, &manifest, asks, &to, number, words, event)?;
+                            let hold = (!newer).then(|| (to.as_str(), number, words));
+                            helpers::ask(ctx, &manifest, (path, request), hold, event)?;
                             continue;
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});

@@ -225,6 +225,22 @@ fn a_newer_question_or_an_unreachable_helper() {
 }
 
 #[test]
+fn a_request_from_an_older_question_holds_no_answer() {
+    let mut f = Fake::configured();
+    f.owner_asks(1, "Which lanes are there?");
+    let (first, _) = f.model();
+    f.owner_asks(2, "And the weather?");
+    f.model();
+    f.model_says(&first, "ASK_HELPER: /user/alex/cards: List the lanes.");
+    let sent = f.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        (sent[0].1.as_str(), sent[0].2.as_str()),
+        (HELPER, "helper.ask")
+    );
+}
+
+#[test]
 fn only_configured_helpers_count_and_they_only_answer() {
     let mut f = Fake::configured();
     let (id, _) = f.errand();

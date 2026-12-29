@@ -118,6 +118,7 @@ pub fn request(answer: &str) -> Option<(String, String, String)> {
         if line.trim_start().starts_with(ASKS) {
             let asked = answer[at..].trim_start()[ASKS.len()..].trim();
             let (path, request) = asked.split_once(char::is_whitespace)?;
+            let path = path.trim_end_matches(':');
             let request = start(request.trim(), MAX_REQUEST);
             let words = split(&answer[..at]).0;
             return (!request.is_empty()).then(|| (words, path.into(), request.into()));
@@ -146,15 +147,13 @@ fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), Host
     ctx.write_file(STATE, &bytes)
 }
 
-/// Sends the request, and holds the answer to the owner's question for a moment.
-#[allow(clippy::too_many_arguments)]
+/// Sends the request, and holds the answer to the owner's question for a moment if `hold`
+/// gives its face and number.
 pub fn ask<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     (path, request): (&str, &str),
-    from: &str,
-    number: Value,
-    words: &str,
+    hold: Option<(&str, Value, &str)>,
     cause: &Event,
 ) -> Result<(), HostError> {
     let id = ctx.next_id()?;
@@ -162,19 +161,25 @@ pub fn ask<H: Host>(
     let args = json!({"target_path": path, "kind": "helper.ask", "correlation_id": "",
         "payload_json": body.to_string()});
     let send = act(ctx, manifest, "router.send", args, cause)?;
-    let until = ctx.logical_time.saturating_add(WAIT);
-    ctx.timer(&id, until)?;
+    let held = match hold {
+        Some((from, number, words)) => {
+            let until = ctx.logical_time.saturating_add(WAIT);
+            ctx.timer(&id, until)?;
+            Some(Held {
+                from: from.into(),
+                number,
+                words: words.into(),
+                until,
+            })
+        }
+        None => None,
+    };
     let mut state: State = json_file(ctx, STATE)?;
     state.errands.push(Errand {
         id,
         helper: path.into(),
         send: Some(send),
-        held: Some(Held {
-            from: from.into(),
-            number,
-            words: words.into(),
-            until,
-        }),
+        held,
     });
     save(ctx, &mut state)
 }
