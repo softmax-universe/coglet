@@ -271,7 +271,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         .await
         .unwrap()
         .unwrap();
-    apply(&handle, &backend, current).await;
+    handle.foreground_changed(&backend, current).await.unwrap();
     let request = requests.recv().await.unwrap();
     assert!(request.starts_with("GET /v1/runtimes/pages "), "{request}");
     assert!(request.contains("cf-access-token: aa.bb.cc"), "{request}");
