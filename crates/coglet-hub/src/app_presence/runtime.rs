@@ -202,7 +202,7 @@ impl Runtime {
                         }
                     },
                     event=inbound.recv()=>match event {
-                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,generation,..})=>{let _=handle.foreground_changed(&backend,generation,seq,app_bundle_id,app_name).await;},
+                        Some(event @ FaceInbound::ForegroundChanged {..})=>{let _=handle.foreground_changed(&backend,event).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
                             // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
