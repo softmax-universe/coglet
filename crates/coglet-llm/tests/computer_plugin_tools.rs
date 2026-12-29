@@ -176,6 +176,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "github.notifications",
         "gmail.search",
         "clipboard.write",
+        "window.arrange",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
