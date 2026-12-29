@@ -318,6 +318,12 @@ private final class TextUndoActions: NSObject, NSMenuItemValidation, NSMenuDeleg
     @objc func undo(_ sender: Any?) { manager?.undo() }
     @objc func redo(_ sender: Any?) { manager?.redo() }
 
+    // A disabled item still swallows its key equivalent; a hidden one does not.
+    // AppKit calls this before it searches the menu for a key.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for item in menu.items where item.target === self { item.isHidden = manager == nil }
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         menuItem.action == #selector(redo(_:)) ? manager?.canRedo == true : manager?.canUndo == true
     }
