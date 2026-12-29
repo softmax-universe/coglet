@@ -26,6 +26,7 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
+let reportingEnabled = false;
 let pageSession; // Only a live server instruction permits reports.
 
 function run() {
@@ -86,6 +87,7 @@ function render({ target, text }) {
 }
 
 function pageReporting(session) {
+  if (!reportingEnabled) return;
   if (!session && !pageSession) return;
   pageSession = session;
   parent.postMessage({ cogent: "page?", session }, "*");
@@ -140,6 +142,7 @@ export function reconnect() { restart({}); }
 
 /** For the frame of js/connect.js: tells Cogora which page is around it (ADR-0077). */
 export function reportPage() {
+  reportingEnabled = true;
   const agent = navigator.userAgent;
   const browser = [["Edg/", "edge"], ["OPR/", "opera"], ["Firefox/", "firefox"], ["Chrome/", "chrome"], ["Safari/", "safari"]]
     .find(([mark]) => agent.includes(mark))?.[1] ?? "other";
