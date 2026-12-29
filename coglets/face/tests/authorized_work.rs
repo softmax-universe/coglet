@@ -814,11 +814,11 @@ fn detached_one_receipt_only_after_admission_then_one_late_injection() {
     assert_eq!(
         results[0].args["value"],
         Value::Map(vec![
-            (Value::Text("accepted".into()), Value::Bool(true)),
             (
                 Value::Text("request".into()),
                 Value::Text(request.id.clone())
             ),
+            (Value::Text("accepted".into()), Value::Bool(true)),
         ])
     );
 
