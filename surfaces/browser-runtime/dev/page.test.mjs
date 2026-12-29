@@ -60,7 +60,6 @@ test("the script on a site tells its frame what it is and whether the person is 
   assert.deepEqual(last(), {
     cogent: "page", session: "s1", visible: true, focused: true, focused_ms: 60_000, icon: "aWNvbg==", name: "Shop",
   });
-  ask("https://cogora.test", undefined);
   // Explicit stop (no session), then start: focus itself has not changed.
   listeners.message({ source: frame.contentWindow, origin: "https://cogora.test", data: { cogent: "page?" } });
   const paused = told.length;
