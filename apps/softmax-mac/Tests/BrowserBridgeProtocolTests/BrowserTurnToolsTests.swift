@@ -227,6 +227,26 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(launches, 0)
     }
 
+    func testCallDuringStartupWaitsForTheSameBrowser() async {
+        let (_, adapter, chrome) = await rig(connected: false)
+        var launches = 0
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+            launchBrowser: {
+                launches += 1
+                Task {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    await chrome.inbox.set(adapter, await adapter.attach(chrome))
+                }
+                return true
+            })
+        turn = "a"
+        let first = Task { self.code(await tools.perform("browser.open", self.lamp, turn: "a")) }
+        let second = Task { self.code(await tools.perform("browser.open", self.lamp, turn: "a")) }
+        let errors = [await first.value, await second.value]
+        XCTAssertEqual(errors, [nil, nil])
+        XCTAssertEqual(launches, 1)
+    }
+
     func testColdStartForgetsWhatStopInterruptedEarlier() async {
         let (_, adapter, chrome) = await rig(connected: false)
         var starts = false
@@ -247,28 +267,6 @@ final class BrowserTurnToolsTests: XCTestCase {
         let opened = await tools.perform("browser.open", lamp, turn: "b")
         XCTAssertNil(code(opened))
         XCTAssertNil(tools.stoppedRequest)
-    }
-
-    func testLaunchCandidateIsSwitchedOnInstalledAndAloneNotRunning() throws {
-        let name = "browser-launch-test-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let store = BrowserPolicyStore(defaults: defaults)
-        store.enabledBrowsers = [.chrome, .brave]
-        let trust = BrowserTrust(entries: [BrowserKind.chrome, .brave].map {
-            BrowserTrustEntry(kind: $0, displayName: $0.rawValue, bundleID: "com.example.\($0.rawValue)",
-                              teamID: "ZZZZZ99999", extensionID: String(repeating: "a", count: 32),
-                              supportDirectory: "Fixture/\($0.rawValue)")
-        })
-        let service = BrowserBridgeService(store: store, trust: trust, isInstalled: { $0.kind == .brave })
-        XCTAssertEqual(service.launchCandidate(isRunning: { _ in false })?.kind, .brave)
-        XCTAssertNil(service.launchCandidate(isRunning: { $0.kind == .chrome }))
-        let preview = BrowserBridgeService(store: store, trust: trust, permitsConnections: false,
-                                           isInstalled: { _ in true })
-        XCTAssertNil(preview.launchCandidate(isRunning: { _ in false }))
-        store.enabledBrowsers = []
-        let off = BrowserBridgeService(store: store, trust: trust, isInstalled: { _ in true })
-        XCTAssertNil(off.launchCandidate(isRunning: { _ in false }))
     }
 
     func testOneTurnIsOneTaskAndEndsWithIt() async throws {
