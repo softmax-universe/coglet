@@ -202,6 +202,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if !helpers.is_empty() && OWNERS.contains(&kind) && asks {
                     let news = body["ask"].is_object().then(|| body["ask"]["news"] == true);
                     helpers::asked(ctx, from, news)?;
+                    let mut talk: Talk = read(ctx)?;
+                    if talk.waiting.iter().any(|w| w.from == from) {
+                        for waiting in talk.waiting.iter_mut().filter(|w| w.from == from) {
+                            waiting.older = true;
+                        }
+                        keep(ctx, &talk)?;
+                    }
                 }
                 let mut cancelled = false;
                 if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
