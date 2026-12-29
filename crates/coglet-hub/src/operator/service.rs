@@ -917,12 +917,7 @@ impl Handler for Service {
             }
             match self
                 .kernel
-                .operator_configuration(
-                    peer,
-                    request,
-                    provisioning.clone(),
-                    self.dynamic.clone(),
-                )
+                .operator_configuration(peer, request, provisioning.clone(), self.dynamic.clone())
                 .await
             {
                 Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),

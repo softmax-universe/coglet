@@ -88,7 +88,13 @@ async fn operator_invite_onboards_a_fresh_hub_rpc_peer() -> Result<(), Error> {
     assert!(!kernel.is_peer_enrolled(device.id()).await?);
 
     let both = json!([grant("device.register", 1), grant("hub.rpc", 1)]);
-    let invited = operate(&sock, "b5", "enrollment.invite", invite("b1", &secret, both)).await?;
+    let invited = operate(
+        &sock,
+        "b5",
+        "enrollment.invite",
+        invite("b1", &secret, both),
+    )
+    .await?;
     assert_eq!(invited["receipt"]["state"], "applied", "{invited}");
 
     let address = EndpointAddr::new(hub.id()).with_ip_addr(*hub.bound_sockets().first().unwrap());

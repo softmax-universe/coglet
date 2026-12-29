@@ -164,9 +164,8 @@ mod tests {
             allowed: true,
             grants: Some(bound.into()),
         };
-        let permits = |r: Result<Request>| {
-            policy.permits_with_dynamic(identity, &r.unwrap(), &dynamic)
-        };
+        let permits =
+            |r: Result<Request>| policy.permits_with_dynamic(identity, &r.unwrap(), &dynamic);
         let device = grant(&fresh, "device.register", Value::Null);
         let rpc = grant(&fresh, "hub.rpc", Value::Null);
         assert!(permits(invite(&fresh, json!([device, rpc]))));
