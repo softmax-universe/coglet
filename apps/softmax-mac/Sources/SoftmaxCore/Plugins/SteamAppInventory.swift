@@ -85,9 +85,7 @@ public enum SteamAppInventory {
         var pending: [(URL, Int)] = [(root, 0)], result: [URL] = [], visited = 0
         while !pending.isEmpty, visited < 256 {
             let (directory, depth) = pending.removeFirst()
-            let children = (try? FileManager.default.contentsOfDirectory(at: directory,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? []
-            for url in children.sorted(by: { $0.path < $1.path }).prefix(256 - visited) {
+            for url in children(in: directory, limit: 256 - visited) {
                 visited += 1
                 guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
                       values.isDirectory == true, values.isSymbolicLink != true else { continue }
