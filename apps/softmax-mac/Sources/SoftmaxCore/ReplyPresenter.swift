@@ -34,8 +34,8 @@ public struct ReplyModes: Equatable, Sendable {
     public var onRemindersDismissed: (([Int]) -> Void)?
     private var finished = false
     private var expires: TimeInterval?
-    /// The words and turn of the latest real reply, never a notice or a reminder. Memory only.
-    private var last: (turn: String, text: String)?
+    /// The latest real reply, never a notice or a reminder. Kept in memory only.
+    private var last: (turn: String, chunks: [UInt64: String])?
     /// The person asked for this reply, so it shows even with text replies off.
     private var asked = false
     private let now: () -> TimeInterval
@@ -94,8 +94,7 @@ public struct ReplyModes: Equatable, Sendable {
     public func showLast() {
         guard canShowLast, let last else { return }
         if turn != last.turn {
-            reset(); turn = "last"; chunks[0] = last.text; finished = true
-            self.last = ("last", last.text)
+            reset(); turn = last.turn; chunks = last.chunks; finished = true
         }
         asked = true; dismissed = false
         if finished { expires = now() + Self.readingTime(joined) }
@@ -110,14 +109,13 @@ public struct ReplyModes: Equatable, Sendable {
     public nonisolated static func readingTime(_ text: String) -> TimeInterval {
         min(120, max(6, Double(text.split(whereSeparator: \.isWhitespace).count) / 3 + 2))
     }
-    private var joined: String { Self.join(chunks) }
-    private static func join(_ chunks: [UInt64: String]) -> String {
+    private var joined: String {
         chunks.sorted { $0.key < $1.key }.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
     private func touched() {
-        let words = Self.join(chunks.filter { $0.value != Self.audioOnlyNotice })
-        if let turn, !words.isEmpty { last = (turn, words) }
+        let words = chunks.filter { $0.value != Self.audioOnlyNotice }
+        if let turn, words.values.contains(where: { !$0.allSatisfy(\.isWhitespace) }) { last = (turn, words) }
         if finished { expires = now() + Self.readingTime(joined) }
         publish()
     }

@@ -154,6 +154,8 @@ final class ReplyPresenterTests: XCTestCase {
         time = 500; presenter.tick(); XCTAssertEqual(presenter.visibleText, "New", "still coming in")
         presenter.set("words.", chunk: 1, turn: "b"); XCTAssertEqual(presenter.visibleText, "New words.")
         presenter.clear(); presenter.showLast()
+        presenter.set("More.", chunk: 2, turn: "b")
+        XCTAssertEqual(presenter.visibleText, "New words. More.", "a late part joins the reply shown again")
         presenter.set("Next.", chunk: 0, turn: "c"); XCTAssertEqual(presenter.visibleText, "Next.")
         presenter.finish(); presenter.clear(); presenter.showLast()
         XCTAssertEqual(presenter.visibleText, "Next.", "the newest reply is kept")
