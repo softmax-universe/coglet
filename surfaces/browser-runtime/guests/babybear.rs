@@ -261,6 +261,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
+                    // Superseding a question must not discard helper news already on
+                    // its way. Show only the news, never the stale answer or its actions,
+                    // and leave the newest question open. The cogent budgets whole items
+                    // against this same render shape before adding `helper_news`.
+                    if from.is_some()
+                        && talk.news_from.as_deref() == from
+                        && said["number"].as_u64().is_some_and(|n| n < asked)
+                        && let Some(news) = said["helper_news"].as_str()
+                    {
+                        let shown = json!({"say": news, "do": null});
+                        if shown.to_string().len() <= MAX_SHOWN {
+                            render(ctx, &manifest, shown, event)?;
+                        }
+                        continue;
+                    }
                     let delivery = said["form_details_delivery"].as_str().map(str::to_owned);
                     if delivery
                         .as_ref()
