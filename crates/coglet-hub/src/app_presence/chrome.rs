@@ -329,11 +329,9 @@ mod graph {
                 }
                 let edits = edits.as_ref().unwrap_or(&Value::Null);
                 self.check.after(operation, edits, result);
-=======
-            let mut result = (self.browser)(operation, args);
+            }
             if operation == SEARCH {
                 result = result.map(search_answer);
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
             }
             if operation == PRESS || CARD_EACH_TIME.contains(&operation) {
                 *self.may_have_acted |= unsure(operation, &result);
