@@ -652,7 +652,7 @@ public actor BrowserBridgeAdapter {
 
     var allowsEverySite: Bool { policy().allSites }
 
-    /// Whether the pictured page is still one that Softmax may use at all (ADR-0080). Sensitive
+    /// Whether the pictured page is still one that Softmax may use at all (ADR-0081). Sensitive
     /// sites are: the person's rules for them are about actions, not about looking.
     func mayPicture(url: String) -> Bool {
         (try? checkNavigable(url: url, policy())) != nil
@@ -720,7 +720,7 @@ public actor BrowserBridgeAdapter {
         let timeout: UInt64
         switch operation {
         case "browser.tabs": timeout = min(requestTimeoutNs, 500_000_000)
-        // The answer waits for this picture, so it gives up early (ADR-0080).
+        // The answer waits for this picture, so it gives up early (ADR-0081).
         case "task.look": timeout = min(requestTimeoutNs, 3_000_000_000)
         // The person looks for a file while this waits (ADR-0075).
         case "task.attach_file": timeout = requestTimeoutNs + fileCardNs

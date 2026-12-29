@@ -1,4 +1,4 @@
-//! One picture of the page after an edit, so that the model can see a broken page (ADR-0080).
+//! One picture of the page after an edit, so that the model can see a broken page (ADR-0081).
 //! The app decides whether there is one: its setting, the site rules and the extension may
 //! all refuse. The picture goes into one model request and is not held after that.
 use serde_json::{Value, json};

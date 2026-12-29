@@ -1,4 +1,4 @@
-//! After an edit the model sees one picture of the page, unless the app refuses it (ADR-0080).
+//! After an edit the model sees one picture of the page, unless the app refuses it (ADR-0081).
 use coglet_llm::computer::{Planner, browser::look};
 use serde_json::{Value, json};
 use std::{

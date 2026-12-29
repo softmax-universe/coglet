@@ -1,4 +1,4 @@
-# ADR-0080: One picture of the tab after a page edit
+# ADR-0081: One picture of the tab after a page edit
 
 - Status: Proposed; needs the owner's review of the exact pull request head
 - Date: 2026-12-29

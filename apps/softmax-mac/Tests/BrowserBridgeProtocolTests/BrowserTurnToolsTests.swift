@@ -669,7 +669,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(code(outdated), "extension_outdated")
     }
 
-    /// ADR-0080.
+    /// ADR-0081.
     func testPasswordPaymentAndSensitivePagesArePicturedAndBlockedSitesAreNot() async {
         let adapter = BrowserBridgeAdapter(
             policy: { BrowserPolicySnapshot(allSites: true, blockedOrigins: ["https://blocked.example"],

@@ -114,7 +114,7 @@ public final class BrowserTurnTools {
         init(turn: String) { self.turn = turn }
     }
 
-    /// The router's picture of an edited tab (ADR-0080). In no catalog, so no model can call it.
+    /// The router's picture of an edited tab (ADR-0081). In no catalog, so no model can call it.
     public nonisolated static let lookCapability = "browser.look"
 
     private let adapter: @MainActor () -> BrowserBridgeAdapter
@@ -320,7 +320,7 @@ public final class BrowserTurnTools {
         }
     }
 
-    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0080).
+    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0081).
     /// It starts no task, stores nothing, and a failure ends nothing. Password, payment and
     /// sensitive pages are pictured like any other: the person decided that.
     public func look(_ arguments: [String: Any], turn: String?) async -> [String: Any] {
