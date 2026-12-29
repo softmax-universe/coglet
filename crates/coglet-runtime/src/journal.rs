@@ -16,6 +16,8 @@ use std::{
 const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 mod commit;
 mod disposable;
+#[cfg(test)]
+mod disposable_tests;
 mod open;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
