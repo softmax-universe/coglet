@@ -807,9 +807,7 @@ impl Planner {
                 {
                     pages.push(messages.len());
                 }
-                if !dispatched
-                    && let Some(error) = result["error"].as_str()
-                {
+                if !dispatched && let Some(error) = result["error"].as_str() {
                     refused(result["note"].as_str().unwrap_or(error));
                 }
                 self.trace("tool", || {
