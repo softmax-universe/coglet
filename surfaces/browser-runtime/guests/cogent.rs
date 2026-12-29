@@ -296,11 +296,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             forget(&mut talk.past);
                         }
                         keep(ctx, &talk)?;
-                        let mut body = json!({"say": answer});
-                        if !helpers.is_empty() {
-                            helpers::add_news(ctx, &mut body)?;
+                        let body = json!({"say": answer});
+                        if helpers.is_empty() {
+                            reply(ctx, &manifest, from, number, body, event)?;
+                        } else {
+                            let number = number.into();
+                            helpers::reply_with_news(ctx, &manifest, from, number, body, event)?;
                         }
-                        reply(ctx, &manifest, from, number, body, event)?;
                         continue;
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
