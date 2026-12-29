@@ -82,6 +82,10 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('calibration-browser-picture', calibration)
         ui = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         self.assertIn('window.scrollViews.firstMatch.frame.contains(picture.frame)', ui)
+        settings_audit = ui.split('private func auditOnboardingAndSettings', 1)[1].split('private func resizeSettings', 1)[0]
+        self.assertIn('reveal(picture, in: scroll)', settings_audit)
+        self.assertIn('scroll.frame.contains(picture.frame)', settings_audit)
+        self.assertIn('performAccessibilityAudit(for: .contrast)', settings_audit)
 
     def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
