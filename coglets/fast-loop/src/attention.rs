@@ -171,28 +171,27 @@ impl Attention {
     /// Heard-only data projection. System, raw events and private Note inputs
     /// never cross this boundary. Truncate strings before encoding, not JSON.
     pub fn heard_summary(&self) -> String {
-        let mut presence = self.presence.text.clone();
-        let mut notes: Vec<String> = self
-            .notes
-            .iter()
-            .rev()
+        let notes: Vec<&str> = self.notes.iter().rev()
             .filter(|n| self.heard.contains(&n.generation))
-            .map(|n| n.fragment.text.clone())
-            .collect();
-        loop {
-            let text =
-                json!({"untrusted_heard_context":{"presence":presence,"notes":notes}}).to_string();
-            if text.len() <= 2048 {
-                return text;
-            }
-            if let Some(note) = notes.last_mut() {
-                if note.pop().is_none() {
-                    notes.pop();
-                }
-            } else {
-                presence.pop();
-            }
+            .map(|n| n.fragment.text.as_str()).collect();
+        // Binary search a character budget; JSON escaping is included in the
+        // final UTF-8 bound. Never split a character or an encoded JSON string.
+        let render = |mut budget: usize| {
+            let presence: String = self.presence.text.chars().take(budget).collect();
+            budget -= presence.chars().count();
+            let notes: Vec<String> = notes.iter().map(|n| {
+                let text: String = n.chars().take(budget).collect();
+                budget -= text.chars().count();
+                text
+            }).collect();
+            json!({"untrusted_heard_context":{"presence":presence,"notes":notes}}).to_string()
+        };
+        let (mut low, mut high) = (0, 2048);
+        while low < high {
+            let mid = (low + high + 1) / 2;
+            if render(mid).len() <= 2048 { low = mid; } else { high = mid - 1; }
         }
+        render(low)
     }
     pub fn notes(&self) -> &[Note] {
         &self.notes
