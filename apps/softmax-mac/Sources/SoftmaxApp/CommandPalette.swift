@@ -157,8 +157,13 @@ struct CommandPaletteView: View {
                 .onChange(of: selected) { _ in revealSelection(using: proxy) }
                 .onChange(of: matches.map(\.id)) { _ in revealSelection(using: proxy) }
             }
-        }.padding(20).frame(width: 460, height: 480)
-            .modifier(SoftmaxTheme()).onAppear { DispatchQueue.main.async { focused = true } }
+        }.padding(20)
+            .frame(width: paletteSize.width, height: paletteSize.height)
+            .modifier(SoftmaxTheme()).onAppear {
+                sizeChanged?(paletteSize)
+                DispatchQueue.main.async { focused = true }
+            }
+            .onChange(of: paletteSize) { sizeChanged?($0) }
             .onExitCommand(perform: dismiss)
     }
 }
