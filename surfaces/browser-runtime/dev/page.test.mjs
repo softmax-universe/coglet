@@ -45,7 +45,12 @@ test("the script on a site tells its frame what it is and whether the person is 
     addEventListener: (type, run) => { listeners[type] = run; },
   });
   assert.equal(told.length, 0, "nothing before the frame asks");
-  const ask = (origin) => listeners.message({ source: frame.contentWindow, origin, data: { cogent: "page?", session: "s1" } });
+  const ask = (origin, session = "s1") => listeners.message({ source: frame.contentWindow, origin, data: { cogent: "page?", session } });
+  // A page already focused for a minute must not look newly focused when this
+  // Mac opens its listener. The router rejects this 60_000 ms age (web.rs).
+  now = 61_000;
+  ticks[0]();
+  assert.equal(told.length, 0, "focus observation without a listener sends nothing");
   ask("https://elsewhere.test");
   assert.equal(told.length, 0);
   ask("https://cogora.test");
