@@ -11,6 +11,8 @@ mod chrome;
 mod hermetic;
 #[path = "app_presence/retention.rs"]
 mod retention;
+#[path = "app_presence/web.rs"]
+mod web;
 use iroh::SecretKey;
 use std::sync::Arc;
 
@@ -361,7 +363,8 @@ async fn app_presence_publication_keeps_focus_with_committed_snapshot() {
     let (absent, app) = published.borrow_and_update().clone();
     assert!(!absent.face_present);
     assert!(absent.present.is_empty());
-    assert_eq!(app, "minecraft");
+    // Detach invalidates the observation source, including its foreground display.
+    assert_eq!(app, "computer");
     backend
         .foreground(2, "com.apple.finder".into())
         .await
@@ -657,6 +660,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
             model: "gpt-5.4".into(),
             cleaner_model: "off".into(),
             cogent: None,
+            web_presence: None,
             language: None,
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),

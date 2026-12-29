@@ -34,8 +34,9 @@ pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
 /// v7 carries one transient pasted image to the app-owned model.
 pub const VERSION_V7: u32 = 7;
-pub const OFFER_V7: [u32; 7] = [1, 2, 3, 4, 5, 6, 7];
 pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
+/// v8 adds `SitePresence`: the web page the person is on (ADR-0079).
+pub const VERSION_V8: u32 = 8;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -50,6 +51,16 @@ pub const OFFER_V5: [u32; 5] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, 
 pub const OFFER_V6: [u32; 6] = [
     VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
 ];
+/// Versions a v7-capable peer offers, lowest first.
+pub const OFFER_V7: [u32; 7] = [
+    VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7,
+];
+/// Versions a v8-capable peer offers, lowest first.
+pub const OFFER_V8: [u32; 8] = [
+    VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7, VERSION_V8,
+];
+/// Most characters of a `PresenceSite.icon`: 8 KiB of PNG in base64.
+pub const MAX_SITE_ICON: usize = 10_924;
 pub const MAX_FRAME: usize = 16 * 1024;
 /// Most `UnreadUpdate`s one domain lists, and one `DismissDomainUpdates` names.
 pub const MAX_UNREAD_ITEMS: usize = 16;
@@ -154,7 +165,17 @@ pub enum Message {
         domain: String,
         ids: Vec<String>,
     },
+    /// v7, hub -> device: the web page with a runtime that the person is on. Without `site`
+    /// there is none.
+    SitePresence {
+        revision: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<PresenceSite>,
+    },
 }
+#[path = "conversation_site.rs"]
+mod site;
+pub use site::PresenceSite;
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -252,7 +273,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V7).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V8).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -285,6 +306,7 @@ impl Message {
                         .iter()
                         .all(|u| u.valid() && seen.insert(u.domain.as_str()))
             }
+            Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
                 valid_companion_domain(domain) && id(turn_id)
             }
@@ -494,7 +516,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=7).
+    /// Negotiated version (1..=8).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -661,12 +683,15 @@ mod tests {
         assert!(Message::Selected { version: 5 }.valid());
         assert!(Message::Selected { version: 6 }.valid());
         assert!(Message::Selected { version: 7 }.valid());
-        assert!(!Message::Selected { version: 8 }.valid());
+        assert!(Message::Selected { version: 8 }.valid());
+        assert!(!Message::Selected { version: 9 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
         assert_eq!(OFFER_V5[..4], OFFER_V4);
         assert_eq!(OFFER_V6[..5], OFFER_V5);
+        assert_eq!(OFFER_V7[..6], OFFER_V6);
+        assert_eq!(OFFER_V8[..7], OFFER_V7);
     }
 
     #[test]

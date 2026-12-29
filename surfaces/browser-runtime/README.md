@@ -445,7 +445,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 ```
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
-on two sites, with cookies of framed sites shared and kept apart. `node dev/retry.test.mjs`
+on two sites, with cookies of framed sites shared and kept apart. `node --test dev/page.test.mjs`
+tests, without a browser or Cogora, that disabled page reporting exposes no listener state or site metadata (ADR-0079). `node dev/retry.test.mjs`
 tests that its frame gets over failed requests and says when signing out fails, with Playwright's Chromium and without Cogora.
 
 `node dev/store.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` stores its templates again,

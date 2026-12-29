@@ -6,6 +6,8 @@
 // It shows a frame in the corner with ../connect.html, where the visitor talks to
 // their Cogent, or to one that would like to be adopted. The page around it cannot see
 // into the frame, and is only told how much room it needs.
+//
+// Site presence collection is disabled pending a privacy-safe handshake (ADR-0079).
 (() => {
   const page = new URL("../connect.html", document.currentScript.src);
   const frame = document.createElement("iframe");

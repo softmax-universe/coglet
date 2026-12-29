@@ -35,7 +35,7 @@ function run() {
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   mine.onmessage = ({ data }) => {
     wait = 1000;
-    handlers[data.type]?.(data);
+    if (mine === worker) handlers[data.type]?.(data);
   };
   mine.onerror = (event) => {
     // An ErrorEvent is an error that a running Worker did not catch. A Worker
@@ -63,6 +63,7 @@ function restart(detail) {
   clearTimeout(overrun);
   clearTimeout(retry);
   wait = 1000;
+  pageReporting();
   worker.terminate();
   forget("the runtime restarted");
   notify({ event: "terminated", ...detail });
@@ -83,7 +84,11 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
+// Fail closed: never forward private listener state to an embedding site.
+// Reporting stays disabled until ADR-0079 has a privacy-safe metadata handshake.
+function pageReporting() {}
 const handlers = {
+  "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
     const done = action.capability === "page.render"
       ? render(action.args)
@@ -129,6 +134,9 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
+
+/** Compatibility entry point; page reporting is disabled pending a private handshake. */
+export function reportPage() {}
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {

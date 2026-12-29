@@ -160,7 +160,9 @@
     $("adopt").hidden = $("have").hidden = mine;
     $("leave").hidden = !mine;
     await import("./js/babybear.js");
-    const { watch } = await import("./js/coglet-runtime.js");
+    const { watch, reportPage } = await import("./js/coglet-runtime.js");
+    // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
+    if (mine && !page && parent === top && parent !== window) reportPage?.();
     watch(({ event }) => {
       if (event === "disconnected") says("I lost the connection. Trying again…");
       if (event === "connected") says("");

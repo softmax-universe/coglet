@@ -1,10 +1,39 @@
 //! Active-app presence and the unread updates shown with it.
-use super::{FaceHandle, FacePresenceError, Result, send};
+use super::{FaceHandle, FaceInbound, FacePresenceError, Result, send};
 use coglet_proto::conversation::{
-    Message, PendingDomainUpdate, PresenceBadge, VERSION_V3, VERSION_V4, VERSION_V6,
+    Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4, VERSION_V6,
+    VERSION_V8,
 };
 
 impl FaceHandle {
+    /// Apply a queued foreground observation only to its originating attachment.
+    /// Hold the same lock as attach/detach through the backend mutation: a
+    /// generation check alone would race a replacement while awaiting its writer.
+    pub async fn foreground_changed(
+        &self,
+        backend: &crate::app_presence::AppPresenceBackend,
+        event: FaceInbound,
+    ) -> Result<()> {
+        let FaceInbound::ForegroundChanged {
+            generation,
+            seq,
+            app_bundle_id,
+            app_name,
+            ..
+        } = event
+        else {
+            return Ok(());
+        };
+        let _transition = self.shared.transition.lock().await;
+        let current = generation == self.generation() && self.is_face_present();
+        if current {
+            backend
+                .foreground_with_name(seq, app_bundle_id, app_name)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
     pub async fn send_presence_update(
         &self,
@@ -45,6 +74,39 @@ impl FaceHandle {
             return Ok(false);
         }
         send(&writer, presence_for_version(update, version)).await?;
+        Ok(true)
+    }
+    /// Publish the site the person is on, if any (v7). Replayed on attach.
+    pub async fn send_site_presence(
+        &self,
+        revision: u64,
+        site: Option<PresenceSite>,
+    ) -> Result<bool> {
+        let update = Message::SitePresence {
+            revision,
+            site: site.clone(),
+        };
+        if !update.valid() {
+            return Err(FacePresenceError::Speech("invalid site presence".into()));
+        }
+        if let Ok(mut latest) = self.shared.site.lock() {
+            match &*latest {
+                // Most people are never on such a page. Say nothing until one is.
+                None if site.is_none() => return Ok(false),
+                Some(Message::SitePresence {
+                    revision: old,
+                    site: last,
+                }) if *old > revision || *last == site => return Ok(false),
+                _ => *latest = Some(update.clone()),
+            }
+        }
+        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
+            return Ok(false);
+        };
+        if version < VERSION_V8 {
+            return Ok(false);
+        }
+        send(&writer, update).await?;
         Ok(true)
     }
 }

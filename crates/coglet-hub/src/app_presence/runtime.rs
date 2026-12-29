@@ -17,7 +17,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{OFFER_V7, Source, valid_companion_domain};
+use coglet_proto::conversation::{OFFER_V8, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -155,7 +155,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &OFFER_V7,
+            &OFFER_V8,
         )
         .await?;
         backend.set_handle(face.handle());
@@ -169,6 +169,9 @@ impl Runtime {
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let pages = settings
+            .web_presence
+            .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
         let turn_logs = logs.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
@@ -199,7 +202,7 @@ impl Runtime {
                         }
                     },
                     event=inbound.recv()=>match event {
-                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
+                        Some(event @ FaceInbound::ForegroundChanged {..})=>{let _=handle.foreground_changed(&backend,event).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,image,focus_seq,generation})=>{
                             // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
@@ -457,7 +460,7 @@ impl Runtime {
         Ok(Self {
             face,
             stop: Some(stop),
-            tasks: vec![domain_task, host],
+            tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
         })
     }

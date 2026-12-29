@@ -13,6 +13,7 @@ pub mod secrets;
 pub mod socket;
 mod turn_log;
 mod unread;
+pub mod web;
 pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
 pub use dispatcher::PresenceOutboxDispatcher;
 
@@ -40,6 +41,10 @@ pub struct Settings {
     /// Shares the conversation with the person's cogent on Cogora. Absent unless they chose it.
     #[serde(default)]
     pub cogent: Option<cogent::Settings>,
+    /// Lets presence see which of the person's web pages is on this Mac (ADR-0079). It
+    /// shares no conversation, and does not depend on `cogent`.
+    #[serde(default)]
+    pub web_presence: Option<cogent::Settings>,
 }
 pub const DEFAULT_TTS_ENDPOINT: &str = "https://api.openai.com/v1/audio/speech";
 pub const DEFAULT_LLM_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
@@ -104,6 +109,7 @@ impl Settings {
             || !valid_endpoint(&self.tts_endpoint, DEFAULT_TTS_ENDPOINT)
             || !valid_endpoint(&self.llm_endpoint, DEFAULT_LLM_ENDPOINT)
             || self.cogent.as_ref().is_some_and(|c| !c.valid())
+            || self.web_presence.as_ref().is_some_and(|c| !c.valid())
         {
             return Err(crate::Error::Invalid);
         }

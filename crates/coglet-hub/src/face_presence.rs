@@ -11,7 +11,7 @@ use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
     self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
-    conversation_transport_config, encode_base64,
+    VERSION_V8, conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
@@ -102,6 +102,8 @@ pub enum FaceInbound {
     },
     /// v3: the device's frontmost application changed.
     ForegroundChanged {
+        /// Local connection generation, not a wire field.
+        generation: u64,
         seq: u64,
         app_bundle_id: String,
         app_name: String,
@@ -209,6 +211,8 @@ struct Shared {
     versions: &'static [u32],
     /// Latest `PresenceUpdate`, replayed to every v3 session that attaches.
     presence: Mutex<Option<Message>>,
+    /// Latest `SitePresence`, replayed to every v8 session that attaches.
+    site: Mutex<Option<Message>>,
     generation: AtomicU64,
     transition: tokio::sync::Mutex<()>,
     turns: Mutex<HashMap<String, Turn>>,
@@ -257,6 +261,7 @@ impl FacePresenceService {
                 session: Mutex::new(None),
                 versions,
                 presence: Mutex::new(None),
+                site: Mutex::new(None),
                 generation: AtomicU64::new(0),
                 transition: tokio::sync::Mutex::new(()),
                 turns: Mutex::new(HashMap::new()),
@@ -324,6 +329,11 @@ impl FacePresenceService {
             && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
         {
             let _ = replay.try_send(presence_for_version(update, version));
+        }
+        if version >= VERSION_V8
+            && let Some(update) = sh.site.lock().ok().and_then(|p| p.clone())
+        {
+            let _ = replay.try_send(update);
         }
         drop(replay);
         let writer_connection = connection.clone();
@@ -403,6 +413,7 @@ impl FacePresenceService {
                     if sh
                         .inbound
                         .send(FaceInbound::ForegroundChanged {
+                            generation,
                             seq,
                             app_bundle_id,
                             app_name,

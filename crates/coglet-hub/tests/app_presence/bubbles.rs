@@ -671,6 +671,7 @@ async fn consume_updates_barge_in_preserves_planner_memory_and_empty_click_finis
                 openai_scope: "openai.inference".into(),
                 model: "gpt-5.4".into(),
                 cleaner_model: "off".into(),
+                web_presence: None,
                 cogent: None,
                 language: None,
                 tts_endpoint,

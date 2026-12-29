@@ -109,8 +109,11 @@ const calls = {
 const fromCogora = {
   registered({ runtime_id, path, owner }) {
     runtime = runtime_id;
+    // No page_reporting_ready until a privacy-safe metadata handshake exists.
     status("connected", { runtime, path, owner });
   },
+  // Ignore unsolicited intervals: browser page reporting is disabled (ADR-0079).
+  page_reporting() {},
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
@@ -126,6 +129,7 @@ const fromCogora = {
 };
 
 const fromPage = {
+  page() {}, // Also refuse stale/unsolicited metadata from older frame code.
   event({ kind, payload }) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
