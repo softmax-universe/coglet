@@ -238,8 +238,8 @@ pub fn reply_with_news<H: Host>(
             // Babybear renders only these fields, including a null `do`. Budget their
             // serialized bytes: control characters can take six bytes each. Never mark
             // news as delivered if the face would truncate it off the end of `say`.
-            let tail = news_only.encode_utf16().count();
-            let shown = json!({"say": candidate, "do": body["do"], "news_tail": tail});
+            let shown = json!({"say": candidate, "do": body["do"],
+                "news_tail": news_only.encode_utf16().count()});
             let stale = json!({"news": news_only});
             if shown.to_string().len() <= crate::talk::MAX_SHOWN
                 && stale.to_string().len() <= crate::talk::MAX_SHOWN

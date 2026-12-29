@@ -318,8 +318,7 @@ class Babybear extends HTMLElement {
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
       this.#listening = undefined;
-      if (!text && !this.#untold.length) this.#bubble.textContent = this.#meanwhile ?? trouble ?? before;
-      else if (!text) this.#bubble.textContent = this.#meanwhile = this.#with(this.#meanwhile ?? trouble);
+      if (!text) this.#bubble.textContent = this.#untold.length ? this.#meanwhile = this.#with(this.#meanwhile ?? trouble) : this.#meanwhile ?? trouble ?? before;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
       this.#ask(text, true);
@@ -388,10 +387,7 @@ class Babybear extends HTMLElement {
       this.#show("thinking");
       return void this.dispatchEvent(new CustomEvent("cogent-wanted"));
     }
-    // Ending the listening may show the news, which the answer would at once replace.
-    const untold = [...this.#untold];
     this.#quiet();
-    this.#untold = untold;
     this.#settled();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
     this.#awaits = performance.now() + PATIENCE;
@@ -461,7 +457,9 @@ class Babybear extends HTMLElement {
   #quiet() {
     hush();
     this.#speaks = false;
+    const untold = this.#untold; // What comes next may replace what the cancel shows.
     this.#listening?.cancel();
+    this.#untold = untold;
   }
 
   /** What the coglet rendered. */
@@ -525,9 +523,7 @@ class Babybear extends HTMLElement {
       this.#faulted = false;
       const asked = this.#settled();
       if (this.#listening) this.#lost = "I lost the connection while you were talking. Please say it again.";
-      const untold = [...this.#untold];
       this.#quiet();
-      this.#untold = untold; // What follows replaces what the bubble says.
       if (asked) {
         // The answer would go to the coglet that was here. The next one asks again.
         this.#wait(asked);

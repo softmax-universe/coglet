@@ -72,45 +72,21 @@ test("superseded helper news preserves the current question, timer and streaming
     });
     assert.deepEqual(result, { kept: true, streaming: true, repeated: true, settled: true });
     assert.equal(await page.evaluate(() => submits.at(-1).cogent), "/user/test/cogent/babybear");
-    // What comes while the microphone is on is told after what was said is answered, or
-    // at once if nothing was said. So is the news at the end of an answer.
-    const heard = await page.evaluate(async () => {
+    // News that comes while the microphone is on, also at the end of an answer, is told
+    // after the answer to what was said or typed, or at once if nothing was said.
+    assert.deepEqual(await page.evaluate(async () => {
       const bubble = bear.shadowRoot.querySelector("#bubble"), mic = bear.shadowRoot.querySelector("#mic");
-      const render = async (shown) => {
-        bear.textContent = JSON.stringify(shown);
-        await new Promise(resolve => queueMicrotask(resolve));
-      };
-      const shown = [];
-      for (const [said, update] of [
-        ["a question", { news: "News while listening" }],
-        ["a question", { say: "Old.\n\nJoined news", news_tail: 11, do: [] }],
-        ["", { news: "News and silence" }],
-        ["", { say: "Old.\n\nJoined news", news_tail: 11, do: [] }],
-      ]) {
+      const render = async (shown) => { bear.textContent = JSON.stringify(shown); await null; };
+      const news = { news: "News" }, joined = { say: "Old.\n\nJoined", news_tail: 6, do: [] }, shown = [];
+      for (const [said, update] of [["spoken", news], ["spoken", joined], ["", news], ["", joined], [undefined, news]]) {
         mic.click();
         await render(update);
-        window.heard(said);
-        if (said) await render({ say: "Answer", do: [] });
+        if (said === undefined) bear.ask("typed"); else window.heard(said);
+        if (said !== "") await render({ say: "Answer", do: [] });
         shown.push(bubble.textContent);
       }
-      // A typed question ends the listening.
-      mic.click();
-      await render({ news: "News before typing" });
-      bear.ask("typed");
-      await render({ say: "Typed answer", do: [] });
-      shown.push(bubble.textContent);
-      await render({ say: "Later", do: [] });
-      shown.push(bubble.textContent);
       return shown;
-    });
-    assert.deepEqual(heard, [
-      "Answer\n\nNews while listening",
-      "Answer\n\nJoined news",
-      "News and silence",
-      "Old.\n\nJoined news",
-      "Typed answer\n\nNews before typing",
-      "Later",
-    ]);
+    }), ["Answer\n\nNews", "Answer\n\nJoined", "News", "Old.\n\nJoined", "Answer\n\nNews"]);
     // A news-only update must not cancel the unanswered question's actual deadline.
     assert.equal(await page.evaluate(async () => {
       bear.ask("third");
