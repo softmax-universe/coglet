@@ -54,6 +54,9 @@ struct Settings {
 struct State {
     errands: Vec<Errand>,
     news: Vec<News>,
+    /// Sender/ID correlation outlives the face's answer hold and send outcome.
+    #[serde(default)]
+    pending: Vec<Pending>,
     /// The face that asked last, if it takes news.
     face: Option<String>,
 }
