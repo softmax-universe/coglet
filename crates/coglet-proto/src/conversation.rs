@@ -436,15 +436,20 @@ pub fn decode_base64_pcm_len(text: &str) -> Option<usize> {
 }
 
 pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message> {
-    let size = r.read_u32().await? as usize;
-    if !(1..=MAX_IMAGE_FRAME).contains(&size) {
+    // High bit marks the v7 image frame. Ordinary frames keep their original
+    // pre-allocation cap, including on peers that never negotiated images.
+    let header = r.read_u32().await?;
+    let picture = header & 0x8000_0000 != 0;
+    let size = (header & 0x7fff_ffff) as usize;
+    let cap = if picture { MAX_IMAGE_FRAME } else { MAX_FRAME };
+    if !(1..=cap).contains(&size) {
         return Err("invalid conversation size".into());
     }
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
     if !message.valid()
-        || (size > MAX_FRAME && !matches!(message, Message::ConversationImageTurn { .. }))
+        || (picture != matches!(message, Message::ConversationImageTurn { .. }))
     {
         return Err("invalid conversation message".into());
     }
@@ -464,7 +469,8 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    frame.extend((bytes.len() as u32).to_be_bytes());
+    let marker = if matches!(message, Message::ConversationImageTurn { .. }) { 0x8000_0000 } else { 0 };
+    frame.extend(((bytes.len() as u32) | marker).to_be_bytes());
     frame.extend(bytes);
     w.write_all(&frame).await?;
     w.flush().await?;
