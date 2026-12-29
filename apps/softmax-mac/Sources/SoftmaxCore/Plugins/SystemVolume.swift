@@ -32,12 +32,17 @@ public enum VolumeOutcome: Equatable, Sendable {
     public nonisolated static let volumeTool = "system.volume"
     public nonisolated static let descriptor = PluginDescriptor(
         id: SystemVolumeCore.pluginID, name: "System",
-        summary: "Control this Mac's volume and mute, or ask a running app to quit normally.",
+        summary: "Control this Mac's volume and mute, read its battery, charger and startup disk space, or ask a running app to quit normally.",
         kinds: [.adapter], enabledByDefault: false)
+    public nonisolated static let batteryDiskTool = "system.battery_disk"
     /// Kept in the controller contract for bounded implementations.
     static let wait: Duration = .seconds(5)
     private let controller: VolumeControlling
-    public init(controller: VolumeControlling) { self.controller = controller }
+    private let batteryDisk: BatteryDiskReading?
+    public init(controller: VolumeControlling, batteryDisk: BatteryDiskReading? = nil) {
+        self.controller = controller
+        self.batteryDisk = batteryDisk
+    }
 
     public nonisolated static func request(_ args: [String: Any]) throws -> VolumeChange {
         guard Set(args.keys).isSubset(of: ["level", "muted"]) else { throw AgentToolArguments.Failure.invalid }
@@ -76,13 +81,23 @@ public enum VolumeOutcome: Equatable, Sendable {
     }
 
     var toolSet: PluginToolSet {
-        PluginToolSet(pluginID: Self.pluginID, tools: [
+        var tools = [
             PluginTool(
                 name: Self.volumeTool,
                 description: "This Mac's own output volume (0-100) and mute, for all its sound. With no arguments it only reads them. Set level, muted or both; the result is the state afterwards. Read first to turn it up or down by a step. To make a muted Mac audible, also set muted to false. For the volume inside Spotify or Apple Music only, use music_control.",
                 properties: ["level": ["type": "integer", "minimum": 0, "maximum": 100] as [String: Any],
                              "muted": ["type": "boolean"] as [String: Any]],
                 perform: { try await self.volume($0) })
-        ])
+        ]
+        if let batteryDisk {
+            tools.append(PluginTool(
+                name: Self.batteryDiskTool,
+                description: "Read this Mac's battery and startup disk: battery_percent, charging, on_mains, minutes_left on battery or minutes_to_full while charging (only when macOS has an estimate), and disk_free_bytes of disk_total_bytes (1 GB is 1,000,000,000 bytes). A Mac without a battery has no battery fields. unreadable names what macOS did not say. It changes nothing.",
+                perform: {
+                    guard $0.isEmpty else { throw AgentToolArguments.Failure.invalid }
+                    return BatteryDiskAnswer.answer(await batteryDisk.read())
+                }))
+        }
+        return PluginToolSet(pluginID: Self.pluginID, tools: tools)
     }
 }

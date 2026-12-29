@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy(activating: false) } } // the host activates on open; a close must not take focus
     var activatesWindowsDuringTesting = false // opt in without starting production services
+    private var policyAwaitsUnhide = false
     lazy var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) } // replaceable in tests
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -166,6 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installPendingDomainUpdatesSubscription()
         model.onTalkWillStart = { [weak self] in
             guard let self else { return }
+            // A live microphone must be seen: Babybear and the talk HUD hide with the app.
+            if NSApp.isHidden { NSApp.unhideWithoutActivation() }
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
             // first-press audio engine start blocks the main thread.
             model.faceHost.primeListening()
@@ -319,7 +322,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// Something the user asked for must not open unseen in a hidden app.
+    private func unhideForRequest() { if NSApp.isHidden { NSApp.unhide(nil) } }
+
     func showSettings(tab: SettingsTab? = nil) {
+        unhideForRequest()
         // Preserve the unfinished chapter, but never leave it occluded behind Settings.
         do { try nativeWindowControls["onboarding"]?.invalidate() }
         catch { model.appControlFailure(.exhausted) }
@@ -348,6 +355,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.updateActivationPolicy()
             self.invalidateAppControlSnapshots()
         }
+    }
+
+    /// Windows closed while Softmax was hidden are settled here.
+    func applicationDidUnhide(_ notification: Notification) {
+        if policyAwaitsUnhide { updateActivationPolicy(activating: false) }
     }
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
@@ -416,6 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConversation(voice: Bool = false) {
+        unhideForRequest()
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || model.orbEnabled { orbOverlay.showChat(voice: voice) }
         resumeOnboarding() // last, so that unfinished setup ends up key
@@ -423,6 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showCommands() {
+        unhideForRequest()
         let hideFace: () -> Void = { [weak self] in self?.face.hide() }
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
@@ -434,6 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConsole() {
+        unhideForRequest()
         if consoleController == nil {
             consoleController = ConsoleWindowController(model: model) { [weak self] in
                 self?.updateActivationPolicy()
@@ -444,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showAbout() {
+        unhideForRequest()
         if aboutWindow == nil {
             aboutWindow = window(title: "About Softmax", size: NSSize(width: 420, height: 420), view: AboutView(model: model))
             aboutWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.about")
@@ -455,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func quit() {
         if [.listening, .thinking, .speaking].contains(model.state) {
+            unhideForRequest() // the question must be seen
             let alert = NSAlert()
             alert.messageText = "Quit and stop this conversation?"
             alert.informativeText = "Unsent audio will be discarded and speech will stop."
@@ -475,8 +492,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateActivationPolicy(activating: Bool = true) {
         guard !model.testing || activatesWindowsDuringTesting else { return }
+        // A hidden app reports none of its windows visible. applicationDidUnhide settles the policy.
+        policyAwaitsUnhide = NSApp.isHidden
+        guard !policyAwaitsUnhide else { return }
+        // A minimised window is still open: becoming an accessory would remove its Dock tile.
         let hasProductWindow = model.displaySurfaceHost.hasOpenWindows ||
-            [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
+            [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window]
+                .contains { $0?.isVisible == true || $0?.isMiniaturized == true }
         let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)
@@ -488,35 +510,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func installMainMenu() {
-        // SwiftUI's own menu also has a "Softmax" item, but no Edit menu.
-        guard NSApp.mainMenu?.item(withTitle: "Edit") == nil else { return }
-        let mainMenu = NSMenu()
-
-        let appMenuItem = NSMenuItem(title: "Softmax", action: nil, keyEquivalent: "")
-        let appMenu = NSMenu(title: "Softmax")
         let aboutItem = NSMenuItem(title: "About Softmax", action: #selector(openAboutMenuItem), keyEquivalent: "")
         aboutItem.target = self
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsMenuItem), keyEquivalent: ",")
         settingsItem.target = self
         let quitItem = NSMenuItem(title: "Quit Softmax", action: #selector(quitMenuItem), keyEquivalent: "q")
         quitItem.target = self
-        appMenu.addItem(aboutItem)
-        appMenu.addItem(.separator())
-        appMenu.addItem(settingsItem)
-        appMenu.addItem(.separator())
-        appMenu.addItem(quitItem)
-        appMenuItem.submenu = appMenu
-        mainMenu.addItem(appMenuItem)
-
-        let fileMenuItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
-        let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
-        fileMenuItem.submenu = fileMenu
-        mainMenu.addItem(fileMenuItem)
-
-        mainMenu.addItem(EditMenu.item())
-
-        NSApp.mainMenu = mainMenu
+        MainMenu.install(aboutItem: aboutItem, settingsItem: settingsItem, quitItem: quitItem)
     }
 
     @objc private func quitMenuItem() { quit() }

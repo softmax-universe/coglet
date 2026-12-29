@@ -331,7 +331,7 @@ final class ShellModel: ObservableObject {
             return await HubAccounts.ask(service, action, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
@@ -341,6 +341,7 @@ final class ShellModel: ObservableObject {
         reminders: reminders,
         calendar: calendar,
         volume: SystemVolumeController(),
+        batteryDisk: SystemBatteryDiskReader(),
         clipboard: PasteboardClipboard(),
         appleScript: appleScript,
         quitter: WorkspaceAppQuitter(),

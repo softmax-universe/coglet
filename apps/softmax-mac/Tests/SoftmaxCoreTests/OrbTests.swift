@@ -18,6 +18,44 @@ final class OrbTests: XCTestCase {
         XCTAssertFalse(OrbPreferences(defaults: defaults).isEnabled)
     }
 
+    private let primary = OrbScreen(display: "primary", frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                    visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 835))
+    private let second = OrbScreen(display: "second", frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080),
+                                   visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1055))
+
+    func testRestoresTheDroppedSpotOnTheSameAndOnASecondScreen() {
+        let onPrimary = OrbGeometry.placement(of: CGPoint(x: 16, y: 500), on: primary)
+        XCTAssertEqual(onPrimary, OrbPlacement(display: "primary", onRight: false, height: 460))
+        XCTAssertEqual(OrbGeometry.restored(onPrimary, on: [primary, second]), CGPoint(x: 16, y: 500))
+        let onSecond = OrbGeometry.placement(of: CGPoint(x: 3276, y: 700), on: second)
+        XCTAssertEqual(OrbGeometry.restored(onSecond, on: [primary, second]), CGPoint(x: 3276, y: 700))
+    }
+
+    func testRestoreFollowsADisplayThatMovedOrShrank() {
+        let saved = OrbPlacement(display: "second", onRight: true, height: 900)
+        var moved = second
+        moved.visibleFrame = CGRect(x: -1280, y: 0, width: 1280, height: 775)
+        XCTAssertEqual(OrbGeometry.restored(saved, on: [primary, moved]), CGPoint(x: -84, y: 691))
+    }
+
+    func testRestoresNothingAfterTheSavedScreenIsRemoved() {
+        let saved = OrbPlacement(display: "second", onRight: true, height: 200)
+        XCTAssertNil(OrbGeometry.restored(saved, on: [primary]))
+        XCTAssertNil(OrbGeometry.restored(saved, on: []))
+    }
+
+    func testPlacementPersistsAcrossInstancesAndStartsEmpty() throws {
+        let suite = "OrbTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertNil(OrbPreferences(defaults: defaults).placement)
+        let saved = OrbPlacement(display: "second", onRight: false, height: 212.5)
+        OrbPreferences(defaults: defaults).placement = saved
+        XCTAssertEqual(OrbPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))).placement, saved)
+        OrbPreferences(defaults: defaults).placement = nil
+        XCTAssertNil(OrbPreferences(defaults: defaults).placement)
+    }
+
     func testPanelStaysOnVisibleScreenAndTinyScreenSnapIsDeterministic() {
         let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
         let frame = OrbGeometry.chatFrame(orb: CGRect(x: 1196, y: 716, width: 68, height: 68), in: screen)

@@ -221,7 +221,7 @@ public enum BrowserOperationPolicy {
 
     public static let batchStepKinds: Set<String> = [
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
-        "dismiss_banner", "hide", "click_at", "drag_at"
+        "dismiss_banner", "hide", "click_at", "drag_at", "scroll_into_view"
     ]
     public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark", "delete_cookies"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
@@ -447,6 +447,10 @@ public enum BrowserOperationPolicy {
             try closed(fields, required: ["kind", "dy_px"], optional: ["ref"])
             if fields["ref"] != nil { _ = try ref(fields["ref"]) }
             _ = try range(fields, "dy_px", -100_000...100_000)
+        case "scroll_into_view":
+            // Only a batch result can say whether the part shows.
+            guard !sensitive else { throw BrowserBridgeError.invalidArgument("scroll_into_view runs in a batch") }
+            try closed(fields, required: ["kind", "ref"], optional: []); _ = try ref(fields["ref"])
         case "press_key":
             try closed(fields, required: ["kind", "key"], optional: [])
             _ = try text(fields["key"], min: 1, max: 64, name: "key")
