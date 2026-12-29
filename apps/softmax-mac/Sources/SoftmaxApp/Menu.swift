@@ -346,11 +346,13 @@ private final class TextUndoActions: NSObject, NSMenuItemValidation, NSMenuDeleg
 
     static func item() -> NSMenuItem {
         let menu = NSMenu(title: "Edit")
-        for (title, selector, modifiers) in [
-            ("Undo", #selector(TextUndoActions.undo(_:)), NSEvent.ModifierFlags.command),
-            ("Redo", #selector(TextUndoActions.redo(_:)), [.command, .shift])
+        menu.delegate = TextUndoActions.shared
+        // Shift is part of the character AppKit matches, so Redo is "Z".
+        for (title, selector, key, modifiers) in [
+            ("Undo", #selector(TextUndoActions.undo(_:)), "z", NSEvent.ModifierFlags.command),
+            ("Redo", #selector(TextUndoActions.redo(_:)), "Z", [.command, .shift])
         ] {
-            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "z")
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
             item.keyEquivalentModifierMask = modifiers
             item.target = TextUndoActions.shared
             menu.addItem(item)
