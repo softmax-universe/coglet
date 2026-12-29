@@ -276,6 +276,15 @@ public final class BrowserBridgeService: ObservableObject {
         return connectedBrowser == kind ? .connected : .waitingForExtension
     }
 
+    /// The browser to start when no extension is connected: switched on, configured and
+    /// installed. None while a switched-on one is running, or while none could connect.
+    public func launchCandidate(isRunning: (BrowserTrustEntry) -> Bool) -> BrowserTrustEntry? {
+        guard permitsConnections, !serverFailed else { return nil }
+        let switchedOn = trust.entries.filter { enabled.contains($0.kind) }
+        guard !switchedOn.contains(where: isRunning) else { return nil }
+        return switchedOn.first { $0.unavailableReason == nil && isInstalled($0) }
+    }
+
     /// The switch in Settings. Pairing normally happens by itself in `pairOrResume()`.
     public func enable(_ kind: BrowserKind) {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
