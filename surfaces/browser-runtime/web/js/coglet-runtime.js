@@ -135,44 +135,8 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** For the frame of js/connect.js: tells Cogora which page is around it (ADR-0079). */
-export function reportPage() {
-  reportingEnabled = true;
-  const agent = navigator.userAgent;
-  const browser = [["Edg/", "edge"], ["OPR/", "opera"], ["Firefox/", "firefox"], ["Chrome/", "chrome"], ["Safari/", "safari"]]
-    .find(([mark]) => agent.includes(mark))?.[1] ?? "other";
-  // An iPad calls itself a Mac too, but has a touch screen.
-  const platform = agent.includes("Macintosh") && !(navigator.maxTouchPoints > 1) ? "mac" : "other";
-  let said, site;
-  forgetPage = () => { said = site = undefined; };
-  const tell = () => {
-    if (!pageSession || !said || said.session !== pageSession) return;
-    const { visible, focused, focused_at, name, icon } = said;
-    const around = {
-      site, name, icon, focused, focused_at, browser, platform,
-      // The browser hides a frame with its tab, whatever the page says.
-      visible: visible && !document.hidden,
-    };
-    worker.postMessage({ type: "page", page: around, session: pageSession });
-  };
-  addEventListener("message", ({ source, origin, data }) => {
-    if (source !== parent || data?.cogent !== "page" || !pageSession || data.session !== pageSession || origin === "null") return;
-    site = origin; // From the browser, not from the message.
-    said = {
-      session: pageSession,
-      visible: data.visible === true,
-      focused: data.focused === true,
-      focused_at: Date.now() - (Number(data.focused_ms) || 0),
-      name: typeof data.name === "string" ? data.name.slice(0, 64) : undefined,
-      icon: typeof data.icon === "string" && data.icon.length <= 10924 ? data.icon : undefined,
-    };
-    tell();
-  });
-  document.addEventListener("visibilitychange", tell);
-  // Recover an early server instruction only after the reply handler is ready.
-  // Initializing without a live instruction never requests parent metadata.
-  if (pageSession) pageReporting(pageSession);
-}
+/** Compatibility entry point; page reporting is disabled pending a private handshake. */
+export function reportPage() {}
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {

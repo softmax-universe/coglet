@@ -117,7 +117,9 @@ const calls = {
 const fromCogora = {
   registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
-    takesPages = features?.includes("page-listener-v1") ?? false; // An older one ends the connection.
+    // Do not declare readiness or accept intervals until collection can avoid
+    // revealing private listener activity to the embedding site/icon host.
+    takesPages = false;
     pageSession = around = undefined;
     if (takesPages) send({ type: "page_reporting_ready" });
     status("connected", { runtime, path, owner });
