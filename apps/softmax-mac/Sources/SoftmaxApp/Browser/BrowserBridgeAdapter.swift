@@ -753,9 +753,9 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "task.look" {
             // An optional, fixed read has no physical effects to revoke. Its
-            // failed cache refresh must not stop an otherwise live task.
+            // failure must not stop an otherwise live task.
             resume(id, .failure(.deadlineExceeded))
             return
         }
