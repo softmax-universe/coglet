@@ -471,7 +471,7 @@ impl Planner {
             }
             if offers_skills {
                 let before = history.last().map(|(user, _)| user.as_str());
-                chrome += &skills.index(text, before);
+                skill_index = Some(skills.index(text, before));
                 tools.extend(skills::Skills::tools());
             }
         }
