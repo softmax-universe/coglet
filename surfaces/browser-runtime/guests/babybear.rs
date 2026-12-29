@@ -170,12 +170,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     talk.asked += 1;
                     talk.open = None;
                     keep(ctx, &talk)?;
-                    render(
-                        ctx,
-                        &manifest,
-                        json!({"trouble": why}),
-                        event,
-                    )?;
+                    render(ctx, &manifest, json!({"trouble": why}), event)?;
                     continue;
                 }
                 turn.text = if details {
