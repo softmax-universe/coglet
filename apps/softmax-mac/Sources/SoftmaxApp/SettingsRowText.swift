@@ -158,6 +158,7 @@ struct SettingsRowText: ViewModifier {
 
 /// Policy statements remain separate native Form rows.
 struct SettingsBodyText: ViewModifier {
+    var weight: Font.Weight = .medium
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.groupedSettingsText) private var grouped
