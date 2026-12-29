@@ -52,7 +52,6 @@ final class MacOSAppDiscovery {
                     }
                 }
             }
-            for app in SteamAppInventory.scan() { found[app.bundleID] = URL(fileURLWithPath: app.path) }
             installed = found
             nextScan = now.advanced(by: .seconds(30))
         }
