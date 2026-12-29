@@ -152,6 +152,7 @@ private struct HubPairingSheet: View {
     @State private var relay = ""
     @State private var invite = ""
     @State private var error: String?
+    @State private var inputEdited = false
     @State private var enrollmentLifetime = HubEnrollmentLifetime()
     @FocusState private var focusedField: String?
     @State private var fieldAnchors: [String: NativeFieldAnchor] = Dictionary(uniqueKeysWithValues: [
@@ -167,29 +168,65 @@ private struct HubPairingSheet: View {
         guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
         return try? HubPairing.parse(String(decoding: data, as: UTF8.self))
     }
+    private var validation: String? {
+        guard inputEdited, configuration == nil else { return nil }
+        guard manual else {
+            return "Paste the complete router pairing envelope in JSON format, or import its QR image. The envelope must include a router name, pinned node ID and valid IP:port addresses. Ask your router administrator for a new code if it is incomplete."
+        }
+        // Diagnose fields through the same parser, never by rendering its errors
+        // or loosening its rules. Synthetic defaults are local validation only;
+        // configuration above remains the sole source for enrollment.
+        let baseline: [String: Any] = ["name": "Router", "hub": String(repeating: "a", count: 64), "addresses": [String]()]
+        let candidates: [(String, Any, String)] = [
+            ("name", name, "Router name: enter 1–128 characters without control characters."),
+            ("hub", node, "Pinned router node ID: enter exactly 64 lowercase hexadecimal characters."),
+            ("addresses", address.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+             "Router addresses: use at most 16 IP:port addresses separated by commas, with ports from 1 to 65535. Use brackets around IPv6 addresses; hostnames are not supported."),
+            ("relay", relay, "Relay URL: use HTTPS with a host, no credentials or fragment, and at most 2048 UTF-8 bytes."),
+            ("invite", invite, "Invitation: enter exactly 64 lowercase hexadecimal characters, or leave it empty for an enrolled device.")
+        ]
+        for (key, value, message) in candidates {
+            if (key == "relay" && relay.isEmpty) || (key == "invite" && invite.isEmpty) { continue }
+            var fields = baseline
+            fields[key] = value
+            guard let data = try? JSONSerialization.data(withJSONObject: fields),
+                  (try? HubPairing.parse(String(decoding: data, as: UTF8.self))) != nil else { return message }
+        }
+        return "Manual router configuration is too large. Shorten the fields or use a complete pairing envelope from your router."
+    }
+    private func edited(_ binding: Binding<String>) -> Binding<String> {
+        Binding(get: { binding.wrappedValue }, set: {
+            // Native fields can write their initial value while mounting. That
+            // is not an edit and must not reveal errors on an untouched sheet.
+            guard binding.wrappedValue != $0 else { return }
+            binding.wrappedValue = $0
+            inputEdited = true
+            error = nil
+        })
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
             Text("Pair router").softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
             ScrollView {
                 VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
                     Text("Copy this device’s public ID in Settings and use it when creating the router invitation. Paste the local pairing envelope or import its QR image; no lookup service is contacted.")
-                    SecureField("Pairing code", text: $code)
-                        .pairingField("pairing.code", "Pairing code", $code, secure: true, sheet: self).disabled(manual)
+                    SecureField("Pairing code", text: edited($code))
+                        .pairingField("pairing.code", "Pairing code", edited($code), secure: true, sheet: self).disabled(manual)
                     CogletButton("Import QR image…", id: "\(idPrefix).pairing.import_qr", registry: model.appControls,
                         window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure, action: importQR)
                         .disabled(manual)
                     DisclosureGroup(isExpanded: $manual) {
                         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-                            TextField("Router name", text: $name)
-                                .pairingField("pairing.router_name", "Router name", $name, secure: false, sheet: self)
-                            TextField("Pinned router node ID (64 lowercase hex)", text: $node)
-                                .pairingField("pairing.router_node", "Pinned router node ID", $node, secure: false, sheet: self)
-                            TextField("IP:port addresses, comma-separated", text: $address)
-                                .pairingField("pairing.router_addresses", "Router addresses", $address, secure: false, sheet: self)
-                            TextField("HTTPS relay URL (optional)", text: $relay)
-                                .pairingField("pairing.relay_url", "Relay URL", $relay, secure: false, sheet: self)
-                            SecureField("Invitation (64 lowercase hex, optional for enrolled device)", text: $invite)
-                                .pairingField("pairing.invitation", "Invitation", $invite, secure: true, sheet: self)
+                            TextField("Router name", text: edited($name))
+                                .pairingField("pairing.router_name", "Router name", edited($name), secure: false, sheet: self)
+                            TextField("Pinned router node ID (64 lowercase hex)", text: edited($node))
+                                .pairingField("pairing.router_node", "Pinned router node ID", edited($node), secure: false, sheet: self)
+                            TextField("IP:port addresses, comma-separated", text: edited($address))
+                                .pairingField("pairing.router_addresses", "Router addresses", edited($address), secure: false, sheet: self)
+                            TextField("HTTPS relay URL (optional)", text: edited($relay))
+                                .pairingField("pairing.relay_url", "Relay URL", edited($relay), secure: false, sheet: self)
+                            SecureField("Invitation (64 lowercase hex, optional for enrolled device)", text: edited($invite))
+                                .pairingField("pairing.invitation", "Invitation", edited($invite), secure: true, sheet: self)
                         }.padding(.top, SoftmaxDesignTokens.spacing[1])
                     } label: {
                         // Scope the identifier/registration to the native header.
@@ -206,6 +243,11 @@ private struct HubPairingSheet: View {
                                     }
                                     manual = value
                                 })
+                    }
+                    if let validation {
+                        Text(validation).modifier(SoftmaxErrorText())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("hub.pairing.validation")
                     }
                     if let error { Text(error).modifier(SoftmaxErrorText()) }
                     if !model.testing && model.hubConnection?.deviceID == nil {
@@ -226,6 +268,11 @@ private struct HubPairingSheet: View {
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(width: 500, height: 440)
+            // Give the sheet's native content group a useful description while
+            // preserving each field, disclosure and action as a separate child.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Pair router")
+            .accessibilityIdentifier("hub.pairing.sheet")
             .modifier(SoftmaxTheme())
             .onAppear {
                 model.hubPairingRoute = route
@@ -235,7 +282,10 @@ private struct HubPairingSheet: View {
                 }
                 #endif
             }
-            .onChange(of: manual) { _, _ in model.hubPairingRoute = route }
+            .onChange(of: manual) { _, _ in
+                model.hubPairingRoute = route
+                error = nil
+            }
             .onDisappear {
                 enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil
                 #if SOFTMAX_TEST_HOST
@@ -251,7 +301,8 @@ private struct HubPairingSheet: View {
     }
     @MainActor fileprivate func registerField(_ view: some View, _ id: String, _ label: String, _ text: Binding<String>, secure: Bool) -> some View {
         let anchor = fieldAnchors[id]!
-        return view.focused($focusedField, equals: id)
+        // An empty field's placeholder is not a native accessibility label.
+        return view.accessibilityLabel(label).focused($focusedField, equals: id)
             .background(NativeFieldProbe(anchor: anchor).accessibilityHidden(true))
             .coglet(id: "\(idPrefix).\(id)", registry: model.appControls, window: window, route: route,
             role: secure ? "secure_field" : "text_field", label: label, sensitive: true, secure: secure,
@@ -270,7 +321,10 @@ private struct HubPairingSheet: View {
                 text.wrappedValue = value
             })
     }
-    private func clearSecrets() { code = ""; invite = "" }
+    private func clearSecrets() {
+        code = ""; invite = ""; name = ""; node = ""; address = ""; relay = ""
+        manual = false; inputEdited = false; error = nil
+    }
     @MainActor private func connect(context: ControlRegistry.EffectContext?) async throws {
         // Completing real enrollment changes identity authority. Keep the shared
         // native command but refuse adapters until that terminal path is qualified.
@@ -307,7 +361,7 @@ private struct HubPairingSheet: View {
                                            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { throw HubError.pairing }
             let values = detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
             guard values.count == 1, let value = values.first, (try? HubPairing.parse(value)) != nil else { throw HubError.pairing }
-            code = value; error = nil
+            code = value; inputEdited = true; error = nil
         } catch { self.error = "Choose an image containing one valid router pairing QR code." }
     }
 }
