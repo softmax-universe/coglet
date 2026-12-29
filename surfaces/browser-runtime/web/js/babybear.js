@@ -127,6 +127,8 @@ class Babybear extends HTMLElement {
   #awaits = 0; // until when an answer may still come, in milliseconds
   #speaks = false;
   #recalled; // resolves recall()
+  #answer = 0; // goes up when an answer that waits for its page is out of date
+  #checking = false; // whether one waits
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
   page; posed; // set by the page
 
@@ -210,6 +212,7 @@ class Babybear extends HTMLElement {
   attributeChangedCallback() {
     if (!this.#button) return; // Not on the page yet.
     if (this.#onlyWords) {
+      this.#drop();
       this.#quiet();
       this.#form.hidden = false; // There is no bear to click.
     }
@@ -222,7 +225,11 @@ class Babybear extends HTMLElement {
   say(text) { if (!this.#listening) this.#bubble.textContent = text; }
   ask(text) { this.#ask(text, false); }
   notice(text) { if (!this.engaged) this.#ask(text, false, true); }
+<<<<<<< 77945d78e217eb946d3c21e8ed53e393cd9ac482
   get engaged() { return Boolean(this.#listening || this.#waiting || this.#speaks || this.#picture || this.#pasting || this.#field?.value.trim() || performance.now() < this.#awaits); }
+=======
+  get engaged() { return Boolean(this.#listening || this.#waiting || this.#checking || this.#speaks || this.#field?.value.trim() || performance.now() < this.#awaits); }
+>>>>>>> 8afe94510eb74239204a44a3109b4db8b56aefea
   get waits() { return Boolean(this.#waiting); }
   get lost() { return this.#down || Boolean(this.#coglet?.failed); }
   giveUp() { this.#wait(undefined); }
@@ -267,6 +274,7 @@ class Babybear extends HTMLElement {
     this.#button.addEventListener("click", () => {
       if (this.#form.hidden) return this.talk();
       this.#form.hidden = true;
+      this.#drop();
       this.#quiet();
     });
     // The rest of the page takes a click in here for one on the bear.
@@ -275,7 +283,10 @@ class Babybear extends HTMLElement {
       event.preventDefault();
       this.#send();
     });
-    this.shadowRoot.addEventListener("keydown", (event) => { if (event.key === "Escape") this.#quiet(); });
+    this.shadowRoot.addEventListener("keydown", (event) => { if (event.key !== "Escape") return;
+      this.#drop();
+      this.#quiet();
+    });
     this.#mic.addEventListener("click", () => {
       if (this.#listening) return this.#listening.finish();
       this.#listen(false);
@@ -455,6 +466,7 @@ class Babybear extends HTMLElement {
   #ask(text, voice, seen = false, since = performance.now(), image = undefined) {
     if (!text.trim()) return;
     if (!seen) this.dispatchEvent(new CustomEvent("cogent-asked"));
+    this.#drop();
     if (!this.#coglet?.id) {
       if (seen) return;
       this.#wait({ text, voice, since, image });
@@ -484,6 +496,8 @@ class Babybear extends HTMLElement {
   /** Shows and says the answer while the model writes it. What the coglet renders at the end
    *  is the one that counts. */
   #read(question) {
+    // Pages with checked actions release speech only after their completion hook.
+    if (this.beforeAnswer) return;
     if (this.#aloud) warm();
     const mine = this.#reading = { stop: follow(question, (now) => {
       if (this.#reading !== mine || this.#listening) return;
@@ -508,6 +522,14 @@ class Babybear extends HTMLElement {
     this.#asked = this.#reading = undefined;
     this.#awaits = 0;
     return asked;
+  }
+  /** An answer that waits for its page is not shown or said any more. What the page does
+   *  for it goes on. */
+  #drop() {
+    this.#answer += 1;
+    if (!this.#checking) return;
+    this.#checking = false;
+    this.#show("idle");
   }
   /** Says why there is no answer. */
   #sorry(why) {
@@ -543,7 +565,7 @@ class Babybear extends HTMLElement {
   }
 
   /** What the coglet rendered. */
-  #told(json) {
+  async #told(json) {
     let told;
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
@@ -559,7 +581,16 @@ class Babybear extends HTMLElement {
     this.#faulted = false; // It works, so the next failed step is the first again.
     this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
+    this.#drop(); // A newer answer counts.
+    const answer = this.#answer;
+    if (this.beforeAnswer) {
+      this.#checking = true;
+      try { text = await this.beforeAnswer(actions) ?? text; }
+      catch { text = "I could not check the result. Please try again."; }
+    }
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
+    if (answer !== this.#answer) return; // Asked again, stopped or gone meanwhile.
+    this.#checking = false;
     if (this.#listening) { // The person has the word.
       if (told.news_tail) this.#untold.push(text.slice(-told.news_tail));
       this.#bubble.textContent = this.#meanwhile = text;
@@ -582,7 +613,7 @@ class Babybear extends HTMLElement {
 
   /** What the cogent tells without a question. An answer under way repeats it. */
   #news(text) {
-    const under = performance.now() < this.#awaits;
+    const under = this.#checking || performance.now() < this.#awaits;
     if (under || this.#listening) this.#untold.push(text);
     if (this.#listening) return; // The person has the word.
     this.#bubble.textContent = text;
@@ -593,6 +624,7 @@ class Babybear extends HTMLElement {
 
   #runtime({ event, runtime, path, coglet }) {
     if (event === "signed-out" || event === "failed") {
+      this.#drop();
       this.#down = true;
       if (this.#waiting && !this.hasAttribute("early")) this.#sorry("I cannot reach my Cogent any more. Please reload this page.");
       return void this.dispatchEvent(new CustomEvent("cogent-lost"));
@@ -600,6 +632,7 @@ class Babybear extends HTMLElement {
     if (event === "connected" || event === "terminated") this.#down = false;
     if (event === "connected") this.#tab = { runtime, path };
     else if (event === "disconnected" || event === "terminated") {
+      this.#drop();
       this.#tab = this.#coglet = undefined;
       this.#faulted = false;
       const asked = this.#settled();
@@ -615,6 +648,7 @@ class Babybear extends HTMLElement {
     else if (event === "fault" && coglet === this.#coglet?.id) {
       // Cogora may still hold its name, which the next one needs.
       fetch(this.#coglet.url, { method: "DELETE", credentials: "include" }).catch(() => {});
+      this.#drop();
       this.#coglet = { failed: true, again: true };
       this.#faulted = true;
       if (performance.now() < this.#awaits) this.#sorry("I lost my train of thought. Please ask me again.");
@@ -707,6 +741,7 @@ class Babybear extends HTMLElement {
   }
 
   async #stop() {
+    this.#drop();
     this.#quiet();
     const { url } = this.#coglet;
     if (this.#settled()) this.#lost = "I had to go before I could answer. Please ask me again.";

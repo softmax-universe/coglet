@@ -139,7 +139,11 @@ bear.act = async (lines) => {
   acts += 1;
   return world.act(lines).finally(() => { acts -= 1; });
 };
-bear.addEventListener("cogent-answer", ({ detail }) => bear.act(detail.do));
+// The bubble must not claim completion before the live geometry check finishes.
+bear.beforeAnswer = async (actions) => {
+  const missed = await bear.act(actions);
+  return missed.length ? "I could not complete every step. Please try again." : undefined;
+};
 bear.addEventListener("cogent-asked", () => { touched = true; clearTimeout(soon); });
 /** Gets somebody new a Cogent, or connects again to the one they have. Resolves to whether
  *  they have one. */

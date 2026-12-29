@@ -362,6 +362,52 @@ That test has a stand-in for the model. To try the Cogent's character with the r
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 
+### Live room geometry
+
+`World.describe()` has a bounded live DOM snapshot: `name role left top right bottom
+state` for the named room landmarks, toys, photos and signs, in whole world X Y. It reads
+no arbitrary selectors, descendant text or input values. The words of signs stay in the
+description's list of signs, which `describe(more, own=false)` filters. The extension's
+existing page/action exchange is unchanged. The snapshot and the guide are kept short,
+because they share the 12 KiB page allowance with the text that is open.
+
+The room's placement skill prefers `place star on player` and `place PHOTO on string`
+to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts the
+thing just right of its target. Photos have separate string slots, with their tape
+aligned to the live SVG curve. Each placement measures again after acting and can
+correct once; a failure is returned in `missed`. Verified contact is saved in the optional
+`resting` map with a bounded `placements` relation map. Load and world layout changes
+remeasure targets before restoring contact without floating; invalid, cyclic or unfit
+relations lose contact. Moving, changing a thing's size or wearing it clears its relation
+and the contact/relations of all things supported by it, including transitive dependents.
+Their coordinates stay where they were; later resizing or loading cannot snap them back.
+Older saved worlds still load; a bare resting flag without a relation is not trusted.
+The den window is described using its visible sky frame, but is not a placement target
+(it has no usable shelf above it). The field sky is not described as a window. `inspect` remeasures the fixed room
+snapshot; the next page request contains fresh boxes. It does not execute code or
+return arbitrary DOM content. This is not a general-purpose model tool-call loop:
+verification/correction happens locally inside the offered placement action.
+
+For the page's own bear, completion words wait for actions and their checks; streamed
+speech is held on this page. Other pages keep their existing streaming behavior.
+A new question, Escape, a lost connection or another face drops an answer that still waits
+for its actions: they finish, but its words are neither shown nor said.
+External bears still receive `did` and `missed` through the existing exchange and
+can request the page again. A new host/extension tool protocol is not required.
+
+Offline deterministic acceptance (real markup, no router or model):
+
+```sh
+npm install --prefix /tmp/room-test playwright@1.65.2
+NODE_PATH=/tmp/room-test/node_modules node surfaces/browser-runtime/dev/geometry.test.mjs
+node --test surfaces/browser-runtime/dev/face.test.mjs
+```
+
+Run these from the repository root. Geometry tests cover desktop and narrow den
+layouts, live width/height changes, cross-viewport saved contact, tape contact,
+separation, window boxes, privacy and invalid commands.
+They do not qualify real-model instruction following or a deployed page.
+
 ## Run it
 
 This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
