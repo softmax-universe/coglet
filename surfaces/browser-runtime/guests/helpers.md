@@ -39,3 +39,4 @@ The answer to the owner's question waits 15 seconds for the helper. What comes l
 the face that asked last, if it put `"news": true` into its question, as the bear of
 `web/js/babybear.js` does. Without such a face it comes with the next answer. It is also part of the conversation
 that the model and `catch_up` see.
+News stays kept until the message that carries it is known to have arrived.
