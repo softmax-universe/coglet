@@ -28,7 +28,7 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
                 // delayed draft requests clearing responders across windows.
                 let setupDraft = NSTextField(string: "Setup input")
                 welcome.contentView?.addSubview(setupDraft)
-                waitUntilKey(welcome)
+                await waitUntilKey(welcome)
                 XCTAssertTrue(app.keyWindow === welcome, "fixture must own the key window before invoking typing")
                 XCTAssertTrue(welcome.makeFirstResponder(setupDraft))
                 let responder = try XCTUnwrap(welcome.firstResponder)
@@ -44,7 +44,9 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
                     welcome.close()
                     for window in app.windows where !before.contains(window) { window.orderOut(nil) }
                 }
-                for _ in 0..<2 {
+                for pass in 1...2 {
+                    let step = "\(entry), orb: \(orb), pass: \(pass)"
+                    XCTAssertTrue(app.keyWindow === welcome, "before \(step); \(focusState(welcome))")
                     if entry == "palette" {
                         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {},
                             typeToBabybear: { delegate.typeToBabybear() })
@@ -65,7 +67,7 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
                         try await Task.sleep(for: .milliseconds(10))
                     }
                     XCTAssertTrue(welcome.isVisible)
-                    XCTAssertTrue(app.keyWindow === welcome, "\(entry), orb: \(orb)")
+                    XCTAssertTrue(app.keyWindow === welcome, "after \(step); \(focusState(welcome))")
                     XCTAssertTrue(welcome.firstResponder === responder)
                     XCTAssertEqual(model.onboardingStep, 1)
                     XCTAssertEqual(delegate.orbOverlay.bubble.presentation, .composer)
@@ -77,7 +79,7 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         }
     }
 
-    func testDelayedDraftRequestDoesNotClearSetupResponder() throws {
+    func testDelayedDraftRequestDoesNotClearSetupResponder() async throws {
         let app = NSApplication.shared
         let welcome = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         let chat = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
@@ -100,8 +102,8 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         XCTAssertTrue(chat.makeFirstResponder(chatInput))
         let chatResponder = try XCTUnwrap(chat.firstResponder)
         XCTAssertFalse(chatResponder === editor)
-        waitUntilKey(welcome)
-        XCTAssertTrue(app.keyWindow === welcome)
+        await waitUntilKey(welcome)
+        XCTAssertTrue(app.keyWindow === welcome, focusState(welcome))
         XCTAssertTrue(welcome.makeFirstResponder(setup))
         let responder = welcome.firstResponder
         editor.wantsDraftFocus = true
@@ -112,15 +114,33 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         XCTAssertFalse(chat.firstResponder === editor)
     }
 
-    private func waitUntilKey(_ window: NSWindow) {
+    /// Wait until `window` has stayed key for half a second. Sleeping lets queued
+    /// main-actor work from earlier teardown run before a precondition is checked.
+    private func waitUntilKey(_ window: NSWindow) async {
         let deadline = Date(timeIntervalSinceNow: 5)
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        while !window.isKeyWindow && Date() < deadline {
-            if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05),
-                                           inMode: .default, dequeue: true) {
+        var keySince: Date?
+        while Date() < deadline {
+            if !window.isKeyWindow {
+                keySince = nil
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+            if let event = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
                 NSApp.sendEvent(event)
             }
+            try? await Task.sleep(for: .milliseconds(10))
+            if window.isKeyWindow {
+                let since = keySince ?? Date()
+                keySince = since
+                if Date().timeIntervalSince(since) >= 0.5 { return }
+            }
         }
+    }
+
+    private func focusState(_ welcome: NSWindow) -> String {
+        let key = NSApp.keyWindow.map { "\($0.identifier?.rawValue ?? $0.title) (\(type(of: $0)))" } ?? "none"
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        return "active: \(NSApp.isActive), key: \(key), welcome key: \(welcome.isKeyWindow), "
+            + "policy: \(NSApp.activationPolicy().rawValue), frontmost: \(front)"
     }
 }
