@@ -815,7 +815,10 @@ fn detached_one_receipt_only_after_admission_then_one_late_injection() {
         results[0].args["value"],
         Value::Map(vec![
             (Value::Text("accepted".into()), Value::Bool(true)),
-            (Value::Text("request".into()), Value::Text(request.id.clone())),
+            (
+                Value::Text("request".into()),
+                Value::Text(request.id.clone())
+            ),
         ])
     );
 
@@ -833,7 +836,8 @@ fn detached_one_receipt_only_after_admission_then_one_late_injection() {
     let barge = from_surface('b', "speech.barge_in", 4, &[]);
     run(&mut m, 7, 300, &[done, barge, start(5, 'f')]).unwrap();
     let mut next = intent(6);
-    next.payload.insert("epoch".into(), Value::Integer(4.into()));
+    next.payload
+        .insert("epoch".into(), Value::Integer(4.into()));
     run(&mut m, 8, LATE, &[next, outcome]).unwrap();
     assert!(of(&m, "intent.cancel").is_empty());
 
@@ -951,7 +955,12 @@ fn detached_capacity_is_four_and_the_fifth_stays_synchronous() {
 fn detached_closed_session_drops_the_report() {
     for same_wake in [false, true] {
         let (mut m, session, request) = detached();
-        let closed = from_surface('b', "interaction.session_closed", 8, &[("session", session)]);
+        let closed = from_surface(
+            'b',
+            "interaction.session_closed",
+            8,
+            &[("session", session)],
+        );
         let late = report(&request, "succeeded");
         if same_wake {
             run(&mut m, 5, LATE, &[late.clone(), closed]).unwrap();

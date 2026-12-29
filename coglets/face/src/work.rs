@@ -328,7 +328,11 @@ pub(super) fn route<H: Host>(
             Ok(c)
         })
         .transpose()?;
-    if s.pending.len() > 4 || s.detached.len() > 4 || s.ledger.len() > 128 || s.ledger.iter().any(|v| !hex_id(v, 32)) {
+    if s.pending.len() > 4
+        || s.detached.len() > 4
+        || s.ledger.len() > 128
+        || s.ledger.iter().any(|v| !hex_id(v, 32))
+    {
         return Err(HostError::InvalidArgument);
     }
     if config != s.config {
@@ -604,7 +608,9 @@ pub(super) fn route<H: Host>(
                         "succeeded" => format!("A background request finished: {summary}"),
                         "cancelled" => "A background request was cancelled.".into(),
                         "needs_help" => "A background request needs help to continue.".into(),
-                        _ if unknown => "A background request failed. Its outcome is unknown.".into(),
+                        _ if unknown => {
+                            "A background request failed. Its outcome is unknown.".into()
+                        }
                         _ => "A background request failed.".into(),
                     };
                     let p = s.detached.remove(id).unwrap();
