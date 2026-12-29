@@ -53,6 +53,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = Self.makeScrollView(textScale: textScale)
         let editor = scroll.documentView as? DraftTextView
+        editor?.allowsDraftFocus = allowsDraftFocus
         editor?.delegate = context.coordinator
         editor?.onPasteImage = { context.coordinator.parent.pasteImage($0) }
         editor?.onEscape = { context.coordinator.parent.dismiss() }
