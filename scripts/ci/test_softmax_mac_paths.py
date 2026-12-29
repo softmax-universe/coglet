@@ -247,7 +247,7 @@ class MacPathsTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
         self.assertIn('  workflow_dispatch:', triggers)
-        self.assertNotIn('  push:', triggers)
+        self.assertIn('  push:\n    branches: [main]\n', triggers)
         self.assertNotIn('  pull_request:', triggers)
         self.assertNotIn('  merge_group:', triggers)
         self.assertNotIn('paths:', triggers)
