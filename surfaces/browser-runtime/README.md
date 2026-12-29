@@ -121,6 +121,7 @@ runs or another page shows it.
 | `web/js/adopt.js` | Adopting: the way through softmax.com |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |
+| `web/js/look.js` | A bounded, read-only look at a page, for `<coglet-babybear look>` and `data-look` |
 | `web/js/softmax-app.js` | Asks the Softmax extension whether the Mac app runs |
 | `guests/` | Demo and hostile coglets |
 | `dev/` | Runs a local Cogora, and the browser test |
