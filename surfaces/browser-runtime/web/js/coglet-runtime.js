@@ -26,6 +26,7 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
+let around; // The page around this frame, as last reported.
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -33,6 +34,7 @@ function run() {
   const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
+  if (around) mine.postMessage({ type: "page", page: around });
   mine.onmessage = ({ data }) => {
     wait = 1000;
     handlers[data.type]?.(data);
@@ -129,6 +131,40 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
+
+/** For the frame of js/connect.js: tells Cogora which page is around it (ADR-0077). */
+export function reportPage() {
+  const agent = navigator.userAgent;
+  const browser = [["Edg/", "edge"], ["OPR/", "opera"], ["Firefox/", "firefox"], ["Chrome/", "chrome"], ["Safari/", "safari"]]
+    .find(([mark]) => agent.includes(mark))?.[1] ?? "other";
+  // An iPad calls itself a Mac too, but has a touch screen.
+  const platform = agent.includes("Macintosh") && !(navigator.maxTouchPoints > 1) ? "mac" : "other";
+  let said, site;
+  const tell = () => {
+    if (!said) return;
+    const { visible, focused, focused_at, name, icon } = said;
+    around = {
+      site, name, icon, focused, focused_at, browser, platform,
+      // The browser hides a frame with its tab, whatever the page says.
+      visible: visible && !document.hidden,
+    };
+    worker.postMessage({ type: "page", page: around });
+  };
+  addEventListener("message", ({ source, origin, data }) => {
+    if (source !== parent || data?.cogent !== "page" || origin === "null") return;
+    site = origin; // From the browser, not from the message.
+    said = {
+      visible: data.visible === true,
+      focused: data.focused === true,
+      focused_at: Date.now() - (Number(data.focused_ms) || 0),
+      name: typeof data.name === "string" ? data.name.slice(0, 64) : undefined,
+      icon: typeof data.icon === "string" && data.icon.length <= 10924 ? data.icon : undefined,
+    };
+    tell();
+  });
+  document.addEventListener("visibilitychange", tell);
+  parent.postMessage({ cogent: "page?" }, "*"); // It says nothing secret.
+}
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {

@@ -160,7 +160,9 @@
     $("adopt").hidden = $("have").hidden = mine;
     $("leave").hidden = !mine;
     await import("./js/babybear.js");
-    const { watch } = await import("./js/coglet-runtime.js");
+    const { watch, reportPage } = await import("./js/coglet-runtime.js");
+    // Cogora's own page has nothing to answer with.
+    if (!page && parent !== window) reportPage?.();
     watch(({ event }) => {
       if (event === "disconnected") says("I lost the connection. Trying again…");
       if (event === "connected") says("");

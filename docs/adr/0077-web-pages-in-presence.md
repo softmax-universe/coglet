@@ -30,6 +30,9 @@ sends it only then, after `registered` and on each change:
   nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.
+- `visible` is true only if the frame's own document is visible too, which the browser
+  decides. `focused` is the site's word: a site that lies can show its own icon while the
+  person is on another page, and gains nothing else.
 - `name` (`og:site_name` or `application-name`, never the title) and `icon` are the site's
   own claims. The page draws its icon to a PNG of at most 64 pixels. The router takes a PNG
   of at most 8 KiB and 128 pixels and nothing else. No address of an icon is passed on, so

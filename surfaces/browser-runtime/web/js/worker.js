@@ -21,6 +21,7 @@ let core, send;
 let runtime; // The id here, while Cogora knows it.
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
+let around, takesPages; // The page around the frame, and whether Cogora wants to know.
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
@@ -91,6 +92,13 @@ function run(id) {
   }
 }
 
+function tellPage() {
+  if (!runtime || !takesPages || !around) return;
+  const { focused_at, ...page } = around;
+  const focused_ms = page.focused ? Math.max(0, Date.now() - focused_at) : 0;
+  send({ type: "page", ...page, focused_ms });
+}
+
 /** What Cogora can ask for. A throw becomes the call's error. */
 const calls = {
   launch,
@@ -107,8 +115,10 @@ const calls = {
 };
 
 const fromCogora = {
-  registered({ runtime_id, path, owner }) {
+  registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
+    takesPages = features?.includes("page") ?? false; // An older one ends the connection.
+    tellPage();
     status("connected", { runtime, path, owner });
   },
   error: ({ message, code }) => status("refused", { error: message, code }),
@@ -126,6 +136,10 @@ const fromCogora = {
 };
 
 const fromPage = {
+  page({ page }) {
+    around = page;
+    tellPage();
+  },
   event({ kind, payload }) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
