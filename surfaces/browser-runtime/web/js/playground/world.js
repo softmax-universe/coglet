@@ -591,6 +591,27 @@ export class World extends EventTarget {
     return all;
   }
   async #perform(step, pace) {
+    if (step.what === "inspect") {
+      this.saw(`inspected the live room: ${this.snapshot(false)}`, "you");
+      return;
+    }
+    if (step.what === "place") {
+      // Measure at execution, not when the request was made. A resize or earlier action
+      // may have changed both the target and the thing's depth-dependent dimensions.
+      const { thing, relation, target } = step;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const to = this.#geometry.goal(thing, relation, target);
+        if (!to || to.some((n, i) => !Number.isFinite(n) || n < (i ? 6 : 2) || n > (i ? 96 : 98))) throw new Error("placement does not fit");
+        await this.#perform({ what: "move", thing, to }, pace);
+        await new Promise(requestAnimationFrame);
+        const checked = this.#geometry.goal(thing, relation, target);
+        if (checked && Math.hypot(...checked.map((n, i) => n - this.state.things[thing][i])) < 0.15) {
+          this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
+          return;
+        }
+      }
+      throw new Error("placement could not be verified");
+    }
     const { what, thing, to } = step;
     if (what === "feel") return this.#bear.feel(to);
     if (what === "look" || what === "go") return this.#do("cogent", step);
