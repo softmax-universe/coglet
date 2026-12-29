@@ -582,7 +582,8 @@ export class World extends EventTarget {
       for (const line of lines) {
         const step = this.#parse(line);
         if (!step) { missed.push(line); continue; }
-        await this.#perform(step, pace).catch((error) => console.warn("the Cogent's step failed:", error));
+        try { await this.#perform(step, pace); }
+        catch (error) { missed.push(line); console.warn("the Cogent's step failed:", error); }
       }
       await this.#paw.rest();
       return missed;
