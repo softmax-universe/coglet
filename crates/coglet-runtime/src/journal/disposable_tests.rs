@@ -11,7 +11,8 @@ fn disposable_has_no_file_or_spill_and_never_enters_sync() {
     }
     let snapshot = sink.snapshot();
     assert!(!snapshot.entries[..snapshot.count].iter().any(|e| matches!(
-        e.phase, Phase::WalSyncEnter | Phase::WalSyncDone | Phase::WalWriteDone
+        e.phase,
+        Phase::WalSyncEnter | Phase::WalSyncDone | Phase::WalWriteDone
     )));
     assert_eq!(store.state(), Some(&json!({"n":19})));
     let mut frames = Vec::new();
@@ -31,12 +32,16 @@ fn durable_still_calls_sync_disposable_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let mut durable = DurableStore::open(&dir.path().join("wal")).unwrap();
     let count = calls.clone();
-    durable.during_sync = Some(Box::new(move || { count.fetch_add(1, Ordering::SeqCst); }));
+    durable.during_sync = Some(Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
     durable.commit(&json!({"n":1}), None).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let mut memory = DurableStore::disposable();
     let count = calls.clone();
-    memory.during_sync = Some(Box::new(move || { count.fetch_add(1, Ordering::SeqCst); }));
+    memory.during_sync = Some(Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
     memory.commit(&json!({"n":1}), None).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

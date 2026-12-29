@@ -64,9 +64,14 @@ fn a_hundred_disposable_guests_release_exported_bootstrap_encodings() {
     let mut guests = Vec::new();
     for _ in 0..100 {
         let mut service = RuntimeService::open_disposable(
-            None, &setup, 512,
-            coglet_runtime::TrustedExtensionCatalog::without_artifact(coglet_runtime::ContractProfile::Surface01),
-        ).unwrap();
+            None,
+            &setup,
+            512,
+            coglet_runtime::TrustedExtensionCatalog::without_artifact(
+                coglet_runtime::ContractProfile::Surface01,
+            ),
+        )
+        .unwrap();
         // The host's durable commit owns the bytes now; the runtime must not
         // retain a second frame buffer (or a spill/WAL backing file).
         drop(service.take_store_frames().unwrap());
@@ -80,7 +85,10 @@ fn a_hundred_disposable_guests_release_exported_bootstrap_encodings() {
     // Current runtime/setup and committed JSON state still carry code. Bound
     // the incremental working-store cost: keeping the full bootstrap frames
     // in addition would add four further code-sized encodings per guest.
-    assert!(retained < 100 * CODE_BYTES as isize * 22, "retained {retained}");
+    assert!(
+        retained < 100 * CODE_BYTES as isize * 22,
+        "retained {retained}"
+    );
     drop(guests);
     let after = LIVE.load(Ordering::Relaxed) - before;
     assert!(after < CODE_BYTES as isize, "guest heap leaked: {after}");
