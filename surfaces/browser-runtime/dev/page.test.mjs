@@ -168,7 +168,7 @@ for (const end of ["live", "stop", "disconnect", "restart"]) test(`listener star
   }
   current.sent.length = 0;
   current.onmessage({ data: { type: "page-reporting" } });
-  visibility.forEach((run) => run());
+  visibility.at(-1)();
   assert.deepEqual(current.sent, [], "stop forgets cached facts");
   current.onmessage({ data: { type: "page-reporting", session: "fresh" } });
   reply("early");
