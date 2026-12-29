@@ -236,8 +236,10 @@ public final class BrowserTurnTools {
         await closing?.value
         guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
         let task: ActiveTask
-        if let active { task = active } else { task = ActiveTask(turn: turn); active = task; stoppedRequest = nil }
+        if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
+        // A task that a startup made has not begun either: it too replaces what Stop interrupted.
+        if task.generation == nil { stoppedRequest = nil }
         guard !task.declined.contains(operation) else { return Self.failure("declined") }
         let joins = operation == "browser.use_open_tab" || operation == "browser.continue_tab"
         if joins {
