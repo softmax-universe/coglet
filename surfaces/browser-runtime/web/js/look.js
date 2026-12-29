@@ -92,7 +92,7 @@
       const kind = role(e);
       if (kind === "" || FIELDS.includes(kind)) return false;
     }
-    return !element.closest(NEVER);
+    return !element.closest(NEVER) && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   }
 
   function name(element, kind) {
