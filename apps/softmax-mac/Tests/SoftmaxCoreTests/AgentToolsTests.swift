@@ -25,7 +25,10 @@ import XCTest
     }
 
     private final class FakeQuitter: AppQuitting {
-        func quit(bundleID: String) -> AppQuitOutcome { .sent }
+        func runningApps() -> [QuitApp] { [] }
+        func terminate(_ app: QuitApp) -> Bool { false }
+        func isRunning(_ app: QuitApp) -> Bool { false }
+        func waitForExit(_ app: QuitApp) async {}
     }
 
     private final class FakeClipboard: ClipboardWriting {
@@ -94,7 +97,7 @@ import XCTest
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
-            "system.volume level,muted;",
+            "system.volume level,muted;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
             "clipboard.write text;text"
