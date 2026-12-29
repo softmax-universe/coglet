@@ -1,7 +1,8 @@
 # Conversation v9: place display
 
-Private conversation ALPN stays `softmax/conversation/1`. Offer versions 1–9,
-select the highest common version. No new frame is sent below v9. Native local
+Private conversation ALPN stays `softmax/conversation/1`. Offer `[1,3,4,5,6,7,8,9]`,
+select the highest common version. The offer stays within older peers' eight-entry
+Hello bound; v2-only routers fall back to text v1, v3+ retain their best version. No new frame is sent below v9. Native local
 socket registration remains `kind: register`; an optional `place` object has
 `name` (1–64 graphic/space characters) and `icon` (null or inline base64 PNG,
 at most 8 KiB decoded, dimensions 1–128). Omission uses a generic domain label.

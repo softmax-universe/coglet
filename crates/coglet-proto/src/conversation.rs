@@ -39,7 +39,9 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
-pub const OFFER_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+// Keep Hello within the eight-entry bound understood by older routers.
+// v2-only routers negotiate text v1; v3+ retain their highest supported version.
+pub const OFFER_V9: [u32; 8] = [1, 3, 4, 5, 6, 7, 8, 9];
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -322,10 +324,13 @@ impl Message {
                 pending_updates,
                 ..
             } => {
+                let mut ids = std::collections::BTreeSet::new();
+                let mut domains = std::collections::BTreeSet::new();
                 places.len() <= 33
-                    && places.iter().all(PresencePlace::valid)
+                    && places.iter().filter(|p| p.in_front).count() <= 1
+                    && places.iter().all(|p| p.valid() && ids.insert(&p.id))
                     && pending_updates.len() <= 32
-                    && pending_updates.iter().all(PendingDomainUpdate::valid)
+                    && pending_updates.iter().all(|p| p.valid() && domains.insert(&p.domain))
             }
             Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
