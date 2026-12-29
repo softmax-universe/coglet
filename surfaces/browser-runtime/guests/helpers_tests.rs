@@ -411,8 +411,9 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
             cogent.hears(
                 HELPER,
                 ANSWER,
-                json!({"id": "late", "text": "The card is done."}),
+                json!({"id": "late", "text": "\"\\\u{1}".repeat(900)}),
             );
+            cogent.hears(HELPER, ANSWER, json!({"id": "later", "text": "\"\\\u{1}".repeat(300)}));
             cogent.model_says(&model, "Old answer.\nDO: hop");
         } else {
             cogent.model_says(
