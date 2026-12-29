@@ -136,6 +136,7 @@ test('each retirement refuses pending results and late cleanup, even if abort is
     })] });
     h.select(); h.tab('host').click();
     const old = h.body.querySelector('.host-inspector-tab');
+    const prior = context, finish = resolve, fail = reject;
     assert.equal(old.textContent, 'Loading…');
     if (reason === 'selection') h.select('n2');
     if (reason === 'scope') { h.model.scope = 'other'; h.select(); }
@@ -146,14 +147,15 @@ test('each retirement refuses pending results and late cleanup, even if abort is
     if (reason === 'tab') h.tab('overview').click();
     if (reason === 'vanish') { visible = false; h.select(); }
     if (reason === 'clear') h.panel.render(null, new Set());
-    assert.equal(context.signal.aborted, true, reason);
+    assert.equal(prior.signal.aborted, true, reason);
     assert.equal(cleaned, 1, reason);
-    context.onCleanup(() => cleaned++); assert.equal(cleaned, 2, reason);
-    resolve(sections('STALE')); await tick();
+    prior.onCleanup(() => cleaned++); assert.equal(cleaned, 2, reason);
+    finish(sections('STALE')); await tick();
     assert.equal(old.textContent, '', reason);
     assert.ok(!h.body.textContent.includes('STALE'), reason);
-    reject(Error('ignored'));
-    h.panel.destroy(); assert.equal(cleaned, 2, reason);
+    fail(Error('ignored'));
+    const beforeDestroy = cleaned;
+    h.panel.destroy(); assert.equal(cleaned, beforeDestroy + (reason === 'model' || reason === 'answers' ? 1 : 0), reason);
   }
 });
 
