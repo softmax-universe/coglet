@@ -5,7 +5,7 @@ import SoftmaxCore
 /// Asks Spotlight for files by name. It reads names and dates, never contents.
 @MainActor final class SpotlightFileSearch: FileSearching {
     func search(name: String, folders: [URL]) async throws -> FileSearchHits {
-        let closed = await Self.closed(folders)
+        let closed = try await Self.closed(folders)
         try Task.checkCancellation()
         let open = folders.filter { !closed.contains($0.lastPathComponent) }
         guard !open.isEmpty else { return FileSearchHits(paths: [], closed: closed) }
