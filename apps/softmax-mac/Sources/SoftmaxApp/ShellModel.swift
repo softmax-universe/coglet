@@ -99,7 +99,8 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
-        }
+        },
+        checksEdits: { [unowned self] in browserService.checksEdits }
     )
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
