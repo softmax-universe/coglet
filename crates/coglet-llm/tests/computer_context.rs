@@ -67,7 +67,7 @@ fn injected_local_time_and_persona_preserve_tool_grounding() {
     // Epoch is intentionally fixed; no process-global TZ mutation is needed.
     let (endpoint, server) = fixture(|req| {
         let messages = req["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 2);
+        assert_eq!(messages.len(), 3);
         let system = messages[0]["content"].as_str().unwrap();
         assert!(system.contains("Babybear"));
         assert!(system.contains("user spoke aloud into their Mac microphone"));
