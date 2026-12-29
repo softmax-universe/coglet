@@ -892,13 +892,14 @@ function createHostTabs(definitions = []) {
   }
   function offer(model, nodes, selectionKey) {
     if (destroyed) return [];
-    if (!context || context.model !== model || context.selectionKey !== selectionKey) stop();
+    if (!context || context.selectionKey !== selectionKey) stop();
     context = Object.freeze({ model, nodes: Object.freeze([...nodes]), scope: model?.scope, selectionKey });
     const offered = entries.filter(def => {
       if (!nodes.length) return false;
       try { return !def.available || def.available(context) === true; } catch { return false; }
     });
-    if (active && !offered.some(def => def.key === active.key)) stop();
+    if (active && (!offered.some(def => def.key === active.key)
+      || !Object.is(active.revision, revision(entries.find(def => def.key === active.key))))) stop();
     return offered;
   }
   function show(key, options) {
