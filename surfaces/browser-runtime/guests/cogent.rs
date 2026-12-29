@@ -421,7 +421,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
 fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
-    let body = match answer(outcome) {
+    let mut body = match answer(outcome) {
         Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
             Some(task) => {
                 let mut body = json!({"chrome_task": {"id": asked.id, "task": task}});
