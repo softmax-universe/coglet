@@ -208,7 +208,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     tokio::spawn(async move {
         while let Some(incoming) = serving.accept().await {
             let face = accept.clone();
-            tokio::spawn(async move { face.accept(incoming.await.unwrap()).await });
+            tokio::spawn(async move { face.serve_connection(incoming.await.unwrap()).await });
         }
     });
     let (url, mut requests, send) = cogora("200 OK").await;
