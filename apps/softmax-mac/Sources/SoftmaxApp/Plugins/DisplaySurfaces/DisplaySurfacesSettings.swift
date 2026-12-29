@@ -9,10 +9,14 @@ struct DisplaySurfacesSettings: View {
     @ObservedObject var model: ShellModel
     @ObservedObject private var manager: DisplaySurfaceManager
     @State private var failure: String?
+    private let errorFrameChanged: ((CGRect) -> Void)?
 
-    init(model: ShellModel) {
+    /// `failure` and `errorFrameChanged` are for layout tests.
+    init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil) {
         self.model = model
         _manager = ObservedObject(wrappedValue: model.displaySurfaces)
+        _failure = State(initialValue: failure)
+        self.errorFrameChanged = errorFrameChanged
     }
 
     var body: some View {
@@ -34,11 +38,12 @@ struct DisplaySurfacesSettings: View {
                             failure: model.appControlFailure)
                 }
             }
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
+            if let failure { SettingsErrorLine(text: failure, frameChanged: errorFrameChanged) }
         }
     }
 
-    private func promptForURL() {
+    /// The URL field has the keyboard when the prompt opens, so typing and pasting work at once.
+    static func urlPrompt() -> (alert: NSAlert, field: NSTextField) {
         let alert = NSAlert()
         alert.messageText = "Open URL in Surface"
         alert.informativeText = "https:// pages, images and movies; http:// only for localhost."
@@ -46,6 +51,14 @@ struct DisplaySurfacesSettings: View {
         field.placeholderString = "https://example.com"
         alert.accessoryView = field
         alert.addButton(withTitle: "Open"); alert.addButton(withTitle: "Cancel")
+        // Lay out first: a later layout pass would choose the alert's own first responder.
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        return (alert, field)
+    }
+
+    private func promptForURL() {
+        let (alert, field) = Self.urlPrompt()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         open { try model.displaySurfaces.open(urlString: field.stringValue) }
     }

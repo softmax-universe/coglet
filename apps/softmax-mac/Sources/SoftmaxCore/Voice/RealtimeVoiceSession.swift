@@ -383,8 +383,12 @@ import FoundationNetworking
         return bridge?.workResult(call: call, status: status, value: value) ?? false
     }
     public func tick() {
-        guard ready, !manager.tokenStillUsable(margin: 0) else { return }
-        if isIdleWarmSocket { close(); onSocketClosed?() } else { failed(reason: "token_expired") }
+        guard ready else { return }
+        // Retire idle transport before begin() would reject its remaining token
+        // lifetime. Never proactively replace a live turn.
+        if isIdleWarmSocket, !manager.tokenStillUsable(margin: 15) {
+            close(); onSocketClosed?()
+        } else if !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
     }
     /// Abandons the current transcription turn. A warm socket survives short taps that
     /// never uploaded audio; anything dirty (submitted, Gemini activity open) is retired.

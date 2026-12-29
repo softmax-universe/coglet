@@ -10,7 +10,7 @@
     "wasm": "cogent.wasm",
     "files": {"catalogs/chat.json": "guests/cogent.catalog.json", "instructions.md": "guests/cogent.md", "sites.json": "guests/cogent.sites.json"},
     "adapter_bindings": {"chat.complete": "chat-model", "chat.step": "chat-model"},
-    "subscriptions": ["router.message"],
+    "subscriptions": ["router.message", "runtime.timer"],
     "required_capabilities": ["chat.complete", "chat.step", "router.message", "router.send"],
     "forget_read_answers": true,
     "budgets": {"compute": 500000000, "max_events": 8, "host_bytes": 8388608}

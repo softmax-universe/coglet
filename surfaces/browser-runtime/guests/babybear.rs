@@ -38,6 +38,15 @@ struct Talk {
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
+    /// Cogent currently asking for structured form details (not ordinary chat).
+    #[serde(default)]
+    details_from: Option<(String, u64)>,
+    /// Cogent last asked with an explicit `chrome.form`.
+    #[serde(default)]
+    form_from: Option<String>,
+    /// Form answers already shown, the latest last.
+    #[serde(default)]
+    form_deliveries: Vec<String>,
 }
 
 /// The question that waits for an answer.
@@ -112,7 +121,32 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     continue;
                 }
-                turn.text = cut(turn.text.trim()).to_owned();
+                let waiting: Talk = read(ctx)?;
+                let details = cogent.is_some()
+                    && waiting.details_from.as_ref().is_some_and(|(from, until)| {
+                        Some(from) == cogent.as_ref() && ctx.logical_time < *until
+                    })
+                    && !turn.seen
+                    && crate::talk::detail_answer(&turn.text);
+                if details && turn.text.len() > crate::talk::MAX_DETAILS {
+                    let mut talk: Talk = read(ctx)?;
+                    talk.asked += 1;
+                    talk.open = None;
+                    keep(ctx, &talk)?;
+                    render(
+                        ctx,
+                        &manifest,
+                        json!({"trouble":"Those details must fit within 8 KiB. Nothing was sent."}),
+                        event,
+                    )?;
+                    continue;
+                }
+                turn.text = if details {
+                    turn.text.trim()
+                } else {
+                    cut(turn.text.trim())
+                }
+                .to_owned();
                 if chrome_task_result.is_some() && cogent.is_none() {
                     continue;
                 }
@@ -122,6 +156,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
+                if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
+                    talk.form_from.clone_from(&cogent);
+                }
                 let id = match &cogent {
                     Some(path) => {
                         let mut ask = json!({"number": talk.asked});
@@ -139,9 +176,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
+                // A cogent's answer is not paired with the words here, so details are not kept.
+                let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
                     id,
-                    said: turn.text,
+                    said: if private { String::new() } else { turn.text },
                     cogent,
                     chrome: tasks,
                 });
@@ -200,13 +239,43 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
-                    let Some(open) = talk.open.take_if(answers) else {
+                    let delivery = said["form_details_delivery"].as_str().map(str::to_owned);
+                    if delivery
+                        .as_ref()
+                        .is_some_and(|id| talk.form_deliveries.contains(id))
+                    {
                         continue;
+                    }
+                    let open = talk.open.take_if(answers);
+                    let waits = said["form_details_waiting"].as_bool();
+                    // A form's answer comes once, also after later questions, which stay open.
+                    let chrome = match open {
+                        Some(open) => open.chrome,
+                        None if said.get("form_details_waiting").is_some()
+                            && delivery.is_some()
+                            && from.is_some()
+                            && talk.form_from.as_deref() == from =>
+                        {
+                            true
+                        }
+                        None => continue,
                     };
+                    talk.form_deliveries.extend(delivery);
+                    let old = talk.form_deliveries.len().saturating_sub(16);
+                    talk.form_deliveries.drain(..old);
+                    // Other answers leave it: the form waits through unrelated questions.
+                    match waits {
+                        Some(true) => {
+                            let until = ctx.logical_time.saturating_add(300_000_000);
+                            talk.details_from = from.map(|path| (path.into(), until));
+                        }
+                        Some(false) => talk.details_from = None,
+                        None => {}
+                    }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
                         Some(text) => json!({"say": text, "do": said["do"]}),
-                        None if open.chrome && said["chrome_task"].is_object() => {
+                        None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }
                         None => {

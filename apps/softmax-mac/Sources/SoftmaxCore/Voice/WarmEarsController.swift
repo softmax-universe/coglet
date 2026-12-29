@@ -5,11 +5,8 @@ import Foundation
     var isOpen: Bool { get }
 }
 
-/// Keeps a realtime transport pre-connected while the user is active so the
-/// first PTT turn skips TLS/WebSocket/session setup. Bounded idle TTL
-/// (default 120 s). It NEVER opens the microphone: pre-warm only connects the
-/// transport; capture still begins on PTT press. Torn down on idle expiry,
-/// sleep, or network loss.
+/// Pre-connects transport only, never capture. Automatic replacements share a
+/// two-attempt budget for one continuous activity window (120 s idle ends it).
 @MainActor public final class WarmEarsController {
     public enum State: Equatable, Sendable { case cold, warming, warm, inUse }
     public enum TeardownReason: String, Sendable { case idle, sleep, network, closed }
@@ -18,51 +15,77 @@ import Foundation
     private let now: () -> TimeInterval
     private let connect: () -> Void
     private let disconnect: (TeardownReason) -> Void
+    private let canReconnect: () -> Bool
     private weak var microphone: WarmEarsMicrophone?
     public private(set) var state: State = .cold
     public private(set) var lastActivity: TimeInterval
+    private var automaticAttempts = 0
+    private var retryAt: TimeInterval?
+    private var armed = false
     /// Violations of the no-mic invariant observed during pre-warm (must stay 0).
     public private(set) var micOpenDuringPrewarm = 0
 
     public init(ttl: TimeInterval = 120, microphone: WarmEarsMicrophone?, now: @escaping () -> TimeInterval,
+                canReconnect: @escaping () -> Bool = { true },
                 connect: @escaping () -> Void, disconnect: @escaping (TeardownReason) -> Void) {
         precondition(ttl > 0 && ttl <= 600)
         self.ttl = ttl; self.microphone = microphone; self.now = now
+        self.canReconnect = canReconnect
         self.connect = connect; self.disconnect = disconnect
         lastActivity = now()
     }
 
+    private func activity() {
+        // Repeated focus/menu events and successful connects must not refill the
+        // automatic budget. Only a genuinely new idle-separated window does.
+        if now() - lastActivity >= ttl { automaticAttempts = 0 }
+        lastActivity = now(); armed = true
+    }
     /// User activity (key, pointer, panel focus). Pre-warms if cold.
     public func userActive() {
-        lastActivity = now()
+        activity()
         if microphone?.isOpen == true && state != .inUse { micOpenDuringPrewarm += 1 }
         guard state == .cold else { return }
-        state = .warming
+        retryAt = nil; state = .warming
         connect()
     }
     public func connected() { if state == .warming { state = .warm } }
-    /// Pre-warm could not obtain a session (e.g. no token yet). Nothing was
-    /// connected, so return to cold without a teardown; a later activity or hub
-    /// connection re-warms. Never touches an in-use turn.
-    public func warmFailed() { if state == .warming { state = .cold } }
+    /// Failure and idle closure use the same bounded, delayed replacement path.
+    public func warmFailed() { socketClosed() }
     /// PTT press: the session is handed to the turn; PushToTalk opens the mic.
-    public func turnBegan() { lastActivity = now(); state = .inUse }
-    public func turnEnded() { lastActivity = now(); if state == .inUse { state = .warm } }
+    public func turnBegan() { activity(); retryAt = nil; state = .inUse }
+    public func turnEnded() { activity(); if state == .inUse { state = .warm } }
 
-    /// Periodic check; tears down after `ttl` without activity (never mid-turn).
+    /// Periodic check; idle expiry wins over any due retry, never mid-turn.
     public func tick() {
-        guard state == .warming || state == .warm else { return }
-        if microphone?.isOpen == true { micOpenDuringPrewarm += 1 }
-        if now() - lastActivity >= ttl { teardown(.idle) }
+        guard state != .inUse else { return }
+        if state == .warming || state == .warm {
+            if microphone?.isOpen == true { micOpenDuringPrewarm += 1 }
+        }
+        guard armed else { return }
+        if now() - lastActivity >= ttl { teardown(.idle); return }
+        guard state == .cold, let retryAt, now() >= retryAt else { return }
+        self.retryAt = nil
+        guard canReconnect(), microphone?.isOpen != true else { return }
+        automaticAttempts += 1
+        state = .warming
+        connect()
     }
-    /// The provider socket closed by itself (idle retirement). Returns to cold without
-    /// a teardown callback (the session already closed); an in-use turn is untouched.
-    public func socketClosed() { if state == .warming || state == .warm { state = .cold } }
+    /// No synchronous reconnect from a provider callback. The next timer checks
+    /// activity, lifecycle, microphone and turn eligibility before doing work.
+    public func socketClosed() {
+        guard state == .warming || state == .warm else { return }
+        state = .cold
+        if armed, now() - lastActivity < ttl, automaticAttempts < 2 {
+            retryAt = now() + Double(automaticAttempts + 1)
+        }
+    }
     public func systemWillSleep() { teardown(.sleep) }
     public func networkLost() { teardown(.network) }
     public func close() { teardown(.closed) }
 
     private func teardown(_ reason: TeardownReason) {
+        armed = false; retryAt = nil
         guard state != .cold else { return }
         state = .cold
         disconnect(reason)

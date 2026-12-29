@@ -220,7 +220,7 @@ final class FaceHost: ObservableObject {
 final class FacePanelController: NSObject, NSWindowDelegate {
     var onChange: (() -> Void)?
     let host: FaceHost
-    private let panel: NSPanel
+    let panel: NSPanel
     private let shell: ShellModel
     private var control: NativeButtonRegistration?
     var onOpenConversation: (() -> Void)?
@@ -229,8 +229,15 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     private var localEscape: Any?
     private var globalEscape: Any?
     private let persist: Bool
-    init(shell: ShellModel) {
-        self.shell = shell
+    struct Screens {
+        var visible: [CGRect]
+        var main: CGRect?
+    }
+    private let screens: @MainActor () -> Screens
+    init(shell: ShellModel, screens: @escaping @MainActor () -> Screens = {
+        Screens(visible: NSScreen.screens.map { $0.visibleFrame }, main: NSScreen.main?.visibleFrame)
+    }) {
+        self.shell = shell; self.screens = screens
         host = shell.faceHost; persist = !shell.testing
         panel = FacePanel(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -265,6 +272,9 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         panel.setContentSize(NSSize(width: 120, height: 120))
         clampToScreen()
         SoftmaxWindowExclusionRegistry.shared.register(panel)
+        // A removed or shrunken display must not strand the face until the next show().
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
     func show() {
         clampToScreen(); host.setVisible(true); panel.orderFrontRegardless()
@@ -361,9 +371,16 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height), display: true)
         clampToScreen()
     }
+    /// A face that is still wholly on a display stays put. Moving it never shows or hides it.
+    @objc private func screenParametersChanged() {
+        let before = panel.frame
+        guard !screens().visible.contains(where: { $0.contains(before) }) else { return }
+        clampToScreen()
+        if panel.frame != before { onChange?() }
+    }
     private func clampToScreen() {
-        let screen = NSScreen.screens.first { $0.visibleFrame.intersects(panel.frame) } ?? NSScreen.main
-        guard let frame = screen?.visibleFrame else { return }
+        let screens = screens()
+        guard let frame = screens.visible.first(where: { $0.intersects(panel.frame) }) ?? screens.main else { return }
         panel.setFrameOrigin(CGPoint(x: max(frame.minX, min(panel.frame.minX, frame.maxX - panel.frame.width)),
                                      y: max(frame.minY, min(panel.frame.minY, frame.maxY - panel.frame.height))))
     }

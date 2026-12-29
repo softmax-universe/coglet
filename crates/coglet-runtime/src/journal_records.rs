@@ -207,6 +207,11 @@ impl Journal {
         self.release();
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_spill(&self) -> bool {
+        self.rows.spill().is_some()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.rows.len()
     }
