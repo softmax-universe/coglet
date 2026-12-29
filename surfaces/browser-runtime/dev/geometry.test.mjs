@@ -97,12 +97,24 @@ try {
       const contact = () => page.evaluate(() => {
         const s = document.querySelector('[data-thing=star]').getBoundingClientRect();
         const p = document.getElementById('player').getBoundingClientRect();
-        return { gap: s.bottom - p.top, dx: (s.left + s.right - p.left - p.right) / 2, resting: room.state.resting.star };
+        const path = document.querySelector('#line path');
+        const photos = [...document.querySelectorAll('.picture')].map((e, i, all) => {
+          const photo = e.querySelector('.photo'), r = e.getBoundingClientRect();
+          const angle = parseFloat(photo.style.getPropertyValue('--tilt')) * Math.PI / 180, h = photo.offsetHeight;
+          const q = path.getPointAtLength(path.getTotalLength() * (.1 + .8 * i / (all.length - 1)));
+          const t = new DOMPoint(q.x, q.y).matrixTransform(path.getScreenCTM());
+          const b = photo.getBoundingClientRect();
+          return { left: b.left, right: b.right, error: Math.hypot(r.left + r.width / 2 - Math.sin(angle) * h * .075 - t.x,
+            r.top + Math.cos(angle) * h * .075 - h * .06 - t.y) };
+        });
+        return { gap: s.bottom - p.top, dx: (s.left + s.right - p.left - p.right) / 2, resting: room.state.resting.star, photos };
       });
       for (const reload of [false, true]) {
         if (reload) await page.evaluate(() => room.load(JSON.parse(savedRoom)));
         const c = await contact();
         assert.equal(c.resting, true);
+        for (const p of c.photos) assert.ok(p.error < 2, JSON.stringify({ viewport, reload, p }));
+        for (let i = 1; i < c.photos.length; i++) assert.ok(c.photos[i - 1].right < c.photos[i].left);
         assert.ok(Math.abs(c.gap) < 2 && Math.abs(c.dx) < 2, JSON.stringify({ viewport, reload, c }));
       }
     }
