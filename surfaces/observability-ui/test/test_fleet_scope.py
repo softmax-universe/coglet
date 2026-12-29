@@ -32,7 +32,7 @@ def main():
                 // Gone while paused: its mark must not outlive it when the held snapshot is applied.
                 const two = ids => normalizeSnapshot({ scope: 'two', root: { id: 'root', label: 'root', kind: 'group',
                     children: ids.map(id => ({ id, label: id, kind: 'coglet', cogletType: 'coglet', status: 'running' })) } });
-                const press = () => host.querySelector('[role="grid"]').dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+                const press = () => host.querySelector('[role$="grid"]').dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
                 table.render(two(['gone', 'stays']), true);
                 state.marks.add('gone'); table.render(two(['gone', 'stays']));
                 table.setPaused(true); table.render(two(['stays']));
