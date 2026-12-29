@@ -127,7 +127,7 @@ struct PluginsSettings: View {
                 showsPrivacy = value
             })
         if showsPrivacy {
-            SettingsSectionFooter("You sign in on each service’s own page. Softmax never sees your password. Composio keeps your sign-in. Your other Macs use it too if you have the same login name there, and Disconnect ends it for all of them. Switching an account off here stops its use on this Mac only, without signing out.")
+            SettingsSectionFooter("You sign in on each service’s own page. Softmax never sees your password. For Gmail, Slack and GitHub, Composio keeps your sign-in. Your other Macs use it too if you have the same login name there, and Disconnect ends it for all of them. Switching an account off here stops its use on this Mac only, without signing out.")
             ForEach(Self.accounts, id: \.self) { service in
                 row(service.descriptor, subtitle: service.descriptor.summary)
             }
