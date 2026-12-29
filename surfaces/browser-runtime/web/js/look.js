@@ -183,5 +183,8 @@
     return [head, ...found.filter((e) => kept.has(e)).map((e) => e.line), ...(cut ? [note] : [])].join("\n");
   }
 
-  globalThis.softmaxLook = look;
+  // A page can have a DOM that this cannot walk. A question then goes without the page.
+  globalThis.softmaxLook = (root, skip) => {
+    try { return look(root, skip); } catch (error) { console.warn(error); }
+  };
 })();
