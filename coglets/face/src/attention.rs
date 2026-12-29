@@ -1,7 +1,7 @@
 //! Passive heard context for a newly admitted live session. Opt-in: the trusted
 //! router is pinned by `/code/face/attention.json`. Summary text is untrusted
 //! data and grants no execution or provider-disclosure authority.
-use super::{ProviderSession, router_source};
+use super::{Capture, ProviderSession, router_source};
 use ciborium::Value;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
@@ -79,21 +79,33 @@ pub(super) fn owns(session: &ProviderSession, outcome: &Event) -> bool {
     })
 }
 
-/// An injection answered `not_found` means the socket is gone.
-pub(super) fn retire(sessions: &mut BTreeMap<String, ProviderSession>, events: &[Event]) {
+/// An injection answered `not_found` means the socket is gone. Its source's
+/// capture is no longer provider-backed, so the final transcript falls back.
+/// A replaced session is already gone and cannot disturb its successor.
+pub(super) fn retire(
+    sessions: &mut BTreeMap<String, ProviderSession>,
+    sources: &mut BTreeMap<String, Capture>,
+    events: &[Event],
+) {
     sessions.retain(|_, session| {
-        !events.iter().any(|e| {
+        let gone = events.iter().any(|e| {
             e.kind == "action.outcome"
                 && session.attention_action.is_some()
                 && e.payload.get("id").and_then(Value::as_text)
                     == session.attention_action.as_deref()
                 && session.source.as_deref() == Some(&e.source)
+                && e.correlation_id == session.session
                 && e.payload.get("status").and_then(Value::as_text) == Some("failed")
                 && e.payload
                     .get("error")
                     .and_then(|v| serde_json::to_value(v).ok())
                     .is_some_and(|v| v["code"] == "not_found")
-        })
+        });
+        if gone && let Some(capture) = session.source.as_ref().and_then(|s| sources.get_mut(s)) {
+            capture.provider = false;
+            capture.open_action = None;
+        }
+        !gone
     });
 }
 

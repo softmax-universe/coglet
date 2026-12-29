@@ -274,6 +274,40 @@ fn spoofed_open_outcomes_preserve_capture_and_transcript_fallback() {
 }
 
 #[test]
+fn not_found_injection_restores_transcript_fallback() {
+    let source = format!("surface:{}", "b".repeat(64));
+    let mut h = installed(true);
+    summary(&mut h, 1, ROUTER, "heard public words");
+    run(&mut h, 2, &[event("speech.start", 1, 1, 0, "")]).unwrap();
+    let open = h.actions.last().unwrap().clone();
+    run(&mut h, 3, &[outcome(&open, &source, "succeeded")]).unwrap();
+    let inject = injections(&h)[0].clone();
+    assert_eq!(stored_state(&h)["sources"][&source]["provider"], true);
+
+    let mut spoof = outcome(&inject, &source, "failed");
+    spoof.correlation_id = "e".repeat(32);
+    run(&mut h, 4, &[spoof]).unwrap();
+    assert_eq!(stored_state(&h)["sources"][&source]["provider"], true);
+
+    run(&mut h, 5, &[outcome(&inject, &source, "failed")]).unwrap();
+    let count = h.actions.len();
+    run(&mut h, 6, &[event("speech.end", 2, 1, 1, "final words")]).unwrap();
+    assert_eq!(h.actions.len(), count + 1);
+    let spoken = h.actions.last().unwrap();
+    assert_eq!(spoken.capability, "speech.speak_chunk");
+    assert_eq!(spoken.args["text"].as_text(), Some("final words"));
+
+    // A repeat of the old failure leaves a replacement session's capture alone.
+    run(&mut h, 7, &[event("speech.start", 3, 2, 0, "")]).unwrap();
+    let reopened = h.actions.last().unwrap().clone();
+    run(&mut h, 8, &[outcome(&reopened, &source, "succeeded")]).unwrap();
+    run(&mut h, 9, &[outcome(&inject, &source, "failed")]).unwrap();
+    let count = h.actions.len();
+    run(&mut h, 10, &[event("speech.end", 4, 2, 1, "cloud words")]).unwrap();
+    assert_eq!(h.actions.len(), count);
+}
+
+#[test]
 fn disabled_state_has_no_new_fields() {
     let mut h = installed(false);
     run(&mut h, 1, &[event("speech.start", 1, 1, 0, "")]).unwrap();

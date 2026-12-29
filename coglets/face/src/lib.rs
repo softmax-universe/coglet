@@ -494,7 +494,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         return Err(HostError::InvalidArgument);
     }
-    attention::retire(&mut state.sessions, events);
+    attention::retire(&mut state.sessions, &mut state.sources, events);
     let mut admitted = Vec::new();
     for dead in state.projection.dead_sessions(events) {
         state.sessions.retain(|_, live| live.session != dead);
