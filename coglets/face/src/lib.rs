@@ -505,9 +505,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         if let Some(action) = event.payload.get("id").and_then(Value::as_text) {
             // Validate the open tuple once, before mutating either representation.
-            if !matches!(event.payload.get("status").and_then(Value::as_text),
-                Some("succeeded" | "failed" | "cancelled" | "expired"))
-                || !state.sessions.get(action).is_some_and(|s| attention::owns(s, event)) {
+            if !matches!(
+                event.payload.get("status").and_then(Value::as_text),
+                Some("succeeded" | "failed" | "cancelled" | "expired")
+            ) || !state
+                .sessions
+                .get(action)
+                .is_some_and(|s| attention::owns(s, event))
+            {
                 continue;
             }
             for capture in state.sources.values_mut() {

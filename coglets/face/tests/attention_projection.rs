@@ -233,9 +233,20 @@ fn spoofed_open_outcomes_preserve_capture_and_transcript_fallback() {
                 // A final received while admission is pending still takes the
                 // ordinary transcript path, rather than disappearing as cloud-handled.
                 let mut pending = h.clone();
-                run(&mut pending, 4, &[event("speech.end", 2, 1, 1, "pending words")]).unwrap();
-                assert_eq!(pending.actions.last().unwrap().capability, "speech.speak_chunk");
-                assert_eq!(pending.actions.last().unwrap().args["text"].as_text(), Some("pending words"));
+                run(
+                    &mut pending,
+                    4,
+                    &[event("speech.end", 2, 1, 1, "pending words")],
+                )
+                .unwrap();
+                assert_eq!(
+                    pending.actions.last().unwrap().capability,
+                    "speech.speak_chunk"
+                );
+                assert_eq!(
+                    pending.actions.last().unwrap().args["text"].as_text(),
+                    Some("pending words")
+                );
 
                 // Neither a spoofed success nor a spoofed failure may steal the
                 // association needed to settle the legitimate response later.
@@ -252,7 +263,10 @@ fn spoofed_open_outcomes_preserve_capture_and_transcript_fallback() {
                 } else {
                     assert_eq!(h.actions.len(), count + 1);
                     assert_eq!(h.actions.last().unwrap().capability, "speech.speak_chunk");
-                    assert_eq!(h.actions.last().unwrap().args["text"].as_text(), Some("final words"));
+                    assert_eq!(
+                        h.actions.last().unwrap().args["text"].as_text(),
+                        Some("final words")
+                    );
                 }
             }
         }
