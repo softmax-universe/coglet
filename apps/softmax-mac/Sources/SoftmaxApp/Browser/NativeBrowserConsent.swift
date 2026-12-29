@@ -121,6 +121,10 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
         alert.buttons[1].target = self
         alert.buttons[1].action = #selector(approve)
         alert.layout()
+        // Consent must remain reachable while the person uses another app,
+        // including a full-screen browser in a different Space.
+        alert.window.level = .floating
+        alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         alert.window.delegate = self
         alert.window.isReleasedWhenClosed = false
         alert.window.styleMask.insert(.closable)

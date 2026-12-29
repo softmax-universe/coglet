@@ -47,14 +47,20 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             let key = "NSStatusItem Preferred Position SoftmaxStatus"
             for position in [nil, 420] as [Int?] {
                 defaults.set(position, forKey: key)
-                let before = defaults.dictionaryRepresentation()
+                let before = comparableDefaults(defaults)
                 let owner = makeStatusMenu(testing: true, defaults: defaults)
                 XCTAssertEqual(owner.statusItem.autosaveName, "SoftmaxStatus")
-                XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+                XCTAssertEqual(comparableDefaults(defaults), before)
                 owner.removeSnapshotStatusItem()
-                XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+                XCTAssertEqual(comparableDefaults(defaults), before)
             }
         }
+    }
+
+    // macOS writes its linguistic-asset bookkeeping to the global domain at any time.
+    private func comparableDefaults(_ defaults: UserDefaults) -> NSDictionary {
+        defaults.dictionaryRepresentation()
+            .filter { !$0.key.hasPrefix("NSLinguisticDataAssets") } as NSDictionary
     }
 
     @MainActor
