@@ -432,7 +432,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if consumed {
                     keep(ctx, &talk)?;
                 }
-                for (to, number, mut body) in answers {
+                for (to, number, mut body, older) in answers {
                     let asks = body.as_object_mut().and_then(|b| b.remove("_helper"));
                     if let Some(asks) = asks {
                         let text = |key: &str| asks[key].as_str().unwrap_or_default();
