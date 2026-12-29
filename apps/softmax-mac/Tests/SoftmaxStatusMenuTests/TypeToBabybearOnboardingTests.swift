@@ -84,6 +84,9 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         welcome.isReleasedWhenClosed = false
         chat.isReleasedWhenClosed = false
         defer { welcome.close(); chat.close() }
+        let policy = app.activationPolicy()
+        app.setActivationPolicy(.regular)
+        defer { app.setActivationPolicy(policy) }
         let setup = NSTextField(string: "Setup input")
         welcome.contentView?.addSubview(setup)
         let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
