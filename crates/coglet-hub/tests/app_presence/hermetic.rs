@@ -433,7 +433,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             let mut answered = false;
             loop {
                 match c.next().await.unwrap() {
-                    Message::SpeechCaption { text, .. } => { assert_eq!(text, "Picture fixture answered."); answered = true; },
+                    Message::SpeechReply { text, .. } => { assert_eq!(text, "Picture fixture answered."); answered = true; },
                     Message::TurnDone { turn_id } if turn_id == turn => { assert!(answered); break; },
                     Message::PresenceUpdate { .. } => {},
                     other => panic!("unexpected image reply {other:?}"),
