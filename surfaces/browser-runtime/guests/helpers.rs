@@ -177,18 +177,21 @@ pub fn ask<H: Host>(
 }
 
 /// The owner asked something. A face shows only the answer to its latest question, so what
-/// waited for a helper is not held for it any more.
+/// waited for a helper is not held for it any more. `takes_news` is None if the question does
+/// not say.
 pub fn asked<H: Host>(
     ctx: &mut Context<'_, H>,
     from: &str,
-    takes_news: bool,
+    takes_news: Option<bool>,
 ) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
     for errand in &mut state.errands {
         errand.held.take_if(|held| held.from == from);
     }
     state.errands.retain(|e| e.send.is_some() || e.held.is_some());
-    state.face = takes_news.then(|| from.into());
+    if let Some(takes_news) = takes_news {
+        state.face = takes_news.then(|| from.into());
+    }
     save(ctx, &mut state)
 }
 

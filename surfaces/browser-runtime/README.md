@@ -234,6 +234,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   interface are described in [form-details.md](guests/form-details.md). Leave this
   unconfigured until the matching browser interface is available.
 
+  It can give work to other coglets that its owner names, its helpers, and tell what they
+  answer, also later: see [helpers.md](guests/helpers.md).
+
   `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
   the others, and a site still needs the key that Cogora gives it when the owner signs in there.
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
@@ -372,7 +375,8 @@ Babybear there:
    `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs babybear /user/ME/demo/babybear`.
    Run it again after a change, or if the adapter came later.
 3. For `/runtime/test.html`, store and start a cogent in the same way:
-   `node dev/store.mjs cogent /user/ME/cogent`.
+   `node dev/store.mjs cogent /user/ME/cogent`. A page that names the cogent `cogent` asks
+   Cogora where the person's own one is, which may also be `/user/ME/cogent/babybear`.
 
 Each user needs an adapter and a stored coglet of their own.
 
@@ -405,6 +409,7 @@ voice, and questions while the connection breaks. A word of a test's name runs o
 `node --test dev/face.test.mjs` tests the bear's face after a failed answer and without Cogora's
 voice, without a browser or Cogora. `node --test dev/worker.test.mjs` tests, in the same way,
 that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` tests.
+`node --test dev/whose.test.mjs` tests how a page finds the person's Cogent.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 

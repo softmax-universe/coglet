@@ -3,7 +3,7 @@
 export async function whose(cogora, otherwise) {
   for (const route of ["/v1/connect/cogent", "/v1/connect"]) {
     try {
-      const answer = await fetch(new URL(route, cogora), { credentials: "include" });
+      const answer = await fetch(new URL(route, cogora), { credentials: "include", signal: AbortSignal.timeout(5000) });
       if (!answer.ok) continue;
       const said = await answer.json();
       const path = said.path ?? said.cogent;

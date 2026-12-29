@@ -20,7 +20,9 @@
 //!
 //! It also looks after the Primer of its owner, if they have one: see `primer`.
 //!
-//! It can ask helpers, other coglets that the owner named, to do work: see `helpers`.
+//! It can ask helpers, other coglets that the owner named, to do work: see `helpers`. A face
+//! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
+//! `{"news": TEXT, "number": 0}`.
 //!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
@@ -125,9 +127,6 @@ struct Ask {
     turn: Turn,
     #[serde(default)]
     chrome: Chrome,
-    /// Whether the face can show what it did not ask for.
-    #[serde(default)]
-    news: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -194,6 +193,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         keep(ctx, &talk)?;
                     }
                     continue;
+                }
+                // Also before what the form answers itself: each gives the face a new number.
+                let asks = !body["ask"].is_null() || !body["chrome_task_result"].is_null();
+                if !helpers.is_empty() && OWNERS.contains(&kind) && asks {
+                    let news = body["ask"].is_object().then(|| body["ask"]["news"] == true);
+                    helpers::asked(ctx, from, news)?;
                 }
                 let mut cancelled = false;
                 if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
@@ -300,12 +305,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     };
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
                     (said, false, id)
-                } else if let Some(Ask {
-                    mut turn,
-                    chrome,
-                    news,
-                }) = asked.ask
-                {
+                } else if let Some(Ask { mut turn, chrome }) = asked.ask {
                     turn.text = cut(turn.text.trim()).to_owned();
                     if turn.text.is_empty() {
                         continue;
@@ -320,7 +320,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += &primer;
                     }
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
-                        helpers::asked(ctx, from, news)?;
                         // Nothing near a form's details goes to a helper.
                         may_ask = !turn.seen
                             && chrome.form.is_none()
