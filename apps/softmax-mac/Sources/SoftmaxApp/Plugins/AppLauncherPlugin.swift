@@ -92,10 +92,13 @@ import SoftmaxCore
             let inventory = await Task.detached(priority: .utility) { SteamAppInventory.scan() }.value
             guard inventory.contains(app),
                   let steamURL = URL(string: "steam://rungameid/\(id)") else { return .notFound }
+            if let opener {
+                AppLaunchDispatch.observer?()
+                return await opener(steamURL) ? .launched : .failed
+            }
+            guard let steam = workspace.urlForApplication(withBundleIdentifier: "com.valvesoftware.steam") else { return .failed }
             AppLaunchDispatch.observer?()
-            if let opener { return await opener(steamURL) ? .launched : .failed }
             do {
-                guard let steam = workspace.urlForApplication(withBundleIdentifier: "com.valvesoftware.steam") else { return .failed }
                 _ = try await workspace.open([steamURL], withApplicationAt: steam, configuration: NSWorkspace.OpenConfiguration())
                 return .launched
             } catch { return AppLaunchOutcome.failure(error as NSError) }
