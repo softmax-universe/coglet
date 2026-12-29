@@ -173,7 +173,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     render(
                         ctx,
                         &manifest,
-                        json!({"trouble":"Those details must fit within 8 KiB. Nothing was sent."}),
+                        json!({"trouble": why}),
                         event,
                     )?;
                     continue;
