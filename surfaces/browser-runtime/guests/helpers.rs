@@ -398,9 +398,8 @@ pub fn expire<H: Host>(
         } else {
             held.words
         };
-        let mut body = json!({"say": say});
-        add_news(ctx, &mut body)?;
-        reply(ctx, manifest, &held.from, held.number, body, cause)?;
+        let body = json!({"say": say});
+        reply_with_news(ctx, manifest, &held.from, held.number, body, cause)?;
     }
     Ok(())
 }
