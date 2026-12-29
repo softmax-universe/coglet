@@ -62,7 +62,44 @@ try {
     assert.ok(Buffer.byteLength(result.safe.split('Text that is open:')[0]) < 12000);
     assert.match(result.safe, /window.*landmark/);
     assert.match(result.safe, /Placement skill/);
-    console.log(`ok room placement + snapshot + privacy (${width}px)`);
+    // Restore the actual change-event copy with normal motion, not reduced motion.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const restored = await page.evaluate(async () => {
+      const w = window.room;
+      w.load(JSON.parse(window.savedRoom));
+      const missed = await w.act(['go den']); // Re-showing the same room must preserve contact too.
+      const star = document.querySelector('[data-thing=star]'), svg = star.querySelector('svg');
+      const player = document.getElementById('player');
+      const sample = () => ({ contact: star.getBoundingClientRect().bottom - player.getBoundingClientRect().top,
+        svgTop: svg.getBoundingClientRect().top, animation: getComputedStyle(svg).animationName });
+      const samples = [sample()];
+      await new Promise(resolve => setTimeout(resolve, 300)); samples.push(sample());
+      await new Promise(resolve => setTimeout(resolve, 400)); samples.push(sample());
+      return { missed, resting: w.state.resting.star, samples };
+    });
+    assert.deepEqual(restored.missed, []);
+    assert.equal(restored.resting, true);
+    for (const s of restored.samples) {
+      assert.ok(Math.abs(s.contact) < 2, JSON.stringify(restored));
+      assert.equal(s.animation, 'none');
+      assert.ok(Math.abs(s.svgTop - restored.samples[0].svgTop) < .1);
+    }
+    // Both direct/manual movement and resizing invalidate saved contact; old saves
+    // without the optional field still load, and arbitrary entries are ignored.
+    const cleared = await page.evaluate(async () => {
+      const w = window.room, star = document.querySelector('[data-thing=star]');
+      star.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const moved = !w.state.resting.star && !star.classList.contains('resting');
+      w.load(JSON.parse(window.savedRoom));
+      await w.act(['size star small']);
+      const sized = !w.state.resting.star && !star.classList.contains('resting');
+      const old = JSON.parse(window.savedRoom); delete old.resting; w.load(old);
+      const legacy = !star.classList.contains('resting') && getComputedStyle(star.querySelector('svg')).animationName === 'bob';
+      w.load({ ...old, resting: { star: 'true', unknown: true } });
+      return { moved, sized, legacy, filtered: Object.keys(w.state.resting).length === 0 };
+    });
+    assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true });
+    console.log(`ok room placement + restore with motion + snapshot + privacy (${width}px)`);
     await page.close();
   }
 } finally { await browser.close(); server.close(); }
