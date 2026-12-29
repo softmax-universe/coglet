@@ -32,7 +32,7 @@ const START = {
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
   secret: [], // notes and spots of `words` that may hold what the person pasted
 };
-const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 4000, sign: 400, copy: 11_000, told: 11_600 };
+const MOST = { notes: 4, marks: 8, deeds: 6, note: 280, own: 6000, log: 14, words: 4000, sign: 400, copy: 11_000, told: 11_900 };
 const PLACES = "Positions are X Y: X from 0 left to 100 right, Y from 0 at the top of the sky to 100 in front. The ground begins at Y 60, and things above it float.";
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,23}$/u;
 /** Where words can be replaced: a sign of the page, or a part of a text. */
