@@ -61,7 +61,6 @@ struct PluginsSettings: View {
                 }
             }
         } header: { heading("On this Mac") }
-        Section { privacy }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
             Text("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
