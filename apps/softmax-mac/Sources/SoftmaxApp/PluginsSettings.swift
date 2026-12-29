@@ -88,14 +88,51 @@ struct PluginsSettings: View {
     }
 
     private func row(_ descriptor: PluginDescriptor, subtitle: String) -> some View {
-        SettingsRow(title: descriptor.name, subtitle: subtitle) {
-            LocalSettingsSwitch(descriptor.name, isOn: Binding(
-                get: { model.plugins.isEnabled(descriptor.id) },
-                set: { model.plugins.setEnabled($0, id: descriptor.id) }))
-                .labelsHidden().toggleStyle(.switch)
-                .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                    route: "plugins", role: "toggle", label: descriptor.name,
-                    verbs: ["toggle"], failure: model.appControlFailure)
+        SettingsRow(title: descriptor.name, subtitle: subtitle) { toggle(descriptor) }
+    }
+
+    private func toggle(_ descriptor: PluginDescriptor) -> some View {
+        LocalSettingsSwitch(descriptor.name, isOn: Binding(
+            get: { model.plugins.isEnabled(descriptor.id) },
+            set: { model.plugins.setEnabled($0, id: descriptor.id) }))
+            .labelsHidden().toggleStyle(.switch)
+            .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
+                route: "plugins", role: "toggle", label: descriptor.name,
+                verbs: ["toggle"], failure: model.appControlFailure)
+    }
+
+    private func heading(_ title: String) -> some View {
+        SettingsSectionFooter(title).accessibilityAddTraits(.isHeader)
+    }
+
+    /// Every fact that the one-line rows leave out, closed until asked for.
+    @ViewBuilder private var privacy: some View {
+        Button {
+            showsPrivacy.toggle()
+        } label: {
+            Label("Privacy and access", systemImage: showsPrivacy ? "chevron.down" : "chevron.right")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityValue(showsPrivacy ? "Expanded" : "Collapsed")
+        .coglet(id: "settings.plugins.privacy", registry: model.appControls, window: "settings", route: "plugins",
+            role: "disclosure", label: "Privacy and access", verbs: ["toggle"], value: {
+                .map([.init("kind", .text("boolean")), .init("value", .boolean(showsPrivacy))])
+            }, failure: model.appControlFailure, invoke: { args in
+                guard case .map(let fields) = args,
+                      let field = fields.first(where: { $0.key == "value" }),
+                      case .boolean(let value) = field.value else { throw ControlRegistryFailure.unsupported }
+                showsPrivacy = value
+            })
+        if showsPrivacy {
+            SettingsSectionFooter("You sign in on each service’s own page. Softmax never sees your password. Composio keeps your sign-in. Your other Macs use it too if you have the same login name there, and Disconnect ends it for all of them. Switching an account off here stops its use on this Mac only, without signing out.")
+            ForEach(Self.accounts, id: \.self) { service in
+                row(service.descriptor, subtitle: service.descriptor.summary)
+            }
+            SettingsRow(title: "Spotify", subtitle: "Lets you ask for a song, album, artist or playlist by name. Connect opens Spotify in your browser, where you approve it. Signed in, Softmax can find music by name and see your playlists.") { EmptyView() }
+            ForEach(onThisMac) { descriptor in
+                SettingsRow(title: PluginPresentation(descriptor).title, subtitle: descriptor.summary) { EmptyView() }
+            }
         }
     }
 }
