@@ -170,6 +170,10 @@ pub enum Message {
     },
     /// v7, hub -> device: the web page with a runtime that the person is on. Without `site`
     /// there is none.
+    PlacePresence {
+        revision: u64,
+        places: Vec<PresencePlace>,
+    },
     SitePresence {
         revision: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
