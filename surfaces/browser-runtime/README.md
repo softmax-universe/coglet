@@ -459,6 +459,11 @@ that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` 
 `node --test dev/whose.test.mjs` tests how a page finds the person's Cogent.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+`node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
+including held core downloads and stuck initialization, without a browser or built Wasm.
+A graph has 30 seconds to acknowledge initialization; once ready, an unused graph
+has no deadline. The separate 30-second per-turn watchdog still bounds polling.
+Ending a graph does not cancel application calls: those remain the page's to end.
 
 `node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
 Softmax extension does, and has it hand over tasks for Chrome.
