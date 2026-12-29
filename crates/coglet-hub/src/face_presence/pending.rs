@@ -1,5 +1,5 @@
 //! Active-app presence and the unread updates shown with it.
-use super::{FaceInbound, FaceHandle, FacePresenceError, Result, send};
+use super::{FaceHandle, FaceInbound, FacePresenceError, Result, send};
 use coglet_proto::conversation::{
     Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4, VERSION_V6,
     VERSION_V8,
@@ -33,7 +33,6 @@ impl FaceHandle {
         }
         Ok(())
     }
-
 
     /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
     pub async fn send_presence_update(
