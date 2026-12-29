@@ -357,7 +357,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Windows closed while Softmax was hidden are settled here.
-    func applicationDidUnhide(_ notification: Notification) { updateActivationPolicy(activating: false) }
+    func applicationDidUnhide(_ notification: Notification) {
+        if policyAwaitsUnhide { updateActivationPolicy(activating: false) }
+    }
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
     func windowDidDeminiaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
