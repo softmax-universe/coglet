@@ -59,5 +59,7 @@ mod form_details;
 mod helpers;
 #[cfg(all(test, any(feature = "babybear", feature = "chat")))]
 mod long_inbox_tests;
+#[cfg(all(test, any(feature = "babybear", feature = "cogent")))]
+mod picture_tests;
 #[cfg(feature = "cogent")]
 mod primer;
