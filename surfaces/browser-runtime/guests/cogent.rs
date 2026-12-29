@@ -446,10 +446,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});
                     }
-                    if !helpers.is_empty() {
-                        helpers::add_news(ctx, &mut body)?;
+                    // Its face does not show an older answer, so news would be lost with it.
+                    if helpers.is_empty() || older {
+                        reply(ctx, &manifest, &to, number, body, event)?;
+                    } else {
+                        helpers::reply_with_news(ctx, &manifest, &to, number, body, event)?;
                     }
-                    reply(ctx, &manifest, &to, number, body, event)?;
                 }
             }
             _ => {}
