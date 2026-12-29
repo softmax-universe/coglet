@@ -173,7 +173,7 @@ fn the_picture_is_in_one_request_and_no_log() {
 
 #[test]
 fn a_refusal_gives_the_model_no_picture() {
-    // What the app says for a sensitive site, a password page and a switched-off setting.
+    // What the app says for a blocked site and a switched-off setting.
     for code in ["permission_denied", "turned_off"] {
         let done = run(
             vec![open(), remove("//aside"), say("Done.")],
