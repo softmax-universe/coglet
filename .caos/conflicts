@@ -1,0 +1,7 @@
+100644 da180e051fb70571ebef853ef13962bc7a54cc61 2	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TextUndoMenuTests.swift
+100644 e22e1cc6a68642abb1881b8fce70fb5eed56ef24 3	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TextUndoMenuTests.swift
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TextUndoMenuTests.swift
+CONFLICT (add/add): Merge conflict in apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TextUndoMenuTests.swift
+Auto-merging crates/coglet-llm/src/computer.rs

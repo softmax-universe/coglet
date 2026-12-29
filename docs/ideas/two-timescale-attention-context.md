@@ -99,7 +99,7 @@ The report's main finding: low-level control is no longer the bottleneck;
   | Compiled guest | 5,816 µs | 6,667 µs | 8,044 µs |
 
   A step is two wakes (window event, then request). The compiled figures include instantiation and the test host's copy of the guest files. They exclude module loading, the runtime's journal and commit, the provider, the model and voice.
-- Still open: latency through a provider and real voice; the "has the situation changed?" note trigger; and manifest `context.*` budgets.
+- Still open: latency through a provider and real voice; the "has the situation changed?" note trigger; manifest `context.*` budgets; and **live-session reconnect projection** (`coglets/fast-loop/src/attention.rs` pushing bounded heard-only `face.attention_summary` <= 2,048 bytes on `notes`/`presence` change into `FaceCoglet`'s inbox in `coglets/face/src/lib.rs`, which injects it as `urgency: "passive"` via `interaction.inject_context` on `speech.session_open`/reconnect to prevent long-session context bloat or reconnect amnesia).
 
 ## Acceptance Criteria
 
@@ -113,3 +113,6 @@ The report's main finding: low-level control is no longer the bottleneck;
 - [x] Fast steps keep their latency budget while a note is being written
       (scripted voice timeline, p99 reported; test host and compiled guest, no
       provider or voice).
+- [ ] Router pushes bounded heard-only `face.attention_summary` on `notes`/`presence`
+      change to `FaceCoglet`, which injects it passively on `speech.session_open`
+      and reconnect (verified via frozen-trace replay).

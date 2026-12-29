@@ -103,6 +103,19 @@ func highlightedMatch(_ text: String, query: String) -> Text {
         + Text(String(text[range.upperBound...]))
 }
 
+enum CommandPaletteMetrics {
+    static func availableSize(screen: NSScreen? = NSScreen.main) -> CGSize {
+        let visible = screen?.visibleFrame.size ?? CGSize(width: 1024, height: 768)
+        // Leave room for the native title bar and a margin on every edge.
+        return CGSize(width: max(1, visible.width - 40), height: max(1, visible.height - 68))
+    }
+
+    static func size(textScale: Double, available: CGSize) -> CGSize {
+        let scale = min(1.6, max(1, textScale))
+        return CGSize(width: min(460 * scale, available.width), height: min(480 * scale, available.height))
+    }
+}
+
 struct CommandPaletteView: View {
     let commands: [SoftmaxCommand]
     let dismiss: () -> Void
@@ -111,6 +124,10 @@ struct CommandPaletteView: View {
     var model: ShellModel? = nil
     @State private var selected = 0
     @FocusState private var focused: Bool
+    @Environment(\.softmaxTextScale) private var textScale
+    var availableSize: CGSize = CommandPaletteMetrics.availableSize()
+    var sizeChanged: ((CGSize) -> Void)? = nil
+    private var paletteSize: CGSize { CommandPaletteMetrics.size(textScale: textScale, available: availableSize) }
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var matches: [SoftmaxCommand] {
@@ -137,12 +154,15 @@ struct CommandPaletteView: View {
                 .onKeyPress(.upArrow) { selected = max(0, selected - 1); return .handled }
             Text("\(matches.count) results · ↑ ↓ select · Return open · Esc cancel")
                 .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                .fixedSize(horizontal: false, vertical: true)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(matches.enumerated()), id: \.element.id) { index, command in
                             PaletteRow(command: command, model: model, action: { open(command) }) {
-                                highlightedMatch(command.title, query: query).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                highlightedMatch(command.title, query: query)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                                     .background(index == selected ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(index == selected ? accent : .clear, lineWidth: 2))
                             }
@@ -155,8 +175,13 @@ struct CommandPaletteView: View {
                 .onChange(of: selected) { _ in revealSelection(using: proxy) }
                 .onChange(of: matches.map(\.id)) { _ in revealSelection(using: proxy) }
             }
-        }.padding(20).frame(width: 460, height: 480)
-            .modifier(SoftmaxTheme()).onAppear { DispatchQueue.main.async { focused = true } }
+        }.padding(20)
+            .frame(width: paletteSize.width, height: paletteSize.height)
+            .modifier(SoftmaxTheme()).onAppear {
+                sizeChanged?(paletteSize)
+                DispatchQueue.main.async { focused = true }
+            }
+            .onChange(of: paletteSize) { sizeChanged?($0) }
             .onExitCommand(perform: dismiss)
     }
 }
@@ -167,40 +192,82 @@ struct CommandPaletteView: View {
     private var hosting: NSView?
     private weak var previous: NSWindow?
     func show(commands: [SoftmaxCommand], model: ShellModel) {
-        if let panel, panel.isVisible { NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil); return }
+        if let panel, panel.isVisible {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        // Hidden-on-deactivate is not closed. Retire it before creating a fresh
+        // host (and fresh search state), rather than orphaning a second panel.
+        dismiss(restoringPrevious: false)
         previous = NSApp.keyWindow
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 480),
+        let screen = previous?.screen ?? NSScreen.main
+        let storedScale = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1
+        let size = CommandPaletteMetrics.size(textScale: storedScale,
+                                             available: CommandPaletteMetrics.availableSize(screen: screen))
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Softmax Commands"; panel.isReleasedWhenClosed = false
         panel.identifier = NSUserInterfaceItemIdentifier("softmax.command_palette")
         panel.delegate = self
         let hosting = NSHostingView(rootView: SoftmaxWindowRoot {
-            CommandPaletteView(commands: commands, dismiss: { [weak self] in self?.close() }, model: model)
+            CommandPaletteView(commands: commands, dismiss: { [weak self] in self?.close() }, model: model,
+                availableSize: CommandPaletteMetrics.availableSize(screen: screen),
+                sizeChanged: { [weak panel] size in
+                    guard let panel else { return }
+                    panel.setContentSize(size)
+                    if let visible = panel.screen?.visibleFrame ?? screen?.visibleFrame {
+                        var frame = panel.frame
+                        frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+                        frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+                        panel.setFrame(frame, display: true)
+                    }
+                })
         })
+        hosting.sizingOptions = []
         panel.contentView = hosting
         SoftmaxWindowExclusionRegistry.shared.register(panel)
         self.panel = panel; self.hosting = hosting
         panel.center(); NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
         onChange?()
     }
-    func close() { panel?.close(); onChange?() }
+    /// Escape/cancel returns to the Softmax window that opened the palette.
+    /// Command actions run after this synchronous close and can focus their target.
+    func close() { dismiss(restoringPrevious: true) }
+
+    private func dismiss(restoringPrevious: Bool) {
+        guard let closing = panel else { return }
+        let returnTo = restoringPrevious ? previous : nil
+        previous = nil
+        // Clear ownership before close: resign-key and will-close can reenter.
+        panel = nil
+        hosting = nil
+        closing.delegate = nil
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+        closing.close()
+        closing.contentView = nil
+        returnTo?.makeKeyAndOrderFront(nil)
+        onChange?()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === panel else { return }
+        // Click-away must not steal key status back from the clicked window.
+        dismiss(restoringPrevious: false)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSPanel, closing === panel else { return }
-        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
-        previous?.makeKeyAndOrderFront(nil)
+        let returnTo = previous
         previous = nil
-        // willClose precedes committed visibility. Capture the ending instance,
-        // never let a deferred callback close or mutate a successor panel.
-        let retiring = hosting
-        Task { @MainActor [weak self, weak closing] in
-            // Unmount only the ending hosting view (retires the search registration);
-            // a successor panel has a different hosting view and is never touched.
-            if let closing, let retiring, closing.contentView === retiring, !closing.isVisible {
-                closing.contentView = nil
-            }
-            guard let self, self.panel === closing else { return }
-            if self.hosting === retiring { self.hosting = nil }
-            self.onChange?()
-        }
+        panel = nil
+        hosting = nil
+        closing.delegate = nil
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+        // Native close is already in progress. Unmount after AppKit commits it;
+        // never let this callback affect a successor host with the same IDs.
+        Task { @MainActor in closing.contentView = nil }
+        returnTo?.makeKeyAndOrderFront(nil)
+        onChange?()
     }
 }

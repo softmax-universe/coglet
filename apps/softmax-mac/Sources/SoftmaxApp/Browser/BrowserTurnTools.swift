@@ -99,6 +99,7 @@ public final class BrowserTurnTools {
         /// Set once the extension has accepted the task.
         var generation: UInt64?
         var callsInFlight = 0
+        var launchAttempted = false
         /// What the person said no to. Asking again would only wear them down.
         var declined: Set<String> = []
         /// Set once Chrome has answered with anything a page or site could have written.
@@ -116,6 +117,9 @@ public final class BrowserTurnTools {
     private let adapter: @MainActor () -> BrowserBridgeAdapter
     private let currentTurn: @MainActor () -> String?
     private let wholeTasks: @MainActor () -> Bool
+    /// Starts at most one enabled, non-running browser; false means no suitable browser.
+    private let launchBrowser: @MainActor () -> Bool
+    private let connectionWait: Duration
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
@@ -132,7 +136,11 @@ public final class BrowserTurnTools {
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
                 currentTurn: @escaping @MainActor () -> String?,
-                wholeTasks: @escaping @MainActor () -> Bool) {
+                wholeTasks: @escaping @MainActor () -> Bool,
+                launchBrowser: @escaping @MainActor () -> Bool = { false },
+                connectionWait: Duration = .seconds(3)) {
+        self.launchBrowser = launchBrowser
+        self.connectionWait = min(connectionWait, .seconds(3))
         self.adapter = adapter
         self.wholeTasks = wholeTasks
         self.currentTurn = currentTurn
@@ -158,7 +166,9 @@ public final class BrowserTurnTools {
 
     /// Call when the person cancels a turn or starts another before it is over, ahead of
     /// `turnChanged`. What was to happen at the end then doesn't.
-    public func turnCancelled() { active?.isCancelled = true }
+    public func turnCancelled() {
+        active?.isCancelled = true
+    }
 
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
     public func turnChanged() {
@@ -187,15 +197,43 @@ public final class BrowserTurnTools {
             return Self.failure("invalid_argument")
         }
         let adapter = adapter()
-        guard await adapter.isConnected else { return Self.failure("not_connected") }
+        if await !adapter.isConnected {
+            guard operation == "browser.open" else { return Self.failure("not_connected") }
+            // Nothing is started for an address that would be refused anyway.
+            guard await adapter.mayOpen(args) else { return Self.failure("not_connected") }
+            guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
+            let task: ActiveTask
+            if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
+            guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
+            // A call made while this one waits gets not_connected: two calls that resumed together
+            // would both begin the task.
+            guard !task.launchAttempted else { return Self.failure("not_connected") }
+            task.launchAttempted = true
+            guard launchBrowser() else { return Self.failure("not_connected") }
+            // Only startup is waited for, never a browser operation retried. The three-second cap
+            // is separate from the adapter's reply timeout and the router's 75-second browser
+            // reply limit.
+            let deadline = ContinuousClock.now.advanced(by: connectionWait)
+            var connected = await adapter.isConnected
+            while !connected, !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
+                  currentTurn() == turn, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+                connected = await adapter.isConnected
+            }
+            guard turn == currentTurn(), task.fence.isOpen, !task.isCancelled,
+                  eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
+            guard connected else { return Self.failure("not_connected") }
+        }
         if let site = Self.siteArgument[operation], await adapter.needsAllowing(url: args[site]?.stringValue ?? "") {
             return Self.failure("site_not_allowed")
         }
         await closing?.value
         guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
         let task: ActiveTask
-        if let active { task = active } else { task = ActiveTask(turn: turn); active = task; stoppedRequest = nil }
+        if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
+        // A task that a startup made has not begun either: it too replaces what Stop interrupted.
+        if task.generation == nil { stoppedRequest = nil }
         guard !task.declined.contains(operation) else { return Self.failure("declined") }
         let joins = operation == "browser.use_open_tab" || operation == "browser.continue_tab"
         if joins {

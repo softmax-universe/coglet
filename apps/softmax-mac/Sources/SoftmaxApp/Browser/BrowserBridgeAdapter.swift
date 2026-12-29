@@ -667,6 +667,12 @@ public actor BrowserBridgeAdapter {
         try checkOriginAllowed(origin, snapshot)
     }
 
+    /// False when `browser.open` with these arguments would be refused. Needs no connection.
+    func mayOpen(_ args: BrowserJSON) -> Bool {
+        guard let validated = try? BrowserOperationPolicy.validateGuest(operation: "browser.open", args: args) else { return false }
+        return (try? checkNavigable(url: validated["url"]?.stringValue ?? "", policy())) != nil
+    }
+
     func checkUploadPath(_ path: String, roots: [String]) throws {
         guard path.hasPrefix("/"), !path.contains("\0") else { throw BrowserBridgeError.permissionDenied("upload path") }
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
