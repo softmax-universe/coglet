@@ -58,6 +58,7 @@ struct Domain {
     id: String,
     device: EndpointId,
     rules: Vec<MatchRule>,
+    description: super::PlaceDescription,
 }
 struct Local {
     face_present: bool,
