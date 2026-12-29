@@ -144,7 +144,7 @@ final class HubPairingValidationTests: XCTestCase {
             bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.interpolationQuality = .high
-        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(source, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
         let image = try XCTUnwrap(context.makeImage())
         let bitmap = NSBitmapImageRep(cgImage: image)
         var counts: [Int: Int] = [:]
