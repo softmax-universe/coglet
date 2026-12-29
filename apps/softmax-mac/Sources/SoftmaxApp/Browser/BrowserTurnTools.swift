@@ -149,13 +149,10 @@ public final class BrowserTurnTools {
                 wholeTasks: @escaping @MainActor () -> Bool,
                 launchBrowser: @escaping @MainActor () -> Bool = { false },
                 connectionWait: Duration = .seconds(3),
-<<<<<<< a513671b41866057b191a5fbb8dcaaa331762a8e
-                checksEdits: @escaping @MainActor () -> Bool = { true }) {
-        self.checksEdits = checksEdits
-=======
+                checksEdits: @escaping @MainActor () -> Bool = { true },
                 blocked: @escaping @MainActor (BlockedNotice, String) -> Void = { _, _ in }) {
+        self.checksEdits = checksEdits
         self.blocked = blocked
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
         self.launchBrowser = launchBrowser
         self.connectionWait = min(connectionWait, .seconds(3))
         self.adapter = adapter
