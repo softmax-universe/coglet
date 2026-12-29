@@ -396,6 +396,8 @@ texts to read, and the Cogent can use all of them.
   without `yours` gets the page too, without the papers. The Cogent's copy of the world is
   not renewed meanwhile: the page leaves it only through its own bear.
 - **In a frame of another site** there is only what `connect.js` shows.
+- **The playground does not use [`look`](#what-a-look-at-a-page-reads)**: it describes itself,
+  with what only it knows.
 
 `node dev/playground.test.mjs COGORAD COGORA_ADAPTER [SCREENSHOTS]` goes through all of it, in
 the browser that `BROWSER` names: `chromium` if it is not set, `firefox` or `webkit`. WebKit
