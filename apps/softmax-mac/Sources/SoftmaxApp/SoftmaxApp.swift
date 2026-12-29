@@ -91,7 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var didLaunch = false
     private var openConnectionsAfterLaunch = false
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         defer {
             didLaunch = true
