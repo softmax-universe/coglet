@@ -192,13 +192,13 @@ struct SpotifyAccountRow: View {
                     Button("Cancel") { flow.cancel() }
                         .localOnlySetting(id: Self.id + "cancel", registry: registry, route: "plugins", label: "Cancel the Spotify sign-in", failure: failure)
                 } else if hasID {
-                    HStack(spacing: 8) {
-                        Button("Change ID") { flow.cancel(); account.clientID = "" }
-                            .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
-                        Button("Connect Spotify") { flow.start() }
-                            .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Connect Spotify", failure: failure)
-                    }
+                    Button("Connect Spotify") { flow.start() }
+                        .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Connect Spotify", failure: failure)
                 }
+            }
+            if !account.signedIn, flow.state != .waiting, hasID {
+                Button("Change ID") { flow.cancel(); account.clientID = "" }
+                    .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
             }
             if !account.signedIn, flow.state != .waiting, !hasID {
                 // A form draws a plain field with no edge, so an empty one can't be seen.
