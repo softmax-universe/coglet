@@ -467,7 +467,7 @@ pub fn heard<H: Host>(
             let p = &mut state.pending[at];
             let q = p.queries.iter_mut().find(|q| q.path == from && b["id"] == q.id && !q.done).unwrap();
             q.done = true;
-            if b["error"].is_null() && b.to_string().len() <= LIMIT
+            if ctx.logical_time < p.at.saturating_add(STORE_WAIT) && b["error"].is_null() && b.to_string().len() <= LIMIT
                 && let Some(values) = b["values"].as_object().filter(|v| v.iter().all(|(f,v)| p.form.fields.contains(f) && canonical(f,v))) {
                 q.values = values.clone();
             }

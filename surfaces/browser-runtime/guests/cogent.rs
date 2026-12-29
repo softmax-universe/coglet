@@ -195,6 +195,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         if event.kind == "runtime.timer" {
             form_details::expire(ctx, &manifest, event)?;
+            crate::store_messages::expire(ctx, &manifest, event)?;
             if !helpers::configured(ctx)?.is_empty() {
                 helpers::expire(ctx, &manifest, event)?;
             }
@@ -255,6 +256,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         event,
                     )?
                 {
+                    continue;
+                }
+                if crate::store_messages::heard(ctx, &manifest, from, kind, &body, event)? {
                     continue;
                 }
                 if cancelled {
