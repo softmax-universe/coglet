@@ -107,6 +107,7 @@ final class ShellModel: ObservableObject {
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
+    let cogentConnection = CogentConnection()
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
@@ -216,6 +217,7 @@ final class ShellModel: ObservableObject {
         }
         hubConnection?.start()
         startLocalHubIfReady()
+        configureCogentConnection()
         foregroundObserver.changed = { [weak self] in
             self?.hubConnection?.foregroundChanged($0)
             self?.realtimeVoice?.activity()
@@ -226,6 +228,7 @@ final class ShellModel: ObservableObject {
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     func hubConnectionChanged(_ connection: HubConnection?) {
+        configureCogentConnection()
         // The router retries by itself, so a failed Reconnect router is over once it connects.
         if connection?.state == .connected, message == Self.routerReconnectionFailure { message = nil }
         objectWillChange.send()

@@ -63,13 +63,8 @@ struct PluginsSettings: View {
         } header: { heading("On this Mac") }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
-            Text("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
-                .font(.callout).foregroundStyle(.secondary)
-            if model.adapterHostSupervisor?.discoveryFailed == true {
-                Text("Some installations could not be verified. Check ownership, private permissions, and Developer ID signing.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if external.isEmpty { Text("No verified adapters installed.").foregroundStyle(.secondary) }
+            ExternalAdapterNotices(discoveryFailed: model.adapterHostSupervisor?.discoveryFailed == true,
+                                   isEmpty: external.isEmpty)
             ForEach(external) { descriptor in row(descriptor, subtitle: status(descriptor)) }
             Button("Refresh adapters") {
                 guard !model.testing else { return }
@@ -136,5 +131,35 @@ struct PluginsSettings: View {
                 SettingsRow(title: PluginPresentation(descriptor).title, subtitle: descriptor.summary) { EmptyView() }
             }
         }
+    }
+}
+
+/// Shared by the real External adapters section and its native layout/contrast fixture.
+struct ExternalAdapterNotices: View {
+    var discoveryFailed: Bool
+    var isEmpty: Bool
+    var frameChanged: ((String, CGRect) -> Void)? = nil
+
+    var body: some View {
+        SettingsSectionFooter("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
+            .pluginSettingsFrame("external.help", report: frameChanged)
+        if discoveryFailed {
+            Text("Some installations could not be verified. Check ownership, private permissions, and Developer ID signing.")
+                .softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(SoftmaxErrorText())
+                .pluginSettingsFrame("external.error", report: frameChanged)
+        }
+        if isEmpty {
+            SettingsSectionFooter("No verified adapters installed.")
+                .pluginSettingsFrame("external.empty", report: frameChanged)
+        }
+    }
+}
+
+extension View {
+    /// Observe actual production leaf geometry, not an independent test facsimile.
+    func pluginSettingsFrame(_ id: String, report: ((String, CGRect) -> Void)?) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { report?(id, $0) }
     }
 }

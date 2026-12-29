@@ -212,7 +212,10 @@ impl Cogent {
                 // One that has answered before is only busy or away for a while.
                 let long = talk.known.is_none()
                     && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
-                talk.paused = Some((Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                // A sign-in can finish between turns. Never hide that recovery behind
+                // a failure backoff: the next turn must read cloudflared's new token.
+                talk.paused = (why != "signed_out")
+                    .then(|| (Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
                 Err(why)
             }
         }
@@ -557,6 +560,29 @@ mod tests {
             url: "http://127.0.0.1:9".into(),
         });
         assert_eq!(missing.catch_up(), Err("no_tool"));
+    }
+
+    #[test]
+    fn signing_in_recovers_on_the_very_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _told) = cogora(vec![
+            whose(),
+            past(json!([["From Chrome", "Shared reply"]])),
+        ]);
+        let ready = dir.path().join("signed-in");
+        let script = format!("test -f '{}' && echo aa.bb.cc", ready.display());
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, &script),
+            url,
+        });
+        assert_eq!(cogent.catch_up(), Err("signed_out"));
+        assert!(cogent.talk.lock().unwrap().paused.is_none());
+        std::fs::write(ready, "").unwrap();
+        cogent.catch_up().unwrap();
+        assert_eq!(
+            cogent.joined(vec![], vec![], &[]).0,
+            [pair("From Chrome", "Shared reply")]
+        );
     }
 
     /// A cogent that said `known`, and has not heard `waiting` yet.

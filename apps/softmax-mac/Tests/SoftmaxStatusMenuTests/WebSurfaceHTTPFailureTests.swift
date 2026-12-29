@@ -111,11 +111,16 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
     }
 
     func testNoticeMinimumGeometryAndOneXContrastInBothAppearances() throws {
+        let defaults = UserDefaults.standard
+        let saved = ["textScale", "appearance"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        defaults.set(1.0, forKey: "textScale")
+        defaults.set("System", forKey: "appearance")
         for dark in [false, true] {
             var retries = 0
             let text = "Unable to load page from a-long-but-valid-host.example (HTTP 503)"
             let size = NSSize(width: 320, height: 240)
-            let host = NSHostingView(rootView: WebSurfaceFailureNotice(message: text, retry: { retries += 1 }))
+            let host = NSHostingView(rootView: SurfaceFailureView(source: "web", message: text) { retries += 1 })
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -126,10 +131,10 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
             window.orderBack(nil)
             host.layoutSubtreeIfNeeded()
             let deadline = Date(timeIntervalSinceNow: 5)
-            while find(WebSurfaceFailureNotice.Controls.self, in: host) == nil, Date() < deadline {
+            while find(SurfaceFailureControls.Controls.self, in: host) == nil, Date() < deadline {
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             }
-            let controls = try XCTUnwrap(find(WebSurfaceFailureNotice.Controls.self, in: host))
+            let controls = try XCTUnwrap(find(SurfaceFailureControls.Controls.self, in: host))
             host.layoutSubtreeIfNeeded()
             controls.layoutSubtreeIfNeeded()
 

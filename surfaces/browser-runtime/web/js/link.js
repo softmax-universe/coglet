@@ -68,6 +68,8 @@ const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 const QUEUED_FRAMES = 1024;
 const QUEUED_BYTES = 4 * 1024 * 1024; // UTF-8 serialized frames.
 const OVERLOAD = 15_000; // Pings must not keep a busy writer alive forever.
+// Local per-event budget, including `data: ` and the terminating empty line.
+const EVENT_BYTES = 4 * 1024 * 1024;
 
 /** Whether an answer to `redirect: "manual"` is Cogora's or Cloudflare Access's for nobody. */
 export const signedOut = (response) => response.status === 401 || response.type === "opaqueredirect";
@@ -150,23 +152,34 @@ export function openStream(cogora, register, { frame, closed }) {
       return;
     }
     const heard = () => { clearTimeout(silence); silence = setTimeout(end, SILENCE, "lost"); };
-    let text = "";
+    let text = "", bytes = 0, newline = false;
+    const decoder = new TextDecoder();
     heard();
-    const events = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const events = response.body.getReader();
     for (let chunk; { value: chunk } = await events.read(), chunk !== undefined;) {
       if (gone.signal.aborted) return;
       heard();
-      // An event ends with an empty line, which may come in two pieces.
-      let from = Math.max(0, text.length - 1), stop;
-      text += chunk;
-      while ((stop = text.indexOf("\n\n", from)) >= 0) {
-        if (gone.signal.aborted) return;
-        const message = JSON.parse(text.slice("data: ".length, stop));
-        text = text.slice(stop + 2);
-        from = 0;
+      // Scan wire bytes before decoding/retaining any segment. Count each event
+      // separately, even in a large chunk; LF cannot occur inside UTF-8 characters.
+      let from = 0;
+      for (let i = 0; i < chunk.length; i++) {
+        const complete = newline && chunk[i] === 10;
+        newline = chunk[i] === 10;
+        if (bytes + i + 1 - from > EVENT_BYTES) return end();
+        if (!complete) continue;
+        text += decoder.decode(chunk.subarray(from, i + 1), { stream: true });
+        text += decoder.decode();
+        const message = JSON.parse(text.slice("data: ".length, -2));
+        text = "";
+        bytes = 0;
+        newline = false;
+        from = i + 1;
         if (message.type === "registered") id = message.runtime_id;
         if (message.type === "ping") flush().catch(() => end()); else frame(message);
+        if (gone.signal.aborted) return;
       }
+      bytes += chunk.length - from;
+      text += decoder.decode(chunk.subarray(from), { stream: true });
     }
   }
   listen().catch(() => {}).then(() => end());

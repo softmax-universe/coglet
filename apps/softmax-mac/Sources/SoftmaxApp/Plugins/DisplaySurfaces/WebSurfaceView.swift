@@ -180,70 +180,13 @@ struct WebSurfaceView: View {
         ZStack {
             WebSurfaceContent(url: url, coordinator: coordinator)
             if let failure = coordinator.failure {
-                WebSurfaceFailureNotice(message: failure, retry: coordinator.retry)
+                SurfaceFailureView(source: "web", message: failure) { coordinator.retry() }
             }
         }
     }
 
     static func readAccessScope(for url: URL, surfacesFolder: URL = DisplayURLPolicy.defaultSurfacesFolder()) -> URL {
         WebSurfaceContent.readAccessScope(for: url, surfacesFolder: surfacesFolder)
-    }
-}
-
-/// AppKit controls, so tests can measure their geometry and contrast at the minimum window size.
-/// Semantic native colors retain contrast in both appearances; long host names wrap.
-struct WebSurfaceFailureNotice: NSViewRepresentable {
-    let message: String
-    let retry: () -> Void
-
-    final class Controls: NSView {
-        let message = NSTextField(wrappingLabelWithString: "")
-        let button = NSButton(title: "Try again", target: nil, action: nil)
-        var retry: () -> Void = {}
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            message.isSelectable = false
-            message.textColor = .labelColor
-            message.font = .systemFont(ofSize: 13)
-            message.alignment = .center
-            message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            button.bezelStyle = .rounded
-            button.target = self
-            button.action = #selector(tryAgain)
-            message.setAccessibilityIdentifier("webFailureMessage")
-            button.setAccessibilityIdentifier("webFailureRetry")
-            let stack = NSStackView(views: [message, button])
-            stack.orientation = .vertical
-            stack.alignment = .centerX
-            stack.spacing = 12
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-            // Below required: SwiftUI may probe an empty frame, where the margins cannot hold.
-            let width = message.widthAnchor.constraint(equalTo: widthAnchor, constant: -40)
-            width.priority = .defaultHigh
-            NSLayoutConstraint.activate([
-                stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-                stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-                width
-            ])
-        }
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-        override func draw(_ dirtyRect: NSRect) {
-            NSColor.windowBackgroundColor.setFill()
-            bounds.fill()
-        }
-        @objc private func tryAgain() { retry() }
-    }
-
-    // Not `.zero`: the message needs a width for its first layout.
-    func makeNSView(context: Context) -> Controls { Controls(frame: NSRect(x: 0, y: 0, width: 320, height: 240)) }
-    func updateNSView(_ view: Controls, context: Context) {
-        view.message.stringValue = message
-        view.retry = retry
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Controls, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 240))
     }
 }
 

@@ -150,6 +150,113 @@ function recovers({ looks }) {
   looks("idle");
 }
 
+test("checked page actions finish before completion words, and failures replace them", async () => {
+  const it = await bear();
+  let finish;
+  it.element.beforeAnswer = actions => {
+    assert.deepEqual(actions, ['place star on player']);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.told({ say: 'Done.', do: ['place star on player'] });
+  assert.notEqual(it.part('#bubble').textContent, 'Done.');
+  finish('Placement could not be verified.');
+  await settle();
+  it.says('Placement could not be verified.');
+});
+
+test("news survives a checked answer without bypassing its completion gate", async () => {
+  const it = await bear();
+  let finish, checks = 0;
+  it.element.beforeAnswer = () => {
+    checks += 1;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.element.ask("tidy up");
+  it.told({ news: "A new note arrived." });
+  it.says("A new note arrived.");
+  assert.equal(checks, 0, "news is not an action-bearing answer");
+  it.told({ say: "Done.", do: ["place star on player"] });
+  it.says("A new note arrived.");
+  assert.equal(checks, 1);
+  finish("Placement could not be verified.");
+  await settle();
+  it.says("Placement could not be verified.\n\nA new note arrived.");
+});
+
+for (const replacement of [undefined, "Placement could not be verified."]) {
+  test(`news received during checked actions survives their ${replacement ? "failure" : "success"}`, async () => {
+    const it = await bear();
+    let finish, checks = 0;
+    it.element.beforeAnswer = () => {
+      checks += 1;
+      return new Promise(resolve => { finish = resolve; });
+    };
+    it.element.ask("tidy up");
+    it.told({ say: "Done.", do: ["place star on player"] });
+    assert.ok(it.element.engaged);
+    it.told({ news: "A new note arrived." });
+    it.says("A new note arrived.");
+    it.told({ news: "Another note arrived." });
+    it.says("Another note arrived.");
+    assert.equal(checks, 1, "news does not invoke or finish the action check");
+    assert.ok(it.element.engaged);
+    finish(replacement);
+    await settle();
+    it.says(`${replacement ?? "Done."}\n\nA new note arrived.\n\nAnother note arrived.`);
+    // Once shown with the answer, the news is not pending any more.
+    it.element.beforeAnswer = undefined;
+    it.element.ask("anything else?");
+    it.told({ say: "Nothing else." });
+    it.says("Nothing else.");
+  });
+}
+
+/** A bear whose page is still busy with an answer's actions. `finish` ends that. */
+async function checking() {
+  const it = await bear(), held = [];
+  it.element.beforeAnswer = () => new Promise((resolve) => held.push(resolve));
+  it.element.ask("tidy up");
+  it.told({ show: "thinking" });
+  it.told({ say: "Old.", do: ["hop ball"] });
+  assert.ok(it.element.engaged, "it is not done yet");
+  return Object.assign(it, { held, async finish(at = 0) { held[at](); await settle(); } });
+}
+const escape = (it) => it.element.shadowRoot.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+for (const [name, interrupt] of [
+  ["a new question", (it) => it.element.ask("something else")],
+  ["Escape", escape],
+  ["a lost connection", () => globalThis.runtime({ event: "disconnected" })],
+  ["signing out", () => globalThis.runtime({ event: "signed-out" })],
+  ["a terminal connection failure", () => globalThis.runtime({ event: "failed" })],
+  ["a failed step of the coglet", () => globalThis.runtime({ event: "fault", coglet: "c1" })],
+  ["another face", (it) => { it.element.setAttribute("words", ""); it.element.attributeChangedCallback(); }],
+]) {
+  test(`after ${name} an answer that waited for its page is neither shown nor said`, async () => {
+    const it = await checking();
+    interrupt(it);
+    await settle();
+    const before = it.part("#bubble").textContent;
+    globalThis.uttered = globalThis.stopped = undefined;
+    await it.finish();
+    it.says(before);
+    assert.deepEqual([globalThis.uttered, globalThis.stopped], [undefined, undefined]);
+  });
+}
+
+test("an old completion does not stop the speech of a newer answer", async () => {
+  const it = await checking();
+  it.element.ask("something else");
+  it.told({ say: "New.", do: [] });
+  await it.finish(1);
+  it.says("New.");
+  globalThis.uttered.heard(true);
+  globalThis.stopped = undefined;
+  await it.finish(0);
+  it.says("New.");
+  it.looks("speaking");
+  assert.equal(globalThis.stopped, undefined);
+});
+
 test("the coglet says what went wrong", async () => {
   const it = await bear();
   it.element.ask("three");
