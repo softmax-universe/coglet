@@ -226,6 +226,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                 }
+                // Even an older cogent must not turn pictured words into a Chrome task.
+                let chrome = chrome.filter(|_| !picture);
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
