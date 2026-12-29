@@ -482,6 +482,7 @@ class Babybear extends HTMLElement {
       this.#asked = { text, voice, since, timer, image };
     }
     this.#pictured = Boolean(image);
+    const asked = this.#asked;
     const send = (page) => {
       // More than one submit takes, so it goes first, in pieces.
       for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
