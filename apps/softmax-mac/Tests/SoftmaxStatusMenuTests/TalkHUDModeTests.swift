@@ -57,7 +57,7 @@ final class TalkHUDModeTests: XCTestCase {
             XCTAssertEqual(hud.surfaceElapsed, 12)
             XCTAssertFalse(hud.surfaceVisible)
         }
-        XCTAssertTrue(announcements.isEmpty, "Babybear owns announcements while the HUD is passive")
+        XCTAssertTrue(announcements.isEmpty, "Passive updates stay silent")
     }
 
     func testNativeGeometryAndOneXContrast() throws {
