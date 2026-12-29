@@ -119,51 +119,116 @@ final class ImageSurfaceRecovery: ObservableObject {
     }
 }
 
+/// Failed image and web surfaces: the message and Try again, in the person's Text size and
+/// Appearance. Not `SoftmaxWindowRoot`: its `preferredColorScheme` would restyle the whole window,
+/// and with it what a web page sees.
+struct SurfaceFailureView: View {
+    /// Which surface failed; names the accessibility identifiers.
+    let source: String
+    let message: String
+    var retry: () -> Void
+    @AppStorage("appearance") private var appearance = "System"
+    @AppStorage("textScale") private var textScale = 1.0
+
+    var body: some View {
+        SurfaceFailureControls(source: source, message: message, textScale: textScale,
+                               appearance: appearance, retry: retry)
+    }
+}
+
+/// Outside the view class so that AppKit may resolve the color off the main actor.
+private func surfaceColor(light: Color, dark: Color) -> NSColor {
+    NSColor(name: nil) { NSColor($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) }
+}
+
 /// AppKit controls, so tests can measure their geometry and contrast at the minimum window size.
-struct ImageSurfaceFailureControls: NSViewRepresentable {
+struct SurfaceFailureControls: NSViewRepresentable {
+    let source: String
+    let message: String
+    let textScale: Double
+    let appearance: String
     var retry: () -> Void
 
     final class Controls: NSView {
-        let message = NSTextField(labelWithString: "Unable to load image")
+        let message = NSTextField(wrappingLabelWithString: "")
+        /// Scrolls a message too tall for the window, so Try again never leaves it.
+        let scroll = NSScrollView()
         let button = NSButton(title: "Try again", target: nil, action: nil)
         var retry: () -> Void = {}
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            message.textColor = .labelColor
-            message.font = .systemFont(ofSize: 13)
+            message.textColor = surfaceColor(light: SoftmaxDesignTokens.Light.ink, dark: SoftmaxDesignTokens.Dark.ink)
             message.alignment = .center
-            button.bezelStyle = .rounded
+            message.isSelectable = false
+            scroll.documentView = message
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.scrollerStyle = .overlay
+            scroll.automaticallyAdjustsContentInsets = false
+            button.bezelStyle = .flexiblePush // Grows with its title, unlike `.rounded`.
             button.target = self
             button.action = #selector(tryAgain)
-            button.setAccessibilityIdentifier("image.try-again")
-            message.setAccessibilityIdentifier("image.failure")
-            let stack = NSStackView(views: [message, button])
-            stack.orientation = .vertical
-            stack.alignment = .centerX
-            stack.spacing = 12
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-                stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-                stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
-                stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
-                stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
-                stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -16)
-            ])
+            addSubview(scroll)
+            addSubview(button)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        func show(source: String, message text: String, textScale: Double, appearance name: String) {
+            appearance = name == "Dark" ? NSAppearance(named: .darkAqua)
+                : name == "Light" ? NSAppearance(named: .aqua) : nil
+            let font = NSFont.systemFont(ofSize: SoftmaxDesignTokens.fontBody * textScale)
+            message.stringValue = text
+            message.font = font
+            button.font = font
+            let web = source == "web" // The web notice had these names first.
+            message.setAccessibilityIdentifier(web ? "webFailureMessage" : "\(source).failure")
+            button.setAccessibilityIdentifier(web ? "webFailureRetry" : "\(source).try-again")
+            needsLayout = true
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            needsLayout = true
+        }
+
+        override func layout() {
+            super.layout()
+            let margin: CGFloat = 16, gap: CGFloat = 12
+            let width = max(0, bounds.width - 2 * margin)
+            let textHeight = ceil(message.cell?.cellSize(
+                forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)
+            let title = button.cell?.cellSize ?? .zero
+            let lineHeight = button.font.map { ceil($0.ascender - $0.descender + $0.leading) } ?? 0
+            let buttonSize = NSSize(width: min(ceil(title.width) + 24, width),
+                                    height: max(ceil(title.height), lineHeight + 12))
+            let visible = max(0, min(textHeight, bounds.height - 2 * margin - gap - buttonSize.height))
+            let bottom = floor((bounds.height - visible - gap - buttonSize.height) / 2)
+            button.frame = NSRect(origin: NSPoint(x: floor((bounds.width - buttonSize.width) / 2), y: bottom),
+                                  size: buttonSize)
+            scroll.frame = NSRect(x: margin, y: bottom + buttonSize.height + gap, width: width, height: visible)
+            message.frame = NSRect(x: 0, y: 0, width: width, height: textHeight)
+            scroll.verticalScrollElasticity = textHeight > visible ? .automatic : .none
+            scroll.contentView.scroll(to: .zero) // The label is flipped: zero is its first line.
+            scroll.reflectScrolledClipView(scroll.contentView)
+            if textHeight > visible { scroll.flashScrollers() }
+        }
+
         override func draw(_ dirtyRect: NSRect) {
-            NSColor.windowBackgroundColor.setFill()
+            surfaceColor(light: SoftmaxDesignTokens.Light.background,
+                         dark: SoftmaxDesignTokens.Dark.background).setFill()
             bounds.fill()
         }
         @objc private func tryAgain() { retry() }
     }
 
-    // Not `.zero`: the 16 point margins cannot be satisfied in an empty frame.
+    // Not `.zero`: there is no room for the 16 point margins in an empty frame.
     func makeNSView(context: Context) -> Controls { Controls(frame: NSRect(x: 0, y: 0, width: 320, height: 240)) }
-    func updateNSView(_ view: Controls, context: Context) { view.retry = retry }
+    func updateNSView(_ view: Controls, context: Context) {
+        view.retry = retry
+        view.show(source: source, message: message, textScale: textScale, appearance: appearance)
+    }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Controls, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 240))
     }
@@ -203,7 +268,7 @@ struct ImageSurfaceView: View {
                 .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
                     .onEnded { zoom = Self.clamp(zoom * $0) })
             } else if case .failed = recovery.phase {
-                ImageSurfaceFailureControls { recovery.retry() }
+                SurfaceFailureView(source: "image", message: "Unable to load image") { recovery.retry() }
             } else {
                 ProgressView()
             }
