@@ -64,7 +64,7 @@ import WebKit
         guard canGoBack, let webView else { return }
         let uncover = failure != nil && pageBehindFailure
         rejectedHTTPResponse = false
-        if uncover { requestedURL = committedURL }
+        if uncover { requestedURL = webView.backForwardList.currentItem?.url ?? committedURL }
         failure = nil
         if !uncover { webView.goBack() }
     }
