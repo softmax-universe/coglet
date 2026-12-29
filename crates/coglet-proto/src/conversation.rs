@@ -32,15 +32,11 @@ pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
-<<<<<<< 05291b86eacfcf856ce6de31934d879afff610cc
-/// v7 adds `SitePresence`: the web page the person is on (ADR-0079).
-pub const VERSION_V7: u32 = 7;
-=======
 /// v7 carries one transient pasted image to the app-owned model.
 pub const VERSION_V7: u32 = 7;
-pub const OFFER_V7: [u32; 7] = [1, 2, 3, 4, 5, 6, 7];
 pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
->>>>>>> 34d30b4973ad6c60db982cb141e4fed83316dc2c
+/// v8 adds `SitePresence`: the web page the person is on (ADR-0079).
+pub const VERSION_V8: u32 = 8;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
