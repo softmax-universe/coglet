@@ -317,6 +317,16 @@ extension ShellModel {
 
     static func item() -> NSMenuItem {
         let menu = NSMenu(title: "Edit")
+        for (title, selector, modifiers) in [
+            ("Undo", #selector(TextUndoActions.undo(_:)), NSEvent.ModifierFlags.command),
+            ("Redo", #selector(TextUndoActions.redo(_:)), [.command, .shift])
+        ] {
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "z")
+            item.keyEquivalentModifierMask = modifiers
+            item.target = TextUndoActions.shared
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
         for (title, key) in [("Cut", "x"), ("Copy", "c"), ("Paste", "v"), ("Select All", "a")] {
             menu.addItem(NSMenuItem(title: title, action: action(key), keyEquivalent: key))
         }
