@@ -286,13 +286,14 @@ fn lookup<H: Host>(
             })
             .count()
     };
-    p.stores.sort_by_key(|s| std::cmp::Reverse(fit(s)));
+    let mut ordered: Vec<_> = p.stores.iter().collect();
+    ordered.sort_by_key(|s| std::cmp::Reverse(fit(s)));
     // Old pending forms keep their original destination when resumed.
     if p.stores.is_empty() {
         let body = json!({"store":"details","fields":p.form.fields,"purpose":"form"});
         return request(ctx, m, p, body, e);
     }
-    for store in &p.stores {
+    for store in ordered {
         let id = ctx.next_id()?;
         let body = json!({"store":"details","id":id,"fields":p.form.fields,"purpose":"form"});
         act(
@@ -547,6 +548,10 @@ pub fn heard<H: Host>(
         else {
             return Ok(true);
         };
+        if ctx.logical_time >= state.pending[at].at.saturating_add(STORE_WAIT) {
+            expire(ctx, m, e)?;
+            return Ok(true);
+        }
         let p = &mut state.pending[at];
         let failed = !b["error"].is_null();
         let values = b["values"].as_object().filter(|v| {
