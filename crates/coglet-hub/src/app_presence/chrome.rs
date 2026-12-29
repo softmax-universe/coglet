@@ -41,7 +41,7 @@ pub use graph::{Task, Warm};
 mod graph {
     use super::*;
     use coglet_graph::{Failure, Graph, Host, Member, Reply};
-    use coglet_llm::computer::{browser::CARD_EACH_TIME, local_wall_clock};
+    use coglet_llm::computer::{browser::CARD_EACH_TIME, browser::look, local_wall_clock};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::io::Read;
