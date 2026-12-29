@@ -513,6 +513,9 @@ impl Planner {
         if let Some(facts) = &self.context {
             messages.push(context::message(facts, opens.as_deref()));
         }
+        messages.push(json!({"role":"system","content":format!(
+            "Current host local wall-clock time: {time}. Use this context to answer date/time questions.{skill_index}"
+        )}));
         let content = match &self.pasted_image {
             Some(url) => json!([
                 {"type":"text","text":text},
