@@ -646,10 +646,15 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     ];
     let mut seen = Vec::new();
     planner
-        .run("k", "where is the invoice?", &offered.map(tool), |cap, _| {
-            seen.push(cap.to_owned());
-            Ok(json!({"files":[{"untrusted_name":"invoice.pdf"}]}))
-        })
+        .run(
+            "k",
+            "where is the invoice?",
+            &offered.map(tool),
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(json!({"files":[{"untrusted_name":"invoice.pdf"}]}))
+            },
+        )
         .unwrap();
     assert_eq!(seen, ["files.find"]);
     server.join().unwrap();
