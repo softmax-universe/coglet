@@ -83,6 +83,10 @@ import SwiftUI
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
 
+    /// Lifecycle facts only; AppDelegate owns activation policy and the main menu.
+    var onWindowsChanged: (() -> Void)?
+    var hasOpenWindows: Bool { opened.contains { $0.window != nil } }
+
     /// Oldest first. A closed surface has no window and is dropped on the next open.
     private var opened: [AppKitDisplaySurfaceWindow] = []
 
