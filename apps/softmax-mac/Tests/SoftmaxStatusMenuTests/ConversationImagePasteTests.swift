@@ -16,6 +16,7 @@ final class ConversationImagePasteTests: XCTestCase {
     private func board() -> NSPasteboard { NSPasteboard.withUniqueName() }
 
     func testPasteRemoveAndPlainText() throws {
+        _ = NSApplication.shared
         let board = board(); defer { board.releaseGlobally() }
         board.setData(try png(), forType: .png)
         let state = BubbleState()
@@ -58,6 +59,7 @@ final class ConversationImagePasteTests: XCTestCase {
     }
 
     func testAttachmentLayoutAtBothTextSizes() throws {
+        _ = NSApplication.shared
         for scale in [1.0, 1.5] {
             let state = BubbleState(); state.presentation = .composer
             state.attachment = try ConversationImagePaste.decode(png())
