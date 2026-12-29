@@ -25,24 +25,27 @@ struct UnreadBubblesView: View {
     /// The list scrolls beyond this.
     var visibleHeight = UnreadBubblesView.maxHeight
     let actions: UnreadBubblesActions
+    var bubbleWidth = UnreadBubblesView.width
 
     var body: some View {
         if contentHeight > visibleHeight {
             ScrollView(.vertical) { list }
                 .defaultScrollAnchor(isBelowHead ? .top : .bottom)
-                .frame(width: Self.width + Self.margin * 2, height: visibleHeight)
+                .frame(width: bubbleWidth + Self.margin * 2, height: visibleHeight)
         } else {
             list
         }
     }
 
     private var list: some View {
-        UnreadBubbleList(unread: unread, isBelowHead: isBelowHead, actions: actions)
+        UnreadBubbleList(unread: unread, isBelowHead: isBelowHead, actions: actions, width: bubbleWidth)
     }
 
-    @MainActor static func naturalHeight(_ unread: UnreadBubbles) -> CGFloat {
+    @MainActor static func naturalHeight(_ unread: UnreadBubbles, width: CGFloat = Self.width,
+                                         scale: Double = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1) -> CGFloat {
         NSHostingView(rootView: SoftmaxWindowRoot {
-            UnreadBubbleList(unread: unread, isBelowHead: false, actions: .init())
+            UnreadBubbleList(unread: unread, isBelowHead: false, actions: .init(), width: width)
+                .environment(\.softmaxTextScale, scale)
         }).fittingSize.height
     }
 }
@@ -51,6 +54,7 @@ private struct UnreadBubbleList: View {
     let unread: UnreadBubbles
     let isBelowHead: Bool
     let actions: UnreadBubblesActions
+    let width: CGFloat
 
     var body: some View {
         VStack(spacing: 6) {
@@ -61,7 +65,7 @@ private struct UnreadBubbleList: View {
             }
             if isBelowHead { stack }
         }
-        .frame(width: UnreadBubblesView.width)
+        .frame(width: width)
         .padding(UnreadBubblesView.margin)
         .fixedSize()
     }
