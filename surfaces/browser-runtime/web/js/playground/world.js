@@ -258,7 +258,7 @@ export class World extends EventTarget {
       if (!each) continue;
       const element = this.#things[each], worn = each === id;
       element.classList.toggle("worn", worn);
-      if (worn) { delete this.state.resting[each]; delete this.state.placements[each]; element.classList.remove("resting"); $("hat").append(element); }
+      if (worn) { this.#unrest(each); $("hat").append(element); }
       else { $("things").append(element); this.#lay(each); }
     }
   }
