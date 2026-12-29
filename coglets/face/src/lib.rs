@@ -245,9 +245,16 @@ fn say_from_router<H: Host>(
             if row["event"]["kind"] == "face.attention_summary"
                 && row["sender"].as_str() == state.attention_router.as_deref()
                 && state.attention_router.is_some()
-                && let Ok(summary) = serde_json::from_value::<AttentionSummary>(row["event"]["payload"].clone())
-                && !summary.summary.is_empty() && summary.summary.len() <= 2048
-            { state.attention = Some(AttentionSummary { router: state.attention_router.clone().unwrap(), ..summary }); }
+                && let Ok(summary) =
+                    serde_json::from_value::<AttentionSummary>(row["event"]["payload"].clone())
+                && !summary.summary.is_empty()
+                && summary.summary.len() <= 2048
+            {
+                state.attention = Some(AttentionSummary {
+                    router: state.attention_router.clone().unwrap(),
+                    ..summary
+                });
+            }
             if row["event"]["kind"] == room::PRESENCE_KIND
                 && row["event"]["source"].as_str().is_some_and(router_source)
                 && let Some(cfg) = &state.room_cfg
@@ -475,7 +482,9 @@ fn work_result(
 /// execution authority or provider-disclosure consent.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AttentionConfig { router: String }
+struct AttentionConfig {
+    router: String,
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttentionSummary {
@@ -483,30 +492,61 @@ struct AttentionSummary {
     #[serde(default)]
     router: String,
 }
-fn project_attention<H: Host>(ctx: &mut Context<'_, H>, own: &str, state: &mut State, events: &[Event]) -> Result<(), HostError> {
+fn project_attention<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    state: &mut State,
+    events: &[Event],
+) -> Result<(), HostError> {
     // Only exact retained action/session/source/correlation tuples can retire
     // authority. An old socket's late outcome cannot affect a replacement.
-    state.sessions.retain(|_, s| !events.iter().any(|e|
-        e.kind == "action.outcome" && s.source.as_deref() == Some(&e.source)
-        && e.correlation_id == s.session
-        && e.payload.get("id").and_then(Value::as_text) == s.attention_action.as_deref()
-        && e.payload.get("status").and_then(Value::as_text) == Some("failed")
-        && e.payload.get("error").is_some_and(|v| {
-            serde_json::to_value(v).ok().is_some_and(|v| v["code"] == "not_found")
-        })));
-    let Some(summary) = state.attention.as_ref().filter(|s|
-        state.attention_router.as_deref() == Some(&s.router)) else { return Ok(()); };
-    for session in state.sessions.values_mut().filter(|s| !s.pending && !s.closing) {
-        if session.attention_injected.as_ref() == Some(&summary.summary) { continue; }
+    state.sessions.retain(|_, s| {
+        !events.iter().any(|e| {
+            e.kind == "action.outcome"
+                && s.source.as_deref() == Some(&e.source)
+                && e.correlation_id == s.session
+                && e.payload.get("id").and_then(Value::as_text) == s.attention_action.as_deref()
+                && e.payload.get("status").and_then(Value::as_text) == Some("failed")
+                && e.payload.get("error").is_some_and(|v| {
+                    serde_json::to_value(v)
+                        .ok()
+                        .is_some_and(|v| v["code"] == "not_found")
+                })
+        })
+    });
+    let Some(summary) = state
+        .attention
+        .as_ref()
+        .filter(|s| state.attention_router.as_deref() == Some(&s.router))
+    else {
+        return Ok(());
+    };
+    for session in state
+        .sessions
+        .values_mut()
+        .filter(|s| !s.pending && !s.closing)
+    {
+        if session.attention_injected.as_ref() == Some(&summary.summary) {
+            continue;
+        }
         let id = ctx.next_id()?;
         let event_id = ctx.next_id()?;
         let args = serde_json::from_value(serde_json::json!({
             "session":session.session,"event_id":event_id,"urgency":"passive",
             "source_kind":"memory_note","summary":summary.summary
-        })).map_err(|_| HostError::InvalidArgument)?;
-        ctx.emit(&Action { id: id.clone(), coglet: own.into(), capability: "interaction.inject_context".into(), args,
-            deadline: ctx.logical_time.checked_add(30_000_000).ok_or(HostError::InvalidArgument)?,
-            correlation_id: session.session.clone() })?;
+        }))
+        .map_err(|_| HostError::InvalidArgument)?;
+        ctx.emit(&Action {
+            id: id.clone(),
+            coglet: own.into(),
+            capability: "interaction.inject_context".into(),
+            args,
+            deadline: ctx
+                .logical_time
+                .checked_add(30_000_000)
+                .ok_or(HostError::InvalidArgument)?,
+            correlation_id: session.session.clone(),
+        })?;
         // Staging is deliberately once-only even after uncertain outcomes.
         session.attention_injected = Some(summary.summary.clone());
         session.attention_action = Some(id);
@@ -524,15 +564,26 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
-    let attention_router = ctx.read_file("/code/face/attention.json")?
+    let attention_router = ctx
+        .read_file("/code/face/attention.json")?
         .map(|b| {
-            if b.len() > 256 { return Err(HostError::ResourceExhausted); }
-            let cfg: AttentionConfig = serde_json::from_slice(&b).map_err(|_| HostError::InvalidArgument)?;
-            if !router_source(&cfg.router) { return Err(HostError::InvalidArgument); }
+            if b.len() > 256 {
+                return Err(HostError::ResourceExhausted);
+            }
+            let cfg: AttentionConfig =
+                serde_json::from_slice(&b).map_err(|_| HostError::InvalidArgument)?;
+            if !router_source(&cfg.router) {
+                return Err(HostError::InvalidArgument);
+            }
             Ok(cfg.router)
-        }).transpose()?;
+        })
+        .transpose()?;
     // Reconfiguration must not reuse context from an earlier trust pin.
-    if state.attention.as_ref().is_some_and(|s| Some(&s.router) != attention_router.as_ref()) {
+    if state
+        .attention
+        .as_ref()
+        .is_some_and(|s| Some(&s.router) != attention_router.as_ref())
+    {
         state.attention = None;
     }
     state.attention_router = attention_router;
@@ -565,17 +616,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if let Some(action) = event.payload.get("id").and_then(Value::as_text) {
             match event.payload.get("status").and_then(Value::as_text) {
                 Some("succeeded") => {
-                    if let Some(session) = state.sessions.get_mut(action).filter(|s|
-                        s.pending && s.source.as_deref() == Some(&event.source)
-                        && s.correlation.as_deref().is_none_or(|c| c == event.correlation_id)) {
+                    if let Some(session) = state.sessions.get_mut(action).filter(|s| {
+                        s.pending
+                            && s.source.as_deref() == Some(&event.source)
+                            && s.correlation
+                                .as_deref()
+                                .is_none_or(|c| c == event.correlation_id)
+                    }) {
                         session.pending = false;
                         session.closing = false;
                     }
                 }
                 Some("failed" | "cancelled" | "expired") => {
-                    if state.sessions.get(action).is_some_and(|s| s.pending
-                        && s.source.as_deref() == Some(&event.source)
-                        && s.correlation.as_deref().is_none_or(|c| c == event.correlation_id)) {
+                    if state.sessions.get(action).is_some_and(|s| {
+                        s.pending
+                            && s.source.as_deref() == Some(&event.source)
+                            && s.correlation
+                                .as_deref()
+                                .is_none_or(|c| c == event.correlation_id)
+                    }) {
                         state.sessions.remove(action);
                     }
                 }
