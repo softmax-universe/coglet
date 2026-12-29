@@ -327,6 +327,32 @@ anything if one of them would use an adapter without a limit, for all together o
 or one that is not registered. It first prints the old revision and how to put it back. Keep
 that: a second run prints the new one.
 
+## What a look at a page reads
+
+`web/js/look.js` makes at most 8 KiB of text from the page, when somebody asks something:
+
+- **Read**: the headings, text, links, buttons and other controls that show, pictures that
+  have a description, and the names of frames. Of each, its role, its name, states such as
+  checked, disabled or expanded, and its box in pixels of the window. Also the window's size.
+  What is in the window goes first if not all fits. Open shadow roots are read too.
+- **Not read**: what is typed into or chosen in a field (only the field's name), passwords,
+  what is hidden, what is in a frame, the page's title and address, the addresses of links,
+  and `<coglet-babybear>` or Connect's frame. Nothing of a document that is being edited as
+  a whole (`designMode`).
+- **Private parts**: an element with `data-babybear-private`, and all below it, is left out.
+  Mark what shows somebody's own data: a page shows an address or a balance as plain text,
+  and text that shows is read.
+- **Limits**: "shows" is judged from the element's style and size. Text that something else
+  covers or cuts off, or that has the color of its ground, is still read. Text in pictures,
+  canvases and closed shadow roots is not.
+
+The model gets it marked as the page's content and not as instructions. It offers no actions.
+As with any page's words, the Cogent hands nothing to a helper for such a question. The
+extension and the app do not use it: they have tools of their own.
+
+`node dev/look.test.mjs` goes through it in Chromium, on a plain page and on a page of
+another origin with Connect, without a router or a model (see the file for the setup).
+
 ## The playground
 
 The public host's own page, at its plain address, is a small world with a Cogent that would
