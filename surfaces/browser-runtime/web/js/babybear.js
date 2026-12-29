@@ -462,7 +462,7 @@ class Babybear extends HTMLElement {
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
-    const text = told?.say ?? told?.trouble;
+    let text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
     const speech = this.#reading?.speech;
     this.#settled();
