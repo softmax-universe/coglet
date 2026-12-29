@@ -217,9 +217,7 @@ fn a_window_is_arranged_when_offered_and_refused_after_a_page_or_private_read() 
             replies.push(json!({"role":"assistant","tool_calls":[call("1", alias, args)]}));
             offered.push(tool(capability));
         }
-        replies.push(
-            json!({"role":"assistant","tool_calls":[call("2", "window_arrange", &left)]}),
-        );
+        replies.push(json!({"role":"assistant","tool_calls":[call("2", "window_arrange", &left)]}));
         replies.push(json!({"role":"assistant","content":"done"}));
         let last = replies.len() - 1;
         let refused = read.is_some();
