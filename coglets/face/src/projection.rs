@@ -509,21 +509,22 @@ pub(crate) fn route<H: Host>(
                     })
             });
             if let Some(summary) = summary
-                && s.injections.len() < 16 {
-                    let event_id = ctx.next_id()?;
-                    let action_id = ctx.next_id()?;
-                    let args = serde_json::from_value(json!({"session":session, "event_id":event_id,
+                && s.injections.len() < 16
+            {
+                let event_id = ctx.next_id()?;
+                let action_id = ctx.next_id()?;
+                let args = serde_json::from_value(json!({"session":session, "event_id":event_id,
                         "urgency": if chat.is_some() { "when_idle" } else { "passive" },
                         "summary":summary, "source_kind":if e.kind == "intent.report" { "intent_report" } else { "feature_update" }})).map_err(|_| bad())?;
-                    ctx.emit(&coglet_guest_rust::Action {
-                        id: action_id.clone(),
-                        coglet: own.into(),
-                        capability: "interaction.inject_context".into(),
-                        args,
-                        deadline: ctx.logical_time.checked_add(30_000_000).ok_or_else(bad)?,
-                        correlation_id: e.correlation_id.clone(),
-                    })?;
-                    s.injections.insert(action_id, session.into());
+                ctx.emit(&coglet_guest_rust::Action {
+                    id: action_id.clone(),
+                    coglet: own.into(),
+                    capability: "interaction.inject_context".into(),
+                    args,
+                    deadline: ctx.logical_time.checked_add(30_000_000).ok_or_else(bad)?,
+                    correlation_id: e.correlation_id.clone(),
+                })?;
+                s.injections.insert(action_id, session.into());
             }
         }
         if let Some(text) = &chat {
