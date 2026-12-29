@@ -5,19 +5,8 @@
 //! never reach the app. Skills are text: they hold no code and grant nothing.
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
-<<<<<<< 7fc7904b1b18695c5303381f173902847adf80b1
 //! softmax-universe/chromelet (`skills/browser/`): `scripts/chromelet.py` brings the
 //! built pack here.
-=======
-//! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
-//! here. Base copy: chromelet a36e29bf31faa9285b3812cdb22a3214b7d333a7.
-//! Public-copy amendment: page-edit recovery and narrow-target rules are authored
-//! here; this is not a refresh from an externally maintained pack.
-//! Local correction: `browser/select-items` reconciles existing selections for
-//! exact requests and preserves them for explicitly additive requests; Gmail
-//! delegates to it with the same rules. Keep these corrections when refreshing
-//! the pack until the source includes them.
->>>>>>> c525579cae597caa7b9161f78d9422e181e9e23c
 use coglet_skills::{MemStore, SearchRequest, SkillRecord, SkillsEngine};
 use serde_json::{Value, json};
 
