@@ -205,29 +205,42 @@ pub fn asked<H: Host>(
     save(ctx, &mut state)
 }
 
-/// Adds to an answer for the owner what they have not been told.
-pub fn add_news<H: Host>(ctx: &mut Context<'_, H>, body: &mut Value) -> Result<(), HostError> {
-    let Some(say) = body["say"].as_str() else {
-        return Ok(());
-    };
+/// Answers the owner's latest question, and adds what they have not been told. That is kept
+/// until the answer is known to have arrived.
+pub fn reply_with_news<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    to: &str,
+    number: Value,
+    mut body: Value,
+    cause: &Event,
+) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
-    let mut all = vec![say.to_owned()];
-    let mut joined = 0;
-    state.news.retain(|news| {
-        // What has no room now comes with a later answer.
-        let joins = news.send.is_none() && joined + news.text.len() <= MAX_JOINED;
-        if joins {
-            joined += news.text.len();
-            all.push(news.text.clone());
+    let mut joins = Vec::new();
+    if let Some(say) = body["say"].as_str() {
+        let mut all = vec![say.to_owned()];
+        let mut joined = 0;
+        for (at, news) in state.news.iter().enumerate() {
+            // What has no room now comes with a later answer.
+            if news.send.is_none() && joined + news.text.len() <= MAX_JOINED {
+                joined += news.text.len();
+                all.push(news.text.clone());
+                joins.push(at);
+            }
         }
-        !joins
-    });
-    if all.len() > 1 {
-        all.retain(|part| !part.is_empty());
-        body["say"] = all.join("\n\n").into();
-        save(ctx, &mut state)?;
+        if !joins.is_empty() {
+            all.retain(|part| !part.is_empty());
+            body["say"] = all.join("\n\n").into();
+        }
     }
-    Ok(())
+    let send = reply(ctx, manifest, to, number, body, cause)?;
+    if joins.is_empty() {
+        return Ok(());
+    }
+    for at in joins {
+        state.news[at].send = Some(send.clone());
+    }
+    save(ctx, &mut state)
 }
 
 /// Tells the owner now if the face that asked last takes news and waits for no answer.
