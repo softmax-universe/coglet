@@ -129,7 +129,10 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operator::{PeerIdentity, service::Provisioning};
+    use crate::operator::{
+        PeerIdentity,
+        service::{Provisioning, dynamic::DynamicEnrollment},
+    };
 
     #[test]
     fn peer_revoke_is_closed_and_requires_explicit_uid_operation() {
