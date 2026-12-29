@@ -233,7 +233,16 @@ pub fn reply_with_news<H: Host>(
             // serialized bytes: control characters can take six bytes each. Never mark
             // news as delivered if the face would truncate it off the end of `say`.
             let shown = json!({"say": candidate, "do": body["do"]});
-            if shown.to_string().len() <= crate::talk::MAX_SHOWN {
+            let news_only = joins
+                .iter()
+                .map(|&at| state.news[at].text.as_str())
+                .chain(std::iter::once(news.text.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let stale = json!({"say": news_only, "do": null});
+            if shown.to_string().len() <= crate::talk::MAX_SHOWN
+                && stale.to_string().len() <= crate::talk::MAX_SHOWN
+            {
                 joined += news.text.len();
                 all = candidate;
                 joins.push(at);
