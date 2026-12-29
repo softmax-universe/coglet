@@ -74,7 +74,7 @@ stores nothing.
 
 ## Alternatives
 
-- Skip private pages: rejected by the owner.
+- Skip private pages: would leave layout changes on those pages unchecked.
 - `browser.screenshot`: it stores a frame and refuses many pages.
 - A second model that judges the picture: one more call for every checked edit.
 - Text checks only, as before: they can't see the layout.
