@@ -1,8 +1,11 @@
 """The chromelet copies: a deliberate difference fails the check, and sync repairs it."""
 
 import json
+import os
+import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
