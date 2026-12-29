@@ -682,8 +682,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       memories: telemetry.memories !== undefined || (selNodes.length === 1 && typeof options.onQueryMemories === 'function'),
     };
     for (const def of hostOffered) offered[def.key] = true;
-    if (!offered[state.tab]) state.tab = 'overview';
-    tabs.forEach(b => { b.hidden = !offered[b.dataset.tab]; });
+    if (!Object.hasOwn(offered, state.tab)) state.tab = 'overview';
+    tabs.forEach(b => { b.hidden = !Object.hasOwn(offered, b.dataset.tab); });
     tabbar.hidden = !offered.patches && !offered.memories && !hostOffered.length;
     if (!hostOffered.some(d => d.key === state.tab)) hostTabs.stop();
     toolbar.hidden = state.tab !== 'overview' || rangeGroup.hidden;
