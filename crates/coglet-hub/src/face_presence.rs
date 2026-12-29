@@ -101,6 +101,8 @@ pub enum FaceInbound {
     },
     /// v3: the device's frontmost application changed.
     ForegroundChanged {
+        /// Local connection generation, not a wire field.
+        generation: u64,
         seq: u64,
         app_bundle_id: String,
         app_name: String,
