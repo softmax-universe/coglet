@@ -26,7 +26,7 @@ final class PluginRowTests: XCTestCase {
                 let size = NSHostingController(rootView: row.environment(\.softmaxTextScale, scale))
                     .sizeThatFits(in: CGSize(width: width, height: 2000))
                 XCTAssertLessThanOrEqual(size.width, width + 0.5, descriptor.id)
-                XCTAssertGreaterThanOrEqual(size.height, 46, descriptor.id)
+                XCTAssertGreaterThanOrEqual(size.height, 54, descriptor.id)
                 heights.append(size.height)
             }
             XCTAssertGreaterThan(heights[1], heights[0], descriptor.id)
