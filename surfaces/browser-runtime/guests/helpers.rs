@@ -218,19 +218,29 @@ pub fn reply_with_news<H: Host>(
     let mut state: State = json_file(ctx, STATE)?;
     let mut joins = Vec::new();
     if let Some(say) = body["say"].as_str() {
-        let mut all = vec![say.to_owned()];
+        let mut all = say.to_owned();
         let mut joined = 0;
         for (at, news) in state.news.iter().enumerate() {
-            // What has no room now comes with a later answer.
-            if news.send.is_none() && joined + news.text.len() <= MAX_JOINED {
+            if news.send.is_some() || joined + news.text.len() > MAX_JOINED {
+                continue;
+            }
+            let candidate = if all.is_empty() {
+                news.text.clone()
+            } else {
+                format!("{all}\n\n{}", news.text)
+            };
+            // Babybear renders only these fields, including a null `do`. Budget their
+            // serialized bytes: control characters can take six bytes each. Never mark
+            // news as delivered if the face would truncate it off the end of `say`.
+            let shown = json!({"say": candidate, "do": body["do"]});
+            if shown.to_string().len() <= crate::talk::MAX_SHOWN {
                 joined += news.text.len();
-                all.push(news.text.clone());
+                all = candidate;
                 joins.push(at);
             }
         }
         if !joins.is_empty() {
-            all.retain(|part| !part.is_empty());
-            body["say"] = all.join("\n\n").into();
+            body["say"] = all.into();
         }
     }
     let send = reply(ctx, manifest, to, number, body, cause)?;
