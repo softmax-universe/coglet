@@ -32,7 +32,11 @@ async fn read(input: &mut BufReader<tokio::io::Stdin>) -> Result<Option<Value>> 
     if count > conversation::MAX_IMAGE_FRAME + 1 || line.last() != Some(&b'\n') {
         return Err("oversized command".into());
     }
-    Ok(Some(serde_json::from_slice(&line)?))
+    let command: Value = serde_json::from_slice(&line)?;
+    if count > 16384 && command["type"] != "conversation_image_turn" {
+        return Err("oversized command".into());
+    }
+    Ok(Some(command))
 }
 async fn emit(value: Value) -> Result<()> {
     let mut out = tokio::io::stdout();

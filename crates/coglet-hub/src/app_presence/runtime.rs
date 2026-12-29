@@ -206,6 +206,7 @@ impl Runtime {
                             let log = logs.begin(&turn_id);
                             log.set("source", json!(format!("{source:?}")));
                             log.set("heard", json!(text));
+                            if image.is_some() { log.set("image", json!("picture shown")); }
                             let modality = match source {
                                 Source::Voice => TurnModality::Voice,
                                 Source::Text => TurnModality::Text,
