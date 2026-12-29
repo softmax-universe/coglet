@@ -479,16 +479,29 @@ class Babybear extends HTMLElement {
       this.#asked = { text, voice, since, timer, image };
     }
     this.#pictured = Boolean(image);
-    // More than one submit takes, so it goes first, in pieces.
-    for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
-      const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
-      emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
-    }
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true, ...(image && { image: { type: image.type } }) });
-    if (seen) return;
-    check(); // Else nobody would know that it went nowhere.
-    // An answer about a picture is not read early: an older cogent's is not to be heard.
-    if (!image && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
+    const send = (page) => {
+      // More than one submit takes, so it goes first, in pieces.
+      for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
+        const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
+        emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
+      }
+      this.#submit({ text, voice, time, seen, page, news: true, ...(image && { image: { type: image.type } }) });
+      if (seen) return;
+      check(); // Else nobody would know that it went nowhere.
+      // An answer about a picture is not read early: an older cogent's is not to be heard.
+      if (!image && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
+    };
+    const page = this.page ? this.page(seen, voice) : this.#see(seen);
+    if (!page?.then) return send(page);
+    // The page around a frame takes a moment. Another coglet asks again, with a new look.
+    const { id } = this.#coglet;
+    page.then((there) => { if (this.#coglet?.id === id) send(there); });
+  }
+
+  /** With the attribute `look`, a page that has no words of its own is read when somebody
+   *  asks something. Not while another face is there, which has tools of its own. */
+  #see(seen) {
+    return !seen && this.hasAttribute("look") && !this.#onlyWords ? softmaxLook(document.body, this) : undefined;
   }
 
   /** Shows and says the answer while the model writes it. What the coglet renders at the end
