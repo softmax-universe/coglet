@@ -125,6 +125,18 @@ impl Fake {
         assert_eq!(body["text"], "List the lanes.");
         (body["id"].as_str().unwrap().into(), action)
     }
+    #[cfg(feature = "babybear")]
+    fn face_wakes(&mut self, kind: &str, payload: Value) -> Vec<Action> {
+        self.step += 1;
+        let event: Event = serde_json::from_value(json!({
+            "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": self.step,
+            "logical_time": self.now, "payload": payload, "correlation_id": "2".repeat(32),
+        }))
+        .unwrap();
+        let (step, now) = (self.step, self.now);
+        crate::babybear::wake(&mut Context::new(self, step, now, 7), &[event]).unwrap();
+        std::mem::take(&mut self.actions)
+    }
     fn timer(&mut self, now: u64) {
         self.now = now;
         self.wake("runtime.timer", json!({}));
