@@ -63,12 +63,10 @@ final class SettingsLayoutTests: XCTestCase {
                     seen.insert(element.identifier)
                 }
                 // Sidebar remains inside the content even on the widest page.
-                for id in ["settings.tab.general", "settings.tab.permissions", "settings.tab.plugins",
-                           "settings.shortcuts.open", "settings.search"] {
-                    let element = window.descendants(matching: .any)[id].firstMatch
-                    XCTAssertTrue(element.exists, id)
-                    XCTAssertGreaterThan(element.frame.minX, windowFrame.minX, id)
-                    XCTAssertLessThan(element.frame.maxX, scroll.frame.minX, id)
+                for id in sidebarIDs {
+                    let frame = try XCTUnwrap(sidebar[id], id)
+                    XCTAssertGreaterThan(frame.minX, windowFrame.minX, id)
+                    XCTAssertLessThan(frame.maxX, viewport.minX, id)
                 }
                 if signature == previous { reachedEnd = true; break }
                 previous = signature
