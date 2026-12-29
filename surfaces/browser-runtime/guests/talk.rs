@@ -122,6 +122,7 @@ pub fn split(answer: &str) -> (String, Vec<String>) {
 }
 
 /// Has the model answer `turn` as `instructions` say. Returns the id under which its answer comes.
+/// A picture that `data_url` takes needs `chat.step`: `chat.complete` takes only text.
 pub fn ask_model<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
@@ -130,22 +131,54 @@ pub fn ask_model<H: Host>(
     turn: &Turn,
     cause: &Event,
 ) -> Result<String, HostError> {
-    let request = json!({"messages": messages(instructions, past, turn)}).to_string();
-    let args = json!({"request": request});
-    act(ctx, manifest, "chat.complete", args, cause)
+    let (capability, request) = match turn.image.as_ref().and_then(data_url) {
+        Some(url) => ("chat.step", step(instructions, past, turn, &url)),
+        None => {
+            let request = json!({"messages": messages(instructions, past, turn)});
+            ("chat.complete", request.to_string())
+        }
+    };
+    act(ctx, manifest, capability, json!({"request": request}), cause)
 }
 
-/// The model's answer in an outcome, or why there is none.
+/// The request with a picture. The oldest exchanges give way if it would be too long.
+fn step(instructions: &str, mut past: &[(String, String)], turn: &Turn, url: &str) -> String {
+    let instructions = format!("{instructions} {PICTURED}");
+    loop {
+        let mut all = messages(&instructions, past, turn);
+        if let Some(last) = all.last_mut() {
+            last["content"] = json!([{"type": "text", "text": last["content"].take()},
+                {"type": "image_url", "image_url": {"url": url}}]);
+        }
+        let request = json!({"messages": all, "reasoning_effort": "low",
+            "max_completion_tokens": 3000})
+        .to_string();
+        if past.is_empty() || json!(request).to_string().len() <= MAX_REQUEST {
+            return request;
+        }
+        past = &past[1..];
+    }
+}
+
+/// The model's answer in an outcome of either capability, or why there is none.
 pub fn answer(outcome: &Value) -> Result<String, &'static str> {
     let made = outcome["result"]["payload_json"].as_str();
     let made: Value = serde_json::from_str(made.unwrap_or_default()).unwrap_or_default();
+    if let Some(reply) = made["reply"].as_str() {
+        let reply: Value = serde_json::from_str(reply).unwrap_or_default();
+        let text = reply["choices"][0]["message"]["content"].as_str();
+        let text = text.filter(|text| !text.trim().is_empty());
+        return text
+            .map(str::to_owned)
+            .ok_or("I could not get an answer. Please try again.");
+    }
     match made["text"].as_str() {
         Some(text) => Ok(text.to_owned()),
         None => Err(trouble(&outcome["error"])),
     }
 }
 
-fn messages(instructions: &str, past: &Past, turn: &Turn) -> Vec<Value> {
+fn messages(instructions: &str, past: &[(String, String)], turn: &Turn) -> Vec<Value> {
     let time = match cut(&turn.time) {
         "" => "unavailable; do not guess the current time",
         time => time,
