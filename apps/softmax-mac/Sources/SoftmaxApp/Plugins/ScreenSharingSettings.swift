@@ -107,8 +107,8 @@ struct ScreenSharingSettings: View {
                     Button("Remove", role: .destructive) {
                         computers.removeAll { $0.id == id }; persist()
                     }
-                    .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
-                        route: "plugins", label: "Remove computer", failure: model.appControlFailure)
+                        .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
+                            route: "plugins", label: "Remove computer", failure: model.appControlFailure)
                         .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).remove", report: frameChanged)
                 }
             }

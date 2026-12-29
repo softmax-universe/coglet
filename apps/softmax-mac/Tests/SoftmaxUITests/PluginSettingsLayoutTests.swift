@@ -27,7 +27,7 @@ final class PluginSettingsLayoutTests: XCTestCase {
                 let error = window.staticTexts["Enter a name."]
                 reveal(error, in: scroll)
                 XCTAssertTrue(error.exists)
-                // The seeded saved computer exists only in the isolated --ui-testing defaults.
+                // Exercise the existing seeded saved editor without invoking Save or Remove.
                 for row in ["seed-mac-mini-one", "new"] {
                     var previous: CGRect?
                     for field in ["name", "aliases", "host"] {
