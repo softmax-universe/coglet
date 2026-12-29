@@ -8,10 +8,30 @@ final class MacOSAppDiscovery {
     private let hasAdapter: (String) -> Bool
     private var nextScan: ContinuousClock.Instant?
     private var installed: [String: URL] = [:]
+    private let scanSteam: @Sendable () -> [InstalledApp]
+    private var steamApps: [InstalledApp] = []
+    private var nextSteamScan: ContinuousClock.Instant?
+    private(set) var isScanningSteam = false
 
-    init(workspace: NSWorkspace = .shared, hasAdapter: @escaping (String) -> Bool = { _ in false }) {
+    init(workspace: NSWorkspace = .shared, hasAdapter: @escaping (String) -> Bool = { _ in false },
+         scanSteam: @escaping @Sendable () -> [InstalledApp] = { SteamAppInventory.scan() }) {
         self.workspace = workspace
         self.hasAdapter = hasAdapter
+        self.scanSteam = scanSteam
+    }
+
+    private func refreshSteamIfNeeded() {
+        let now = ContinuousClock.now
+        guard !isScanningSteam, nextSteamScan.map({ now >= $0 }) ?? true else { return }
+        isScanningSteam = true
+        let scan = scanSteam
+        Task { [weak self] in
+            let apps = await Task.detached(priority: .utility) { scan() }.value
+            guard let self else { return }
+            self.steamApps = apps
+            self.nextSteamScan = ContinuousClock.now.advanced(by: .seconds(30))
+            self.isScanningSteam = false
+        }
     }
 
     func snapshot() -> CBORValue {
