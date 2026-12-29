@@ -26,7 +26,7 @@ sends it only then, after `registered` and on each change:
 ```
 
 - `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
-  is how a site has a runtime. A runtime that is a tab of its own, or in an extension, sends
+  is how a site has a runtime. It does so only when an account is signed in there. A runtime that is a tab of its own, or in an extension, sends
   nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.

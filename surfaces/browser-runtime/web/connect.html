@@ -161,8 +161,8 @@
     $("leave").hidden = !mine;
     await import("./js/babybear.js");
     const { watch, reportPage } = await import("./js/coglet-runtime.js");
-    // Cogora's own page has nothing to answer with.
-    if (!page && parent !== window) reportPage?.();
+    // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
+    if (mine && !page && parent !== window) reportPage?.();
     watch(({ event }) => {
       if (event === "disconnected") says("I lost the connection. Trying again…");
       if (event === "connected") says("");
